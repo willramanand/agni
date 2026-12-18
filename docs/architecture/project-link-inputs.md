@@ -38,21 +38,21 @@ libraries = ["thoth_native", "ws2_32", "userenv", "ntdll", "bcrypt"]
 
 ## Trust boundary (untrusted manifest -> linker command line + file reads)
 
-- A project library reaches cruxc as `--link-archive=<canonical absolute path>` (the VG G3a
+- The package driver passes each project library to the compiler as `--link-archive=<canonical absolute path>` (the VG G3a
   channel): never a `/LIBPATH:` / `-L` search path (D-CI2-1). The file digested is the file
   linked; the link's working directory or an SDK copy of the same name can never shadow it.
   A canonical path starts with a drive letter, `\\` or `/` (ELF): never `-` or `@`, so it is
   never parsed as a linker flag or a response file; spaces / quotes are the linker command's
-  quoting (link_command / response file), as for every other input. cruxc refuses a relative
+  quoting (link_command / response file), as for every other input. The compiler refuses a relative
   `--link-archive` (E0005), and on a Windows host also one starting with `/` (`//srv/x` is
-  absolute there, but lld-link reads a leading `/` as an option; crux passes `\\srv\x`). A
+  absolute there, but lld-link reads a leading `/` as an option; Agni passes `\\srv\x`). A
   cross-host COFF link of a POSIX `/path` relies on lld-link's own file fallback.
 - Confinement: package root and each dir are `fs::canonical` (symlinks, junctions and 8.3 short
   names resolve: Windows `GetFinalPathNameByHandleW` returns the long final path) and the dir
   must lie inside the root component-wise; the resolved file is canonicalized again and must
   lie inside the root too (a symlinked `.lib` pointing out is refused), be a regular file and
   at most 1 GiB. A candidate that cannot be canonicalized (a dangling link) is its own error.
-  Errors are PKG0001 naming the package, target and index, never the value; cruxc is never
+  Errors are PKG0001 naming the package, target and index, never the value; the compiler is never
   spawned. Hard links pass component-wise confinement (one inode, a name inside the root):
   harmless here (the file is only digested and linked, never followed further; a git checkout
   cannot create one), and a writer who can make one already controls the package's files.
@@ -65,7 +65,7 @@ libraries = ["thoth_native", "ws2_32", "userenv", "ntdll", "bcrypt"]
 
 ## Cache / lock
 
-- The archive digest joins cruxc's link identity and the no-op manifest (`archive=path:digest`,
+- The archive digest joins the compiler's link identity and the no-op manifest (`archive=path:digest`,
   existing G3a keying), not the CGU slot: a rebuilt library relinks from cached objects; a
   revert relinks to the earlier bytes (D-CI2-4).
 - `agni.lock` gains `[[link_library]]` rows `{ target, package, name, digest }` (`package` =
@@ -86,18 +86,18 @@ libraries = ["thoth_native", "ws2_32", "userenv", "ntdll", "bcrypt"]
   row index, never the value.
 - `library-dirs` joins the package's declaration digest (like `libraries`): only users move.
 - No-op cost (review, measured 2026-12-09, Release, Windows, 15 runs): every linking build
-  digests each project library before cruxc. Re-hashing in full (+ the CRT scan) took a no-op
-  with a 150 MB `.lib` (junk member) from 27 ms (tiny lib) to 220 ms median. Now crux keys the
+  digests each project library before compilation. Re-hashing in full (+ the CRT scan) took a no-op
+  with a 150 MB `.lib` (junk member) from 27 ms (tiny lib) to 220 ms median. Now Agni keys the
   digest on file metadata through its own `StatIndex` (`<cache root>/link-libraries.stat-index.v1`:
   MAC'd, device + file id + size + mtime + ctime, 2 s racily-clean guard, bypassed by
-  `--verify-incremental` / `CRUX_INTERNAL_NO_STAT_CACHE`, as cruxc's archive fingerprints) and
+  `--verify-incremental` / `AGNI_INTERNAL_NO_STAT_CACHE`, as for the compiler's archive fingerprints) and
   the CRT scan on the digest (`link-libraries-crt.v2`, `<hex> <0|1>` lines, newest first, at
   most 256; advisory: a damaged file is ignored, it only picks a warning). Result: 27 ms with
   the 150 MB lib, same as the tiny one. A changed file (any stat field) is re-read once.
 
 ## CRT
 
-cairn links the static CRT on Windows (`libcmt` / `libucrt` / `libvcruntime`, clang-driver
+Agni links the static CRT on Windows (`libcmt` / `libucrt` / `libvcruntime`, clang-driver
 default; only `--dev-shared-deps` switches to `msvcrt`); a plain program imports KERNEL32 only.
 Measured (lld-link, 2026-12-09): a C archive built `/MD` (its objects carry
 `/DEFAULTLIB:MSVCRT`) links **without an error** and the exe then also imports
@@ -131,7 +131,7 @@ mixing works when each side frees its own memory):
 ## Calls
 
 - D-CI2-1 file path on the link line (`--link-archive`), not `/LIBPATH:` / `-L` + name: what is
-  digested is what links; no cwd / SDK shadowing. cruxc now refuses a relative `--link-archive`.
+  digested is what links; no cwd / SDK shadowing. The compiler refuses a relative `--link-archive`.
 - D-CI2-2 Linux / macOS static archives only from `library-dirs` (a `.so` by path records an
   absolute / build-tree DT_NEEDED unless it has a SONAME; rpath policy is its own step).
 - D-CI2-3 digests in `agni.lock` (`--locked` reproducibility, like `[[c_import]]`). Cost: a
@@ -155,7 +155,7 @@ mixing works when each side frees its own memory):
    program's exit code comes from it.
 2. Windows: a DLL's import library linked by name, DLL beside the exe, runs.
 3. Rejections: absolute, drive, UNC, `..`, junction / symlink escaping the root (dir and file),
-   too many, overlong, repeats, bad charset, missing dir: PKG0001, value not echoed, no cruxc.
+   too many, overlong, repeats, bad charset, missing dir: PKG0001, value not echoed, no compiler invocation.
 4. Rebuilt `.lib` -> no-op miss + new exit code; revert -> old exit code; then a no-op hit.
 5. `--locked` after a rebuilt `.lib` -> PKG0007, lock untouched.
 6. A dependency's `library-dirs` resolve against the dependency root.

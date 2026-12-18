@@ -46,7 +46,7 @@ value  <--  metric  <--  listener  <--  diag (facade)
 
 Hot-path metric and span tag sites should never allocate on the heap when passing stack arrays of key-value pairs.
 
-```crux
+```agni
 pub enum ValueKind: u8 impl ops::Eq, fmt::Describe {
     i64 = 0,
     u64 = 1,
@@ -82,7 +82,7 @@ Convenience constructors on `Tag` tie borrows cleanly via `from`:
 
 For spans and async exporters that retain tags past the caller's stack frame, `value.agni` provides owned counterparts (`Share + Transfer`):
 
-```crux
+```agni
 pub enum OwnedValue impl ops::Eq {
     i64 { pub value: i64 },
     u64 { pub value: u64 },
@@ -105,7 +105,7 @@ Conversions: `Value.to_owned(&self): OwnedValue`, `Tag.to_owned(&self): OwnedTag
 
 ### 4.1 Types
 
-```crux
+```agni
 pub enum InstrumentKind: u8 impl ops::Eq, fmt::Describe {
     counter_u64 = 0,
     counter_f64 = 1,
@@ -154,7 +154,7 @@ Recording methods:
 
 `metric.agni` keeps a cache-line aligned atomic counter:
 
-```crux
+```agni
 @layout::align(64)
 static METRIC_ENABLED: Atomic<u32> = Atomic.new(0);
 ```
@@ -172,7 +172,7 @@ Each recording method checks `if (METRIC_ENABLED.load_explicit(.acquire) == 0) {
 - `SpanId`: 8-byte identifier (`u8[8]`), `Eq`, `Hash`. Invalid if all 8 bytes are zero (`is_valid()`).
   - `SpanId.zero()`, `SpanId.from_bytes(u8[8])`, `SpanId.random()`, `SpanId.from_hex`, `SpanId.to_hex`, `SpanId.write_hex`.
 - `SpanContext`:
-  ```crux
+  ```agni
   pub const TRACE_FLAG_SAMPLED: u8 = 1;
 
   pub struct SpanContext impl ops::Eq {
@@ -191,7 +191,7 @@ Each recording method checks `if (METRIC_ENABLED.load_explicit(.acquire) == 0) {
 
 ### 5.2 Spans & RAII Lifecycle
 
-```crux
+```agni
 pub enum SpanKind: u8 impl ops::Eq, fmt::Describe {
     internal = 0,
     server = 1,
@@ -231,7 +231,7 @@ pub struct SpanStatus impl ops::Eq {
 
 ## 6. Listeners & `ListenerGuard` (`std::diag::listener`)
 
-```crux
+```agni
 pub interface MetricListener {
     fn on_metric(self: &Self, info: &InstrumentInfo, value: MetricValue, tags: Slice<Tag>);
 }
@@ -277,7 +277,7 @@ Each registry (`METRIC_REG`, `TRACE_REG`) is lazily initialized via `Once<Regist
 
 `tally` implements `std::diag::MetricListener` and `std::diag::TraceListener` in user/package space without any `std` dependency on HTTP, gRPC, or protobuf:
 
-```crux
+```agni
 // Inside package `tally`:
 // 1. Implement `MetricListener`: aggregate `MetricValue` + `tags` into OTLP metric points
 //    keyed by `(info.meter_name, info.name, tags)`.

@@ -62,7 +62,7 @@ stdlib/std/encoding/escape.agni   # NEW: HTML / XML escape & unescape primitives
 
 ### 2.2 Public API
 
-```crux
+```agni
 pub enum Base32Error impl Eq, fmt::Describe {
     invalid_length,
     invalid_byte,
@@ -159,7 +159,7 @@ Additional invariants:
 
 ### 3.3 Public API
 
-```crux
+```agni
 pub const DEFAULT_MAX_INPUT_BYTES: usize = 4194304;
 pub const DEFAULT_MAX_BLOCK_BYTES: usize = 1048576;
 pub const DEFAULT_MAX_LABEL_LEN: usize = 128;
@@ -243,7 +243,7 @@ borrowing `ref struct` sinks like `fmt::Buffer` alongside `<ref T: Text>` source
 
 ### 4.3 `unescape` & Security Bounds
 
-```crux
+```agni
 pub enum EscapeError impl Eq, fmt::Describe {
     buffer_too_small,
     invalid_entity,

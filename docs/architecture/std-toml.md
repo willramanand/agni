@@ -36,7 +36,7 @@ link zero AWS-LC, TLS, bcrypt, or OS filesystem/socket symbols.
 
 All parsing entry points enforce explicit trust-boundary limits via `Options { limits: serial::Limits }`:
 
-```crux
+```agni
 pub struct Options impl ops::Eq {
     /// Shared structural bounds (`limits.max_depth` default 128, `max_items` default 65,536,
     /// `max_input_bytes` default 16 MiB, `max_string_bytes` default 4 MiB, `max_number_bytes` default 4096).
@@ -72,7 +72,7 @@ pub fn Options.default(): Self
 Every parse, serialization, and typed decode/encode failure returns `Error` with location and
 `serial::ErrorClass` classification context:
 
-```crux
+```agni
 pub enum ErrorKind impl ops::Eq, fmt::Describe {
     io_error,
     invalid_config,
@@ -119,7 +119,7 @@ pub struct Error impl ops::Eq, fmt::Describe {
 
 ### 4.1 Value Representation
 
-```crux
+```agni
 pub struct Date impl ops::Eq, ops::Order { pub year: i32; pub month: u8; pub day: u8; }
 pub struct Time impl ops::Eq, ops::Order { pub hour: u8; pub minute: u8; pub second: u8; pub nanosecond: u32; }
 pub struct DateTime impl ops::Eq {
@@ -204,7 +204,7 @@ pub enum Value impl ops::Eq {
 
 ## 5. Serializer (`write_document`, `encode`)
 
-```crux
+```agni
 pub fn write_document<ref W: Write>(out: &mut W, doc: &Document) fails Error
 pub fn encode_to<T: Encode, ref W: Write>(out: &mut W, value: &T) fails Error
 pub fn encode<T: Encode>(value: &T): String fails Error
@@ -240,7 +240,7 @@ partial-field drop cleanup on error):
 Honors shared `@serial::{Rename, Skip, Default, DenyUnknown}` (`std::serial`) plus the TOML-only
 override `@toml::Rename` (takes precedence over `@serial::Rename`):
 
-```crux
+```agni
 @meta::annotation("field", "variant")
 pub ref struct Rename { pub name: StringView; } // TOML-only wire key override
 ```
@@ -255,7 +255,7 @@ pub ref struct Rename { pub name: StringView; } // TOML-only wire key override
   no `null` literal.
 - Unsigned integer encode (`u64`/`usize`) rejects values `> i64::MAX` with `number_out_of_range`.
 
-```crux
+```agni
 pub fn decode<T: Decode>(src: StringView): T fails Error
 pub fn decode_with<T: Decode>(src: StringView, options: &Options): T fails Error
 pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails Error
@@ -269,7 +269,7 @@ pub fn encode_to<T: Encode, ref W: Write>(out: &mut W, value: &T) fails Error
 
 ## 7. Easy Default Path
 
-```crux
+```agni
 import std::toml;
 
 struct Package impl toml::Decode, toml::Encode {

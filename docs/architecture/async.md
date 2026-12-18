@@ -49,7 +49,7 @@ see it.
   under pin rules.
 - **E0209 survives only for `gen fn`** (D1128): `Iterator.next` is not pinning, iterators move freely.
 
-```crux
+```agni
 async fn pump(src: &mut AsyncTcpStream, dst: &mut AsyncTcpStream): u64 fails io::Error {
     var buf: u8[16384];            // frame local
     var total: u64 = 0;
@@ -133,7 +133,7 @@ not yet; std already uses it).
 - **Async std drops explicit `ctx` params** (`AsyncTcpStream.connect*`, `TcpConnectOp.new`,
   `AsyncTlsStream.connect`); `task::timeout` / `cancel_scope` replace them. Sync std keeps R-ctx unchanged.
 
-```crux
+```agni
 async fn fetch_pair(c: &mut Client, a: StringView, b: StringView): Pair fails HttpError {
     let x = try await task::timeout(Duration.from_secs(2), c.get(a));   // narrowed ambient ctx
     let y = try await c.get(b);                                          // whole-task deadline
@@ -155,7 +155,7 @@ keeps its own deadline; dropped wrapper deregisters (no wake after drop); table-
 
 **Design (D1132).**
 
-```crux
+```agni
 linear struct Txn { conn: &mut Conn; }
 async fn Txn.commit(self: Txn) fails SqlError { ... }          // success path consumer (linear rule)
 async drop fn Txn(self: &mut Txn) {                            // error / cancel exit inside an async fn
@@ -209,7 +209,7 @@ bound: children always run on the parent's executor thread.
   ready wins, losers dropped (abort). Std leaves document cancel-safety; readiness reads lose nothing. Children may
   borrow parent locals (needs §2.1).
 
-  ```crux
+  ```agni
   var a = Buffer.new(); var b = Buffer.new();
   let (ra, rb) = await task::join(fetch(x, &mut a), fetch(y, &mut b));   // &mut a twice → E0202
   ```
@@ -234,7 +234,7 @@ bound: children always run on the parent's executor thread.
   - **Leak safety.** A borrowing group is a ref struct (E0207 blocks heap / leak), and linear blocks
     `memory::forget` (E0102). So children cannot outlive their borrows.
 
-  ```crux
+  ```agni
   async fn accept_loop(l: &mut AsyncTcpListener, app: &App) fails io::Error {
       var conns = task::Group<handle_conn.Op>.new(4096);
       while (true) {
@@ -307,7 +307,7 @@ forgotten `close`; TSan cross-thread wake of a child; bench vs `spawn_in` (§4).
 
 ## 3. How G5.1 sits on this (validation sketch; full design = server doc)
 
-```crux
+```agni
 pub interface Handler {
     async fn handle(self: &Self, ex: &mut Exchange): Response;   // static dispatch: H.handle.Op
 }
@@ -446,7 +446,7 @@ release); phase end = full async suite + `test_manual.py` + Linux ASan / TSan + 
    26:280-283 deleted.
 2. `[O]` Precision: `epoll_pwait2` probe + fallback; Windows fine-timer on sub-15 ms deadlines. Check: 1 ms sleep
    p99 < 3 ms on both OSes.
-3. `[O]` kqueue backend + timer path behind macOS cfg. Check: `cruxc check --target` macOS; marked untested.
+3. `[O]` kqueue backend + timer path behind macOS cfg. Check: `agni check main.agni --target macos-arm64`; marked untested.
 4. `[S]` Bench 4 heap vs wheel. Check: numbers in impl notes; D1143 kept or amended.
 
 **Phase A4: interfaces, closures, erasure, streams, main**

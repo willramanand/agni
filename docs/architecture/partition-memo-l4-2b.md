@@ -2,13 +2,13 @@
 
 > Status — implemented. Reviewed at `a6b621128`.
 
-A private-body edit in a clean-summary module changes only that module's private bodies, leaving public interfaces, generic definitions, reachability edges, and monomorphized instance placement intact. Without partition memoization (`L4.2b`), `agnic` still runs whole-program generic reachability expansion, instantiates every reachable generic body from scratch, and re-assigns every CGU.
+A private-body edit in a clean-summary module changes only that module's private bodies, leaving public interfaces, generic definitions, reachability edges, and monomorphized instance placement intact. Without partition memoization (`L4.2b`), `agni` still runs whole-program generic reachability expansion, instantiates every reachable generic body from scratch, and re-assigns every CGU.
 
 `L4.2b` caches the partition and placement result (`.pmem`) keyed by the compiler/target/optimization slot and each unit's placement digest (masked provider context plus canonical unit effect multiset).
 
 ## Cache Key Composition
 
-A `.pmem` record is stored at `<dir>/<slot_key>.pmem`, where `<dir>` is `AGNI_PARTITION_CACHE` or `<cache_secret_dir>/partition-memo` (`CRUX_INTERNAL_PARTITION_MEMO=off|0|false`, `--no-incremental`, `--emit-whole-program`, and `--verify-incremental` forced instance rechecks bypass reuse).
+A `.pmem` record is stored at `<dir>/<slot_key>.pmem`, where `<dir>` is `AGNI_PARTITION_CACHE` or `<cache_secret_dir>/partition-memo` (`AGNI_INTERNAL_PARTITION_MEMO=off|0|false`, `--no-incremental`, `--emit-whole-program`, and `--verify-incremental` forced instance rechecks bypass reuse).
 
 1. **Slot key (`compute_partition_slot_key`)**: Keyed BLAKE3 over `partition_compiler_fingerprint` (the compiler identity header from `body_summaries->context`, or exe `FileStat` fallback), target/LLVM identity inputs, optimization level, `O2Cgus` mode, reachability options, and ordered module unit names (`partition-slot-v1`).
 2. **Per-unit placement digest (`unit_placement_digest`)**:
@@ -21,7 +21,7 @@ A memo hits if and only if the top-level keyed BLAKE3 digest over all `unit_plac
 
 - **Wire format**: `crux-partition-memo 1\n` followed by leading `mac <hex64>\n` and body lines (`slot`, `program`, `flags`, ordered `unit_inputs`, `unit_placements`, `reached_extern_functions`, `reached_extern_globals`, `const_for_fns`, ordered `MemoInstanceSpec` rows with encoded canonical `Type` arguments + layout type names + `is_async_poll`, and ordered `MemoCguSpec` rows with owned non-generic functions, placed instance indices, providers, generic providers, and layout types).
 - **Strict limits**: `partition_memo_max_bytes` (64 MiB), `partition_memo_unit_limit`, `partition_memo_cgu_limit`, `partition_memo_instance_limit`, and `partition_memo_fn_limit` (enforced both during `parse_partition_memo` and `read_bounded`).
-- **Integrity**: Reads reject symlinks/reparse points (`require_no_links`) and verify the leading keyed BLAKE3 MAC (`crux-partition-memo-mac-1\n` + body under `cache_secret`) via `constant_time_equal`. Any truncation, trailing garbage, MAC flip, unknown tag, decode error, or bound overflow cleanly rejects the `.pmem` file, logs `[partition-memo] invalid_or_tampered` under `CRUX_INTERNAL_TRACE_PARTITION_MEMO=1`, falls back to full `partition()`, and atomically republishes a valid `.pmem`.
+- **Integrity**: Reads reject symlinks/reparse points (`require_no_links`) and verify the leading keyed BLAKE3 MAC (`crux-partition-memo-mac-1\n` + body under `cache_secret`) via `constant_time_equal`. Any truncation, trailing garbage, MAC flip, unknown tag, decode error, or bound overflow cleanly rejects the `.pmem` file, logs `[partition-memo] invalid_or_tampered` under `AGNI_INTERNAL_TRACE_PARTITION_MEMO=1`, falls back to full `partition()`, and atomically republishes a valid `.pmem`.
 
 ## Materialization & `cgu_keys` Optimization
 

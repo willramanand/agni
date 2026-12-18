@@ -8,7 +8,7 @@ A function can call a callback for its effects. A `void` result needs no
 storage. An ordinary struct field needs a value, even when only an inner
 generic function creates the struct.
 
-```crux
+```agni
 struct Handle<T> { val: T; }
 fn make<R, F: FnOnce(): R>(f: F): Handle<R> { return Handle<R> { val: f() }; }
 fn wrap<R, F: FnOnce(): R>(f: F) { let t = make<R, F>(move f); }

@@ -32,7 +32,7 @@ stdlib/std/crypto/x509/generate.agni      # SelfSignedParams, GeneratedCert, Iss
 
 ### 2.1 `X509Error` & `KeyAlgorithm`
 
-```crux
+```agni
 pub enum X509Error impl ops::Eq, fmt::Describe {
     invalid_der,
     invalid_pem,
@@ -76,7 +76,7 @@ Additional input-validation invariants:
 
 ## 3. `Certificate` (RAII `X509*` Wrapper)
 
-```crux
+```agni
 pub struct Certificate impl unsafe Transfer, unsafe Share {
     raw: sys::X509*?;
 }
@@ -113,7 +113,7 @@ pub fn Certificate.fingerprint_sha256(self: &Self): u8[32] fails X509Error
 
 ## 4. `TrustStore`, `VerifyOptions`, & `verify_chain`
 
-```crux
+```agni
 pub struct TrustStore impl unsafe Transfer, unsafe Share {
     store: sys::X509_STORE*?;
 }
@@ -173,7 +173,7 @@ pub fn verify_chain(
 
 ## 5. `Csr` (`CertificateRequest`)
 
-```crux
+```agni
 pub struct Csr impl unsafe Transfer, unsafe Share {
     raw: awslc::X509_REQ*?;
 }
@@ -220,7 +220,7 @@ pub fn Csr.san_ip_addrs(self: &Self): ArrayList<IpAddr> fails X509Error
 
 ## 6. Self-Signed Generation & CSR Signing
 
-```crux
+```agni
 pub struct SelfSignedParams {
     pub common_name: String;
     pub dns_names: ArrayList<String>;

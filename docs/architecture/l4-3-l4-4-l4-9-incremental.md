@@ -45,7 +45,7 @@ closure environment) across incremental invocations under `--cache-root` / daemo
 |---|---|---|
 | `src/checker.cpp` | `Phases::bodies()` (`:35297`), `clone_function_for_instance` (`:34075`), `instantiate_function`, `instantiate_structure` | Consult `InstanceVerdictCache` before cloning/checking template AST and before `check_borrows`; populate cache on clean pass; track `instances_reused` vs `instances_checked` L4.1 counters |
 | `src/codegen/instances.cpp` | Instance collection / `merge_storage` | Consume cached instance verdict metadata without forcing re-hydration of unreached template ASTs |
-| `src/build_cache.hpp`, `src/build_cache.cpp` | Store helpers, `manifest_mac`, `stream_file` | Bounded, MAC-protected `.crux/cache/instances/<key>` binary store (or companion index file matching CGU manifest pattern) |
+| `src/build_cache.hpp`, `src/build_cache.cpp` | Store helpers, `manifest_mac`, `stream_file` | Bounded, MAC-protected binary store in `AGNI_INSTANCE_VERDICT_CACHE` or the `instance-verdicts` directory beside the cache secret |
 | `src/crux.hpp` | `Program`, L4.1 counters | Add `instances_reused` / `instances_invalidated` accounting fields |
 
 ### Verification Gate
@@ -184,7 +184,7 @@ edited package and affected dependents.
 |---|---|---|
 | `src/std_snapshot.hpp`, `src/std_snapshot.cpp` | `write_std_snapshot`, `hydrate_std_snapshot_program` | Generalize from `shipped_std` singleton to any dependency package key + `SplitSurfaceHash` verification; retain strict completeness rejection |
 | `src/modules.cpp`, `src/crux.hpp` | `Program`, `Unit::snapshot_hydrated` | Track per-package `snapshot_hydrated` and topological package load order |
-| `src/main.cpp`, `src/project_main.cpp` | Snapshot build/lookup root under `.crux/cache/packages/` | Write package snapshot after clean check; reuse on downstream checks unless invalidated by L4.4 mask |
+| `src/main.cpp`, `src/project_main.cpp` | Snapshot build/lookup root under `.agni/compiler/packages/` | Write package snapshot after clean check; reuse on downstream checks unless invalidated by L4.4 mask |
 
 ### Verification Gate
 - Field-by-field parity test comparing snapshot hydration against fresh `check()` for structs,
@@ -230,5 +230,5 @@ parallel execution:
 ### Verification Gate
 - Byte-identical diagnostics, LLVM IR, summaries, and binaries between `--jobs 1` and `--jobs N`
   across stdlib and conformance suites.
-- Clean **TSan (`CRUX_SANITIZE_THREAD`)** pass running `Phases::bodies()` in parallel across the
+- Clean **TSan (`AGNI_SANITIZE_THREAD`)** pass running `Phases::bodies()` in parallel across the
   full fast test suite with zero data races.

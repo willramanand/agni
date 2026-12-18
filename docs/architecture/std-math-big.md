@@ -53,7 +53,7 @@ stdlib/std/math/big/int.agni    # BigInt arbitrary-precision signed integer (Lay
     Because $(2^{64}-1)^2 + 2(2^{64}-1) = 2^{128}-1$, `prod` never overflows `u128`.
 
 ### 2.2 `BigInt` Sign-Magnitude Representation
-```crux
+```agni
 pub enum Sign impl ops::Eq, ops::Order, hash::Hash, fmt::Describe {
     negative,
     zero,
@@ -74,7 +74,7 @@ pub struct BigInt {
 ## 3. Error Model & DoS / Security Bounds
 
 ### 3.1 `BigIntError`
-```crux
+```agni
 pub enum BigIntError impl ops::Eq, fmt::Describe {
     empty,
     invalid_digit,
@@ -91,7 +91,7 @@ pub enum BigIntError impl ops::Eq, fmt::Describe {
 ```
 
 ### 3.2 `BigLimits` & Overflow-Safe Sizing
-```crux
+```agni
 pub const DEFAULT_MAX_BITS: usize = 1048576;         // 1 MiBit = 16,384 u64 limbs (~315k decimal digits)
 pub const DEFAULT_MAX_INPUT_BYTES: usize = 1048576;  // 1 MiB text / byte-slice input
 
@@ -119,7 +119,7 @@ Mandatory DoS & integer-overflow invariants:
      (including `.limit_exceeded` and `.out_of_memory`, mapping `AllocError` cleanly).
    - Value-consuming operator traits (`ops::Add`, `ops::Sub`, `ops::Mul`, `ops::Div`, `ops::Rem`,
      `ops::Shl`, `ops::Shr`, `ops::BitAnd`, `ops::BitOr`, `ops::BitXor`) cannot declare `fails` in
-     Crux (`std::ops`) and trap via `assert` on division by zero, `BigUint` subtraction underflow,
+     Agni (`std::ops`) and trap via `assert` on division by zero, `BigUint` subtraction underflow,
      or limit/OOM failure — matching built-in integer operators and `ArrayList.push`.
 
 ---
@@ -149,7 +149,7 @@ Mandatory DoS & integer-overflow invariants:
   - D4–D6: Multiply-subtract `qhat * v'`, adding back once if negative.
   - D8: Unnormalize remainder by `>> shift`.
 - **Signed `BigInt` Division Conventions**:
-  - `div_rem` / `/` / `%`: **Truncated division toward zero** (matches Crux `i64`/`i128` `/` and `%`):
+  - `div_rem` / `/` / `%`: **Truncated division toward zero** (matches Agni `i64`/`i128` `/` and `%`):
     `a == q * b + r`, `sign(q) = sign(a) * sign(b)`, `sign(r) = sign(a)`, `0 <= |r| < |b|`.
   - `div_rem_euclid` / `div_euclid` / `rem_euclid`: **Euclidean division**:
     `a == q * b + r` with `0 <= r < |b|` (`(-7).rem_euclid(2) == 1`, `(-7).rem_euclid(-2) == 1`).

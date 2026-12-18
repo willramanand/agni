@@ -31,7 +31,7 @@ stdlib/std/net/dns/resolver.agni   # Resolver: UDP + Context wait, TCP TC=1 fall
 
 ### 2.1 `DnsErrorKind` & `DnsError`
 
-```crux
+```agni
 pub enum DnsErrorKind: u8 impl ops::Eq, fmt::Describe {
     nxdomain = 0,       // RCODE 3: domain name does not exist
     servfail,           // RCODE 2: upstream server failure
@@ -65,7 +65,7 @@ pub fn DnsError.from_reason(r: context::Reason): DnsError
 
 ### 2.2 Record Types & Structured RDATA
 
-```crux
+```agni
 pub enum RecordType impl ops::Eq, fmt::Describe {
     a,      // 1   (RFC 1035)
     ns,     // 2   (RFC 1035)
@@ -169,7 +169,7 @@ pub struct Response {
 
 ### 3.1 `DnsConfig` & `HostEntry`
 
-```crux
+```agni
 pub struct HostEntry {
     pub ip: IpAddr;
     pub names: ArrayList<String>; // lowercase canonical hostnames & aliases
@@ -202,7 +202,7 @@ pub fn DnsConfig.with_host_entries(self: Self, entries: ArrayList<HostEntry>): D
 
 ### 3.2 `Resolver` (Rule R-ctx: `&Context` First Non-Self Parameter)
 
-```crux
+```agni
 pub struct Resolver {
     config: DnsConfig;
 }
@@ -310,7 +310,7 @@ pub fn Resolver.query<ref T: Text>(self: &Self, ctx: &Context, name: T, rtype: R
      - Background thread cancels during silent TCP `TC=1` fallback after length/header stall -> `TcpStream` aborts within `< 50 ms`.
      - Tight `Context.with_timeout` overrides longer `DnsConfig.timeout` and returns `DnsErrorKind.timed_out`.
 3. **Compiler / Cross-Target / Pay-For-What-You-Use Checks**:
-   - `cruxc check` on `--target windows-x64`, `--target linux-x64`, and `--target macos-arm64`.
+   - `agni check FILE.agni` on `--target windows-x64`, `--target linux-x64`, and `--target macos-arm64`.
    - `--doc-check`, `scripts/gen_std_index.py --check`, and IR check confirming non-DNS programs (`std::net::tcp` / `std::net::udp`) import zero `std::net::dns` or `iphlpapi` symbols.
    - Guarded live OS test (`Resolver.system()` verification kept opt-in or local-config-only so CI sandboxes remain deterministic offline).
 

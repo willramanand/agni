@@ -29,7 +29,7 @@ stdlib/std/net/smtp/client.agni       # SmtpConfig, TlsMode, SmtpClient, smtp::s
 
 ### 2.1 `SmtpErrorKind` & `SmtpError`
 
-```crux
+```agni
 pub enum SmtpErrorKind: u8 impl ops::Eq, fmt::Describe {
     io = 0,               // underlying TCP/TLS I/O or unexpected EOF error
     cancelled,            // std::context::Context cancelled (Reason.cancelled)
@@ -79,7 +79,7 @@ pub fn SmtpError.from_reason(r: context::Reason): Self // .cancelled -> .cancell
 
 ### 2.3 Security Defaults, `TlsMode`, `Credentials` & `SmtpConfig`
 
-```crux
+```agni
 pub enum TlsMode: u8 impl ops::Eq {
     implicit = 0,            // Direct TLS from byte 0 (SMTPS, standard on port 465)
     starttls_required,       // Plaintext greeting+EHLO, MUST upgrade via STARTTLS before MAIL/AUTH (port 587/25)
@@ -137,7 +137,7 @@ pub fn SmtpConfig.with_timeouts(self: Self, connect: Duration, command: Duration
 
 ### 3.1 Data Types & Fluent Builder
 
-```crux
+```agni
 pub struct Address impl ops::Eq {
     pub name: String?;     // optional display name (validated: no CR/LF/NUL; RFC 2047 encoded on serialize if non-ASCII/special)
     pub email: String;     // validated addr-spec "local@domain" (no CR/LF/NUL/spaces/< >)
@@ -181,7 +181,7 @@ pub fn MessageBuilder.build(self: Self): Message fails SmtpError
 ```
 
 Inspectors on `Message` (useful for testing & dry-run verification without sockets):
-```crux
+```agni
 pub fn Message.envelope_from(self: &Self): StringView from self
 pub fn Message.envelope_recipients(self: &Self): Slice<String> from self  // To + Cc + Bcc (deduplicated / preserved order)
 pub fn Message.raw_bytes(self: &Self): Slice<u8> from self               // Full RFC 5322 + MIME payload (WITHOUT Bcc header)
@@ -218,7 +218,7 @@ pub fn Message.raw_bytes(self: &Self): Slice<u8> from self               // Full
 
 ### 4.1 `SmtpClient` & One-Shot `smtp::send` (Rule R-ctx)
 
-```crux
+```agni
 pub struct SmtpClient { ... } // Move-only; owns Transport (Tcp | Tls) + read buffer + caps + poisoned/closed flags
 
 pub fn SmtpClient.connect<ref T: Text>(ctx: &Context, host: T, port: u16, cfg: &SmtpConfig): Self fails SmtpError
@@ -300,7 +300,7 @@ pub fn send(ctx: &Context, cfg: &SmtpConfig, msg: &Message) fails SmtpError
      - Thread cancels `CancelSource` mid-`DATA` body -> returns `.cancelled` in `< 50 ms` (scaled via `CRUX_TEST_SCALE_PCT`); client marked poisoned/closed and subsequent `send`/`noop` return `.closed`.
 3. **Compiler, Cross-Target & Pay-For-What-You-Use Gates (`test_std_net_smtp_pay_for_what_you_use_doc_and_targets`)**:
    - `python scripts/gen_std_index.py --check`
-   - `cruxc check` across `windows-x64`, `linux-x64`, `macos-arm64` (`--doc-check` reports zero `smtp` diagnostics) + `--emit-obj` cross-compile + `cruxc doc` on `error.agni`, `protocol.agni`, `auth.agni`.
+   - `agni check FILE.agni` across `windows-x64`, `linux-x64`, `macos-arm64` (`--doc-check` reports zero `smtp` diagnostics) + `--emit-obj` cross-compile + `agni doc FILE.agni` on `error.agni`, `protocol.agni`, `auth.agni`.
    - LLVM IR check verifying `std::net` UDP programs import zero `std_net_smtp` / `hmac_md5` / `DotStuffer` / `std_crypto_legacy` symbols (`stdlib/std/net.agni` untouched).
 
 ### 5.2 Release `-O2` Benchmarks (`cruxc build --release`, Windows x64)

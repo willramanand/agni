@@ -46,7 +46,7 @@ vocabulary across `std` and packages without duplicating representations.
 
 ### 2.1 Types
 
-```crux
+```agni
 /// RFC 9562 UUID (128-bit value in big-endian byte order).
 pub struct Uuid impl ops::Eq, ops::Order, hash::Hash, string::Parse {
     /// The 16 bytes in RFC 9562 network (big-endian) byte order.
@@ -171,7 +171,7 @@ To support fallible OS entropy without panicking, `std::random::os` adds:
 
 `Decimal` preserves the canonical arbitrary-scale representation lifted from `std::sql::types::Decimal`:
 
-```crux
+```agni
 pub const MAX_SCALE: usize = 131072;
 
 pub struct Decimal impl ops::Eq, ops::Order, hash::Hash, fmt::Describe, string::Parse {
@@ -193,7 +193,7 @@ Why canonical text rather than a fixed `i128` + `u8` scale:
 
 ### 3.2 Error & Rounding Types
 
-```crux
+```agni
 pub enum DecimalError impl ops::Eq, fmt::Describe {
     empty,
     invalid_syntax,
@@ -267,7 +267,7 @@ Rounding semantics (for a discarded remainder `r` relative to `0.5` ULP):
 
 `stdlib/std/sql/types.agni` re-exports the canonical types:
 
-```crux
+```agni
 pub import std::uuid::Uuid;
 pub import std::math::decimal::Decimal;
 pub import std::math::decimal::RoundingMode;
@@ -275,7 +275,7 @@ pub import std::math::decimal::RoundingMode;
 
 and keeps `SqlError`-returning SQL parse helpers that delegate to the canonical parsers:
 
-```crux
+```agni
 pub fn parse_decimal(text: StringView): Decimal fails SqlError
 pub fn parse_uuid(text: StringView): Uuid fails SqlError
 ```

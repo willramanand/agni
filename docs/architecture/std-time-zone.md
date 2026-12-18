@@ -51,7 +51,7 @@ Previously `std::time` provided `Duration`, `Instant`, `SystemTime`, and `DateTi
 
 ## 2. V30: `std::time::clock` (`Clock`, `SystemClock`, `ManualClock`)
 
-```crux
+```agni
 pub interface Clock {
     fn now_instant(self: &Self): Instant;
     fn now_system(self: &Self): SystemTime;
@@ -97,7 +97,7 @@ Design notes:
 Represents a fixed offset east of UTC in seconds (`-86399..=86399`, supporting `±23:59:59`,
 covering RFC 3339 offsets as well as historical IANA LMT sub-minute offsets).
 
-```crux
+```agni
 pub struct UtcOffset impl ops::Eq, ops::Order, hash::Hash, string::Parse {
     seconds: i32;
 }
@@ -169,7 +169,7 @@ are added on `DateTime`:
 
 ### 4.1 Errors & Disambiguation
 
-```crux
+```agni
 pub enum ZonedError impl ops::Eq, fmt::Describe {
     ambiguous_local_time,
     nonexistent_local_time,
@@ -290,8 +290,8 @@ Parses RFC 8536 / RFC 9636 binary TZif streams:
 
 ## 5. Verification & Performance Targets
 
-- Multi-target `cruxc check` on `windows-x64`, `linux-x64`, and `macos-arm64`.
-- `fmt-cx.exe --check`, `cruxc doc`, `cruxc check --doc-check` (0 `E*` diagnostics in `stdlib/std/time/`), and `gen_std_index.py --check`.
+- Multi-target `agni check FILE.agni` on `windows-x64`, `linux-x64`, and `macos-arm64`.
+- `agni fmt --check FILE.agni`, `agni doc FILE.agni`, `agni check FILE.agni --doc-check` (0 `E*` diagnostics in `stdlib/std/time/`), and `gen_std_index.py --check`.
 - Release `-O2` throughput benchmarks (Windows x64, `--release`):
   - `TimeZone.get("America/New_York")` (embedded tzdb binary search + TZif parse): **3,496 ns/op** (**285,965 ops/sec**)
   - `TimeZone.offset_at(SystemTime)`: **58 ns/op** (**17,052,595 ops/sec**)

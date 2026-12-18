@@ -2,18 +2,18 @@
 
 > Status — implemented. Reviewed at `89336185a`.
 
-> Architecture and implementation specification for `cairn` toolchain G0.1 (CPM-style versioned git dependencies).
+> Architecture and implementation specification for the Agni toolchain G0.1 (CPM-style versioned git dependencies).
 > Extends RF2.c PK.1 (`src/git_source.{hpp,cpp}`, `src/project.{hpp,cpp}`, `src/project_main.cpp`) and supersedes draft notes in [git-deps-versioned.md](git-deps-versioned.md).
 
 ---
 
 ## 1. Current Baseline vs Implementation Scope
 
-G0.1 builds on the existing `cairn` git-dependency subsystem (`src/git_source.cpp`, `src/project.cpp`, `src/project_main.cpp`, `tests/test_project.py`). The table below separates the pre-existing baseline from the Phase B additions and hardening fixes:
+G0.1 builds on the existing Agni git-dependency subsystem (`src/git_source.cpp`, `src/project.cpp`, `src/project_main.cpp`, `tests/test_project.py`). The table below separates the pre-existing baseline from the Phase B additions and hardening fixes:
 
 | Area | Pre-existing Baseline | Phase B Additions & Hardening |
 |---|---|---|
-| Manifest & binary naming | Dual-brand: prefers `agni.toml` / `agni.lock` / `.agni`, accepts legacy `crux.toml` / `crux.lock` / `.crux` (`manifest_in`, `lock_path`, `invoked_brand_cli`). | Rewrite [docs/manual/10-modules.md](../manual/10-modules.md) §Packages around `agni` / `agni.toml` / `agni.lock` (noting legacy `crux` compatibility). |
+| Manifest and CLI | The original implementation accepted multiple tool and manifest names. | The current command is `agni`. See [Packages](../manual/10-modules.md) for `agni.toml`, `agni.lock` and package state. |
 | Ref & SemVer selectors | `rev` (`40/64-hex` + `7..63-hex`), `tag`, `branch`, `version` (`^`, `~`, `>=`, `<=`, `>`, `<`, `=`, exact, `,` AND, `*`, pre-release), mutual exclusivity. | Deterministic short-rev disambiguation (`--disambiguate=<prefix>` + `cat-file -t`) with explicit ambiguous-prefix diagnostics; deterministic `subdir`-basename tag-prefix matching. |
 | Monorepo selection | `subdir` + bounded `package` discovery (workspace `members` or nested manifests), `contained()` confinement. | `subdir` basename (`packages/weft` -> `weft`) prefix priority with clean fallback to bare SemVer tags. |
 | Lock & update semantics | `format_version = 3`, plain-build lock reuse, `--locked` moved-tag check, `update [alias]` moved-tag warning, `--offline`, graph-wide SemVer intersection & `PKG0001` conflict diagnostic naming both requirers. | Explicit annotated-tag peeling verification (`refs/tags/<t>^{}` + `<rev>^{commit}`), verified against annotated tags on bare repos. |
@@ -25,9 +25,9 @@ G0.1 builds on the existing `cairn` git-dependency subsystem (`src/git_source.cp
 
 ## 2. Manifest, Binary Naming & Dependency Selector Forms
 
-### 2.1 Manifest, Lockfile, and CLI Naming in `cairn`
-- **Manifest discovery** (`src/project.cpp` `manifest_in`, `discover`): checks `agni.toml` first, falls back to `crux.toml`; having both in one directory fails `PKG0001`.
-- **New projects & lock/state paths**: `agni new` creates `agni.toml` (`crux new` creates `crux.toml` with deprecation warning). `lock_path()` uses `agni.lock` when root uses `agni.toml`, else `crux.lock`. Cache/state dir is `.agni` vs `.crux`. Missing `agni.lock` when `crux.lock` exists fails `PKG0007` directing `agni migrate` or `agni fetch`.
+### 2.1 Manifest, lockfile and command names
+- `agni` searches the current directory and its ancestors for `agni.toml`. Use `--manifest-path` to select a specific manifest.
+- `agni new` creates `agni.toml`. Dependency resolution uses `agni.lock`. Project state lives under `.agni` by default.
 
 ### 2.2 Manifest Dependency Table Schema (`[dependencies]`)
 ```toml
@@ -65,7 +65,7 @@ Optional common fields: `features = [...]`, `default_features = false|true`.
 
 ---
 
-## 3. Lockfile (`agni.lock` / `crux.lock`) & Resolution Semantics
+## 3. Lockfile (`agni.lock`) and resolution semantics
 
 ### 3.1 Manifest vs Lock Pinning & Annotated Tag Peeling
 - **Manifest** retains the human selector (`rev` short/full, `tag`, `branch`, `version`, `package`, `subdir`).
@@ -146,7 +146,7 @@ Instead of full-DOM serialization (which strips comments and reformats the file)
 ## 6. Documentation & Verification Plan
 
 ### 6.1 Manual Update (`docs/manual/10-modules.md` §Packages)
-Rewrite the `## Packages` git dependency subsections in `docs/manual/10-modules.md` to use `agni` / `agni.toml` / `agni.lock` (noting legacy `crux` support) and document:
+The [manual](../manual/10-modules.md) covers these Git dependency operations with `agni`, `agni.toml` and `agni.lock`.
 - All selectors (`rev` full/short, `tag`, `branch`, `version` SemVer ranges + monorepo `<pkg>-vX.Y.Z`), mutual exclusivity, and `package`/`subdir` monorepo selection.
 - Lockfile pinning, plain builds vs `agni update [alias]` (moved-tag warning), `--locked` moved-tag check, `--offline`.
 - `agni add <alias> --git ...` CLI syntax and private SSH URLs (`ssh://...` and `git@host:org/repo.git`).

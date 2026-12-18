@@ -1,4 +1,10 @@
-# Cairn (Agni compiler + std)
+# Agni compiler and standard library
+
+## Building Agni
+
+Build the `agni` target for file and project commands. See [Build the toolchain](README.md#build-the-toolchain)
+for host prerequisites and [build identity](docs/architecture/build-identity.md) for the internal formatter
+bootstrap, CMake settings and identity checks.
 
 ## Changes requested by consumer projects
 

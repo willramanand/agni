@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `89336185a`.
 
-The Linux test suite needs `vendor-stage` beside `cruxc`. A normal run of
+The Linux test suite needs `vendor-stage` beside `agni`. A normal run of
 `bash scripts/build-linux.sh Release` builds the compiler, fetches missing pinned sources,
 stages the libraries and runs CTest. Fuzz builds and `--skip-tests` skip staging.
 
@@ -12,13 +12,13 @@ To prepare a Release build for a focused test on Ubuntu x64, run
 
 ```bash
 bash scripts/build-linux.sh Release --skip-tests
-CRUX_CLANG=/usr/bin/clang-23 CRUX_BUILD_JOBS=2 python3 -I scripts/stage_vendors.py build-linux-release --fetch
+AGNI_CLANG=/usr/bin/clang-23 AGNI_BUILD_JOBS=2 python3 -I scripts/stage_vendors.py build-linux-release --fetch
 ctest --test-dir build-linux-release -R '^doc-examples-std$' --output-on-failure
 ```
 
 Omit `--fetch` for an offline build. The command checks every pinned archive in
 `build-linux-release/vendor-cache` before compiling. Use `--cache DIR` to select another cache.
-Set `CRUX_BUILD_JOBS` to limit concurrent compiler processes per vendor build.
+Set `AGNI_BUILD_JOBS` to limit concurrent compiler processes per vendor build.
 
 The command builds the ten libraries with generated std bindings plus c-ares. AWS-LC precedes
 ngtcp2 because ngtcp2 needs its headers. Curl is outside this set. The archive list, dependency

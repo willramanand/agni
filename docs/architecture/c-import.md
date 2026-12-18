@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `6d5078379`.
 
-> **Shipped (G0.3):** Native parser grammar for `import c "<header>" [as <alias>];` and `const <alias> = @import_c("<header>");` (`Import.c_header`, `ast_codec_version = 4`), declarative `[c-interop]` manifest configuration in `agni.toml`, deterministic `.agni/cimport/` caching, runtime `libclang` + `clang` AST fallback, and unified C-import scanning across `check`, `build`, `test`, and `agni-lsp` are implemented.
+> **Shipped (G0.3):** Native parser grammar for `import c "<header>" [as <alias>];` and `const <alias> = @import_c("<header>");` (`Import.c_header`, `ast_codec_version = 4`), declarative `[c-interop]` manifest configuration in `agni.toml`, deterministic `.agni/cimport/` caching, runtime `libclang` + `clang` AST fallback, and unified C-import scanning across `check`, `build`, `test`, and `agni lsp` are implemented.
 
 > Architecture and migration plan for source-level C header imports (`import c "header.h" as alias;` / `@import_c("header.h")`), declarative `[c-interop]` configuration in `agni.toml`, Tier 1 `libclang` / AST translation, deterministic `.agni/cimport/` caching, and migration of `stdlib` and `agni-packages` C-FFI bindings.
 
@@ -16,7 +16,7 @@ However, real C libraries still require multi-step ceremony:
 
 1. **No direct source import:** Calling a C library requires declaring `[c-import.<name>]` in `agni.toml` or running `agni bind-c` / custom Python scripts (`scripts/gen_vendor_bindings.py`, `third_party/vendor/*/bind.toml`, `packages/rhift/tools/gen-bindings.py`) to materialize generated `.agni` files before code can compile.
 2. **Split configuration:** Header roots (`include`, `system_include`), preprocessor macros (`define`), link libraries (`libs`, `library-dirs`), vendored stages (`vendor-stage/<lib>/include`), and system package discovery (`pkg-config`) live in separate mechanisms.
-3. **Check / IDE friction:** `[c-import.<name>]` only runs inside `build` / `run` / `test`, causing `agni check` and `agni-lsp` to fail with `PKG0002` until an explicit build runs.
+3. **Check / IDE friction:** `[c-import.<name>]` only runs inside `build` / `run` / `test`, causing `agni check` and `agni lsp` to fail with `PKG0002` until an explicit build runs.
 4. **Tier 1 string `#define` gap:** Object-like integer and float `#define`s are bound, while string literal macros (`#define ZLIB_VERSION "1.3.1"`) are skipped with `E0606`.
 
 G0.3 turns C header interop into a zero-ceremony compiler feature backed by the existing verified C ABI lowering and runtime `libclang` infrastructure, while preserving `unsafe { ... }` boundaries and keeping safe idiomatic Agni wrappers in `std` and first-party packages.
@@ -39,7 +39,7 @@ G0.3 recommends **`import c "<header>" [as <alias>];`** as the primary source sy
 **Why `import c "<header>" as <alias>;` is preferred:**
 - Matches Agni's existing module import grammar (`src/parser.cpp` `import std::io as io;`), avoiding ad-hoc nested macro syntax.
 - Makes all C symbols visible through an explicit namespace (`zlib::zng_deflate`, `sqlite::sqlite3_open_v2`) so multiple C headers never pollute the calling module scope.
-- Fits cleanly into `agni-lsp` hover, completion, and go-to-definition (`banner_from` source origin metadata in `src/bind_c/bind_c.hpp`).
+- Fits cleanly into `agni lsp` hover, completion, and go-to-definition (`banner_from` source origin metadata in `src/bind_c/bind_c.hpp`).
 
 Every imported `extern C fn` call, imported C function-pointer invocation, `c union` field read, and raw pointer dereference stays `unsafe` (`E0830`), enforcing the core safety invariant: raw C header bindings are ergonomic to consume, while safe Agni facades encapsulate lifetimes, null checks, and error translation.
 
@@ -53,7 +53,7 @@ Header paths are untrusted input:
 #### Example A: Calling `zlib` (`deflateBound` / `zlibVersion`)
 
 **Before (manual `extern C fn` + build wiring, or Python script + `bind.toml`):**
-```crux
+```agni
 module app::compress;
 
 c opaque z_stream;
@@ -67,7 +67,7 @@ pub fn bound(len: c_ulong): c_ulong {
 ```
 
 **After (`G0.3`):**
-```crux
+```agni
 module app::compress;
 import c "zlib.h" as zlib;
 
@@ -80,7 +80,7 @@ pub fn bound(len: usize): usize {
 #### Example B: Calling `sqlite3` (`sqlite3_open_v2` / `sqlite3_close`)
 
 **Before (hand-written FFI declarations + struct/constant copies):**
-```crux
+```agni
 module app::db;
 
 c opaque sqlite3;
@@ -94,7 +94,7 @@ extern C fn sqlite3_close(db: sqlite3*?): c_int;
 ```
 
 **After (`G0.3`):**
-```crux
+```agni
 module app::db;
 import c "sqlite3.h" as sql;
 
@@ -152,12 +152,12 @@ All manifest values remain untrusted input governed by strict bounds (extending 
 | `libs` | Libraries passed to linker (`-l<name>` / `<name>.lib`) | Non-empty library stem; no flag injection (`-` and `:` prefixes rejected) |
 | `library_dirs` | Linker library search paths (`-L<dir>` / `/LIBPATH:<dir>`) | Package-relative; `${ENV}/sub` allowed in root package ONLY; no `..` escapes |
 | `pkg_config` | `pkg-config` package specs (`name` or `name >= ver`) | Root package only; direct argv spawn (no shell) with `--` (`pkg-config --cflags --libs -- <specs>`); specs starting with `-` rejected; **only** `-I`, `-isystem`, `-D`, `-l`, `-L` extracted while rejecting `-l:...`, `-l-*`, `-fplugin=`, `-Xclang`, `@resp`, `-Wl,...` with `PKG0001` |
-| `clang_builtins` | Mount clang resource `include/` (`<stddef.h>`, `<stdint.h>`) | Default `true`; located beside configured `CRUX_CLANG` / `libclang` without loading `libclang` on cache hit |
+| `clang_builtins` | Mount clang resource `include/` (`<stddef.h>`, `<stdint.h>`) | Default `true`; located beside configured `AGNI_CLANG` / `libclang` without loading `libclang` on cache hit |
 | `strip_prefix` | Strip vendored symbol prefix while emitting `@link::name("<raw>")` | Maps C symbols cleanly without losing symbol isolation |
 
 ### 3.3 Automatic Discovery of Vendored Dependencies (`vendor-stage/include` & `[c-source.*]`)
 
-When a package (or `stdlib`) declares `[c-source.<name>]` entries or stages built C artifacts in `<build_root>/vendor-stage/<lib>/include` (already established by `CMakeLists.txt` `CRUX_VENDOR_STAGE` for `argon2`, `aws-lc`, `blake3`, `c-ares`, `llhttp`, `lz4`, `nghttp2`, `ngtcp2`, `sqlite`, `zlib-ng`, `zstd`):
+When a package (or `stdlib`) declares `[c-source.<name>]` entries or stages built C artifacts in `<build_root>/vendor-stage/<lib>/include` (already established by `CMakeLists.txt` `AGNI_VENDOR_STAGE` for `argon2`, `aws-lc`, `blake3`, `c-ares`, `llhttp`, `lz4`, `nghttp2`, `ngtcp2`, `sqlite`, `zlib-ng`, `zstd`):
 - Any package-local `[c-source.<name>]` `headers` / `includes` directories and `<dep>/include` directories from `vendor-stage` are automatically appended to the effective `include_dirs` list in deterministic dependency order.
 - Libraries produced by `[c-source.<name>]` are automatically linked without duplicating `libs` entries.
 - Header resolution runs in a deterministic fixed search order: calling file's directory -> `[c-interop].include_dirs` -> auto-discovered `[c-source]` / `vendor-stage` dirs -> `[c-interop].system_includes` -> root `pkg_config` dirs -> `clang_builtins`, with transitive inclusion confined to these canonical roots (`safe_relative_path` enforced on every entry header).
@@ -168,9 +168,9 @@ When a package (or `stdlib`) declares `[c-source.<name>]` entries or stages buil
 
 ### 4.1 Toolchain Architecture: Runtime `libclang` + `clang` AST Dump Fallback
 
-Per `CMakeLists.txt` (`CRUX_CLANG`, `CRUX_LIBCLANG_LIBRARY`, tested at LLVM `23.1.1`) and `src/bind_c/libclang.{hpp,cpp}`:
-- **Primary backend (`libclang`):** Loaded dynamically at runtime (`LoadLibraryExW` with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32` on Windows; `dlopen(..., RTLD_LOCAL)` on POSIX) via `AGNI_LIBCLANG` -> `CRUX_LIBCLANG` -> build-discovered `CRUX_LIBCLANG_LIBRARY`. Normal `agni` invocations never pay `libclang` startup cost.
-- **Secondary fallback (`clang -Xclang -ast-dump=json` + `-E -dM`):** If `libclang` is unavailable on a host that has `clang` (`AGNI_CLANG` / `CRUX_CLANG`), `agni` runs a paired two-pass invocation: `clang -fsyntax-only -Xclang -ast-dump=json` (for types/functions/structs/enums, omitting `-nostdinc` when host CRT/SDK headers are needed unless explicit `system_includes` supply them) plus `clang -E -dM` (because `-ast-dump=json` omits `#define` macros) normalized into the same internal AST/macro model, failing cleanly if neither `libclang` nor `clang` exists.
+CMake configures the Clang driver with `AGNI_CLANG` and the shared library with `AGNI_LIBCLANG_LIBRARY`. See [native tool settings](build-identity.md#build-and-runtime-settings).
+- **Primary backend (`libclang`)**. Agni loads libclang when needed. Set `AGNI_LIBCLANG` to the absolute path of the desired library. Otherwise a development build uses the configured path and an installed build checks the host LLVM directories. An invalid explicit path produces an error.
+- **Secondary fallback (`clang -Xclang -ast-dump=json` + `-E -dM`):** If `libclang` is unavailable on a host that has `clang` (`AGNI_CLANG` selects an absolute path), `agni` runs a paired two-pass invocation: `clang -fsyntax-only -Xclang -ast-dump=json` (for types/functions/structs/enums, omitting `-nostdinc` when host CRT/SDK headers are needed unless explicit `system_includes` supply them) plus `clang -E -dM` (because `-ast-dump=json` omits `#define` macros) normalized into the same internal AST/macro model, failing cleanly if neither `libclang` nor `clang` exists.
 - Both paths share an explicit 600s parse timeout (`--timeout SECONDS`) and read headers strictly inside confined roots (`manifest.cpp`).
 
 ### 4.2 Tier 1 Type, Layout, and Constant Mapping
@@ -248,7 +248,7 @@ The companion `<target>-<hash>.manifest.toml` records the full list of transitiv
   2. Compute request `<target>-<hash>`; if `.agni/cimport/<target>-<hash>.agni` and `.manifest.toml` exist, verify EVERY recorded transitive header's current `text_digest()` matches AND verify `.agni` matches the manifest's `output` digest — on match, **skip `libclang` completely** (sub-millisecond stat + BLAKE3 check, zero DLL load).
   3. On miss, translate once into `.agni/cimport/<target>-<hash>.agni`, register its module root in the module graph, and propagate `[c-interop]` `libs` / `library_dirs` / `pkg_config` link args to linking (`scripts/link_command.cmake` / `project.cpp`).
 - **`agni check`:** Unlike legacy `[c-import]` (`PKG0002` failure until `build`), `agni check` generates `.agni/cimport/<target>-<hash>.agni` on cache miss unless `--locked` forbids mutation or `vendor/cimport/` is active.
-- **LSP (`agni-lsp`, `src/lsp/`):** Resolves cached `.agni/cimport/<target>-<hash>.agni` directly for semantic diagnostics, hover types, autocomplete, and go-to-definition back to the underlying C header line.
+- **LSP (`agni lsp`, `src/lsp/`):** Resolves cached `.agni/cimport/<target>-<hash>.agni` directly for semantic diagnostics, hover types, autocomplete, and go-to-definition back to the underlying C header line.
 - **`--offline` & `--locked`:**
   - `--offline`: fully supported — header translation uses only local/vendored headers and local `libclang`/`clang` with zero network I/O.
   - `--locked`: verifies `agni.lock` `[[c_import]]` (`headers`, `output`, `options`, `generator`) digests match; teams without `libclang` in CI can commit `vendor/cimport/` (`agni bind-c --vendor`) so builds and checks read committed `.agni` snapshots directly while `--locked` guarantees zero header drift (`PKG0007`).
@@ -287,5 +287,5 @@ Update `docs/manual/17-c-interop.md` (and `docs/manual/README.md` / `25-native-i
 | Phase | Scope | Verification Gate |
 |---|---|---|
 | **G0.3.1 — Parser & `[c-interop]` Manifest** | Add `import c` / `@import_c` parsing (`src/parser.cpp`), `[c-interop]` schema + `vendor-stage` auto-discovery (`src/project.{hpp,cpp}`), cache key wiring in `.agni/cimport/` across `check`/`build`/`test` | Unit + integration tests: parse, alias resolution, `PKG0001` untrusted-path & `pkg-config` flag injection rejection, warm cache skips `libclang` load |
-| **G0.3.2 — Tier 1 Engine Polish & AST Fallback** | Add `#define` C string constant emission (`CStr`), `clang -Xclang -ast-dump=json` fallback, clear Tier 2 skip diagnostics, and `agni-lsp` integration | Differential tests on real headers (`zlib`, `sqlite3`, LLP64 vs LP64 `c_long`, bitfields, `#define` strings, macro/inline skips), offline `--locked` CI test |
+| **G0.3.2 — Tier 1 Engine Polish & AST Fallback** | Add `#define` C string constant emission (`CStr`), `clang -Xclang -ast-dump=json` fallback, clear Tier 2 skip diagnostics, and `agni lsp` integration | Differential tests on real headers (`zlib`, `sqlite3`, LLP64 vs LP64 `c_long`, bitfields, `#define` strings, macro/inline skips), offline `--locked` CI test |
 | **G0.3.3 — Migration & Docs Sweep** | Migrate `stdlib/std/sys/vendor/*` + `agni-packages` (`rhift`, `veyl`, `syn`, SQL drivers) + update `docs/manual/17-c-interop.md` | Full Windows + Linux CI test suites pass; zero broken manual examples (`agni check` / `agni test`); clean G0.10 sweep |

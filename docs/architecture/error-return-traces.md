@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `438388835`.
 
-Cairn provides opt-in debug error-return traces under `--error-traces` with zero cost when disabled (`LD-033` in [language-decision-ledger.md](language-decision-ledger.md#L43) and [language-simplification-design.md](language-simplification-design.md#L441-L445)).
+Agni provides opt-in debug error-return traces under `--error-traces` with zero cost when disabled (`LD-033` in [language-decision-ledger.md](language-decision-ledger.md#L43) and [language-simplification-design.md](language-simplification-design.md#L441-L445)).
 
 ## Design
 

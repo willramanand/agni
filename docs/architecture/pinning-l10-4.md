@@ -28,7 +28,7 @@ Meanwhile, `std::task::Operation.poll` documents "not moved after first poll (D1
 
 `pin` is a parameter capability modifier in `Parameter::pinning` (parsed alongside `var` in `src/parser.cpp`), legal only on `&mut T` parameters (including `&mut Self` receivers):
 
-```crux
+```agni
 fn poll(pin self: &mut Self, cx: &mut Context): Poll<Self.Output>;
 pub fn LocalExecutor.spawn_in<O: task::Operation>(self: &mut Self, pin slot: &mut Task<O>): bool;
 ```
@@ -129,7 +129,7 @@ Pinning uses occur in **both** async and synchronous code (`LocalExecutor.spawn_
 ### 6.1 `Operation.poll(pin self)` (`stdlib/std/task.agni`)
 
 - Update `Operation.poll` (`stdlib/std/task.agni:263`):
-  ```crux
+  ```agni
   fn poll(pin self: &mut Self, cx: &mut Context): Poll<Self.Output>;
   ```
 - Combinators (`Join.poll`, `Join3.poll`, `Select.poll` at `stdlib/std/task.agni:728,795,872`) and ~45 hand-written leaf `Operation` implementations automatically inherit `pin self` (explicitly spelling `pin self` on `Join`/`Join3`/`Select` keeps intent crystal-clear; inner field projections `self.left.poll(cx)` / `self.first.poll(cx)` legally produce `pin` sub-places because `Join`/`Select` hold ops structurally by value).

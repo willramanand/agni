@@ -43,7 +43,7 @@ final XOR `0xFFFFFFFF`):
 - Uses a static 8x256 `const` lookup table (slicing-by-8) in pure Agni for multi-GiB/s throughput
   on bulk payloads without C FFI.
 
-```crux
+```agni
 pub struct Crc32 impl ops::Eq {
     state: u32;
 }
@@ -67,7 +67,7 @@ pub fn crc32(bytes: Slice<u8>): u32
 
 Over existing `compress_with_wbits` / `decompress_with_wbits` in `stdlib/std/compress/gzip.agni`:
 
-```crux
+```agni
 const RAW_DEFLATE_WBITS: i32 = -15;
 
 pub fn raw_deflate_compress(src: Slice<u8>, level: i32): ArrayList<u8> fails Error
@@ -88,7 +88,7 @@ archive/zip bombs, spoofed headers, integer overflow). All defaults are fail-clo
 
 ### 4.1 Archive / Zip-Bomb Bounds (`ArchiveLimits`)
 
-```crux
+```agni
 pub const DEFAULT_MAX_ENTRIES: usize = 65536;
 pub const DEFAULT_MAX_ENTRY_BYTES: u64 = 67108864;       // 64 MiB
 pub const DEFAULT_MAX_TOTAL_BYTES: u64 = 536870912;      // 512 MiB
@@ -146,7 +146,7 @@ Mandatory bomb & overflow invariants:
 
 ### 4.2 Zip-Slip & Path Traversal Prevention (`validate_archive_path` & `extract_to`)
 
-```crux
+```agni
 pub struct ExtractOptions impl ops::Eq {
     /// Archive resource bounds (default `ArchiveLimits.defaults()`).
     pub limits: ArchiveLimits;
@@ -198,7 +198,7 @@ Safe extraction (`extract_to` / `extract_to_with`) additionally enforces:
 
 ## 5. Error Model
 
-```crux
+```agni
 pub enum ArchiveErrorKind impl ops::Eq, fmt::Describe {
     io_error,
     invalid_config,
@@ -222,7 +222,7 @@ pub struct ArchiveError impl ops::Eq, fmt::Describe {
 }
 ```
 
-```crux
+```agni
 pub enum EntryKind impl ops::Eq, fmt::Describe {
     file,
     directory,
@@ -245,7 +245,7 @@ pub enum EntryKind impl ops::Eq, fmt::Describe {
 - `TarWriter` uses USTAR directly when `name` fits in `prefix` (<= 155) + `name` (<= 100), `link_name`
   <= 100, and `size <= 0x1_FFFFFFFF`, and automatically emits a PAX `'x'` extended header otherwise.
 
-```crux
+```agni
 pub struct TarEntry impl ops::Eq {
     pub name: String;
     pub link_name: String;
@@ -292,7 +292,7 @@ pub fn TarWriter.finish(self: &mut Self) fails ArchiveError
 ```
 
 Convenience `tar.gz` helpers and facade re-exports in `std::archive`:
-```crux
+```agni
 // Re-exported from std::archive::{error, path, tar, zip}:
 //   ArchiveError, ArchiveErrorKind, ArchiveLimits, DEFAULT_*, EntryKind, ExtractOptions,
 //   validate_archive_path, TarEntry, TarReader, TarWriter, tar_from_bytes, tar_from_bytes_with,
@@ -321,7 +321,7 @@ pub fn extract_tar_gz_with<ref P: PathLike>(gz_bytes: Slice<u8>, dest_dir: P, op
     ZIP64 EOCD locators (`0x07064b50`), encrypted entries, and multi-disk archives cleanly with
     `.unsupported`.
 
-```crux
+```agni
 pub enum CompressionMethod impl ops::Eq, fmt::Describe {
     stored,
     deflate,
@@ -379,7 +379,7 @@ pub fn ZipWriter.finish(self: &mut Self) fails ArchiveError
 
 ## 8. Easy Default Path
 
-```crux
+```agni
 import std::archive;
 import std::archive::tar;
 import std::archive::zip;

@@ -20,7 +20,7 @@
 
 ## Coherence & Safety
 
-Cairn forbids defining inherent methods outside a type's defining module (`E0100`) and enforces strict orphan coherence on trait conformances (`E0415`). Bypassing pure re-export hops therefore cannot drop any visible method or trait impl on the imported type, and two aliases reaching the same type via different re-export paths resolve to the same nominal unit and item.
+Agni forbids defining inherent methods outside a type's defining module (`E0100`) and enforces strict orphan coherence on trait conformances (`E0415`). Bypassing pure re-export hops therefore cannot drop any visible method or trait impl on the imported type, and two aliases reaching the same type via different re-export paths resolve to the same nominal unit and item.
 
 ## Measured Results
 

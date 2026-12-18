@@ -32,7 +32,7 @@ stdlib/std/http/websocket/server.agni        # is_upgrade_request, upgrade, upgr
 
 ### 2.1 `WsErrorKind`, `WsError` & Close Code Validation
 
-```crux
+```agni
 pub enum WsErrorKind: u8 impl fmt::Describe, Eq {
     io = 0,              // underlying TCP/TLS/HTTP2 I/O or unexpected EOF error
     cancelled,           // std::context::Context cancelled (Reason.cancelled)
@@ -96,7 +96,7 @@ pub fn WsError.description(self: &Self): StringView
 
 ### 3.1 Core Data Types
 
-```crux
+```agni
 pub enum Opcode: u8 impl Eq {
     continuation = 0x0,
     text = 0x1,
@@ -119,7 +119,7 @@ pub enum Message {
 
 ### 3.2 Client & Server Configuration (+ Strict Validation)
 
-```crux
+```agni
 pub enum WsAlpnMode: u8 impl Eq {
     auto = 0,       // wss:// advertises ["h2", "http/1.1"]; uses RFC 8441 if peer enables CONNECT_PROTOCOL, else falls back
     h2_or_http1,    // explicit alias for auto
@@ -181,7 +181,7 @@ pub fn WsServerConfig.with_max_fragments(self: Self, n: usize): Self
 
 ### 3.3 Client, Server & `WebSocket` Entrypoints (Rule R-ctx)
 
-```crux
+```agni
 // --- Client ---
 pub fn connect(ctx: &Context, url: StringView): WebSocket fails WsError
 pub fn connect_with(ctx: &Context, url: StringView, config: WsClientConfig): WebSocket fails WsError
@@ -281,7 +281,7 @@ pub fn WebSocket.close_empty(self: &mut Self, ctx: &Context) fails WsError
 ### 5.1 Test Suite (`tests/std_os/http/ws_*.agni` + `tests/test_compiler.py`)
 - Pure codec & handshake unit tests: `xor_mask_in_place` across `0..=65543` and all offsets `0..=7`, framing boundaries `125/126/65535/65536`, non-minimal len, `bit63==1`, `RSV!=0`, bad opcodes, unmasked/masked role mismatches, incremental UTF-8 split across fragments, invalid UTF-8 (`1007`), close code validation (`999/1004/1005/1006/1015/1016/5000`, 1-byte close), RFC 6455 §1.3 accept hash, header blocklist, 16-byte key decode, `426` + `Sec-WebSocket-Version: 13`.
 - Loopback integration tests: `ws://` (`Server` + sharded `App.ws`), `wss://` TLS, pipelined pre-read bytes (`HttpReader.take_pending()`), fragmented message + interleaved `Ping`/`Pong`, bounded `close` drain against frame flood, `wss://` HTTP/2 RFC 8441 Extended CONNECT + fallback + H2 idle-timeout exemption + concurrent multiplexed streams, `&Context` cancellation `< 50 ms` scaled (`connect`, `read_message`, H2 stream, server shutdown `Drain`).
-- Compiler gates: `scripts/gen_std_index.py --check`, `cruxc check --doc-check`, 3-target check (`windows-x64`, `linux-x64`, `macos-arm64`), pay-for-what-you-use LLVM IR check.
+- Compiler gates: `scripts/gen_std_index.py --check`, `agni check FILE.agni --doc-check`, 3-target check (`windows-x64`, `linux-x64`, `macos-arm64`), pay-for-what-you-use LLVM IR check.
 
 ### 5.2 Release `-O2` Benchmark Results (`cruxc build --release`, Windows x64)
 Measured `2026-12-11` (`bench_ws.agni` built with `cruxc build --release`, then removed):

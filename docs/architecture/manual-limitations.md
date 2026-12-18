@@ -11,7 +11,7 @@ which examples they can use today.
 Check the implementation and preserve the smallest example that distinguishes
 the old claim from the current behavior. For a supported feature, run the
 example and check an observable result. For a restriction, put a
-`crux expect-error=CODE` example beside the explanation. Give that example
+`agni expect-error=CODE` example beside the explanation. Give that example
 one reason to fail. A nearby positive example should show how to complete
 the same task. The [manual runner](../../tests/test_manual.py) checks both
 kinds of examples in the documentation build.
@@ -53,7 +53,7 @@ restrictions need tests that exercise more than source checking.
 
 | Manual chapter | Operation | Executable evidence |
 |---|---|---|
-| [Toolchain](../manual/02-toolchain.md) | Reject a dependency table containing a `registry` field with `PKG0901` | The [manifest reader](../../src/project.cpp) accepts `path` and `git` sources. Run `crux check --offline` with `registry = "example"` under `[dependencies.item]`. |
+| [Toolchain](../manual/02-toolchain.md) | Reject a dependency alias named `std` with `PKG0004` | `test_std_manifest_alias_reserved` in [the project tests](../../tests/test_project.py) runs `agni fetch --offline` and verifies the package stays unchanged. |
 | [Targets](../manual/12-targets.md) | Emit objects for a different profile and reject cross-linking | `test_cross_object_emission` and `test_embedded_runtime` in [the compiler tests](../../tests/test_compiler.py) |
 | [C interop](../manual/17-c-interop.md) | Reject packed and bitfield records with `E0614` when generating a header | The [C header tests](../../tests/interop_twins/test_c_header.py) build libraries with `--emit-header`. |
 | [C interop](../manual/17-c-interop.md) | Check which profiles accept records containing half floats and SIMD vectors by value | `refusals` in the [C record tests](../../tests/interop_twins/test_c_structs.py) checks both x86-64 and ARM64 profiles. |

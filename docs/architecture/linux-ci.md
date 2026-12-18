@@ -15,6 +15,8 @@ does not hide an incompatible update.
 - `scripts/ci-linux.sh` uses a fresh directory outside the source tree. Check
   every toolchain archive before extraction. Explicitly select the compiler,
   linker, debugger, shared libraries and archive tools from the same release.
+  Pass `-DAGNI_PWSH` and `-DAGNI_LLDB` with absolute paths for the gate and
+  debugger tests. See [build settings](build-identity.md#build-and-runtime-settings).
   Build all targets and stage the eleven standard library dependencies through
   the same verified recipes used by local Linux builds.
 - Split the Fast tests between the patches. Verify the union against CTest's
@@ -36,7 +38,7 @@ bash scripts/ci-linux.sh 23.1.7
 
 Each invocation prints its scratch directory under `RUNNER_TEMP` or `/tmp`.
 Keep that directory outside the checkout. Hosted runners discard it when the
-job ends. An optional absolute `CRUX_CI_DOWNLOADS` directory can supply
+job ends. An optional absolute `AGNI_CI_DOWNLOADS` directory can supply
 `llvm-23.1.6.tar.zst`, `llvm-23.1.7.tar.zst` and `python.tar.gz` under those
 names. The vendor recipes still need network access on a cold build.
 

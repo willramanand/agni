@@ -32,7 +32,7 @@ stdlib/std/term/sys_posix.agni    # @target::family("posix") POSIX FFI (isatty, 
 
 ## 2. Terminal Detection & Dimensions (`Stream`, `TermSize`)
 
-```crux
+```agni
 pub enum Stream impl ops::Eq, fmt::Describe {
     stdin,
     stdout,
@@ -85,7 +85,7 @@ pub fn size_of_fd(fd: i32): TermSize?
 
 ### 3.1 `enable_virtual_terminal`
 
-```crux
+```agni
 pub fn enable_virtual_terminal() fails io::Error
 pub fn enable_virtual_terminal_for(stream: Stream): bool fails io::Error
 ```
@@ -101,7 +101,7 @@ pub fn enable_virtual_terminal_for(stream: Stream): bool fails io::Error
 
 ### 3.2 `RawModeGuard` (RAII `drop fn` + explicit `restore`)
 
-```crux
+```agni
 pub struct RawModeGuard {
     active: bool;
     state: sys::RawState;
@@ -157,7 +157,7 @@ Zero-alloc CSI/SGR helpers onto any `<ref W: io::Write>`:
 
 ### 4.2 `Color`, `Style`, `StyledText`
 
-```crux
+```agni
 pub enum Color impl ops::Eq {
     black,
     red,
@@ -234,7 +234,7 @@ pub fn StyledText.to_string(self: &Self): String
 
 ### 4.3 `should_color(Stream)`
 
-```crux
+```agni
 pub fn should_color(stream: Stream): bool
 pub fn should_color_with(
     no_color: StringView?,
@@ -254,7 +254,7 @@ Precedence (matching `no-color.org` and `force-color.org`):
 
 ## 5. Easy Default Path
 
-```crux
+```agni
 import std::io;
 import std::term;
 import std::term::Color;

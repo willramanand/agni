@@ -22,7 +22,7 @@ source with `@link::library(...)`.
 - `validate_declared_link_libraries` runs after type/borrow checking (before `check`, `doc`,
   snapshot publishing, and `build`):
   - Only bodiless `extern C fn` (`Function::CAbi::Extern`) and `extern C let / var`
-    (`GlobalDeclaration::c_extern`) declarations may carry `@link::library`; Crux-defined
+    (`GlobalDeclaration::c_extern`) declarations may carry `@link::library`; Agni-defined
     functions/globals (including bodied `extern C fn` callbacks) are rejected with `E0801`.
   - `valid_declared_link_library` enforces bounded library identifiers (`1..128` ASCII
     alphanumeric, `_`, `-`, or `.` characters; no leading `-` or `.`, no trailing `.`, and no
@@ -48,7 +48,7 @@ source with `@link::library(...)`.
   `Partition::reached_extern_globals`:
   - Shipped `std::sys::vendor::*` declarations or libraries with an installed `<vendor_root>/<lib>/DEPS`
     manifest feed `vendor_needed` (`vendor_link_inputs` + `<output>.THIRD_PARTY_NOTICES.txt`), plus
-    `CRUX_INTERNAL_VENDOR_LINKS` test fixture overrides when set.
+    `AGNI_INTERNAL_VENDOR_LINKS` test fixture overrides when set.
   - All other `@link::library` names feed `system_links` (`link_library_argument`), joined by any OS
     system libraries (`vendor_archive_system_links`) required by the linked `vendored.libs` closure
     on the selected target OS.

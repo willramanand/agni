@@ -36,7 +36,7 @@ XML parsers are a classic high-risk attack surface (XXE, SSRF, billion-laughs en
 deep-recursion stack overflow, attribute/token floods). `std::xml` is secure by default
 with explicit, overflow-safe limits in `Options`:
 
-```crux
+```agni
 pub struct Options impl ops::Eq {
     /// Shared structural bounds (`max_depth` 128, `max_items` 65,536, `max_input_bytes` 64 MiB,
     /// `max_string_bytes` 4 MiB, `max_number_bytes` 4096).
@@ -95,7 +95,7 @@ pub fn Options.default(): Self
 
 ## 3. Error Model (`Error` & `ErrorKind`)
 
-```crux
+```agni
 pub enum ErrorKind impl ops::Eq, fmt::Describe {
     io_error,
     invalid_config,
@@ -151,7 +151,7 @@ pub struct Error impl ops::Eq, fmt::Describe {
 
 ### 4.1 Event Model
 
-```crux
+```agni
 pub struct Attribute impl ops::Eq {
     pub name: String;
     pub value: String;
@@ -207,7 +207,7 @@ guaranteeing balanced start/end pairing for every consumer.
 `Reader` supports both an ergonomic owned-event API (`next()`) and a zero-steady-state-allocation
 borrowed-view API (`next_event()` + accessors) backed by the exact same parser state machine:
 
-```crux
+```agni
 pub ref struct Reader<ref R: io::Read> { ... }
 
 // Constructors
@@ -260,7 +260,7 @@ pub fn Reader.offset(self: &Self): usize
 text and attribute escaping to `std::encoding::escape` (`escape::write_escaped_text` and
 `escape::write_escaped_xml_attr`), avoiding duplicate escape engines:
 
-```crux
+```agni
 pub ref struct Writer<ref W: io::Write> { ... }
 
 pub fn Writer.new(inner: W): Self from inner
@@ -310,7 +310,7 @@ pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error
 
 ## 6. Easy Default Path
 
-```crux
+```agni
 import std::xml;
 import std::io::buffered::ByteWriter;
 

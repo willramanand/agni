@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `a6b621128`.
 
-[The parser](../../src/parser.cpp), [the module loader](../../src/modules.cpp), [the typechecker](../../src/checker.cpp), [the borrow checker](../../src/borrowing.cpp), [the CLI driver](../../src/main.cpp), and [the stdlib snapshot](../../src/std_snapshot.cpp) skip parsing, typechecking, and borrow-checking concrete, non-`const fn`, non-generic `shipped_std` function bodies during `agnic check`. This implements L5.3 in [the language simplification roadmap](language-simplification-roadmap.md) alongside [L5.2 export indexing](export-index-l5-2.md).
+[The parser](../../src/parser.cpp), [the module loader](../../src/modules.cpp), [the typechecker](../../src/checker.cpp), [the borrow checker](../../src/borrowing.cpp), [the CLI driver](../../src/main.cpp), and [the stdlib snapshot](../../src/std_snapshot.cpp) skip parsing, typechecking, and borrow-checking concrete, non-`const fn`, non-generic `shipped_std` function bodies during `agni check`. This implements L5.3 in [the language simplification roadmap](language-simplification-roadmap.md) alongside [L5.2 export indexing](export-index-l5-2.md).
 
 ## Mechanism
 

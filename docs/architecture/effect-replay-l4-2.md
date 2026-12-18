@@ -57,7 +57,7 @@ When `take_summary(Program& program, size_t index)` (`src/summary.cpp:593`) acce
 - **Tamper / Corruption -> `SummaryStale`**:
   - Mutating bytes inside any `fx` line or MAC invalidates the keyed BLAKE3 MAC -> `parse_summaries` returns `std::nullopt` (falls back to cold parse, zero skipped units).
   - Tampering with on-disk source vs cached input digests, omitting required `fx` entries, or producing divergent `unit_input_digest` (`src/main.cpp:2718-2739`) triggers `throw SummaryStale{}`, restarting compilation cleanly in `src/main.cpp:5073` / `5313` / `5441` with `summaries->read = false`.
-- **`--verify-incremental` (`CRUX_INTERNAL_VERIFY_INCREMENTAL` / `body_effect_mark`)**:
+- **`--verify-incremental` (`AGNI_INTERNAL_VERIFY_INCREMENTAL` / `body_effect_mark`)**:
   - `body_effect_mark(program, source)` (`src/checker.cpp:186`) stays active as an invariant check: under `--verify-incremental`, `src/main.cpp:5430-5433` compiles both the incremental/summarized build and a fresh cold shadow build, comparing resulting object files and final executable byte-for-byte.
   - Inside `checker.cpp`, `body_effect_mark` validates that every plain body's mutation of program registries matches either the logged `RecordedEffect` stream or sets `SummaryEffect::Registry` (preventing unlogged side effects from silently skipping in future edits).
 

@@ -44,5 +44,5 @@ Measured warm `WarmProgramCache`-miss E2E timings in [tests/test_l0_4_daemon_ast
 
 Registered CTest `l0-4-daemon-ast` ([tests/test_l0_4_daemon_ast.py](../../tests/test_l0_4_daemon_ast.py) + `crux-ast-codec-tests`) verifies:
 - Field-by-field structural parity vs `parse()`, rejection of malformed/truncated/checksum-tampered/oversized/deeply-nested codec records, and `DaemonCache` lifecycle unit tests.
-- End-to-end live `agnic` daemon AST store/reuse in both `PrefetchPool` and `-j 1` `open()` (with `daemon_program_hit == 0` and exact diagnostic JSON parity vs `AGNI_DAEMON=off`).
+- End-to-end live `agni` daemon AST store/reuse in both `PrefetchPool` and `-j 1` `open()` (with `daemon_program_hit == 0` and exact diagnostic JSON parity vs `AGNI_DAEMON=off`).
 - Live edit invalidation (re-parsing clean and broken edits cleanly) and live truncated/corrupt cache-entry fallback via `AGNI_DAEMON_AST_FAULT`.

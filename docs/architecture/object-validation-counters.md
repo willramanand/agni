@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `89336185a`.
 
-`crux build --timings timings.json` and `cruxc build --timings timings.json` report
+`agni build --timings timings.json` for packages and `agni build main.agni --timings timings.json` for files report
 the following fields in `counters`. Add `--explain-cache` to see the same three
 values on standard error.
 
@@ -33,8 +33,8 @@ checks, and reads during linking. The linker has its own `link_input_bytes`.
 
 ## Reproducing the measurements
 
-Run `scripts/benchmark_builds.py` with `--crux-counters` to keep a `counters`
-array beside `samples_ms` on each live Crux row. This requires the default
+Run `scripts/benchmark_builds.py` with `--agni-counters` to keep a `counters`
+array beside `samples_ms` on each live Agni row. This requires the default
 `--command build`. The test command cannot produce a timings file.
 Entry positions match across the two arrays. Warm-up and restore builds stay
 outside the samples. The flag
@@ -42,14 +42,14 @@ also applies to a live baseline. It adds the cost of writing the timings file,
 so leave it off when comparing with historical wall times.
 
 ```sh
-python -I scripts/benchmark_builds.py --crux build/crux --work scratch/objects \
-  --out scratch/objects.json --tools crux --sizes 10k --opts O0 --samples 1 \
-  --scenarios noop,link-only,one-body,public,cold --crux-counters
+python -I scripts/benchmark_builds.py --agni build/agni --work scratch/objects \
+  --out scratch/objects.json --tools agni --sizes 10k --opts O0 --samples 1 \
+  --scenarios noop,link-only,one-body,public,cold --agni-counters
 ```
 
 The stat index accepts an unchanged file only after its timestamps pass the
 two-second guard. Hit counts can change with build speed. The exact work gate
-in `scripts/perf_gate.py` sets `CRUX_INTERNAL_NO_STAT_CACHE=1` to force streaming.
+in `scripts/perf_gate.py` sets `AGNI_INTERNAL_NO_STAT_CACHE=1` to force streaming.
 In those clean fixtures every validated object passes and the two byte counts
 match. The timed gate and the benchmark command above use normal cache settings.
 

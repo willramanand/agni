@@ -113,7 +113,7 @@ Every transport task runs a single-task cooperative I/O pump over its byte strea
 
 Currently `std::http::message::Request` omits scheme and TLS origin, breaking RFC 6454 origin comparison in `weft/src/ws.agni` when HTTP and HTTPS listeners coexist. Add to `Request` (`stdlib/std/http/message.agni`):
 
-```crux
+```agni
 pub enum Scheme: u8 impl Copy, Eq {
     http = 0,
     https,
@@ -148,7 +148,7 @@ Per G5.A D1129 (`docs/architecture/async.md`), std async leaves observe the ambi
 2. Before polling `H.handle(&mut ex)`, the shard links `req_ctx` into the task's `task::Scope` via `std::task::scope::from_context(&ex.ctx)` (`stdlib/std/task/scope.agni:95`), so ambient `cx.check()` / `cx.reason()` and explicit `ex.context()` observe the exact same cancellation tree (replacing `weft`'s old `dispatch_with_context` workaround and superseding A0 #1).
 3. `Exchange.from_parts(req, body, ctx)` / `Exchange.into_parts(self)` continue working cleanly for in-memory tests and custom dispatchers, while `Exchange` becomes an async-capable ref/owned handle tied to the shard stream slot:
 
-```crux
+```agni
 pub ref struct Exchange {
     pub req: Request;
     ctx: Context;
@@ -170,7 +170,7 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
   - Dropping `AsyncBodyReader` unread drains up to a bounded small discard threshold (for H1 keep-alive connection reuse) or closes/resets the stream cleanly.
 - **Response body (`ResponseBody` / `AsyncBodyWriter impl AsyncWrite`)**:
   - Replace synchronous `ChunkProducer` / `ChunkPoll` polling (`message.agni:298-311`) with async streaming over L10.10 `FnOnce` + `Operation` bounds (no `AsyncFnOnce`):
-    ```crux
+    ```agni
     pub fn Response.stream_with<F: FnOnce(&mut AsyncBodyWriter): O + Transfer, ref O: task::Operation>(
         status: Status,
         writer_task: F
@@ -193,7 +193,7 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
 
 ### 6.1 Zero-ceremony handler interface and adapters
 
-```crux
+```agni
 pub interface AsyncHandler {
     async fn handle(self: &Self, ex: &mut Exchange): Response;
     fn limits(self: &Self): ServerLimits;

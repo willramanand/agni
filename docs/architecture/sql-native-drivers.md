@@ -19,7 +19,7 @@ Rules assumed (no project CLAUDE.md): <= 8 steps / phase, velocity step gates (b
 
 ## Approach
 
-**A1 Own Crux protocol code, AWS-LC for crypto / TLS.** Wire protocols = parsing + state machines -> Crux.
+**A1 Agni protocol code, AWS-LC for crypto / TLS.** Wire protocols = parsing + state machines -> Crux.
 Crypto / TLS stay wrapped AWS-LC (std rule: never own crypto / TLS). Clean-room from public specs only: PG
 docs ch. "Frontend/Backend Protocol", MySQL client/server protocol docs, [MS-TDS] (Open Specifications
 Promise). No GPL / LGPL source read (libmysqlclient, FreeTDS).
@@ -205,7 +205,7 @@ Have: SHA-256/384/512, HMAC, PBKDF2 (= SCRAM Hi), OS random, `constant_time_eq`,
 ## Format bumps
 
 None. Std-only, no compiler change -> `crux-cache-5` stays; module interface hashes move by content;
-`capabilities` JSON / `crux.lock` untouched. AWS-LC `bind.toml` + regenerated `sys/vendor/awslc.agni` = vendored
+`capabilities` JSON / `agni.lock` untouched. AWS-LC `bind.toml` + regenerated `sys/vendor/awslc.agni` = vendored
 binding, not a stored format. Wire versions negotiated (PG 3.0 / 3.2, TDS 7.4 / 8.0). SqlErrorKind / SqlCause /
 ColReader changes land without compat shims (nothing frozen).
 
@@ -237,13 +237,13 @@ ColReader changes land without compat shims (nothing frozen).
 | `third_party/vendor/aws-lc/bind.toml` | MD5, RSA, X509 sig symbols |
 | `tests/fixtures/sql_wire/*` | per-driver scripted-server tests, codec vectors |
 | `tests/fixtures/sql_conformance/{conformance,diff}.agni` | shared suite (+ native backends), ODBC-vs-native diff |
-| `tests/fuzz/sql_{pg,mysql,tds,sqltext}/main.agni` | `crux fuzz main::parse` targets |
+| `tests/fuzz/sql_{pg,mysql,tds,sqltext}/main.agni` | `agni fuzz main::parse` targets |
 | `tests/sql_servers/*`, `scripts/sql_servers.py`, `tests/sql_backends.py`, `scripts/sql_wire_tap.py` | TLS certs, auth users, native URLs, corpus recorder |
 | `benchmarks/sql_remote/` (git mv of `sql_odbc`) | ODBC + native + Rust + Go twins |
 
 ## Steps
 
-Gate shorthand: `G` = `python tests/test_compiler.py build/cruxc.exe <tmp> -k <k>`; live = after
+Gate shorthand: `G` = `python tests/test_compiler.py build/agni.exe <tmp> -k <k>`; live = after
 `python scripts/sql_servers.py up`. Bench = `python benchmarks/sql_remote/run.py --server <s>`, paired, quiet host.
 
 **N0 Prereqs** (review at end)
@@ -347,10 +347,10 @@ Gate shorthand: `G` = `python tests/test_compiler.py build/cruxc.exe <tmp> -k <k
 - Differential: `diff.agni` runs one type / edge matrix through ODBC and native on the same server -> rows must match.
 - Scripted-server tests: byte scripts fed into sans-IO cores (downgrade, malformed, oversized, out-of-state,
   INFILE, routing loops); one per mitigation.
-- Fuzz: `crux fuzz main::parse` per core + lexer; seeds = `sql_wire_tap.py` recordings + spec examples;
+- Fuzz: `agni fuzz main::parse` per core + lexer; seeds = `sql_wire_tap.py` recordings + spec examples;
   60 s per step, 30 min per target nightly; crashers -> `tests/fuzz/regressions/`.
 - Server matrix nightly: PG 16 / 17 / 18, MySQL 8.0 / 8.4 / 9.x, SQL Server 2019 / 2022 (compose profiles).
-- Bench: `benchmarks/sql_remote` impls Crux ODBC, Crux native, Rust odbc-api, Rust native (tokio-postgres /
+- Bench: `benchmarks/sql_remote` impls Agni ODBC, Agni native, Rust odbc-api, Rust native (tokio-postgres /
   sqlx / tiberius), Go (pgx / go-sql-driver/mysql / go-mssqldb); workloads insert_bulk, insert_batch,
   select_pk, scan, scan_rich, pool_read, batch, bulk, concurrent (A). Paired, interleaved, NOISY flags, results committed.
 - Link-size test: SQLite-only and ODBC-only binaries link no libssl / native driver symbols.

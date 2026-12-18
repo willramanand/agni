@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `89336185a`.
 
-Use `crux build --timings timings.json` to measure the work a request
+Use `agni build --timings timings.json` to measure the work a request
 actually did. Each count below has a total, a `user_` field and a `std_`
 field in `counters`. The two fields always sum to the total. The exact
 performance gate checks all three. The compiler keeps these measurements
@@ -45,10 +45,10 @@ Add `--shape vortex --command build --scenarios new-instance` to
 `scripts/benchmark_builds.py`. This scenario is opt-in. The generated
 project already calls a generic slot function with a 64-bit unsigned
 argument. The edit adds a 32-bit specialization to one module in the middle
-of the dependency graph. The argument changes with each sample. The Crux
+of the dependency graph. The argument changes with each sample. The Agni
 and C++ builds must both produce the result predicted by the evaluator.
 
-With `--crux-counters`, each Crux sample must have one more instance than
+With `--agni-counters`, each Agni sample must have one more instance than
 the warm build. The harness checks the user count when available and checks
 the original counts and exit code again after restoring the base. Use a
 separate run without counters for timing comparisons.

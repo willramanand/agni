@@ -26,7 +26,7 @@ Executables using `std::csv` link zero AWS-LC, TLS, or OS filesystem/socket symb
 
 All parsing and serialization behavior is governed by `Options`:
 
-```crux
+```agni
 pub struct Options {
     pub limits: serial::Limits; // shared bounds (max_input_bytes 64 MiB, max_string_bytes 1 MiB, max_items 1M, ...)
     pub delimiter: u8;          // field separator byte (default b',')
@@ -63,7 +63,7 @@ pub fn Options.tsv(): Self
 
 Every reader, writer, and typed row error carries structural location context:
 
-```crux
+```agni
 pub enum ErrorKind impl ops::Eq, fmt::Describe {
     io_error,
     invalid_config,
@@ -116,7 +116,7 @@ calls amortizes heap allocations to zero in steady state.
 Using `ref R: io::Read` allows `Reader` to wrap both owned streams (`fs::File`, `io::BufReader`)
 and borrowed `ref struct` readers (`io::SliceReader`, `io::ReadRef`):
 
-```crux
+```agni
 pub ref struct Reader<ref R: io::Read> { ... }
 
 pub fn Reader.new(inner: R): Self from inner
@@ -135,7 +135,7 @@ pub fn Reader.decode_all<T: Decode>(self: &mut Self): ArrayList<T> fails Error
 
 DOM & convenience helpers:
 
-```crux
+```agni
 pub struct Document {
     pub headers: Record?;
     pub records: ArrayList<Record>;
@@ -176,7 +176,7 @@ Note on `has_headers`:
 
 ## 5. Streaming `Writer<ref W: io::Write>` & Helpers
 
-```crux
+```agni
 pub ref struct Writer<ref W: io::Write> { ... }
 
 pub fn Writer.new(inner: W): Self from inner
@@ -216,7 +216,7 @@ error):
 Honors shared `@serial::{Rename, Skip, Default, DenyUnknown}` (`std::serial`) plus the CSV-only
 column-name override `@csv::Column` (takes precedence over `@serial::Rename`):
 
-```crux
+```agni
 @meta::annotation("field")
 pub ref struct Column { pub name: StringView; } // CSV-only wire column name override
 ```
@@ -242,7 +242,7 @@ pub ref struct Column { pub name: StringView; } // CSV-only wire column name ove
 
 ### 6.3 Top-Level Typed Helpers
 
-```crux
+```agni
 pub fn decode<T: Decode>(src: StringView): ArrayList<T> fails Error
 pub fn decode_with<T: Decode>(src: StringView, options: &Options): ArrayList<T> fails Error
 pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): ArrayList<T> fails Error
@@ -255,7 +255,7 @@ pub fn encode_to<T: Encode, ref W: io::Write>(w: &mut Writer<W>, rows: Slice<T>)
 
 ## 7. Easy Default Path
 
-```crux
+```agni
 import std::csv;
 
 struct User impl csv::Decode, csv::Encode {

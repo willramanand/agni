@@ -19,5 +19,5 @@ During audit of `hydrate_std_snapshot_program` (`src/std_snapshot.cpp:5888-5895,
 
 ## Verification
 
-- `tests/test_l4_6_sqluuid_snapshot.py`: verifies warm `std_snapshot_hit == 1` / `modules_checked == 1` / `std_bodies_checked == 0` under `CRUX_INTERNAL_STD_SNAPSHOT_STRICT=1` for `std::sql::Uuid` and `std::sql`, `uuid` -> `sqluuid` union-merge convergence, snapshot-on vs snapshot-off runtime + diagnostic parity, and refusal + self-healing on incomplete/corrupt `.cxmod` snapshots.
+- `tests/test_l4_6_sqluuid_snapshot.py`: verifies warm `std_snapshot_hit == 1` / `modules_checked == 1` / `std_bodies_checked == 0` under `AGNI_INTERNAL_STD_SNAPSHOT_STRICT=1` for `std::sql::Uuid` and `std::sql`, `uuid` -> `sqluuid` union-merge convergence, snapshot-on vs snapshot-off runtime + diagnostic parity, and refusal + self-healing on incomplete/corrupt `.cxmod` snapshots.
 - `tests/test_compiler.py` (`test_async_generic_fn`): updated `Later.poll` to call `cx.waker().wake()` before returning `Poll.pending` so `std-snapshot-threads` passes completely under L10.2 parking `block_on`.

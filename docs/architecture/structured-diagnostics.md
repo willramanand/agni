@@ -226,11 +226,11 @@ edit definitions. Preserve command status and exit codes, including the
 existing `unsupported` status for E0902. Diagnostic kind describes an
 occurrence independently of command status.
 
-The compiler and project tool accept `--diagnostic-style=plain` for compact
+File and project commands accept `--diagnostic-style=plain` for compact
 text with structured origins and advice. Rich output uses the same facts
-with excerpts and suggests `agni explain CODE` in the footer. The legacy
-driver suggests `crux explain CODE`. Short output remains compatible with
-the original location lines, including when selected by redirection.
+with excerpts and suggests `agni explain CODE` in the footer. Short output prints
+locations. For source spans without color, use `agni check --diagnostic-style=rich --color=never`.
+See [Color and diagnostics](../manual/02-toolchain.md#color-and-diagnostics).
 
 The editor qualifies conservative failures and explains unavailable features
 even when the client cannot show related locations. A client that advertises
@@ -313,13 +313,13 @@ Run `ctest --test-dir build -R '^diagnostics-parity$' --output-on-failure`
 for a small check. It covers the imported receiver contract in A7 p06,
 a match with two alternative pairs of edits, a mechanical lint repair
 and an edit to an imported file. The [runner](../../tests/test_diagnostic_parity.py)
-also has a longer phase exit check. Use a compiler and driver built together.
-On Windows append `.exe` to the binary names.
+also has a longer phase exit check. Pass the same `agni` path to both runners.
+On Windows use `build/agni.exe`.
 
 ```text
 python -I tests/test_diagnostic_parity.py --inventory
-python -I tests/test_diagnostic_parity.py build/cruxc build/crux --full
-python -I tests/test_diagnostics_a7.py build/cruxc --require-complete
+python -I tests/test_diagnostic_parity.py build/agni --full
+python -I tests/test_diagnostics_a7.py build/agni --require-complete
 ```
 
 The full comparison uses all 16 original A7 sources and additional cases

@@ -89,7 +89,7 @@ Annotation rename list:
 
 ### 4.1 Declaration (`std/serial.agni`)
 
-```crux
+```agni
 @meta::annotation("field", "variant") pub ref struct Rename { pub name: StringView; }
 @meta::annotation("field") pub struct Skip {}
 @meta::annotation("field") pub struct Default {}
@@ -117,7 +117,7 @@ Spelling: `@serial::Rename { name: "id" }`. User needs `import std::serial;`.
 `meta::Field` cannot escape `const for` (E0805) → no helper may take `f`. Precedence = inline idiom, written once per
 format inside its derived bodies (and in weft `openapi.agni:1167-1168`):
 
-```crux
+```agni
 var wire = f.name();
 if let r = f.annotation<serial::Rename>() { wire = r.name; }
 if let r = f.annotation<Rename>() { wire = r.name; }   // format-specific wins (csv: Column, json: Rename)
@@ -130,14 +130,14 @@ Result: `@serial::Rename{name:"a"} @json::Rename{name:"b"}` → json `b`, toml /
 
 Each format module:
 
-```crux
+```agni
 const SERIAL: serial::Support = serial::Support { rename: true, skip: true, default: true, deny_unknown: true };
 ```
 
 Top of each derived default body (`json/typed.agni:210`, :401; `toml/typed.agni:154`, :294; `csv.agni:1469`, :1571,
 :1683, :1702; new xml bodies), next to the existing `has_hidden` assert:
 
-```crux
+```agni
 static_assert(!serial::unsupported<Self>(SERIAL), "toml honors @serial::{Rename, Skip, Default, DenyUnknown} only");
 ```
 
@@ -165,7 +165,7 @@ otherwise runtime `type_mismatch`.
 
 ### 5.1 `serial::Limits`
 
-```crux
+```agni
 pub struct Limits impl ops::Eq {
     pub max_input_bytes: usize;   // whole document / stream consumed by one call
     pub max_depth: u32;           // nesting (json arrays/objects, toml tables/arrays, xml elements)
@@ -194,7 +194,7 @@ json 1 GiB stays → tightening = phase b row (§12).
 
 ### 5.2 Error shape
 
-```crux
+```agni
 pub struct Error impl ops::Eq, fmt::Describe {
     pub kind: ErrorKind; pub line: u64; pub column: u64; pub offset: usize; pub io: io::Error?;
     // csv only: pub record: u64; pub field: usize;
@@ -360,7 +360,7 @@ json uses override, others use shared.
   correct kind. Plus xml `max_attributes` / `max_name_bytes`, csv `max_fields` / `max_record_bytes`.
 - Regression guards shown failing on old code: toml over-long number → `number_too_long` (old: `invalid_number`);
   json 16M+1 items → `too_many_items` (old: accepted); csv `Document` header split.
-- Fuzz: new `crux fuzz` targets for std toml, xml (events + Document), xml typed decode, csv (records + typed);
+- Fuzz: new `agni fuzz` targets for std toml, xml (events + Document), xml typed decode, csv (records + typed);
   each built by a `test_project.py` test mirroring `test_json_fuzz_target` (:4855). Seed corpus = existing test inputs.
   Phase-end run ≥ 10 min per target, zero crashes / OOM past limits.
 - Conformance stays: JSONTestSuite; RFC 4180 / TOML 1.0 / XML 1.0 cases in existing suites. toml-test + W3C xmlconf → phase b.
@@ -368,7 +368,7 @@ json uses override, others use shared.
 ## 10. Builder steps — phase G2.7a (10)
 
 Gates: cairn `scripts/gates.ps1` G1 (build) G8 (check-cpp) G2 (fast-ctest) on every step; single tests via
-`python tests/test_compiler.py <cruxc> <work> CompilerTests.<name>`; `python scripts/gen_std_index.py --check` when
+`python tests/test_compiler.py <agni> <work> CompilerTests.<name>`; `python scripts/gen_std_index.py --check` when
 std public API moves; weft `python tools/check.py --agni C:/repos/cairn/build-release/agni` when weft touched.
 Steps 1 + 2 = parallel lanes (max 2).
 

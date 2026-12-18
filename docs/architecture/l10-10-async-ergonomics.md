@@ -21,7 +21,7 @@ This note sets the concrete design for L10.10 per [D6.9](language-simplification
 
 ## 3. Async Closures
 
-- **Crux syntax (D1139).** Uses `async fn [move captures](params): R { body }`, arrow expression `async fn(params): R => expr` (inferring result per LD-032), and boxed `new async fn [move captures](params): R { body }`.
+- **Agni syntax (D1139).** Uses `async fn [move captures](params): R { body }`, arrow expression `async fn(params): R => expr` (inferring result per LD-032), and boxed `new async fn [move captures](params): R { body }`.
 - **Rejected alternatives.** Rust `|x|` / `async |x|` closure syntax remains `E0003`; `-> R` return syntax remains `E0003`.
 - **AST and lowering shape.** Parsed as `Function` with `closure = true` and `async_function = true` (persisted via `ast_codec.cpp` bits 32 and 40). Captures lift into `$env` (parameter 0) and feed into `lower_async_constructor` and `lower_async_poll`, storing `$env` in `op.async_slots`.
 

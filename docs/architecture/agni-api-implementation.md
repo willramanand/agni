@@ -2,6 +2,10 @@
 
 > Status — proposed. Reviewed at `bada95fbd`.
 
+> **Current toolchain** — The single `agni` executable supersedes the two-tool recommendation
+> recorded below. See [installed files](agni-naming-sweep.md#installed-files) and
+> [build identity](build-identity.md#what-must-hold) for current instructions.
+
 The current pass starts at Agni `bada95fbd` and packages `6310b2a9`. See the [execution order](agni-api-cleanup-roadmap.md), the [original review](agni-api-cleanup-review.md) and the [migration notes](../migration/language.md). The table separates local edits from experiments. No new syntax or CLI mode ships in this change. Application migration remains deferred.
 
 ## D1 · Language and API decisions

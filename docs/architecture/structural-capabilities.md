@@ -63,7 +63,7 @@ family). User `impl unsafe Plain` / `impl unsafe Copy` stay rejected (computable
 Proposed normative rule (from A3 C10):
 
 1. A compiler privilege attaches to an **item identity**: a declaration in a unit with `shipped_std` provenance (path
-   under `CRUX_STDLIB_DIR` **and** module `std…`) carrying a sealed annotation `@runtime::lang_item(id)` or
+   under the resolved [standard library root](build-identity.md#build-and-runtime-settings) **and** module `std…`) carrying a sealed annotation `@runtime::lang_item(id)` or
    `@runtime::builtin(id)`.
 2. Sealed annotations outside shipped std are errors (E0801 exists for `builtin`; extend to `lang_item`).
 3. A user `module std::…` declaration is an error ("module root `std` is reserved"). Closes the p01/p02 class on day one.

@@ -12,7 +12,7 @@ call even when it does nothing with its argument.
 For example, a generic owner with an optional field can hide a result in a
 consuming method.
 
-```crux
+```agni
 struct Holder<T> { item: T?; }
 drop fn Holder(self: &mut Self) {}
 fn Holder.finish(self: Self) {}
@@ -94,7 +94,7 @@ member such as `I.Item` separately. In this example `lose(&s)` reports
 E0301 for `I.Item`. Changing the body to `discard x.get();` handles the
 result and permits the call.
 
-```crux
+```agni
 interface Get { type Item; fn get(self: &Self): Self.Item; }
 struct S impl Get {}
 type S.Item = Result<i32, i32>;

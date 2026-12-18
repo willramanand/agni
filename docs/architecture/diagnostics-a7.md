@@ -91,8 +91,8 @@ and the existing explanations. New details can fill gaps. An incorrect
 kind fails even on a previously unclassified row. After reviewing new
 evidence, update the table and tighten the corresponding expectations.
 
-Run `python -I tests/test_diagnostics_a7.py build/cruxc --require-complete`
+Run `python -I tests/test_diagnostics_a7.py build/agni --require-complete`
 with the local compiler path to list every outstanding criterion and fail
-until all are met. On Windows use `build/cruxc.exe`. Scores come from this
+until all are met. On Windows use `build/agni.exe`. Scores come from this
 review. The runner checks their arithmetic and matches each row to the
 actual diagnostic. It does not infer quality from the presence of fields.

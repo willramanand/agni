@@ -7,7 +7,7 @@ Looking up the previous summary and deciding whether to write the next one
 are separate decisions. An edit can miss the previous summary and still
 produce a valid replacement.
 
-Use `crux build --timings timings.json --explain-cache` to collect both
+Use `agni build --timings timings.json --explain-cache` to collect both
 decisions. For example, an unchanged module with a generic call can report
 
 ```text
@@ -43,7 +43,7 @@ categories can exceed the distinct count. An empty `summary` object means
 the build did not run summary collection, as on a no-op hit or a daemon
 build that reused a checked program.
 
-The benchmark script's `--crux-counters` flag saves the `summary` and
+The benchmark script's `--agni-counters` flag saves the `summary` and
 `counters` arrays in the same sample order. An older compiler that only
 reports counters contributes a null summary.
 

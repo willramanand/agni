@@ -19,13 +19,13 @@ nothing. ~530 driver fns (193–700 B) lose eligibility when they leave std.
 
 ### 2.1 How code is compiled today
 
-- One `cruxc build` per `crux build` → root pkg + deps + std from source, one lld-link
-  (`crux build --release -v`: `cgus=45/45`, single `lld-link staging/cgu-*.o`).
+- `agni build` compiles the root package, dependencies and standard library together.
+  The original trace recorded one link (`crux build --release -v`: `cgus=45/45`, single `lld-link staging/cgu-*.o`).
 - Release default = opt 2, lto off (`src/project_main.cpp:2834-2843`; manifest `lto = "off"|"thin"`
   `src/project.cpp:944-952`).
 - O2 partition = 1 CGU per unit, 64 KB buckets (`src/codegen/cgu.cpp:228-332`, bucket const `:13`).
   Optimized in parallel (`src/main.cpp:3054`, `src/codegen/pool.hpp:56-83`).
-  `CRUX_INTERNAL_O2_CGUS=whole` → 1 CGU, serial (`cgu.cpp:83-90, 188-218`).
+  `AGNI_INTERNAL_O2_CGUS=whole` → 1 CGU, serial (`cgu.cpp:83-90, 188-218`).
 - Cross-unit inline = "copy" model (D-P2.30). Callee body lowered as `internal` copy in caller CGU
   (`src/lowering/module.cpp:413-416, 428-452`; linkage `:459-484`, AE rejected `:461-465`).
   Enabled only opt≥2 module mode (`cgu.cpp:107-118`).
@@ -164,7 +164,7 @@ no split regression. Faster path = option i, owned by sql-split.
 - A1 `[S]` Commit g03 bench as `benchmarks/xpkg_inline`. Add obj-guard test helper: release build `-v` → find
   main CGU obj → `llvm-nm` → assert no `U` for named callee. Add guards for scan_p, rotl-under-explicit-inline,
   driver-shaped 500 B dep fn. Mark xfail.
-  Check: guards fail on current cruxc (shown). Bench runs.
+  The guards failed on the original compiler. The benchmark ran.
 - A2 `[O]` Fair budget (approach 3). Check: rotl guard passes. std_sip with pa `inline` ≤1.05x of baseline sip.
   `test_release_body_edit_rebuilds_the_callers_copy` green.
 - A3 `[O]` Stable-origin class (approach 1). Check: 500 B dep guard passes. Semantics tests pass:
@@ -186,26 +186,26 @@ no split regression. Faster path = option i, owned by sql-split.
 ## 7. Verification
 
 Perf A/B (paired, same host minute, min of 15):
-    crux build --manifest-path benchmarks/xpkg_inline/app/crux.toml --release --offline
+    agni build --manifest-path benchmarks/xpkg_inline/app/agni.toml --release --offline
     for i in $(seq 1 15); do app.exe; done | awk '{if(!($1 in m)||$2<m[$1])m[$1]=$2} END{for(k in m)print k,m[k]}'
 Gates: scan_p/scan_m ≤1.05; std_* ≤1.05 vs baseline; get_x, dyn unchanged. sql-split B5: `sql_remote`
 A/B pre-split std vs split drivers ≤1.03.
 
 Build A/B:
-    python scripts/benchmark_builds.py --crux <new>/crux.exe --baseline-crux <old>/crux.exe \
-      --work C:/repos/tmp/xpkg/bb --sizes 10k,100k --opts O2 --budgets --wait-idle 20
-    AGNI_STD_CACHE=off crux build --manifest-path C:/repos/veyl/examples/samples/hello_crux/crux.toml --release --offline -v
-      (clean: rm -rf .crux first; incr: edit src/core/clock.agni `/ 1000`→`/ 1001`, then revert)
+    python scripts/benchmark_builds.py --agni <new>/agni.exe --baseline-agni <old>/agni.exe \
+      --work <work>/bb --sizes 10k,100k --opts O2 --budgets --wait-idle 20
+    AGNI_STD_CACHE=off agni build --manifest-path <sample>/agni.toml --release --offline -v
+      (use a fresh sample checkout for a clean build and restore the source edit after each incremental build)
 Gates: clean + incr ≤ baseline +5 %, noop unchanged.
 
-Semantics: `incremental_fuzz.py --crux <new> --work C:/repos/tmp/xpkg/fz --release --generic --sequences 500`;
+Semantics: `python -I scripts/incremental_fuzz.py --agni <new>/agni.exe --work <work>/fz --release --generic --sequences 500`;
 full `tests/test_compiler.py` + `tests/test_project.py`; A3 semantics tests.
 
 Asm evidence: `llvm-objdump -dr --no-show-raw-insn <obj>` → REL32 relocs per `main$b_*`. Obj via `llvm-nm` in
-`.crux/compiler/objects/`.
+`.agni/compiler/objects/`.
 
 Thin=full proof (for A6 notes):
-    cruxc build flat/main.agni --module-root flat --cache-root flat/.cc --release --lto=thin --emit-obj -o flat/objs
+    agni build flat/main.agni --module-root flat --cache-root flat/.cc --release --lto=thin --emit-obj -o flat/objs
     MSYS_NO_PATHCONV=1 lld-link -nologo -lldsavetemps -force:unresolved -entry:main -subsystem:console \
       -opt:lldlto=2 -lldltocache:lnk/cache -out:lnk/x.exe objs/*.o   → only x.exe.0.* (regular LTO)
 
