@@ -1,4 +1,4 @@
-"""End-to-end tests for `agni upgrade` / `agni self-update` against a local mock GitHub Releases server."""
+"""End-to-end tests for `agni upgrade` against a local mock GitHub Releases server."""
 
 from __future__ import annotations
 
@@ -22,6 +22,11 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
+
+sys.path.insert(0, str(REPO / "scripts"))
+import release_payload
+import stage_vendors
+import vendor_c
 
 
 def find_agni_bin() -> Path:
@@ -146,14 +151,18 @@ class UpgradeTests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="agni-upgrade-test-"))
         self.install_dir = self.tmp / "install"
         self.bin_dir = self.install_dir / "bin"
-        self.stdlib_dir = self.install_dir / "stdlib"
+        self.stdlib_dir = self.install_dir / "share/agni/stdlib"
         self.bin_dir.mkdir(parents=True)
         (self.stdlib_dir / "std").mkdir(parents=True)
 
         self.agni_exe = self.bin_dir / f"agni{EXE}"
-        self.agnic_exe = self.bin_dir / f"agnic{EXE}"
         shutil.copy2(AGNI_BIN, self.agni_exe)
-        self.agnic_exe.write_bytes(b"old-agnic-0.5.0")
+        (self.stdlib_dir / "std/math.agni").write_bytes(b"module std::math;\n")
+        for file in ("bin/user.old", "bin/user.old.1", f"bin/agni{EXE}.old", "bin/unrelated",
+                     "share/licenses/user/notes", "lib/another/data", "share/agni/examples/notes"):
+            dst = self.install_dir / file
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(b"preserve me")
         (self.stdlib_dir / "std" / "old_only.agni").write_text("module std::old_only;\n", encoding="utf-8")
 
         self.slug, self.ext = host_platform_slug()
@@ -201,24 +210,71 @@ class UpgradeTests(unittest.TestCase):
     def _run_agni(self, *args: str, env_extra: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         env = dict(os.environ)
         env["AGNI_HOME"] = str(self.tmp / "agni-home")
+        env["AGNI_DAEMON"] = "off"
+        env["AGNI_STD_CACHE"] = str(self.tmp / "std-cache")
+        env["AGNI_PARTITION_CACHE"] = str(self.tmp / "partitions")
         if env_extra:
             env.update(env_extra)
         return subprocess.run(
             [str(self.agni_exe), *args],
+            cwd=self.tmp,
             capture_output=True,
             text=True,
             env=env,
             timeout=60,
         )
 
+    def _payload(self, image: bytes | None = None) -> dict[str, bytes]:
+        # Keep the fixture in lockstep with the producer. Only the vendor archives are inert.
+        files = {f"bin/agni{EXE}": self.orig_agni_bytes if image is None else image}
+        files.update({name: src.read_bytes() for name, src in release_payload.share_files().items()})
+        for name in stage_vendors.LIBRARIES:
+            _, archives, metadata = vendor_c.stage_layout(vendor_c.VENDOR / name)
+            root = f"{release_payload.VENDOR}/{name}"
+            files.update({f"{root}/{key}": data.encode() for key, data in metadata.items()})
+            files.update({f"{root}/{file}": b"archive fixture" for file in archives})
+        return files
+
+    def _offer(self, files: dict[str, bytes], tag: str = "v0.6.0", redirect: bool = False) -> None:
+        self._register_release(tag, build_archive(files, self.ext), use_redirect=redirect)
+        with self.state.lock:
+            self.state.latest_tag = tag
+
+    def _upgrade(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return self._run_agni("upgrade", "--api-url", self.state.base_url, *args)
+
+    def _assert_user_files(self) -> None:
+        for file in ("bin/user.old", "bin/user.old.1", f"bin/agni{EXE}.old", "bin/unrelated",
+                     "share/licenses/user/notes", "lib/another/data", "share/agni/examples/notes"):
+            self.assertEqual((self.install_dir / file).read_bytes(), b"preserve me", file)
+
+    def _assert_original(self) -> None:
+        self._assert_user_files()
+        self.assertEqual(self.agni_exe.read_bytes(), self.orig_agni_bytes)
+        self.assertTrue((self.stdlib_dir / "std/old_only.agni").is_file())
+        self.assertEqual((self.stdlib_dir / "std/math.agni").read_bytes(), b"module std::math;\n")
+        self.assertFalse((self.install_dir / "share/agni/debug").exists())
+        self.assertFalse((self.install_dir / "share/licenses/agni").exists())
+        self.assertFalse((self.install_dir / release_payload.VENDOR).exists())
+        self.assertFalse(list(self.install_dir.glob(".agni-recovery.*")))
+
+    def _assert_upgraded(self) -> Path:
+        self._assert_user_files()
+        self.assertFalse((self.stdlib_dir / "std/old_only.agni").exists())
+        self.assertEqual((self.stdlib_dir / "std/math.agni").read_bytes(),
+                         (REPO / "stdlib/std/math.agni").read_bytes())
+        self.assertTrue((self.install_dir / "share/agni/debug/crux.natvis").is_file())
+        self.assertTrue((self.install_dir / "share/licenses/agni/LICENSE-LLVM.txt").is_file())
+        self.assertTrue((self.install_dir / release_payload.VENDOR / "zlib-ng/ARCHIVES").is_file())
+        saved = list(self.install_dir.glob(".agni-recovery.*"))
+        self.assertEqual(len(saved), 1)
+        previous = saved[0] / "old"
+        self.assertEqual((previous / "bin" / self.agni_exe.name).read_bytes(), self.orig_agni_bytes)
+        return previous
+
+
     def test_check_up_to_date_and_update_available(self) -> None:
-        archive = build_archive(
-            {
-                f"bin/agni{EXE}": self.orig_agni_bytes,
-                f"bin/agnic{EXE}": b"agnic-0.5.0",
-            },
-            self.ext,
-        )
+        archive = build_archive(self._payload(), self.ext)
         self._register_release("v0.5.0", archive)
         with self.state.lock:
             self.state.latest_tag = "v0.5.0"
@@ -242,19 +298,12 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(res_new.returncode, 0, res_new.stderr)
         self.assertIn("0.5.0 -> 0.6.0", res_new.stdout)
         # Ensure nothing was downloaded or modified during --check
-        self.assertEqual(self.agnic_exe.read_bytes(), b"old-agnic-0.5.0")
+        self._assert_original()
         with self.state.lock:
             self.assertFalse(any(p.startswith("/download/") for p in self.state.requests))
 
     def test_bad_sha256_rejected_cleanly(self) -> None:
-        archive = build_archive(
-            {
-                f"bin/agni{EXE}": self.orig_agni_bytes + b"TAMPERED",
-                f"bin/agnic{EXE}": b"tampered-agnic",
-                "stdlib/std/new.agni": b"module std::new;\n",
-            },
-            self.ext,
-        )
+        archive = build_archive(self._payload(self.orig_agni_bytes + b"TAMPERED"), self.ext)
         asset_name = self._register_release(
             "v0.6.0",
             archive,
@@ -270,62 +319,122 @@ class UpgradeTests(unittest.TestCase):
 
         # Original files must remain completely intact
         self.assertEqual(self.agni_exe.read_bytes(), self.orig_agni_bytes)
-        self.assertEqual(self.agnic_exe.read_bytes(), b"old-agnic-0.5.0")
+        self._assert_original()
         self.assertTrue((self.stdlib_dir / "std" / "old_only.agni").is_file())
         self.assertFalse((self.stdlib_dir / "std" / "new.agni").exists())
 
-    def test_staged_self_upgrade_and_old_cleanup(self) -> None:
-        upgraded_marker = b"UPGRADE_TEST_MARKER_050"
-        upgraded_agni = self.orig_agni_bytes + upgraded_marker
-        upgraded_agnic = b"upgraded-agnic-0.6.0"
-        archive = build_archive(
-            {
-                f"bin/agni{EXE}": upgraded_agni,
-                f"bin/agnic{EXE}": upgraded_agnic,
-                "stdlib/std/upgraded.agni": b"module std::upgraded;\n",
-            },
-            self.ext,
-        )
-        self._register_release("v0.6.0", archive, use_redirect=True)
-        with self.state.lock:
-            self.state.latest_tag = "v0.6.0"
-
-        res = self._run_agni("upgrade", "--api-url", self.state.base_url)
+    def test_staged_self_upgrade_and_recovery(self) -> None:
+        marker = b"UPGRADE_TEST_MARKER_050"
+        self._offer(self._payload(self.orig_agni_bytes + marker), redirect=True)
+        res = self._upgrade()
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("0.5.0 to 0.6.0", res.stdout)
+        self.assertTrue(self.agni_exe.read_bytes().endswith(marker))
+        previous = self._assert_upgraded()
+        self.assertTrue((previous / "share/agni/stdlib/std/old_only.agni").is_file())
+        self.assertFalse((self.bin_dir / f"agnic{EXE}").exists())
+        ver = self._run_agni("--version")
+        self.assertEqual(ver.returncode, 0, ver.stderr)
+        self.assertIn("0.5.0-prototype", ver.stdout)
+        self._assert_user_files()
+        src = self.tmp / "probe.agni"
+        src.write_text("module probe;\nimport std::math;\npub fn pi(): f64 { return math::PI; }\n",
+                       encoding="utf-8")
+        checked = self._run_agni("check", str(src))
+        self.assertEqual(checked.returncode, 0, checked.stderr)
 
-        # Verify binaries and stdlib were replaced atomically
-        self.assertTrue(self.agni_exe.read_bytes().endswith(upgraded_marker))
-        self.assertEqual(self.agnic_exe.read_bytes(), upgraded_agnic)
-        self.assertTrue((self.stdlib_dir / "std" / "upgraded.agni").is_file())
-        self.assertFalse((self.stdlib_dir / "std" / "old_only.agni").exists())
+    def test_legacy_tools_retired_without_claiming_unrelated_files(self) -> None:
+        self.stdlib_dir.rename(self.install_dir / "stdlib")
+        for name in ("agnic", "cruxc", "fmt-cx"):
+            (self.bin_dir / f"{name}{EXE}").write_bytes(b"legacy")
+        custom = self.bin_dir / f"crux{EXE}"
+        custom.write_bytes(b"other program")
+        self._offer(self._payload())
+        res = self._upgrade()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        previous = self._assert_upgraded()
+        self.assertEqual(custom.read_bytes(), b"other program")
+        for name in ("agnic", "cruxc", "fmt-cx"):
+            filename = f"{name}{EXE}"
+            self.assertFalse((self.bin_dir / filename).exists())
+            self.assertEqual((previous / "bin" / filename).read_bytes(), b"legacy")
 
+    def test_wrong_release_layout_preserves_prefix(self) -> None:
+        # Each invalid package still has a matching outer SHA256SUMS entry.
+        files = self._payload(b"unused fixture")
+        archive = next(n for n in files if n.startswith("lib/agni/vendor/aws-lc/") and n.endswith(".a"))
+        for remove in (f"bin/agni{EXE}", "share/agni/stdlib/std/math.agni", archive,
+                       "lib/agni/vendor/zlib-ng/NOTICE.txt", "lib/agni/vendor/blake3/DEPS"):
+            with self.subTest(missing=remove):
+                self._offer({k: v for k, v in files.items() if k != remove})
+                res = self._upgrade()
+                self.assertEqual(res.returncode, 1, res.stderr)
+                self.assertIn("PKG0007", res.stderr)
+                self._assert_original()
+        for extra in ("stdlib/std/math.agni", f"bin/agnic{EXE}", f"bin/fmt-cx{EXE}"):
+            with self.subTest(unexpected=extra):
+                self._offer({**files, extra: b"unexpected"})
+                res = self._upgrade()
+                self.assertEqual(res.returncode, 1, res.stderr)
+                self.assertIn("PKG0007", res.stderr)
+                self._assert_original()
+
+    def test_activation_failure_rolls_back_data_and_binary(self) -> None:
+        self._offer(self._payload())
         if os.name == "nt":
-            self.assertTrue((self.bin_dir / "agni.exe.old").is_file())
+            # Ordinary Windows read handles deny renaming a file while open.
+            with self.agni_exe.open("rb"):
+                res = self._upgrade()
+        else:
+            mode = self.bin_dir.stat().st_mode
+            try:
+                self.bin_dir.chmod(0o555)
+                if os.access(self.bin_dir, os.W_OK):
+                    self.skipTest("host user can write to a read-only test directory")
+                res = self._upgrade()
+            finally:
+                self.bin_dir.chmod(mode)
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertIn("PKG0003", res.stderr)
+        self.assertIn(self.agni_exe.name, res.stderr)
+        self._assert_original()
 
-        # Running the upgraded binary cleans up *.old files on startup
-        ver_res = self._run_agni("--version")
-        self.assertEqual(ver_res.returncode, 0, ver_res.stderr)
-        self.assertIn("0.5.0-prototype", ver_res.stdout)
-        if os.name == "nt":
-            self.assertFalse((self.bin_dir / "agni.exe.old").exists())
+    def test_updating_a_loose_tool_is_refused(self) -> None:
+        self._offer(self._payload(b"unused fixture"))
+        loose = self.tmp / self.agni_exe.name
+        shutil.copy2(self.agni_exe, loose)
+        original = self.agni_exe
+        self.agni_exe = loose
+        try:
+            res = self._upgrade()
+            self.assertEqual(res.returncode, 1, res.stderr)
+            self.assertIn("PKG0003", res.stderr)
+            self.assertEqual(loose.read_bytes(), self.orig_agni_bytes)
+        finally:
+            self.agni_exe = original
+        self._assert_original()
 
-    def test_self_update_alias_version_force_and_env_api_url(self) -> None:
-        archive = build_archive(
-            {
-                f"bin/agni{EXE}": self.orig_agni_bytes,
-                f"bin/agnic{EXE}": b"reinstalled-0.5.0",
-                "stdlib/std/core.agni": b"module std::core;\n",
-            },
-            self.ext,
-        )
+    def test_no_implicit_downgrade_explicit_pin_preserved(self) -> None:
+        self._offer(self._payload(), tag="v0.4.0")
+        skipped = self._upgrade()
+        self.assertEqual(skipped.returncode, 0, skipped.stderr)
+        with self.state.lock:
+            self.assertFalse(any(p.startswith("/download/") for p in self.state.requests))
+        self._assert_original()
+        pinned = self._upgrade("--version", "0.4.0")
+        self.assertEqual(pinned.returncode, 0, pinned.stderr)
+        self._assert_upgraded()
+
+
+    def test_version_force_and_env_api_url(self) -> None:
+        archive = build_archive(self._payload(), self.ext)
         with self.state.lock:
             self.state.repo = "custom/agni-fork"
         self._register_release("v0.5.0", archive)
 
         # Without --force, same version skips upgrade
         skip_res = self._run_agni(
-            "self-update",
+            "upgrade",
             "--version",
             "0.5.0",
             "--repo",
@@ -334,11 +443,11 @@ class UpgradeTests(unittest.TestCase):
         )
         self.assertEqual(skip_res.returncode, 0, skip_res.stderr)
         self.assertIn("already up to date", skip_res.stdout)
-        self.assertEqual(self.agnic_exe.read_bytes(), b"old-agnic-0.5.0")
+        self._assert_original()
 
         # With --force, reinstalls same version via AGNI_UPGRADE_API_URL
         force_res = self._run_agni(
-            "self-update",
+            "upgrade",
             "--version",
             "v0.5.0",
             "--force",
@@ -347,8 +456,7 @@ class UpgradeTests(unittest.TestCase):
             env_extra={"AGNI_UPGRADE_API_URL": self.state.base_url},
         )
         self.assertEqual(force_res.returncode, 0, force_res.stderr)
-        self.assertEqual(self.agnic_exe.read_bytes(), b"reinstalled-0.5.0")
-        self.assertTrue((self.stdlib_dir / "std" / "core.agni").is_file())
+        self._assert_upgraded()
 
 
 if __name__ == "__main__":

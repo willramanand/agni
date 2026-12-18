@@ -15,11 +15,13 @@ BIN_LINK_DIR="${AGNI_BIN_DIR:-$HOME/.local/bin}"
 
 TMP_DIR=""
 cleanup() {
+  restore_payload
   if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
     rm -rf "$TMP_DIR"
   fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
 
 say() {
   printf '%s\n' "$*"
@@ -106,11 +108,170 @@ detect_target() {
   printf '%s-%s' "$os" "$arch"
 }
 
+# Only these paths belong to the distribution. Keep unrelated prefix contents in place.
+UNITS="share/agni/stdlib share/agni/debug share/licenses/agni lib/agni/vendor bin/agni"
+PENDING=""
+RECOVERY=""
+RETIRED=""
+
+verify_tool() {
+  installed_ver=$("$INSTALL_DIR/bin/agni" --version) || err "Installed agni --version failed."
+  [ -n "$installed_ver" ] || err "Installed agni returned no version."
+}
+
+restore_payload() {
+  [ -n "$PENDING" ] || return 0
+  printf 'Restoring prior installation. Recovery directory: %s\n' "$RECOVERY" >&2
+  for item in $PENDING; do
+    target="$INSTALL_DIR/$item"
+    incoming="$RECOVERY/new/$item"
+    saved="$RECOVERY/old/$item"
+    case " $UNITS " in
+      *" $item "*)
+        if [ ! -e "$incoming" ] && [ -e "$target" ]; then
+          mv "$target" "$incoming" || continue
+        fi ;;
+    esac
+    if [ -e "$saved" ] && [ ! -e "$target" ]; then
+      mv "$saved" "$target" || printf 'Restore %s manually.\n' "$saved" >&2
+    fi
+  done
+}
+
+check_parents() {
+  # The caller selects the prefix. Never follow a link within the prefix.
+  for rel in bin share share/agni share/licenses lib lib/agni; do
+    path="$1/$rel"
+    [ ! -L "$path" ] || err "Refusing linked directory $path."
+    if [ -e "$path" ]; then
+      [ -d "$path" ] || err "Expected a directory at $path."
+    fi
+  done
+}
+
+place_payload() {
+  payload="$1"
+  check_parents "$payload"
+  [ -x "$payload/bin/agni" ] && [ -f "$payload/bin/agni" ] && [ -s "$payload/bin/agni" ] ||
+    err "Missing executable bin/agni."
+  [ ! -e "$payload/stdlib" ] || err "Unexpected top-level stdlib."
+  [ -z "$(cd "$payload/bin" && find . ! -path . ! -path ./agni -print)" ] ||
+    err "Unexpected contents in bin."
+  [ -z "$(find "$payload" -type l -print)" ] || err "Unexpected linked payload entry."
+  for required in share/agni/stdlib/std/math.agni share/licenses/agni/LICENSE-LLVM.txt \
+      lib/agni/vendor/zlib-ng/ARCHIVES; do
+    [ -s "$payload/$required" ] || err "Missing $required."
+  done
+  [ -s "$payload/share/agni/debug/crux.natvis" ] || err "Missing debugger assets."
+
+  case "$INSTALL_DIR" in /*) ;; *) INSTALL_DIR="$PWD/$INSTALL_DIR" ;; esac
+  while [ "$INSTALL_DIR" != "/" ] && [ "$INSTALL_DIR" != "${INSTALL_DIR%/}" ]; do
+    INSTALL_DIR=${INSTALL_DIR%/}
+  done
+  [ "$INSTALL_DIR" != "/" ] && [ ! -L "$INSTALL_DIR" ] || err "Invalid or linked install prefix."
+  mkdir -p "$INSTALL_DIR"
+  INSTALL_DIR=$(cd "$INSTALL_DIR" && pwd -P)
+  [ "$INSTALL_DIR" != "/" ] || err "Invalid install prefix."
+  check_parents "$INSTALL_DIR"
+  legacy=false
+  managed=false
+  if [ ! -L "$INSTALL_DIR/bin/agni" ] && [ -f "$INSTALL_DIR/bin/agni" ]; then
+    if [ ! -L "$INSTALL_DIR/bin/agnic" ] && [ -f "$INSTALL_DIR/bin/agnic" ] &&
+        [ ! -L "$INSTALL_DIR/stdlib" ] && [ ! -L "$INSTALL_DIR/stdlib/std" ] &&
+        [ -f "$INSTALL_DIR/stdlib/std/math.agni" ] && [ ! -L "$INSTALL_DIR/stdlib/std/math.agni" ]; then
+      legacy=true
+      managed=true
+    elif [ ! -L "$INSTALL_DIR/share/agni/stdlib" ] && [ ! -L "$INSTALL_DIR/share/agni/stdlib/std" ] &&
+        [ -f "$INSTALL_DIR/share/agni/stdlib/std/math.agni" ] &&
+        [ ! -L "$INSTALL_DIR/share/agni/stdlib/std/math.agni" ]; then
+      managed=true
+    fi
+  fi
+  for item in $UNITS; do
+    target="$INSTALL_DIR/$item"
+    [ ! -L "$target" ] || err "Refusing linked destination $target."
+    if [ -e "$target" ]; then
+      [ "$managed" = true ] || err "Unrecognized installation. Preserving $target."
+      if [ "$item" = bin/agni ]; then
+        [ -f "$target" ] || err "Expected file $target."
+      else
+        [ -d "$target" ] || err "Expected directory $target."
+      fi
+    fi
+  done
+  RETIRED=""
+  if [ "$legacy" = true ]; then
+    for name in agnic fmt-cx crux cruxc; do
+      file="$INSTALL_DIR/bin/$name"
+      if [ ! -L "$file" ] && [ -f "$file" ]; then
+        case "$name" in
+          crux) cmp -s "$file" "$INSTALL_DIR/bin/agni" || continue ;;
+          cruxc) cmp -s "$file" "$INSTALL_DIR/bin/agnic" || continue ;;
+        esac
+        RETIRED="$RETIRED bin/$name"
+      fi
+    done
+  fi
+
+  RECOVERY=$(mktemp -d "$INSTALL_DIR/.agni-recovery.XXXXXX")
+  for item in $UNITS; do
+    parent=${item%/*}
+    mkdir -p "$RECOVERY/new/$parent" "$INSTALL_DIR/$parent"
+    cp -R "$payload/$item" "$RECOVERY/new/$item"
+  done
+  for item in $RETIRED $UNITS; do
+    target="$INSTALL_DIR/$item"
+    PENDING="$item $PENDING"
+    if [ -e "$target" ]; then
+      mkdir -p "$RECOVERY/old/${item%/*}"
+      mv "$target" "$RECOVERY/old/$item"
+    fi
+    if [ -e "$RECOVERY/new/$item" ]; then
+      mv "$RECOVERY/new/$item" "$target"
+    fi
+  done
+  verify_tool
+  PENDING=""
+  rmdir "$RECOVERY/new/share/agni" "$RECOVERY/new/share/licenses" "$RECOVERY/new/share" \
+    "$RECOVERY/new/lib/agni" "$RECOVERY/new/lib" "$RECOVERY/new/bin" "$RECOVERY/new"
+  if [ -d "$RECOVERY/old" ]; then
+    say "Previous files saved in $RECOVERY/old"
+  else
+    rmdir "$RECOVERY"
+  fi
+}
+
+link_tool() {
+  linked_dir=""
+  [ ! -L "$BIN_LINK_DIR" ] || return 0
+  mkdir -p "$BIN_LINK_DIR" 2>/dev/null || return 0
+  [ -w "$BIN_LINK_DIR" ] || return 0
+  for item in $RETIRED; do
+    old_link="$BIN_LINK_DIR/${item##*/}"
+    if [ -L "$old_link" ] && [ "$(readlink "$old_link")" = "$INSTALL_DIR/$item" ]; then
+      unlink "$old_link"
+    fi
+  done
+  link="$BIN_LINK_DIR/agni"
+  if [ -L "$link" ]; then
+    [ "$(readlink "$link")" = "$INSTALL_DIR/bin/agni" ] || return 0
+  elif [ -e "$link" ]; then
+    return 0
+  else
+    ln -s "$INSTALL_DIR/bin/agni" "$link" || return 0
+  fi
+  linked_dir="$BIN_LINK_DIR"
+}
+
+
 main() {
   need_cmd uname
   need_cmd tar
   need_cmd awk
   need_cmd sed
+  need_cmd find
+  need_cmd cmp
+  need_cmd readlink
 
   target=$(detect_target)
 
@@ -140,7 +301,7 @@ main() {
 
   say "Verifying SHA-256 checksum..."
   expected=$(awk -v name="$asset_name" '
-    $1 ~ /^[0-9A-Fa-f]{64}$/ {
+    length($1) == 64 && $1 ~ /^[0-9A-Fa-f]+$/ {
       f = $2
       sub(/^\*/, "", f)
       if (f == name) {
@@ -160,34 +321,14 @@ main() {
   mkdir -p "$extract_dir"
   tar -xzf "$archive_path" -C "$extract_dir"
 
-  [ -f "$extract_dir/bin/agni" ] || err "Archive layout error: bin/agni missing in $asset_name."
-
-  mkdir -p "$INSTALL_DIR"
-  for subdir in bin stdlib lib share; do
-    if [ -d "$extract_dir/$subdir" ]; then
-      rm -rf "$INSTALL_DIR/$subdir"
-      cp -R "$extract_dir/$subdir" "$INSTALL_DIR/$subdir"
-    fi
-  done
-  chmod +x "$INSTALL_DIR"/bin/* 2>/dev/null || true
-
-  linked_dir=""
-  if mkdir -p "$BIN_LINK_DIR" 2>/dev/null && [ -w "$BIN_LINK_DIR" ]; then
-    for tool in agni agnic fmt-cx; do
-      if [ -f "$INSTALL_DIR/bin/$tool" ]; then
-        ln -sf "$INSTALL_DIR/bin/$tool" "$BIN_LINK_DIR/$tool"
-      fi
-    done
-    linked_dir="$BIN_LINK_DIR"
-  fi
-
-  installed_ver=$("$INSTALL_DIR/bin/agni" --version 2>/dev/null || printf 'agni %s' "$version")
+  place_payload "$extract_dir"
+  link_tool
   say ""
   say "Agni installed successfully!"
   say "  Version : $installed_ver"
   say "  Location: $INSTALL_DIR"
   if [ -n "$linked_dir" ]; then
-    say "  Symlinks: $linked_dir/agni, $linked_dir/agnic"
+    say "  Symlink: $linked_dir/agni"
   fi
 
   check_dir="${linked_dir:-$INSTALL_DIR/bin}"

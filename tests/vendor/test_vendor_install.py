@@ -1,10 +1,10 @@
 """ctest vendor-install (history.md#vendored-c step 6 slice 1, D-C32): the toolchain install tree carries
-staged vendored libraries as lib/crux/vendor/<lib>/{archives, ARCHIVES, DEPS, NOTICE.txt}.
+staged vendored libraries as lib/agni/vendor/<lib>/{archives, ARCHIVES, DEPS, NOTICE.txt}.
 
 Usage: python -I tests/vendor/test_vendor_install.py <cmake> <build_dir> <stage_dir> <work_dir> <cache>
 
 Builds zlib-ng (cache fetch; offline once warm), stages it into the build's CRUX_VENDOR_STAGE, runs
-`cmake --install <build_dir> --prefix <work_dir>/inst` and checks the layout next to bin/cruxc.
+`cmake --install <build_dir> --prefix <work_dir>/inst` and checks the layout next to bin/agni.
 """
 import shutil
 import subprocess
@@ -42,9 +42,9 @@ def main():
     run = subprocess.run([cmake, "--install", build, "--prefix", str(prefix)], capture_output=True, text=True)
     if not expect("cmake --install", run.returncode == 0, (run.stdout + run.stderr)[-3000:]):
         return 1
-    bins = list((prefix / "bin").glob("cruxc*"))
-    expect("bin/cruxc installed", bool(bins))
-    lib = prefix / "lib" / "crux" / "vendor" / "zlib-ng"
+    bins = sorted(p.name for p in (prefix / "bin").iterdir())
+    expect("only agni installed", bins == ["agni.exe" if sys.platform == "win32" else "agni"])
+    lib = prefix / "lib" / "agni" / "vendor" / "zlib-ng"
     manifest = vendor_c.read_manifest(vendor_c.lib_dir("zlib-ng"))
     archive = f"zlib-ng-{manifest['version']}.a"
     expect("archive installed", (lib / archive).is_file())

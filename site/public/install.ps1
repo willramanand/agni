@@ -47,6 +47,145 @@
         throw "Could not determine latest Agni release tag from $RepoSlug. Set `$env:AGNI_VERSION and retry."
     }
 
+    function Assert-LocalEntry {
+        param([string]$Path, [bool]$Directory)
+        if (![IO.Directory]::Exists($Path) -and ![IO.File]::Exists($Path)) { return }
+        $attributes = [IO.File]::GetAttributes($Path)
+        if (($attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            [bool]($attributes -band [IO.FileAttributes]::Directory) -ne $Directory) {
+            throw "Unexpected file type or linked destination at $Path."
+        }
+    }
+
+    function Get-AgniVersion {
+        param([string]$Tool)
+        $versionText = & $Tool --version
+        if ($LASTEXITCODE -ne 0 -or !$versionText) { throw 'Installed agni --version failed.' }
+        return $versionText
+    }
+
+    function Set-AgniPayload {
+        param([string]$Payload, [string]$Prefix)
+        $units = @('share\agni\stdlib', 'share\agni\debug', 'share\licenses\agni', 'lib\agni\vendor', 'bin\agni.exe')
+        foreach ($root in @($Payload, $Prefix)) {
+            Assert-LocalEntry $root $true
+            foreach ($dir in @('bin', 'share', 'share\agni', 'share\licenses', 'lib', 'lib\agni')) {
+                Assert-LocalEntry (Join-Path $root $dir) $true
+            }
+            foreach ($item in $units) {
+                Assert-LocalEntry (Join-Path $root $item) ($item -ne 'bin\agni.exe')
+            }
+        }
+        $binaries = @(Get-ChildItem -LiteralPath (Join-Path $Payload 'bin') -Force)
+        if ($binaries.Count -ne 1 -or $binaries[0].Name -cne 'agni.exe' -or !$binaries[0].Length -or
+            (Test-Path -LiteralPath (Join-Path $Payload 'stdlib'))) {
+            throw 'Expected a single Agni executable and no legacy stdlib directory.'
+        }
+        foreach ($name in @('share\agni\stdlib\std\math.agni', 'share\licenses\agni\LICENSE-LLVM.txt',
+                            'share\agni\debug\crux.natvis', 'lib\agni\vendor\zlib-ng\ARCHIVES')) {
+            $file = Join-Path $Payload $name
+            if (![IO.File]::Exists($file) -or !(Get-Item -LiteralPath $file).Length) {
+                throw "Missing $name in Agni release."
+            }
+        }
+        $current = Join-Path $Prefix 'bin\agni.exe'
+        $prior = Join-Path $Prefix 'bin\agnic.exe'
+        $legacy = $false
+        $managed = $false
+        if ([IO.File]::Exists($current)) {
+            Assert-LocalEntry (Join-Path $Prefix 'share\agni\stdlib\std') $true
+            $math = Join-Path $Prefix 'share\agni\stdlib\std\math.agni'
+            Assert-LocalEntry $math $false
+            $managed = [IO.File]::Exists($math)
+            if (!$managed -and [IO.File]::Exists($prior)) {
+                Assert-LocalEntry $prior $false
+                Assert-LocalEntry (Join-Path $Prefix 'stdlib') $true
+                Assert-LocalEntry (Join-Path $Prefix 'stdlib\std') $true
+                $oldMath = Join-Path $Prefix 'stdlib\std\math.agni'
+                Assert-LocalEntry $oldMath $false
+                $legacy = [IO.File]::Exists($oldMath)
+                $managed = $legacy
+            }
+        }
+        foreach ($item in $units) {
+            if (!$managed -and (Test-Path -LiteralPath (Join-Path $Prefix $item))) {
+                throw "Unrecognized installation. Preserving $item."
+            }
+        }
+        $retired = @()
+        if ($legacy) {
+            foreach ($name in @('agnic', 'fmt-cx', 'crux', 'cruxc')) {
+                $item = "bin\$name.exe"
+                $file = Join-Path $Prefix $item
+                if (![IO.File]::Exists($file)) { continue }
+                if ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint) { continue }
+                if ($name -in @('crux', 'cruxc')) {
+                    $origin = if ($name -eq 'crux') { $current } else { $prior }
+                    if ((Get-FileHash -LiteralPath $file).Hash -ne (Get-FileHash -LiteralPath $origin).Hash) {
+                        continue
+                    }
+                }
+                $retired += $item
+            }
+        }
+
+        $recovery = Join-Path $Prefix ('.agni-recovery.' + [Guid]::NewGuid().ToString('N'))
+        $incoming = Join-Path $recovery 'new'
+        $backup = Join-Path $recovery 'old'
+        foreach ($item in $units) {
+            $src = Join-Path $Payload $item
+            $next = Join-Path $incoming $item
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($next))
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName((Join-Path $Prefix $item)))
+            Copy-Item -LiteralPath $src -Destination $next -Recurse -Force
+        }
+        $pending = @()
+        try {
+            foreach ($item in $retired + $units) {
+                $target = Join-Path $Prefix $item
+                $next = Join-Path $incoming $item
+                $old = Join-Path $backup $item
+                $pending = @($item) + $pending
+                if (Test-Path -LiteralPath $target) {
+                    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($old))
+                    Move-Item -LiteralPath $target -Destination $old
+                }
+                if ($item -in $units) { Move-Item -LiteralPath $next -Destination $target }
+            }
+            $versionText = Get-AgniVersion $current
+        } catch {
+            $failure = $_
+            Write-Warning "Restoring prior installation. Recovery directory is $recovery."
+            foreach ($item in $pending) {
+                $target = Join-Path $Prefix $item
+                $next = Join-Path $incoming $item
+                $old = Join-Path $backup $item
+                try {
+                    if ($item -in $units -and !(Test-Path -LiteralPath $next) -and (Test-Path -LiteralPath $target)) {
+                        Move-Item -LiteralPath $target -Destination $next
+                    }
+                    if ((Test-Path -LiteralPath $old) -and !(Test-Path -LiteralPath $target)) {
+                        Move-Item -LiteralPath $old -Destination $target
+                    }
+                } catch {
+                    Write-Warning "Restore $item manually from $recovery."
+                }
+            }
+            throw $failure
+        }
+        foreach ($empty in @('share\agni', 'share\licenses', 'share', 'lib\agni', 'lib', 'bin')) {
+            [IO.Directory]::Delete((Join-Path $incoming $empty))
+        }
+        [IO.Directory]::Delete($incoming)
+        if ([IO.Directory]::Exists($backup)) {
+            Write-Host "Previous files saved in $backup."
+        } else {
+            [IO.Directory]::Delete($recovery)
+        }
+        return $versionText
+    }
+
+
     $rawVersion = if ($env:AGNI_VERSION) { $env:AGNI_VERSION.Trim() } else { Get-LatestTag -RepoSlug $repo }
     $version = $rawVersion.TrimStart('v')
     if (-not $version) {
@@ -99,22 +238,9 @@
         Write-Host "Extracting to $installDir..." -ForegroundColor Cyan
         Expand-Archive -LiteralPath $archivePath -DestinationPath $extractDir -Force
 
-        $stagedBin = Join-Path $extractDir 'bin'
-        if (!(Test-Path -LiteralPath (Join-Path $stagedBin 'agni.exe'))) {
-            throw "Archive layout error: bin\agni.exe not found in $assetName."
-        }
-
-        New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-        foreach ($subdir in @('bin', 'stdlib', 'lib', 'share')) {
-            $srcSub = Join-Path $extractDir $subdir
-            $dstSub = Join-Path $installDir $subdir
-            if (Test-Path -LiteralPath $srcSub) {
-                if (Test-Path -LiteralPath $dstSub) {
-                    Remove-Item -LiteralPath $dstSub -Recurse -Force
-                }
-                Copy-Item -LiteralPath $srcSub -Destination $dstSub -Recurse -Force
-            }
-        }
+        $installDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($installDir)
+        if ($installDir -eq [IO.Path]::GetPathRoot($installDir)) { throw 'Invalid install prefix.' }
+        $installedVersion = Set-AgniPayload $extractDir $installDir
 
         $binDir = Join-Path $installDir 'bin'
         $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -138,8 +264,6 @@
             $env:Path = "$binDir;$env:Path"
         }
 
-        $agniExe = Join-Path $binDir 'agni.exe'
-        $installedVersion = & $agniExe --version
         Write-Host ""
         Write-Host "Agni installed successfully!" -ForegroundColor Green
         Write-Host "  Version : $installedVersion"

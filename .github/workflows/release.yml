@@ -58,6 +58,17 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Check distribution contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -I tests/test_release_payload.py
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -I tests/test_install_payload.py Windows
+          else
+            python -I tests/test_install_payload.py Posix
+          fi
+
       - name: Setup Ninja (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -111,18 +122,14 @@ jobs:
             "-DCRUX_LLVM_VERSION=23.1.6"
           if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
 
-          & cmake --build build --parallel --target agni agnic fmt-cx-tool crux-bins
+          & cmake --build build --parallel --target agni
           if ($LASTEXITCODE -ne 0) { throw 'CMake build failed' }
 
           & python -I scripts/stage_vendors.py build --fetch
           if ($LASTEXITCODE -ne 0) { throw 'stage_vendors.py failed' }
 
-          & python -I scripts/stage_install.py cmake build stage-verify
+          & python -I scripts/stage_install.py cmake build stage --release
           if ($LASTEXITCODE -ne 0) { throw 'stage_install.py verification failed' }
-
-          if (Test-Path stage) { Remove-Item -Recurse -Force stage }
-          & cmake --install build --prefix stage
-          if ($LASTEXITCODE -ne 0) { throw 'cmake --install failed' }
 
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           & python -I scripts/package_release.py `
@@ -130,7 +137,6 @@ jobs:
             --version '${{ steps.ver.outputs.version }}' `
             --target '${{ matrix.target }}' `
             --out-dir dist `
-            --stdlib-dir stdlib `
             --checksum-file "dist/SHA256SUMS-${{ matrix.target }}.txt"
           if ($LASTEXITCODE -ne 0) { throw 'package_release.py failed' }
 
@@ -186,12 +192,9 @@ jobs:
             -DCRUX_LLVM_LIBRARY="${lib}/libLLVM-23.so" \
             -DCRUX_LIBCLANG_LIBRARY="${lib}/libclang.so"
 
-          cmake --build build --parallel "$(nproc)" --target agni agnic fmt-cx-tool crux-bins
+          cmake --build build --parallel "$(nproc)" --target agni
           python3 -I scripts/stage_vendors.py build --fetch
-          python3 -I scripts/stage_install.py cmake build stage-verify
-
-          rm -rf stage
-          cmake --install build --prefix stage
+          python3 -I scripts/stage_install.py cmake build stage --release
 
           mkdir -p dist
           python3 -I scripts/package_release.py \
@@ -199,7 +202,6 @@ jobs:
             --version "${{ steps.ver.outputs.version }}" \
             --target "${{ matrix.target }}" \
             --out-dir dist \
-            --stdlib-dir stdlib \
             --checksum-file "dist/SHA256SUMS-${{ matrix.target }}.txt"
 
       - name: Upload release archive artifact
@@ -243,11 +245,18 @@ jobs:
 
       - name: Combine SHA256SUMS.txt and verify archives
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
-          mkdir -p release-assets
-          cp artifacts/agni-* release-assets/
-          cat artifacts/SHA256SUMS-*.txt | sort -k2 > release-assets/SHA256SUMS.txt
+          mkdir release-assets
+          version="$RELEASE_VERSION"
+          for asset in "agni-$version-linux-x64.tar.gz" "agni-$version-windows-x64.zip"; do
+            cp "artifacts/$asset" release-assets/
+          done
+          cat artifacts/SHA256SUMS-{linux-x64,windows-x64}.txt | sort -k2 > release-assets/SHA256SUMS.txt
+          diff -u <(cd release-assets && printf '%s\n' agni-* | sort) \
+            <(awk '{print $2}' release-assets/SHA256SUMS.txt | sort)
           (cd release-assets && sha256sum --check SHA256SUMS.txt)
           ls -lh release-assets
 
