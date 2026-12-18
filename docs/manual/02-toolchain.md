@@ -1,40 +1,113 @@
 # The toolchain
 
-Crux ships two programs (canonical binaries `agnic` and `agni`, with `cruxc` and `crux` kept as
-compatible aliases; likewise `agni.toml`/`agni.lock`/`.agni/` and legacy `crux.toml`/`crux.lock`/`.crux/`):
+The `agni` command checks and compiles programs, manages packages, runs tests, formats
+source and starts the language server. Run `agni --help` anywhere for the command list.
 
-- `cruxc` (`agnic`), the compiler. It takes one entry file and compiles it plus the modules it imports.
-- `crux` (`agni`), the project tool. It reads an `agni.toml` / `crux.toml` package, resolves dependencies, and drives `cruxc`. It also
-  hosts the formatter (`crux fmt`), doc generator (`crux doc`), diagnostic explainer (`crux explain`), and the language server (`crux lsp`).
+## Installation
 
-`cruxc --help` (`agnic --help`) and `crux --help` (`agni --help`) print the full option lists; this chapter covers the everyday ones.
+Choose the archive for your operating system and architecture from the
+[Agni releases](https://github.com/willramanand/agni/releases) or follow the
+[installer instructions](https://agnilang.org/install). Check the available assets for
+your release before choosing a platform. For a manual install, compare the archive's
+SHA-256 digest with its entry in `SHA256SUMS.txt` and extract the complete archive
+into a dedicated directory. Add its `bin` directory to `PATH`.
 
-## Mental model: compiler vs. project tool
+Keep `bin/agni` (`bin/agni.exe` on Windows) together with `share/agni/stdlib`,
+`share/agni/debug`, `lib/agni/vendor` and `share/licenses/agni`. Moving just the
+executable separates the compiler from the matching standard library and link inputs.
+For native builds on Windows install the Visual Studio C++ Build Tools and Windows SDK.
+For development from a checkout, follow [Build the toolchain](https://github.com/willramanand/agni#build-the-toolchain).
 
-If you are new to compiled languages, it helps to separate two layers:
+Open a new terminal and create a small project in a directory you can write to.
 
-- **The compiler (`agnic` / `cruxc`) works on a module graph.** You hand it one entry `.agni` file (and optionally
-  `--module-root DIR` so it knows where `import a::b;` lives). It loads only the modules reachable from that entry
-  file, runs five stages — **loading → type-checking → borrow-checking → codegen → linking** — and emits one native
-  executable, object files, or a library.
-- **The project tool (`agni` / `crux`) works on a package.** A real project has external dependencies, build
-  profiles (`dev` vs `release`), unit tests scattered across modules, integration tests under `tests/`, and generated
-  documentation. `agni` reads `agni.toml` and `agni.lock`, sets up module roots and flags, caches per-module work,
-  and invokes the compiler for you.
+```text
+agni --version
+agni new hello
+cd hello
+agni check
+agni run
+```
 
-Think of `agnic` like `rustc` or `clang`, and `agni` like `cargo` or `CMake` + `ctest` + `clang-format` combined into
-one binary.
+The generated `src/main.agni` returns zero without printing anything. Change the return
+value and rerun `agni run` to see the program's status in your shell.
 
-## `cruxc`: one file in
+## Choose a command
+
+`check`, `build`, `run` and `doc` accept a standalone file or a package.
+A positional file selects the standalone form, even inside a package. Options can
+precede it. For example, `agni check --format json hello.agni` checks a file.
+An option's value, such as the path after `--manifest-path`, does not count as an entry file.
+
+Without a file, `agni` searches for `agni.toml` in the current directory and its ancestors.
+Use `agni check --manifest-path app/agni.toml` to choose another package. Package builds
+read profiles, features and dependencies from the manifest and use `agni.lock` for the
+resolved dependency graph. A standalone build starts from the entry file and its imports.
+Use the package form when you need its dependencies or build settings.
+
+| Question | Help command |
+|---|---|
+| How do I use a particular command? | `agni help build` or `agni build --help` |
+| How do I build a file, library or object? | `agni help files` |
+| How do I choose the package, build directory or features? | `agni help projects` |
+| Which options control optimization and debug information? | `agni help codegen` |
+| Why did a build reuse an object? | `agni help cache` |
+| How do I control diagnostics, color or machine reports? | `agni help output` |
+| What does a diagnostic mean? | `agni explain E0202` |
+
+## Terminal menu
+
+Run `agni` or `agni ui` in an interactive terminal. In a package the title shows
+its name and the list offers **Check**, **Build**, **Test**, **Run**, **Lint**,
+**Help** and **Version**. The footer previews the command. Outside a package or
+at a virtual workspace root, only Help and Version are available. Open a package
+directory or a workspace member for the other actions.
+
+| Action | Keyboard | Mouse |
+|---|---|---|
+| Move up or down | Up or Down, `k` or `j`, Shift+Tab or Tab | Scroll the wheel |
+| Select a row | Press its number | Click the row |
+| View the selected action's guide | `?` or F1 | Click **Guide** |
+| Return from the guide | Esc, `?` or F1 | Click **Back** |
+| Run the previewed command | Enter | Click **Launch** |
+| Close the menu | Esc in the list, or `q` from either view | Click **Close** in the list |
+
+The `>` marks your selection. A `*` marks the row under the pointer. Moving the
+pointer leaves your selection in place. You can keep the guide open and scroll
+through the actions. The menu restores the terminal before launching the selected
+command. Ctrl+C cancels the menu with exit status 130.
+
+Enlarge the window if the menu asks for more space. Redirecting standard input
+or standard output, or setting `TERM=dumb`, gives you help text instead of the
+menu. Use explicit commands in scripts.
+
+## Color and diagnostics
+
+Run `agni check --diagnostic-style=rich --color=never` for source spans without
+color. Use `agni help build --color=never` to save plain help. Color settings
+are resolved in this order.
+
+1. JSON output never includes ANSI styling.
+2. Explicit `--color=always` or `--color=never` takes precedence on commands
+   that accept color options.
+3. `AGNI_COLOR=always` or `AGNI_COLOR=never` sets the default, including for
+   the terminal menu. Set the environment variable before starting `agni ui`.
+4. In automatic mode a nonempty `NO_COLOR` or `TERM=dumb` disables color.
+   Otherwise the tool checks the relevant output stream for terminal support.
+
+Use `--diagnostic-style=short` for locations, `plain` for notes or `rich` for source spans.
+For automation, use `agni check --format json` or `agni build --format json` and
+inspect the exit status. Package reports embed compiler details in `compiler_report_json`.
+
+## Standalone files
 
 | Command | What it does |
 |---|---|
-| `cruxc check FILE.agni` | parse, type-check and borrow-check; no code generated |
-| `cruxc build FILE.agni [-o PATH] [--release]` | build a native executable |
-| `cruxc run FILE.agni [--release]` | build, then run it; the exit code is the program's |
-| `cruxc capabilities [--format json]` | what this compiler supports (features, targets) |
+| `agni check FILE.agni` | parse, type-check and borrow-check; no code generated |
+| `agni build FILE.agni [-o PATH] [--release]` | build a native executable |
+| `agni run FILE.agni [--release]` | build, then run it; the exit code is the program's |
+| `agni capabilities [--format json]` | what this compiler supports (features, targets) |
 
-`cruxc build|run FILE.agni --sanitize=address` builds with AddressSanitizer (Windows and Linux); on
+`agni build FILE.agni --sanitize=address` enables AddressSanitizer on Windows and Linux. On
 Windows its runtime DLL is copied beside the executable. `--sanitize=thread` (Linux only) builds with ThreadSanitizer
 ([chapter 23](23-threads.md#finding-data-races---sanitizethread)). A sanitizer this compiler or
 target cannot build is `E0816`.
@@ -43,9 +116,9 @@ on or off; they are on by default and off with `--release`. The setting is part 
 `--deny-panic-from=SYM,..` (with an optional `--panic-allowlist=FILE`) on `check`, `build` and `run`
 proves the named `export C fn`s reach no panic (`E0613`, [chapter 17](17-c-interop.md#proving-an-entry-never-panics---deny-panic-from)).
 
-Every example in this manual is checked with exactly these commands. Take a file:
+Save this example as `hello.agni`.
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module toolchain::hello;
 
 fn main(): i32 {
@@ -53,18 +126,18 @@ fn main(): i32 {
 }
 ```
 
-- `cruxc check hello.agni` prints nothing and exits 0 when the program is valid.
-- `cruxc build hello.agni` writes `.crux/build/toolchain.hello.exe` under the current directory: the binary is
+- `agni check hello.agni` prints nothing and exits 0 when the program is valid.
+- `agni build hello.agni` writes `.agni/build/toolchain.hello.exe` under the current directory: the binary is
   named after the module, not the file (`-o PATH` picks the path). Debug builds are the default; `--release`
   turns on optimization. Arithmetic stays checked in both.
-- `cruxc run hello.agni` builds and runs it; here the exit code is 7.
+- `agni run hello.agni` builds and runs it; here the exit code is 7.
 
 Useful options:
 
 - `--format json` (check / build): diagnostics as one JSON document on stdout, for tools and editors. Each
   entry has `code`, `severity`, `message` and a `primary_span` (file, line, column, byte range).
 - `--module-root DIR`: where imported modules are found (below).
-- `--cache-root DIR`: where the build cache lives (default `.crux/compiler` under the current directory).
+- `--cache-root DIR`: where the build cache lives (default `.agni/compiler` under the current directory).
 - `--target NAME` checks for another target. Use `--emit-obj` to generate
   objects for any [supported profile](12-targets.md). Only the host profile
   links an executable.
@@ -84,7 +157,7 @@ Useful options:
 
 `import a::b;` looks for `a/b.agni` below the module root. With `--module-root DIR` the root is explicit:
 
-```crux file=geometry/area.agni
+```agni file=geometry/area.agni
 module geometry::area;
 
 pub fn rectangle(width: i32, height: i32): i32 {
@@ -92,7 +165,7 @@ pub fn rectangle(width: i32, height: i32): i32 {
 }
 ```
 
-```crux run expect-exit=24 file=main.agni
+```agni run expect-exit=24 file=main.agni
 module toolchain::shapes;
 
 import geometry::area;
@@ -102,22 +175,22 @@ fn main(): i32 {
 }
 ```
 
-`cruxc run main.agni --module-root .` builds both. Only `pub` items are visible from other modules; chapter 10
+`agni run main.agni --module-root .` builds both. Only `pub` items are visible from other modules; chapter 10
 covers imports, aliases and visibility.
 
-## `crux`: projects
+## Projects
 
-`crux new hello` creates a package:
+The `agni new hello` command from the installation example creates this layout.
 
 ```text
 hello/
-  crux.toml      package manifest
-  crux.lock      resolved dependency graph (commit it)
-  .gitignore     ignores /.crux/
+  agni.toml        package manifest
+  agni.lock        resolved dependency graph (commit it)
+  .gitignore       ignores /.agni/
   src/main.agni    entry file
 ```
 
-`crux.toml` names the package and its entry file:
+`agni.toml` names the package and its entry file:
 
 ```text
 [package]
@@ -126,33 +199,35 @@ name = 'hello'
 version = '0.1.0'
 ```
 
-`crux new mylib --lib` makes a library instead (`src/lib.agni`, no `main`).
+`agni new mylib --lib` makes a library instead (`src/lib.agni`, no `main`).
 
 Inside the package directory:
 
 | Command | What it does |
 |---|---|
-| `crux check` | check the package and its dependencies |
-| `crux build [--release]` | build to `.crux/build/dev/` (or `.crux/build/release/`); a library (`src/lib.agni`) is checked, no executable |
-| `crux run [--release]` | build, then run the entry program |
-| `crux test [FILTER] [--fail-fast] [--release]` | run the package's `test` declarations, then every `tests/*.agni` program. Programs can import the package by name when it makes a valid alias. Use `import my_lib;` for `my-lib`. Reserved names such as `std` get no alias. Use `--fail-fast` to stop at the first failure |
-| `crux add ALIAS --path DIR` | add a local path dependency, imported as `ALIAS` |
-| `crux add ALIAS --git URL --rev HASH` | add a git dependency pinned to a full commit hash |
-| `crux update [ALIAS]` | rewrite `crux.lock` from the manifests; `ALIAS` fetches that git dependency again |
-| `crux fetch`, `--locked`, `--offline` | prepare / freeze the lock; never fetch silently |
-| `crux explain CODE` | print a full explanation and example for any diagnostic (`E0202`, `P0001`, ...) |
-| `crux lint [--deny-warnings]` | run lint checks across the package |
-| `crux fix [--dry-run]` | apply automatic fixes and migrations |
-| `crux symbolize EXE [LOG]` | resolve panic stack addresses to `function` at `file:line` |
-| `crux clean` | remove build artifacts under `.agni/build` / `.crux/build` |
-| `agni upgrade` (`agni self-update`) | check or install the latest Agni toolchain release |
+| `agni check` | check the package and its dependencies |
+| `agni build [--release]` | build to `.agni/build/dev/` (or `.agni/build/release/`); a library (`src/lib.agni`) is checked, no executable |
+| `agni run [--release]` | build, then run the entry program |
+| `agni test [FILTER] [--fail-fast] [--release]` | run the package's `test` declarations, then every `tests/*.agni` program. Programs can import the package by name when it makes a valid alias. Use `import my_lib;` for `my-lib`. Reserved names such as `std` get no alias. Use `--fail-fast` to stop at the first failure |
+| `agni add ALIAS --path DIR` | add a local path dependency, imported as `ALIAS` |
+| `agni add ALIAS --git URL --rev HASH` | add a git dependency pinned to a full commit hash |
+| `agni update [ALIAS]` | rewrite `agni.lock` from the manifests; `ALIAS` fetches that git dependency again |
+| `agni fetch --locked` | prepare dependencies using the existing lockfile |
+| `agni explain CODE` | print a full explanation and example for any diagnostic (`E0202`, `P0001`, ...) |
+| `agni lint [--deny-warnings]` | run lint checks across the package |
+| `agni fix [--dry-run]` | apply automatic fixes and migrations |
+| `agni symbolize EXE [LOG]` | resolve panic stack addresses to `function` at `file:line` |
+| `agni clean` | remove generated project outputs |
+| `agni upgrade` | update an installed Agni toolchain |
 
-Use a local path or a Git dependency. The manifest reader rejects a
-`registry` field in a dependency table with `PKG0901`.
+Use `agni add NAME@VERSION` for a registry package. A local path or Git URL selects
+a different source. Review changes to `agni.toml` and `agni.lock` together. After
+`agni fetch --locked`, use `agni build --locked --offline` to require the existing
+lock and use only local inputs and previously downloaded dependencies.
 
 ### Progress
 
-On a terminal, `crux build`, `crux run`, `crux test` and `cruxc` keep one stderr line updated with the stage,
+On a terminal, `agni build`, `agni run` and `agni test` keep one stderr line updated with the stage,
 its count and the unit being worked on:
 
 ```text
@@ -161,22 +236,22 @@ its count and the unit being worked on:
 ```
 
 The stages are loading, checking, borrow-checking, codegen (cached code units counted apart) and linking;
-`crux test` adds a testing stage and a summary line (passed / failed / skipped, wall time, the slowest
+`agni test` adds a testing stage and a summary line (passed / failed / skipped, wall time, the slowest
 tests). The line is cleared before any diagnostic or test result is printed and at exit.
 
 `--progress=auto` (the default) shows it only when stderr is a terminal, `TERM` is not `dumb`, `CI` is not
 set and the output is not `--format json`; anywhere else nothing changes. `--progress=always` forces it:
 off a terminal it prints one plain line per finished stage instead (`progress: check 412/412 31 ms`).
-`--progress=never` turns it off. The `CRUX_PROGRESS` environment variable takes the same values when the
+`--progress=never` turns it off. The `AGNI_PROGRESS` environment variable takes the same values when the
 flag is not given.
 
 ### Tests
 
 A `test` declaration is a module item with a string name and a body. It sits next to the code it tests
-(it can call private functions) and is compiled only by `crux test`: `crux build` checks it but leaves it
+(it can call private functions) and is compiled only by `agni test`: `agni build` checks it but leaves it
 out of the program, so tests cost nothing in a normal build.
 
-```crux
+```agni
 module main;
 
 fn add(a: i32, b: i32): i32 {
@@ -202,7 +277,7 @@ fn main(): i32 {
 stops the program with `P0009` at the `assert` call; the panic text holds the message, then the condition
 as written:
 
-```crux run expect-panic="assertion failed: sizes match (1 + 1 == 3)"
+```agni run expect-panic="assertion failed: sizes match (1 + 1 == 3)"
 module main;
 
 fn main(): i32 {
@@ -215,9 +290,9 @@ A test passes when its body returns. `panics P0001` turns it around: the test pa
 stops with that panic code, and fails if it returns or panics with another code. Test names are unique per
 module (`E0880`).
 
-`crux test` builds the package with `cruxc --test`, runs the tests in source order and prints one line
-each, then a summary. It runs the tests of every module under `src/`, including modules nothing imports:
-a test build loads them all.
+`agni test` loads every module under `src/`, including modules that the entry
+point does not import. It runs parallel tests before `@test::serial` tests and
+then runs the integration programs. Use `--test-jobs N` to limit concurrency.
 
 ```text
 test main::adds two numbers ... ok
@@ -225,8 +300,8 @@ test main::overflow is caught ... ok
 test result: ok. 2 passed; 0 failed; 0 skipped; 0 filtered out
 ```
 
-A panic stops the test program (there is no unwinding), so after a failed test `crux test` starts the
-program again at the next test; one failure never hides the rest. `crux test NAME` runs only the tests
+A panic stops the test program (there is no unwinding), so after a failed test `agni test` starts the
+program again at the next test; one failure never hides the rest. `agni test NAME` runs only the tests
 whose `module::name` contains `NAME`, and only the test programs whose file stem contains it (`smoke` for
 `tests/smoke.agni`); `--exclude NAME` (repeatable) leaves out both by the same rule, and `--tag TAG` runs
 only tagged tests, so no test program (programs have no tags). `--format json` adds `test_cases` (module, name, expected panic,
@@ -235,11 +310,11 @@ status, message, the test's own stdout / stderr) and `test_summary` to the JSON 
 
 A test that cannot run here (no GPU, no network) calls `std::test::skip("reason")`: the test ends at once and
 is reported as `skipped: reason`, counted apart from passes and failures (`"status": "skipped"`, summary
-`skipped`). A skip never fails the run. Outside `crux test` the call prints the reason line and exits 77.
+`skipped`). A skip never fails the run. Outside `agni test` the call prints the reason line and exits 77.
 
 ### Test programs
 
-A test program is a plain file in `tests/` with `fn main(): i32`; returning non-zero fails it. `crux test`
+A test program is a plain file in `tests/` with `fn main(): i32`; returning non-zero fails it. `agni test`
 runs them after the `test` declarations, several at once, and shows each one's output in file order,
 followed by a status line (`program tests/smoke.agni ... ok`, or `FAILED (exit 3)`). A failure (a unit test
 or a program) never stops the run: every program runs, then `program result:` counts them and lists each
@@ -247,7 +322,7 @@ failed one with its exit code. The run exits 1 when a unit test failed, else wit
 program's exit code (`PKG0010`). `--fail-fast` stops at the first failure instead: after failed unit
 tests no program runs, and no program after a failed one starts or is shown. A minimal `tests/smoke.agni`:
 
-```crux run
+```agni run
 module smoke;
 
 fn main(): i32 {
@@ -255,67 +330,84 @@ fn main(): i32 {
 }
 ```
 
-## `crux fmt`
+## `agni fmt`
 
-`crux fmt` formats every `.agni` file of the package in place. One style, few options; it never changes
-what a program means (it re-parses and checks its own output before writing). If this check
-fails, the formatter reports `F0001` and leaves the file unchanged.
+Check your changes with `agni fmt --check`. Omit `--check` to write formatted files.
+The exit status is 0 for success, 1 for a check that found changes and 2 for an error.
 
-- `crux fmt FILE|DIR|@LIST`: format the named files instead.
-- `crux fmt --check`: report files that need formatting, exit 1, change nothing (for CI).
-- `crux fmt --stdin --stdin-filepath PATH`: format stdin to stdout (editors use this).
+| Command | Input and output |
+|---|---|
+| `agni fmt` | Format the current package's sources. |
+| `agni fmt src tests/smoke.agni` | Walk the directory and format the named file. Directory walks skip links. |
+| `agni fmt "@files.txt" --check` | Read one UTF-8 path per line relative to the current directory and report needed changes. |
+| `agni fmt --stdin --stdin-filepath src/main.agni` | Read stdin and write formatted bytes to stdout. The logical path selects configuration. |
+| `agni fmt --check --format json` | Write a structured package report for CI. |
+| `agni fmt --help` | List valid operands, options and exit statuses. |
 
-Every block in this manual is in `crux fmt` style.
+Place an `agni-fmt.toml` file in the source directory or an ancestor. The nearest
+file wins. Use `--config PATH` to select a file explicitly. For example, this
+configuration uses two spaces and Unix line endings.
 
-## `crux doc`
+```toml
+indent_width = 2
+line_width = 100
+newline = "lf"
+```
 
-`crux doc` builds an API doc site for the package from its `///` doc comments into `build/doc/`.
+The formatter checks syntax, preservation of tokens and comments, and whether the
+result is stable on a second pass. It checks all inputs before editing files.
+A syntax or configuration failure leaves files untouched. Each replacement is
+atomic per file, so a later write error can leave earlier replacements in place.
+
+The executable includes both formatters. Human output with named operands or
+stdin uses the Agni implementation by default. Package discovery without
+operands and JSON output use the C++ implementation. For comparisons, set
+`AGNI_FMT_ENGINE` to `agni` or `cxx` for named inputs. A refusal stops the operation.
+The Agni lexer accepts at most 32 nested interpolated strings. Exceeding that
+depth produces `E0002`. For formatting values in a running program, see
+[Formatting text](29-formatting.md).
+
+## `agni doc`
+
+`agni doc` builds an API doc site for the package from its `///` doc comments into `build/doc/`.
 The site is plain files: open `build/doc/index.html` in a browser, no server or network needed.
 
-- `crux doc --out DIR`: write the site to `DIR` instead.
-- `crux doc --open`: open `index.html` in the default browser when done.
-- `crux doc --check-conventions` / `cruxc doc FILE --check-conventions` (also on `check`):
+- `agni doc --out DIR`: write the site to `DIR` instead.
+- `agni doc --open`: open `index.html` in the default browser when done.
+- `agni doc --check-conventions` / `agni doc FILE.agni --check-conventions` (also on `check`):
   enforce constructor allocation conventions (`LD040`).
 
-Pages: an overview (package name, version from `crux.toml`, module list), one page per module and per
+Pages: an overview (package name, version from `agni.toml`, module list), one page per module and per
 struct / enum, an A-Z list of all items (`all.html`), a search box (hidden when JavaScript is off) and
 a copy of each source file with line anchors. A doc heading whose id equals an item on the same page
 (`## get` beside the method `get`) gets the id `doc-get`: `[x](#get)` links the item, `[x](#doc-get)` the
-heading. `cruxc doc FILE --format html --out DIR` is the same for
-one file; `cruxc doc FILE --format json` prints the data the site is built from.
+heading. `agni doc FILE.agni --format html --out DIR` is the same for
+one file; `agni doc FILE.agni --format json` prints the data the site is built from.
 
-## `crux lsp`
+## `agni lsp`
 
-`crux lsp` is a language server over stdio. The Zed and VS Code extensions in `editors/` start it for you.
+`agni lsp` is a language server over stdio. The Zed and VS Code extensions in `editors/` start it for you.
 It gives diagnostics as you type, hover, go-to-definition, references, rename, completion, semantic
 highlighting, inlay hints, code actions and formatting.
 
 ## `agni upgrade`
 
-`agni upgrade` (alias `agni self-update`) updates an installed Agni toolchain (`bin/agni`, `bin/agnic`,
-sibling tools, `stdlib/`, `lib/`, and `share/`) in place from GitHub Releases.
+Run `agni upgrade --check` to check for a release without changing the installation.
+Use `agni upgrade` to update the installed executable and its matching data files.
+It verifies the platform archive against `SHA256SUMS.txt` before replacement.
+Check the assets available for your operating system and architecture.
 
-```text
-agni upgrade [--check] [--version VER] [--force] [--repo OWNER/REPO] [--api-url URL]
-```
+Use `--version VER` to select a release and `--force` to reinstall it.
+`--repo OWNER/REPO` selects a repository, and `--api-url URL` selects the
+release API. See `agni help upgrade` for the command syntax.
 
-- `--check`: query the latest (or `--version`) release without downloading or modifying files.
-- `--version VER`: install a specific release version such as `0.5.0` or `v0.5.0`.
-- `--force`: reinstall even if the target version matches the currently installed toolchain.
-- `--repo OWNER/REPO`: override the GitHub release repository (default: `willramanand/agni`).
-- `--api-url URL`: override the GitHub API base URL (or set `AGNI_UPGRADE_API_URL`, e.g. for local mirrors or mock testing).
+## The `.agni/` directory
 
-Before replacing any files, `agni upgrade` downloads `SHA256SUMS.txt` alongside the platform archive
-(`agni-<ver>-windows-x64.zip`, `agni-<ver>-linux-x64.tar.gz`, `agni-<ver>-macos-arm64.tar.gz`, or
-`agni-<ver>-macos-x64.tar.gz`) and verifies the archive's SHA-256 digest. On Windows, the running
-`agni.exe` is moved aside to `agni.exe.old` during replacement and cleaned up automatically on the next
-`agni` invocation.
-
-## The `.crux/` directory
-
-Build output and caches live in `.agni/` (legacy `.crux/`, inside the package for `agni`/`crux`, under the current directory for
-`agnic`/`cruxc`): `.agni/build/` holds executables, `.agni/compiler/` the per-module cache that makes rebuilds fast.
-It is safe to delete; the next build recreates it. Keep it out of version control.
+A standalone build uses `.agni/` under the working directory. A package build
+uses the project directory. Keep generated outputs and caches out of version control.
+The defaults include `.agni/build/` for outputs and `.agni/compiler/` for compiler
+cache data. Use `--build-dir PATH` or `AGNI_BUILD_DIR` to choose a project build
+directory. Check the selected directory before running `agni clean`.
 
 ## Why this design
 
@@ -328,19 +420,19 @@ It is safe to delete; the next build recreates it. Keep it out of version contro
 - **Panics restart the test runner rather than unwinding.** Because Agni panics abort rather than unwind the
   stack, `agni test` spawns/restarts test execution after a failed test so one panic never blocks or
   corrupts the rest of the suite.
-- **Self-verifying formatter (`F0001`).** Before `fmt` overwrites a source file, it re-parses and checks the
-  formatted AST to guarantee formatting never alters program semantics.
-- **Lockfiles never fetch behind your back.** `agni fetch` updates network state explicitly, while `check`,
-  `build`, and `test` support `--locked` and `--offline` for reproducible CI.
+- **Formatting checks** catch unsafe rewrites before saving. A preservation failure
+  reports `F0001` and leaves the source unchanged.
+- **Locked builds** require the current dependency selection. Add `--offline` in CI
+  to prevent a network fetch.
 
 ## Coming from C, C++, and Rust
 
-| Task | C / C++ | Rust | Agni (`agni` / `agnic`) |
+| Task | C / C++ | Rust | Agni |
 |---|---|---|---|
-| Compile single file | `clang foo.c -o foo` | `rustc foo.rs` | `agnic build foo.agni` (`cruxc build`) |
-| Run single file | compile + `./foo` | compile + `./foo` | `agnic run foo.agni` |
+| Compile single file | `clang foo.c -o foo` | `rustc foo.rs` | `agni build foo.agni` |
+| Run single file | compile + `./foo` | compile + `./foo` | `agni run foo.agni` |
 | New project / lib | manual + `CMakeLists.txt` | `cargo new` / `--lib` | `agni new foo` / `--lib` |
-| Manifest & lockfile | `CMakeLists.txt` / `vcpkg.json` | `Cargo.toml` / `Cargo.lock` | `agni.toml` / `agni.lock` (or `crux.*`) |
+| Manifest & lockfile | `CMakeLists.txt` / `vcpkg.json` | `Cargo.toml` / `Cargo.lock` | `agni.toml` / `agni.lock` |
 | Build / run / test | `cmake --build` / `ctest` | `cargo build` / `run` / `test` | `agni build` / `run` / `test` |
 | Format & lint | `clang-format` + `clang-tidy` | `cargo fmt` + `cargo clippy` | `agni fmt` + `agni lint` / `--lint` |
 | Docs & LSP | Doxygen + `clangd` | `cargo doc` + `rust-analyzer` | `agni doc` + `agni lsp` |
@@ -349,7 +441,7 @@ It is safe to delete; the next build recreates it. Keep it out of version contro
 
 ## Watch-outs
 
-- **Output binaries are named after `module`, not the file.** `agnic build hello.agni` containing
+- **Output binaries are named after `module`, not the file.** `agni build hello.agni` containing
   `module toolchain::hello;` writes `toolchain.hello.exe` (or `toolchain.hello` on Unix) under `.agni/build/`
   unless you pass `-o PATH`.
 - **Unit tests compile unimported `src/` files; `--test` checks them all.** Normal `build` only loads
@@ -361,7 +453,7 @@ It is safe to delete; the next build recreates it. Keep it out of version contro
 - **Doc comment mistakes are checked when `--doc-check` is enabled (`E0700`–`E0711`).** Detached `///`
   blocks (`W0701`), `@param` mismatches (`W0702`), `@fails` mismatches (`W0704`/`W0706`), or unknown tags
   (`W0707`) show up as warnings in normal packages and hard errors (`E07xx`) in `std` modules.
-- **Invalid CLI flags or formatter config fail with `E0005`.** Unknown sanitizer combinations or
+- **Check the diagnostic code.** Invalid compiler options can produce `E0005`. Invalid formatter configuration produces `FMT0001`. Unknown sanitizer combinations or
   unsupported targets for a sanitizer fail with `E0816`.
 - **`--tag` skips `tests/*.agni` integration programs.** Standalone files under `tests/` have no `@test::tag`
   metadata, so `agni test --tag foo` runs only tagged inline `test` declarations.

@@ -484,7 +484,7 @@ pub fn current_id(): ThreadId {
 
 /// The calling thread's name (as `Builder.name` set it, cut to what the OS keeps: 15 bytes on
 /// Linux, 4096 on Windows), or null when it has none. The program's main thread is `main`
-/// (in a library build, with no Crux entry: the thread that started the first thread).
+/// (in a library build, with no Agni entry: the thread that started the first thread).
 pub fn current_name(): String? {
     var bytes = ArrayList<u8>.new();
     if (!name_into(&mut bytes)) {
@@ -689,7 +689,7 @@ pub fn Scope.start<linear R: Owned + Transfer, ref F: FnOnce(): R + Transfer>(se
 /// `static UI: MainThread<Ui> = MainThread.new(..)` holds a `T` that need not be `Share` or
 /// `Transfer` (a window, a GPU context). `with` is the only access: it hands the closure
 /// `&mut T` on the main thread and panics anywhere else, or when re-entered on the same value.
-/// The main thread is the one that ran `main`; in a library build (no Crux entry) it is the
+/// The main thread is the one that ran `main`; in a library build (no Agni entry) it is the
 /// first thread that calls `with` on any `MainThread`.
 @task::not_across_await
 pub struct MainThread<T: Owned> {
@@ -742,7 +742,7 @@ fn on_main_thread(): bool {
     return main == me;
 }
 
-/// Adopts a foreign-created OS thread into Crux runtime diagnostics: sets OS thread name (when
+/// Adopts a foreign-created OS thread into Agni runtime diagnostics: sets OS thread name (when
 /// non-empty) and initializes per-thread stack guard / sigaltstack if `std::crash` is active.
 /// Idempotent and allocation-free (RO.4).
 pub fn adopt_current<ref T: Text>(name: T) {

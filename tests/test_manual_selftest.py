@@ -1,7 +1,7 @@
 """Runner self-test for tests/test_manual.py (history.md#manual "Doc-test harness", fail-on-old).
-Fixtures: tests/manual_fixtures/{pass,drift,output}. The pass / drift cases use the real cruxc; expect-output
-uses a stub compiler because cruxc has no stdout channel yet (the runtime writes only stderr).
-Usage: test_manual_selftest.py CRUXC WORK_DIR [unittest args]"""
+Fixtures: tests/manual_fixtures/{pass,drift,output}. The pass / drift cases use the real agni; expect-output
+uses a stub compiler because agni has no stdout channel yet (the runtime writes only stderr).
+Usage: test_manual_selftest.py AGNI WORK_DIR [unittest args]"""
 import io
 import contextlib
 import json
@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import test_manual as manual  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "manual_fixtures"
-CRUXC = ""
+AGNI = ""
 WORK = Path()
 
 STUB = """import sys
@@ -29,7 +29,7 @@ if sys.argv[1] == "run":
 
 
 def run_real(docs: Path, sub: str):
-    return manual.run_docs(docs, [CRUXC], WORK / sub)
+    return manual.run_docs(docs, [AGNI], WORK / sub)
 
 
 class RunnerTests(unittest.TestCase):
@@ -47,8 +47,8 @@ class RunnerTests(unittest.TestCase):
 
     def test_exit_code_follows_failures(self):
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(manual.main(["x", CRUXC, str(WORK / "cli-pass"), "--docs", str(FIXTURES / "pass")]), 0)
-            self.assertEqual(manual.main(["x", CRUXC, str(WORK / "cli-drift"), "--docs", str(FIXTURES / "drift")]),
+            self.assertEqual(manual.main(["x", AGNI, str(WORK / "cli-pass"), "--docs", str(FIXTURES / "pass")]), 0)
+            self.assertEqual(manual.main(["x", AGNI, str(WORK / "cli-drift"), "--docs", str(FIXTURES / "drift")]),
                              1)
 
     def test_edited_expectation_fails(self):
@@ -68,7 +68,7 @@ class RunnerTests(unittest.TestCase):
     def test_limit_requires_immediate_matching_error(self):
         marker = "**Not yet (E0102)** An integer cannot initialize this binding.\n"
         bad = "module example;\nfn main() { let x: bool = 1; }\n"
-        example = "```crux expect-error=E0102\n" + bad + "```\n"
+        example = "```agni expect-error=E0102\n" + bad + "```\n"
         for label, text in {
             "no example": marker,
             "heading": marker + "## Next\n" + example,
@@ -76,10 +76,10 @@ class RunnerTests(unittest.TestCase):
             "other fence": marker + "```text\nNote\n```\n" + example,
             "two claims": marker + marker + example,
             "wrong code": marker.replace("E0102", "E0103") + example,
-            "ignore": marker + "```crux ignore\n" + bad + "```\n",
-            "passing block": marker + "```crux\nmodule example; fn main() {}\n```\n",
-            "wrong entry": marker + "```crux file=lib.agni\nmodule lib;\n```\n"
-                            + "```crux file=main.agni\nmodule example; fn main() {}\n```\n",
+            "ignore": marker + "```agni ignore\n" + bad + "```\n",
+            "passing block": marker + "```agni\nmodule example; fn main() {}\n```\n",
+            "wrong entry": marker + "```agni file=lib.agni\nmodule lib;\n```\n"
+                            + "```agni file=main.agni\nmodule example; fn main() {}\n```\n",
             "malformed": "**Not yet (E1)** A limitation.\n" + example,
             "legacy": "Not yet: this feature.\n" + example,
             "unmarked": "These forms are not yet supported.\n" + example,
@@ -103,8 +103,8 @@ class RunnerTests(unittest.TestCase):
                 "A reserved code is one the compiler does not yet issue.\n\n"
                 "```text\n**Not yet (E0001)** This is sample text.\n```\n\n"
                 "**Not yet (E0102)** This type cannot be\nused as a boolean.\n\n"
-                "```crux file=lib.agni\nmodule lib;\npub fn value(): i32 { return 1; }\n```\n\n"
-                "```crux file=main.agni expect-error=E0102\nmodule example;\nimport lib;\n"
+                "```agni file=lib.agni\nmodule lib;\npub fn value(): i32 { return 1; }\n```\n\n"
+                "```agni file=main.agni expect-error=E0102\nmodule example;\nimport lib;\n"
                 "fn main() { let x: bool = lib::value(); }\n```\n")
         with tempfile.TemporaryDirectory(dir=WORK.parent) as raw:
             path = Path(raw) / "limit.md"
@@ -158,8 +158,8 @@ class RunnerTests(unittest.TestCase):
 
     def test_prose_ends_file_group(self):
         """bug carry: two multi-file examples split by prose are two groups, not one merged tree."""
-        example = ("```crux file=lib/{n}.agni\nmodule lib::{n};\n\npub fn value(): i32 {{\n    return {v};\n}}\n```\n\n"
-                   "```crux run expect-exit={v} file=main.agni\nmodule app;\n\nimport lib::{n};\n\n"
+        example = ("```agni file=lib/{n}.agni\nmodule lib::{n};\n\npub fn value(): i32 {{\n    return {v};\n}}\n```\n\n"
+                   "```agni run expect-exit={v} file=main.agni\nmodule app;\n\nimport lib::{n};\n\n"
                    "fn main(): i32 {{\n    return {n}::value();\n}}\n```\n")
         with tempfile.TemporaryDirectory(dir=WORK.parent) as raw:
             docs = Path(raw)
@@ -171,13 +171,13 @@ class RunnerTests(unittest.TestCase):
 
     def test_rejected_block_ends_file_group(self):
         """bug carry: a block rejected for an unknown attr between two file= groups keeps them apart."""
-        example = ("```crux file=lib/{n}.agni\nmodule lib::{n};\n\npub fn value(): i32 {{\n    return {v};\n}}\n```\n\n"
-                   "```crux run expect-exit={v} file=main.agni\nmodule app;\n\nimport lib::{n};\n\n"
+        example = ("```agni file=lib/{n}.agni\nmodule lib::{n};\n\npub fn value(): i32 {{\n    return {v};\n}}\n```\n\n"
+                   "```agni run expect-exit={v} file=main.agni\nmodule app;\n\nimport lib::{n};\n\n"
                    "fn main(): i32 {{\n    return {n}::value();\n}}\n```\n")
         with tempfile.TemporaryDirectory(dir=WORK.parent) as raw:
             docs = Path(raw)
             (docs / "rejected.md").write_text("# t\n\n" + example.format(n="one", v=1)
-                                              + "\n```crux bogus-attr\nmodule a;\n```\n\n"
+                                              + "\n```agni bogus-attr\nmodule a;\n```\n\n"
                                               + example.format(n="two", v=2), encoding="utf-8", newline="\n")
             report = run_real(docs, "rejected")
         self.assertEqual(len(report.failures), 1, report.failures)
@@ -186,12 +186,12 @@ class RunnerTests(unittest.TestCase):
 
     def test_failed_group_and_rejected_block_are_counted(self):
         """fail-on-old: a failing file= group counted one failure (2 blocks), a rejected block no block."""
-        group = ("```crux file=lib/one.agni\nmodule lib::one;\n\npub fn value(): i32 {\n    return 1;\n}\n```\n\n"
-                 "```crux run expect-exit=7 file=main.agni\nmodule app;\n\nimport lib::one;\n\n"
+        group = ("```agni file=lib/one.agni\nmodule lib::one;\n\npub fn value(): i32 {\n    return 1;\n}\n```\n\n"
+                 "```agni run expect-exit=7 file=main.agni\nmodule app;\n\nimport lib::one;\n\n"
                  "fn main(): i32 {\n    return one::value();\n}\n```\n")
         with tempfile.TemporaryDirectory(dir=WORK.parent) as raw:
             docs = Path(raw)
-            (docs / "counts.md").write_text("# t\n\n" + group + "\n```crux bogus-attr\nmodule a;\n```\n",
+            (docs / "counts.md").write_text("# t\n\n" + group + "\n```agni bogus-attr\nmodule a;\n```\n",
                                             encoding="utf-8", newline="\n")
             report = run_real(docs, "counts")
         self.assertEqual(len(report.failures), 2, report.failures)
@@ -201,9 +201,9 @@ class RunnerTests(unittest.TestCase):
     def test_vendor_attr_checks_only_when_not_installed(self):
         """vendor=: a missing library -> check only (a wrong exit still passes, counted vendor-skipped); all
         installed -> the block runs (the wrong exit fails); vendor= without a run mode / bad names rejected."""
-        text = ("# t\n\n```crux run expect-exit=41 vendor=zstd,lz4\nmodule a;\n\nfn main(): i32 {\n    return 42;\n}\n```\n\n"
-                "```crux vendor=zstd\nmodule b;\n```\n\n"
-                "```crux run vendor=Bad/../x\nmodule c;\n\nfn main() {\n}\n```\n")
+        text = ("# t\n\n```agni run expect-exit=41 vendor=zstd,lz4\nmodule a;\n\nfn main(): i32 {\n    return 42;\n}\n```\n\n"
+                "```agni vendor=zstd\nmodule b;\n```\n\n"
+                "```agni run vendor=Bad/../x\nmodule c;\n\nfn main() {\n}\n```\n")
         with tempfile.TemporaryDirectory(dir=WORK.parent) as raw:
             docs = Path(raw) / "docs"
             docs.mkdir()
@@ -211,7 +211,7 @@ class RunnerTests(unittest.TestCase):
             root = Path(raw) / "vendor"
             (root / "zstd").mkdir(parents=True)
             (root / "zstd" / "DEPS").write_text("", encoding="utf-8")
-            with mock.patch.dict(os.environ, {"CRUX_INTERNAL_VENDOR_ROOT": str(root)}):
+            with mock.patch.dict(os.environ, {"AGNI_INTERNAL_VENDOR_ROOT": str(root)}):
                 skipped = run_real(docs, "vendor-missing")  # lz4 missing
                 (root / "lz4").mkdir()
                 (root / "lz4" / "DEPS").write_text("", encoding="utf-8")
@@ -230,10 +230,10 @@ class RunnerTests(unittest.TestCase):
         """fail-on-old: `compile run` and a repeated file= path in one group were accepted."""
         one = "module lib::one;\n\npub fn value(): i32 {\n    return 1;\n}\n"
         main = "module app;\n\nimport lib::one;\n\nfn main(): i32 {\n    return one::value();\n}\n"
-        text = ("# t\n\n```crux compile run\nmodule a;\n\nfn main() {\n}\n```\n\n"
-                "```crux ignore expect-error=E0102\nmodule a;\n```\n\n"
-                f"```crux file=lib/one.agni\n{one}```\n\n```crux file=lib/one.agni\n{one}```\n\n"
-                f"```crux run expect-exit=1 file=main.agni\n{main}```\n")
+        text = ("# t\n\n```agni compile run\nmodule a;\n\nfn main() {\n}\n```\n\n"
+                "```agni ignore expect-error=E0102\nmodule a;\n```\n\n"
+                f"```agni file=lib/one.agni\n{one}```\n\n```agni file=lib/one.agni\n{one}```\n\n"
+                f"```agni run expect-exit=1 file=main.agni\n{main}```\n")
         with tempfile.TemporaryDirectory(dir=WORK.parent) as raw:
             docs = Path(raw)
             (docs / "contra.md").write_text(text, encoding="utf-8", newline="\n")
@@ -247,7 +247,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_expect_output_against_stub(self):
         WORK.mkdir(parents=True, exist_ok=True)
-        stub = WORK / "stub_cruxc.py"
+        stub = WORK / "stub_agni.py"
         stub.write_text(STUB, encoding="utf-8")
         report = manual.run_docs(FIXTURES / "output", [sys.executable, "-I", str(stub)], WORK / "output")
         self.assertEqual(report.passed, 1)
@@ -273,9 +273,9 @@ class RunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=WORK.parent) as raw:
             docs = Path(raw)
             (docs / "bad.md").write_text(
-                "# t\n\n```output\norphan\n```\n\n```crux run expect-output\nmodule a;\n```\n\n"
-                "```crux expect-error=E0102 run\nmodule a;\n```\n\n```crux file=../x.agni\nmodule a;\n```\n\n"
-                "```crux\nunterminated\n", encoding="utf-8", newline="\n")
+                "# t\n\n```output\norphan\n```\n\n```agni run expect-output\nmodule a;\n```\n\n"
+                "```agni expect-error=E0102 run\nmodule a;\n```\n\n```agni file=../x.agni\nmodule a;\n```\n\n"
+                "```agni\nunterminated\n", encoding="utf-8", newline="\n")
             report = run_real(docs, "errors")
         text = "\n".join(report.failures)
         for needle in ("without a preceding expect-output", "has no ```output block", "cannot combine",
@@ -311,10 +311,10 @@ class RunnerTests(unittest.TestCase):
 
     def test_multi_file_group_failures(self):
         """A broken imported file fails the whole group at the entry line; expect-error sees its code."""
-        lib = "```crux file=lib/one.agni\nmodule lib::one;\n\npub fn value(): i32 {\n    return true;\n}\n```\n\n"
-        main = ("```crux {mode} file=main.agni\nmodule app;\n\nimport lib::one;\n\n"
+        lib = "```agni file=lib/one.agni\nmodule lib::one;\n\npub fn value(): i32 {\n    return true;\n}\n```\n\n"
+        main = ("```agni {mode} file=main.agni\nmodule app;\n\nimport lib::one;\n\n"
                 "fn main(): i32 {{\n    return one::value();\n}}\n```\n")
-        missing = ("```crux file=lib/one.agni\nmodule lib::one;\n```\n\n```crux run file=main.agni\nmodule app;\n\n"
+        missing = ("```agni file=lib/one.agni\nmodule lib::one;\n```\n\n```agni run file=main.agni\nmodule app;\n\n"
                    "import lib::two;\n\nfn main() {\n}\n```\n")
         with tempfile.TemporaryDirectory(dir=WORK.parent) as raw:
             docs = Path(raw)
@@ -329,11 +329,11 @@ class RunnerTests(unittest.TestCase):
 
 
 class DocJsonTests(unittest.TestCase):
-    """history.md#crux-doc "`@example` doc-tests": `cruxc doc --format json` examples[] run by --doc-json."""
+    """history.md#agni-doc "`@example` doc-tests": `agni doc --format json` examples[] run by --doc-json."""
 
     def doc_json(self, source: Path, out: Path) -> Path:
         out.parent.mkdir(parents=True, exist_ok=True)
-        result = subprocess.run([CRUXC, "doc", str(source), "--format", "json", "--out", str(out)],
+        result = subprocess.run([AGNI, "doc", str(source), "--format", "json", "--out", str(out)],
                                 capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         return out
@@ -343,17 +343,17 @@ class DocJsonTests(unittest.TestCase):
         lines = [(e["line"], e["attrs"]) for m in json.loads(path.read_text(encoding="utf-8"))["modules"]
                  for owner in [m, *m["items"]] for e in owner["examples"]]
         self.assertEqual(lines, [(4, "run expect-exit=3"), (18, ""), (25, "expect-error=E0102"), (40, "ignore")])
-        report = manual.run_doc_json(path, [CRUXC], WORK / "docjson-pass")
+        report = manual.run_doc_json(path, [AGNI], WORK / "docjson-pass")
         self.assertEqual(report.failures, [])
         self.assertEqual((report.blocks, report.passed, report.ignored), (4, 3, 1))
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(manual.main(["x", CRUXC, str(WORK / "docjson-cli"), "--doc-json", str(path)]), 0)
+            self.assertEqual(manual.main(["x", AGNI, str(WORK / "docjson-cli"), "--doc-json", str(path)]), 0)
 
     def test_option_without_value_is_a_usage_error(self):
         # Was an IndexError traceback when the option was the last argument.
         for option in ("--module-root", "--doc-json", "--docs"):
             with self.subTest(option=option), contextlib.redirect_stderr(io.StringIO()) as err:
-                self.assertEqual(manual.main(["x", CRUXC, str(WORK / "usage"), option]), 2)
+                self.assertEqual(manual.main(["x", AGNI, str(WORK / "usage"), option]), 2)
                 self.assertIn(f"missing value after {option}", err.getvalue())
 
     def test_edited_example_fails_at_its_line(self):
@@ -362,22 +362,22 @@ class DocJsonTests(unittest.TestCase):
             text = (FIXTURES / "doc" / "examples.agni").read_text(encoding="utf-8")
             source.write_text(text.replace("expect-exit=3", "expect-exit=4"), encoding="utf-8", newline="\n")
             path = self.doc_json(source, Path(raw) / "edited.json")
-            report = manual.run_doc_json(path, [CRUXC], WORK / "docjson-edited")
+            report = manual.run_doc_json(path, [AGNI], WORK / "docjson-edited")
         self.assertEqual(len(report.failures), 1, report.failures)
         self.assertTrue(report.failures[0].startswith("edited.agni:4: run expect-exit=4: FAIL"), report.failures)
 
     def test_output_fence_and_runner_errors(self):
         with tempfile.TemporaryDirectory(dir=WORK.parent) as raw:
             source = Path(raw) / "out.agni"
-            source.write_text("/// M.\n///\n/// @example run expect-output\n/// ```crux\n/// module a;\n/// ```\n"
+            source.write_text("/// M.\n///\n/// @example run expect-output\n/// ```agni\n/// module a;\n/// ```\n"
                               "/// ```output\n/// hello\n/// world\n/// ```\n/// @example run expect-output\n"
-                              "/// ```crux\n/// module b;\n/// ```\n/// @example bogus\n/// ```crux\n/// module c;\n"
+                              "/// ```agni\n/// module b;\n/// ```\n/// @example bogus\n/// ```agni\n/// module c;\n"
                               "/// ```\nmodule out;\n\nfn main() {}\n", encoding="utf-8", newline="\n")
             path = self.doc_json(source, Path(raw) / "out.json")
             examples = json.loads(path.read_text(encoding="utf-8"))["modules"][0]["examples"]
             self.assertEqual([e["output"] for e in examples], ["hello\nworld\n", None, None])
             WORK.mkdir(parents=True, exist_ok=True)
-            stub = WORK / "stub_cruxc.py"
+            stub = WORK / "stub_agni.py"
             stub.write_text(STUB, encoding="utf-8")
             report = manual.run_doc_json(path, [sys.executable, "-I", str(stub)], WORK / "docjson-out")
         self.assertEqual(report.passed, 1, report.failures)
@@ -396,7 +396,7 @@ class DocJsonTests(unittest.TestCase):
         WORK.mkdir(parents=True, exist_ok=True)
         path = WORK / "deep.json"
         path.write_text(json.dumps(document), encoding="utf-8")
-        stub = WORK / "stub_cruxc.py"
+        stub = WORK / "stub_agni.py"
         stub.write_text(STUB, encoding="utf-8")
         work = WORK / "docjson-deep"
         report = manual.run_doc_json(path, [sys.executable, "-I", str(stub)], work)
@@ -425,6 +425,6 @@ class CodeIndexTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    CRUXC, WORK = sys.argv[1], Path(sys.argv[2])
+    AGNI, WORK = sys.argv[1], Path(sys.argv[2])
     WORK.mkdir(parents=True, exist_ok=True)
     unittest.main(argv=[sys.argv[0], *sys.argv[3:]])

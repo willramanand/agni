@@ -21,7 +21,7 @@ all `N` lanes in a **single instruction**.
 - **Horizontal vs. vertical:** lane-wise ops (`+`, `min`, `mul_add`) stay fast and parallel
   (vertical). Reductions (`reduce_add`, `reduce_min`, `any`, `all`) collapse `N` lanes down to 1
   scalar (horizontal), so do them once at the end of a loop rather than inside the inner loop.
-- **Three layers in Crux:**
+- **Three layers in Agni:**
   1. **Portable `Simd<T, N>`:** architecture-independent vectors (`1 <= N <= 64`) that LLVM compiles
      to SSE/AVX/NEON (or splits/scalarizes cleanly when `N` exceeds one register).
   2. **Vendor intrinsics (`std::arch::x86_64`, `std::arch::aarch64`):** exact Intel/ARM instructions,
@@ -40,15 +40,15 @@ all `N` lanes in a **single instruction**.
 
 - **Portable `Simd<T, N>` with strict scalar semantics.** C's GCC/Clang vector extensions leave
   signed overflow as UB and let `a == b` silently produce a mask vector in one dialect or a bool in
-  another. Crux rejects `==` and `<` on `Simd` (`E0102`) in favor of explicit `lanes_eq` / `lanes_lt`,
-  applies Crux's checked (`+ - *`) vs. wrapping (`+% -% *%`) rules to every lane, forbids implicit
+  another. Agni rejects `==` and `<` on `Simd` (`E0102`) in favor of explicit `lanes_eq` / `lanes_lt`,
+  applies Agni's checked (`+ - *`) vs. wrapping (`+% -% *%`) rules to every lane, forbids implicit
   scalar widening (`f64` cannot silently broadcast into `f32x4`), and executes float `reduce_add`
   in deterministic left-to-right IEEE order (no silent `-ffast-math` reassociation).
 - **Static feature-guard verification (`E0851`).** In C/C++, calling `_mm256_fmadd_ps` without a
-  runtime CPUID guard compiles cleanly and crashes with `SIGILL` on older machines. Crux proves
+  runtime CPUID guard compiles cleanly and crashes with `SIGILL` on older machines. Agni proves
   feature availability statically across `if (arch::has_feature("..."))` guards, early returns, and
   `@codegen::target_feature(...)` functions, turning `SIGILL` crashes into compile-time `E0851`
-  errors while honoring `CRUX_CPU_FEATURES=-avx2,-fma` for testing fallback paths.
+  errors while honoring `AGNI_CPU_FEATURES=-avx2,-fma` for testing fallback paths.
 - **C-ABI vector layout (`vector_size`).** Power-of-two `Simd<T, N>` types match clang's `__m128` /
   `float32x4_t` ABI alignment (`align == size`), while non-power-of-two vectors like `Simd<f32, 3>`
   are visibly flagged non-`Plain` (tail padding) and rejected in `@layout::gpu` (`E0841`) so CPU/GPU
@@ -56,7 +56,7 @@ all `N` lanes in a **single instruction**.
 
 ## Coming from C / C++ / Rust
 
-| Concept | C (Clang `vector_size` / intrinsics) | C++ (`std::experimental::simd`) | Rust (`std::simd` / `std::arch`) | Crux (`Simd<T, N>` / `std::arch`) |
+| Concept | C (Clang `vector_size` / intrinsics) | C++ (`std::experimental::simd`) | Rust (`std::simd` / `std::arch`) | Agni (`Simd<T, N>` / `std::arch`) |
 |---|---|---|---|---|
 | Portable vector type | `typedef float f32x4 __attribute__((vector_size(16)))` | `std::experimental::fixed_size_simd<float, 4>` | `Simd<f32, 4>` (nightly) | `Simd<f32, 4>` / `f32x4` (builtin) |
 | Lane range | power-of-two (dialect rules) | implementation-defined | 1..=64 | `1 <= N <= 64` (`E0850` outside) |
@@ -66,7 +66,7 @@ all `N` lanes in a **single instruction**.
 | Runtime CPU feature guard | manual `if` (no compiler check -> `SIGILL`) | manual | `is_x86_feature_detected!` + `unsafe` | `arch::has_feature(...)` checked by compiler (`E0851`) |
 | Vendor intrinsics | `<immintrin.h>` / `<arm_neon.h>` | same | `std::arch::{x86_64, aarch64}` (`unsafe`) | `std::arch::{x86_64, aarch64}` (safe except pointer ops!) |
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module simd::tour;
 
 fn main(): i32 {
@@ -132,7 +132,7 @@ The layout is the target C ABI layout of the vector type (clang `vector_size`), 
 field of type `f32x4` matches a C `__m128` field. A padded vector is not `Plain`:
 `memory::bitcast` on `Simd<f32, 3>` is E0832.
 
-```crux
+```agni
 module simd::layout;
 import std::memory;
 
@@ -169,13 +169,13 @@ function with a superset of them, in a closure written in one of those places, u
 that has them, or in `unsafe { }` (you assert CPU support); anywhere else it is E0851. A method
 that meets an interface requirement cannot carry `@codegen::target_feature` (E0851): `&dyn` and
 generic calls could not be guarded, so keep it plain and dispatch inside it. The environment
-variable `CRUX_CPU_FEATURES=-avx2,-fma` removes detected features (and every feature that needs
+variable `AGNI_CPU_FEATURES=-avx2,-fma` removes detected features (and every feature that needs
 them), so tests can force the fallback path.
 
 **Not yet (E0901)** A target-feature function cannot take a vector wider
 than 16 bytes by value. Pass a slice or a reference.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module manual::wide_parameter;
 
 @codegen::target_feature("avx2")
@@ -186,7 +186,7 @@ fn sum(v: f32x8): f32 {
 
 The slice form keeps the wide vector inside the function.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module main;
 import std::arch;
 
@@ -229,7 +229,7 @@ naming one on another target is E0802. An intrinsic that takes an immediate (`_m
 constant expression (a literal or a `const`) of a value clang accepts; anything else is E0852,
 and the message lists the accepted values (`0..255`, `0..3`).
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module main;
 import std::arch;
 import std::arch::x86_64;
@@ -255,7 +255,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0852
+```agni expect-error=E0852
 module main;
 import std::arch::x86_64;
 import std::arch::x86_64::M128;
@@ -278,7 +278,7 @@ its own. Feature tags (`neon`, `aes`, `sha2`, `crc`, `rdm`, `dotprod`, ..) follo
 guard rules as x86; an intrinsic whose tags cannot be detected at run time is not generated.
 Naming one on an x86-64 target is E0802:
 
-```crux expect-error=E0802
+```agni expect-error=E0802
 module main;
 import std::arch::aarch64;
 
@@ -300,7 +300,7 @@ arithmetic in a fixed order (no fused multiply-add), so the bits match on every 
 a std430 `@layout::gpu` block takes `Vec2` / `Vec4` / `Mat4` members as is; std140 rounds a
 nested struct up to 16 bytes, so an 8-byte `Vec2` member there is E0841.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module main;
 
 import std::math::linalg::Mat4;
@@ -337,7 +337,7 @@ bytes after it). The f64 twins `DVec2` / `DVec3` / `DVec4` / `DQuat` / `DMat4` h
 operation; `IVec2..4` (i32) and `UVec2..4` (u32, no negation) have the integer subset
 (construction, lanes, `+ - * /`, `dot`, `cross`, `min` / `max`) with checked arithmetic.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module main;
 
 import std::math::linalg::IVec2;
@@ -369,10 +369,10 @@ fn main(): i32 {
 
 ### Common tasks
 
-The same jobs in Crux, Rust [glam](https://docs.rs/glam) and Go
+The same jobs in Agni, Rust [glam](https://docs.rs/glam) and Go
 [mathgl](https://pkg.go.dev/github.com/go-gl/mathgl/mgl32) (Go has no standard vector type):
 
-| task | Crux | Rust glam | Go mgl32 |
+| task | Agni | Rust glam | Go mgl32 |
 |---|---|---|---|
 | model matrix | `Mat4.from_scale_rotation_translation(s, r, t)` | `Mat4::from_scale_rotation_translation(s, r, t)` | `mgl32.Translate3D(..).Mul4(r.Mat4()).Mul4(mgl32.Scale3D(..))` |
 | camera | `Mat4.look_at_rh(eye, target, Vec3.unit_y())` | `Mat4::look_at_rh(eye, target, Vec3::Y)` | `mgl32.LookAtV(eye, target, up)` |
@@ -388,7 +388,7 @@ The same jobs in Crux, Rust [glam](https://docs.rs/glam) and Go
 ## Counter-intuitive behavior and watch-outs
 
 1. **Integer SIMD `+`, `-`, `*`, `/`, `%`, `<<`, `>>`, and `.abs()` trap on *any* overflowing lane.**
-   Even though hardware SIMD `PADDD` wraps silently, Crux checks every lane so `u8x16` addition
+   Even though hardware SIMD `PADDD` wraps silently, Agni checks every lane so `u8x16` addition
    with `+` traps `P0001` if any single lane overflows `255`, and `i32x4.abs()` traps `P0001` if any
    lane holds `i32::MIN`. Use `+%`, `-%`, `*%` whenever wraparound semantics are intended (hashes,
    pixel blending, bit-twiddling).
@@ -403,7 +403,7 @@ The same jobs in Crux, Rust [glam](https://docs.rs/glam) and Go
    `d: f64` on `f32x4` fails with `E0102`. Also `2 << v` (scalar shifted by a vector) is rejected
    (`E0102`), whereas `v << 2` broadcasts `2`. And `a == b` fails (`E0102`): write `a.lanes_eq(b).all()`.
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module simd::no_eq;
 
 fn same(a: f32x4, b: f32x4): bool {
@@ -419,7 +419,7 @@ fn main() {}
    early-exit guards, `@codegen::target_feature` functions, profile features, or `unsafe { }`
    satisfy `E0851`.
 
-```crux expect-error=E0851
+```agni expect-error=E0851
 module simd::unguarded_avx;
 
 import std::arch::x86_64;

@@ -30,7 +30,7 @@ Keep these three representations distinct:
 
 ## Fixed arrays
 
-```crux run expect-exit=18
+```agni run expect-exit=18
 module arrays::basics;
 
 const WIDTH: usize = 4;
@@ -58,7 +58,7 @@ fn main(): i32 {
 
 Elements may own resources (`own T`, a struct with a destructor, an `own FnMut` handler):
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module arrays::owned;
 
 struct Coin {
@@ -100,7 +100,7 @@ fn main(): i32 {
 
 **Not yet (E0901)** An array cannot hold linear elements.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module arrays::linear_array;
 
 fn count<linear T>(items: T[2]): usize {
@@ -112,7 +112,7 @@ fn count<linear T>(items: T[2]): usize {
 
 A constant index outside the array is a compile error (`E0501`):
 
-```crux expect-error=E0501
+```agni expect-error=E0501
 module arrays::constant_index;
 
 fn main(): i32 {
@@ -123,7 +123,7 @@ fn main(): i32 {
 
 A runtime index outside the array traps with `index out of bounds` (`P0006`), in debug and release builds:
 
-```crux run expect-panic="index out of bounds"
+```agni run expect-panic="index out of bounds"
 module arrays::runtime_index;
 
 fn pick(cells: Slice<i32>, index: usize): i32 {
@@ -138,7 +138,7 @@ fn main(): i32 {
 
 ## Views
 
-```crux run expect-exit=36
+```agni run expect-exit=36
 module arrays::views;
 
 type Byte = u8;
@@ -184,7 +184,7 @@ fn main(): u32 {
   `list.as_slice()`). Such an element follows the array rules above: borrowed (`&view[i]`, `view[i].m()`),
   stored (`view[i] = v` drops the old one after `v`), or taken with `memory::replace`; never moved out.
 
-```crux run expect-exit=12
+```agni run expect-exit=12
 module arrays::owned_views;
 
 import std::memory;
@@ -210,7 +210,7 @@ fn main(): i32 {
 
 **Not yet (E0901)** A view cannot have a linear element type.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module arrays::linear_view;
 
 fn count<linear T>(items: Slice<T>): usize {
@@ -220,7 +220,7 @@ fn count<linear T>(items: Slice<T>): usize {
 
 Reading the array while a mutable view of it is still used later:
 
-```crux expect-error=E0202
+```agni expect-error=E0202
 module arrays::view_conflict;
 
 fn main(): i32 {
@@ -240,7 +240,7 @@ array or a view binds `x: &T` to each element; the loop borrows `xs` until it en
 cannot change `xs` (E0202). `xs[a..b]`, `xs[..b]`, `xs[a..]` and `xs[..]` slice; there is no
 `slice` method. `while let` loops while a pattern matches:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module arrays::loops;
 
 fn sum(view: Slice<i32>): i32 {
@@ -281,7 +281,7 @@ A range is also a value: `let r = 0..n;` is a `std::ops::Range<T>` (`0..=n` a
 `RangeInclusive<T>`) with public `start` and `end` fields, no import needed. A `for` over it
 counts a copy, so the range can be looped again or passed on:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module arrays::range_values;
 
 fn window(n: u32): std::ops::Range<u32> {
@@ -314,7 +314,7 @@ it returns `null`. `for (x in it)` takes `it` by value: a copyable iterator is c
 stays as it was), a non-copyable one is written `for (x in move it)` (without `move`, E0205).
 `for (x in &mut it)` borrows it, so it can be inspected after the loop:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module arrays::iterate;
 
 import std::collection::ArrayList;
@@ -354,12 +354,12 @@ fn main(): i32 {
 
 The C-style `for (init; condition; step)` stays for loops that are not plain counting. A loop
 that only counts, `for (var i = a; i < b; i += 1)` (or `<=`), whose body changes neither `i` nor
-`b`, says the same as `for (i in a..b)`: `agnic check FILE --lint` and the editor report it as
+`b`, says the same as `for (i in a..b)`: `agni check FILE --lint` and the editor report it as
 warning `W0920`, and the editor's quick fix rewrites the head. The lint stays quiet when the range
 would count in another type (`var i: u8 = 0; i < 4` counts in `u8`, `0..4` in `i32`). Both loops
 below run the same steps:
 
-```crux run expect-exit=20
+```agni run expect-exit=20
 module arrays::counting;
 
 fn main(): i32 {
@@ -381,7 +381,7 @@ A last parameter written `params name: Slice<T>` takes any number of trailing ar
 them into a stack array and passes its view: no allocation, and `f()` passes an empty view. A view you
 already have (`Slice<T>`) or an array written `&arr` passes through unchanged:
 
-```crux
+```agni
 module arrays::params;
 
 fn total(params values: Slice<i32>): i32 {
@@ -427,7 +427,7 @@ The std swaps split the borrow for you:
   on an array), any element type (moved bitwise, nothing dropped); an index past the end traps (`P0006`),
   `i == j` changes nothing.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module arrays::swaps;
 
 import std::memory;
@@ -455,7 +455,7 @@ SliceMut<T> }` and `view.split_at_mut(mid)` gives two `SliceMut` halves. Both pa
 written while both live (they never overlap); the array itself is blocked until neither is used
 (`E0202`). To keep one mutable part, bind the result and move the field out of that binding.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module arrays::splits_mut;
 
 import std::slice;
@@ -469,7 +469,7 @@ fn main(): u32 {
 }
 ```
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module arrays::splits;
 
 import std::slice;
@@ -485,7 +485,7 @@ fn main(): u32 {
 A shared reference is copyable, so you can read `first` directly from the
 call. A mutable view needs a named place to move from.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module arrays::split_fields;
 
 import std::slice;
@@ -502,7 +502,7 @@ fn main(): u32 {
 
 **Not yet (E0901)** A `move` cannot take a mutable view directly from a call result.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module arrays::move_call_field;
 
 import std::slice;
@@ -518,7 +518,7 @@ Use `view.get_two_mut(i, j)` on a `SliceMut` to borrow two distinct elements at 
 indices must be in bounds and different. Use `view.checked_get_two_mut(i, j)`
 when the indices might be invalid.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module arrays::two_elements;
 
 import std::slice;
@@ -548,7 +548,7 @@ one raw copy). Elements must be `Copy`.
 Uploading vertices to a mapped GPU buffer is `copy_from` over bytes: `memory::bytes_of(&verts)` views
 the array's bytes, the mapped buffer is a `SliceMut<u8>`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module arrays::copies;
 
 import std::memory;
@@ -583,11 +583,11 @@ not valid UTF-8 (`E0894`). The path is relative to the source file.
 Embedded bytes live for the whole program, so a function can return
 their view without taking a borrowed parameter.
 
-```crux file=greeting.txt
+```agni file=greeting.txt
 hello
 ```
 
-```crux run expect-exit=6 file=main.agni
+```agni run expect-exit=6 file=main.agni
 module arrays::embedded;
 
 fn greeting(): Slice<u8> {
@@ -611,7 +611,7 @@ symlink or junction, must lie inside the package root (`E0890`). A file in `src/
 `E0891`; a file over 4 GiB - 1 bytes is `E0892`. Editing an embedded file rebuilds what uses it, like editing
 source.
 
-```crux expect-error=E0890
+```agni expect-error=E0890
 module arrays::escape;
 
 fn main(): i32 {
@@ -622,11 +622,11 @@ fn main(): i32 {
 
 **Not yet (E0901)** `@build::embed` cannot take an explicit alignment.
 
-```crux file=greeting.txt
+```agni file=greeting.txt
 hello
 ```
 
-```crux expect-error=E0901 file=main.agni
+```agni expect-error=E0901 file=main.agni
 module arrays::aligned_embed;
 
 fn main() {
@@ -638,7 +638,7 @@ fn main() {
 
 - **Untyped `var_arr[a..b]` defaults to `Slice<T>`, not `SliceMut<T>`:** Even when `var_arr` is `var`, writing `let s = var_arr[0..2];` or `for (x in var_arr[0..2])` without a `SliceMut<T>` type annotation infers `Slice<T>`, so mutating through it fails with `E0104`. Supply `SliceMut<T>` explicitly (`let s: SliceMut<T> = var_arr[0..2];`) or use `for (x in &mut var_arr)`:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module arrays::slicemut_for;
 
 fn main(): i32 {

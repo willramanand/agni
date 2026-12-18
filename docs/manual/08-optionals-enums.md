@@ -1,6 +1,6 @@
 # Optionals, enums and `match`
 
-Crux has no null pointers in ordinary types. "Maybe a value" is spelled `T?`; "one of several shapes" is an
+Agni has no null pointers in ordinary types. "Maybe a value" is spelled `T?`; "one of several shapes" is an
 `enum` whose variants may carry fields, taken apart with an exhaustive `match`.
 
 ## Mental model
@@ -17,7 +17,7 @@ Crux has no null pointers in ordinary types. "Maybe a value" is spelled `T?`; "o
 
 ## Optionals: `T?`
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module optionals::basics;
 
 struct Score {
@@ -48,7 +48,7 @@ fn main(): i32 {
   `if let v = &o` / `&mut o` binds a reference to the payload in place instead of a copy.
 - A `T?` is never used as a `T` by accident: that is a type error (`E0102`).
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module optionals::unwrap;
 
 fn main(): i32 {
@@ -59,7 +59,7 @@ fn main(): i32 {
 
 An optional constant can hold `null`. Use `??` to supply a fallback value.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module optionals::constant;
 
 const NONE: i32? = null;
@@ -69,7 +69,7 @@ fn main(): i32 { return NONE ?? 42; }
 
 **Not yet (E0003)** A `match` arm cannot use `null` as a pattern. Use `if let` to test for a value.
 
-```crux expect-error=E0003
+```agni expect-error=E0003
 module optionals::null_arm;
 
 fn main(): i32 {
@@ -80,7 +80,7 @@ fn main(): i32 {
 
 **Not yet (E0102)** Two optional integers cannot be compared directly with `==`.
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module optionals::compare;
 
 fn main() {
@@ -92,7 +92,7 @@ fn main() {
 
 ## Enums
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module enums::basics;
 
 enum Event {
@@ -120,7 +120,7 @@ fn main(): i32 {
 payload field by value, `{ field: name }` binds it under another name, and leaving a field out ignores it.
 Bindings are immutable. `_` matches anything left.
 
-```crux run expect-exit=3
+```agni run expect-exit=3
 module enums::matching;
 
 enum Shape {
@@ -146,7 +146,7 @@ fn main(): i32 {
 Every variant must be covered. A missing arm is `E0310`; an arm that can never run (a duplicate, or one after
 `_`) is `E0311`:
 
-```crux expect-error=E0310
+```agni expect-error=E0310
 module enums::exhaustive;
 
 enum Light {
@@ -177,7 +177,7 @@ returns from the enclosing function. Use a `match` statement for loop exits.
 
 **Not yet (E0901)** A block arm in a `match` expression cannot exit a loop with `break`.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module enums::match_break;
 
 fn main() {
@@ -190,7 +190,7 @@ fn main() {
 
 **Not yet (E0901)** A block arm in a `match` expression cannot start another iteration with `continue`.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module enums::match_continue;
 
 fn main() {
@@ -205,7 +205,7 @@ fn main() {
 An enum can have methods and a [destructor](07-cleanup.md). Here `tag`
 matches through a shared reference, leaving `kind` with the caller.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module enums::borrowed_match;
 
 enum Kind { one, two, }
@@ -227,7 +227,7 @@ fn main(): i32 {
 `match` also takes an integer or a `char`. A pattern is a literal (`3`, `-1`, `'x'`), an inclusive range
 `low..=high`, a half-open range `low..high` (stops before `high`), or several of those joined by `|`:
 
-```crux run expect-exit=16
+```agni run expect-exit=16
 module enums::values;
 
 fn class(c: char): i32 {
@@ -264,7 +264,7 @@ fn main(): i32 {
 the type, as `sign` does for `i8`; for `char` that is `'\u{0}'..='\u{D7FF}'` and `'\u{E000}'..='\u{10FFFF}'`.
 A gap is `E0310`, naming the first value left out:
 
-```crux expect-error=E0310
+```agni expect-error=E0310
 module enums::value_gap;
 
 fn digit(d: u8): i32 {
@@ -282,7 +282,7 @@ fn main(): i32 {
 Arms are tested in no particular order, so two patterns that share a value (also two alternatives of one
 `|`) are `E0311`, and a range whose low end is above its high end (`5..=3`) is `E0312`:
 
-```crux expect-error=E0311
+```agni expect-error=E0311
 module enums::value_overlap;
 
 fn bucket(x: i32): i32 {
@@ -298,7 +298,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0312
+```agni expect-error=E0312
 module enums::value_empty;
 
 fn pick(x: i32): i32 {
@@ -319,7 +319,7 @@ fn main(): i32 {
 pattern's bindings) when `value` matches, the `else` otherwise. It is `match value { PATTERN => { ... }
 _ => { ... } }`, so every `match` rule holds; `else if let` chains:
 
-```crux run expect-exit=13
+```agni run expect-exit=13
 module enums::if_let;
 
 enum Event { quit, damage { amount: i32 } }
@@ -350,7 +350,7 @@ meaning.
 `PATTERN if condition => ...` takes the arm only when `condition` is true; it runs after the pattern
 binds, so it can test the bindings. A false guard moves on to the next arms in order:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module enums::guards;
 
 enum Event { quit, damage { amount: i32 } }
@@ -376,7 +376,7 @@ value.
 
 **Not yet (E0003)** A range pattern needs literal bounds. A named constant cannot serve as a bound.
 
-```crux expect-error=E0003
+```agni expect-error=E0003
 module enums::named_bound;
 
 const LIMIT: i32 = 10;
@@ -389,7 +389,7 @@ fn main(): i32 {
 
 The `|` separator combines multiple patterns in a `match` arm or `if let` pattern (`.red | .blue => ...`). Combined branches that bind variables must bind the same names with compatible types.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module enums::combined_variants;
 
 enum Color { red, green, blue, }
@@ -409,7 +409,7 @@ fn main(): i32 {
 
 **Not yet (E0003)** Slice patterns cannot bind elements in a `match` arm.
 
-```crux expect-error=E0003
+```agni expect-error=E0003
 module enums::slice_pattern;
 
 fn head(xs: Slice<i32>): i32 {
@@ -452,7 +452,7 @@ fn main() {}
   moving an unrelated owned variable inside a guard expression triggers `E0313`, and mutating a matched
   `&mut` scrutinee inside a guard triggers `E0202` because the guard holds a shared loan on it:
 
-```crux expect-error=E0313
+```agni expect-error=E0313
 module enums::guard_move_unrelated;
 
 import std::string::String;
@@ -473,7 +473,7 @@ fn main(): i32 {
   Ignoring a variant payload field with `.has {}` or `.has { r: _ }` only works for ordinary values; if
   the omitted field holds a `Result` or a `linear` value, you must bind and handle it:
 
-```crux expect-error=E0301
+```agni expect-error=E0301
 module enums::match_omit_result;
 
 enum ErrKind { bad }

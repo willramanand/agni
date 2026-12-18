@@ -85,7 +85,7 @@ pub unsafe fn copy_nonoverlapping<T>(source: const T*, dest: T*, count: usize);
 pub unsafe fn set_bytes<T>(dest: T*, value: u8, count: usize);
 
 /// Integer to pointer (`inttoptr`); the address must belong to an exposed allocation or to
-/// non-Crux memory.
+/// non-Agni memory.
 @runtime::builtin
 pub unsafe fn with_exposed_provenance<T>(address: usize): T*;
 

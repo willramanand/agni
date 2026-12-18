@@ -36,12 +36,12 @@ Every dynamic collection in `std::collection` is built around three explicit con
 
 - **Stored `AllocRef` instead of a generic allocator parameter (`Vec<T, A>`)**: Baking an extra allocator type parameter into `ArrayList<T, A>` splits APIs into incompatible types whenever two callers use different allocators. Storing `AllocRef` inside the container lets `ArrayList<String>` accept `Heap`, `Counting`, or a custom pool uniformly behind one type.
 - **Process-seeded `SipHash13` by default (`Map.new()`), explicit `with_seed(k0, k1)` for determinism**: Unseeded hashes let untrusted input trigger O(n^2) bucket collisions (HashDoS). `Map.new()` lazily fetches a per-process 128-bit key from the OS CSPRNG (only linked if a program actually creates a default-seeded map), while `Map.with_seed(k0, k1)` gives deterministic hashing for tests.
-- **Why `Hash.hash` takes `&mut SipHash13` directly**: Interface methods in Crux cannot declare their own type parameters (`E0901`), so standardizing `Hash` on `&mut SipHash13` keeps hashing zero-overhead and uniform across `Map`, `Set`, and `hash_one`, while `std::hash::Hasher` remains available for custom streaming hashers.
+- **Why `Hash.hash` takes `&mut SipHash13` directly**: Interface methods in Agni cannot declare their own type parameters (`E0901`), so standardizing `Hash` on `&mut SipHash13` keeps hashing zero-overhead and uniform across `Map`, `Set`, and `hash_one`, while `std::hash::Hasher` remains available for custom streaming hashers.
 - **Why `Arena.create` forbids types with destructors (`E0102`)**: A bump arena resets in O(1) by rewinding its chunk cursors without maintaining a destructor list. Rejecting destructor-bearing types at compile time makes resource leaks impossible instead of silently skipping `drop fn`.
 
 ## Coming from C / C++ / Rust
 
-| Concept | C / C++ | Rust | Crux |
+| Concept | C / C++ | Rust | Agni |
 |---|---|---|---|
 | Growable array | C: `realloc` buffer; C++: `std::vector<T>` | `Vec<T>` | `ArrayList<T>` (`new()` or `using(alloc)`) |
 | OOM handling | `malloc` returns `NULL`; `std::vector` throws `bad_alloc` | `push` aborts; `try_reserve` returns `Result` | `push` panics (`P0009`); `try_push` returns `fails AllocError` |
@@ -86,7 +86,7 @@ allocator as an `AllocRef` (chapter 14): `ArrayList.new()` uses the system heap,
 - Dropping the list drops each element once, first to last, then frees the block. A zero-sized
   `T` never allocates.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module arrays::lists;
 
 import std::collection;
@@ -135,7 +135,7 @@ fn main(): i32 {
 - Sort through a mutable view. Use [iterators](11-arrays-views.md#loops-over-ranges-and-views)
   with `iter::map` and `iter::filter` to transform or select elements.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module arrays::edits;
 
 import std::collection::ArrayList;
@@ -165,7 +165,7 @@ The element type can be any type, owners included. The list moves a value in on 
 back on `pop` / `remove`; indexing borrows. Dropping the list drops each element once, first to last,
 and then frees the block, so a list of `String`s or a list of lists needs no cleanup code:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module collections::owners;
 
 import std::collection::ArrayList;
@@ -214,7 +214,7 @@ unchanged, and the value that did not fit is dropped.
 `push_within_capacity(v)` never allocates: on a full list it stops the program, the way an assert would.
 `reserve(n)` first, then pushes, is the way to know a loop cannot fail half way:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module collections::failing;
 
 import std::collection::ArrayList;
@@ -249,7 +249,7 @@ fn main(): i32 {
 }
 ```
 
-```crux run expect-panic="assertion failed: ArrayList: allocation failed (grown)"
+```agni run expect-panic="assertion failed: ArrayList: allocation failed (grown)"
 module collections::oom;
 
 import std::collection::ArrayList;
@@ -275,7 +275,7 @@ Equality is a conditional conformance instead: `ArrayList<T: ops::Eq> impl ops::
 and an `ArrayList<P>` whose `P` has no `eq` is `E0414` where it is compared. Your own generic type
 writes the same statement in its module, with a bounded member as the method:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module arrays::pairs;
 
 import std::ops;
@@ -303,7 +303,7 @@ fn main(): i32 {
 
 The compiler checks the element bound even when the lists are empty.
 
-```crux expect-error=E0414
+```agni expect-error=E0414
 module collections::missing_equality;
 
 import std::collection::ArrayList;
@@ -322,7 +322,7 @@ insert. A view of owners (`Slice<String>`) follows the array element rules of ch
 borrowed, stored through a `SliceMut` (`view[i] = v` drops the old one) or taken with
 `memory::replace(&mut view[i], v)`, never moved out:
 
-```crux expect-error=E0206
+```agni expect-error=E0206
 module collections::no_move_out;
 
 import std::collection::ArrayList;
@@ -346,7 +346,7 @@ next round. Dropping the arena gives every chunk back. `create(v)` takes the are
 `&mut T` ([chapter 6](06-borrowing.md) has the borrow rules); `try_create(v)` returns `fails AllocError`
 where `create` stops the program with `P0009` "Arena: allocation failed".
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module collections::arena;
 
 import std::memory::arena::Arena;
@@ -373,7 +373,7 @@ fn main(): i32 {
 The arena never runs destructors, so a type with one (or holding one, like `String`) is `E0102` at the
 call; so is a linear type and an unbounded generic `T` (`T: Copy` is fine):
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module collections::arena_owner;
 
 import std::memory::arena::Arena;
@@ -396,7 +396,7 @@ value feeds its bytes into a hasher), the `Hasher` interface (`write` bytes, `fi
 A struct implements it field by field. Keep it in step with `==`:
 equal values must feed equal bytes. `hash::hash_one(k0, k1, &v)` hashes one value under a 128-bit key.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module collections::hashing;
 
 import std::hash;
@@ -432,7 +432,7 @@ Hashing a `StringView` feeds the same data as `write_str`. For a byte view,
 use `write` on the hasher. Splitting the bytes across calls gives the same
 result as writing them in one call.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module collections::hash_views;
 
 import std::hash;
@@ -456,7 +456,7 @@ fn main(): i32 {
 
 **Not yet (E0414)** A byte view does not implement `Hash`.
 
-```crux expect-error=E0414
+```agni expect-error=E0414
 module collections::byte_hash;
 
 import std::hash;
@@ -468,7 +468,7 @@ fn digest(bytes: Slice<u8>): u64 {
 
 **Not yet (E0414)** `u128` does not implement `Hash`.
 
-```crux expect-error=E0414
+```agni expect-error=E0414
 module collections::unsigned_wide_hash;
 
 import std::hash;
@@ -480,7 +480,7 @@ fn digest(value: u128): u64 {
 
 **Not yet (E0414)** `i128` does not implement `Hash`.
 
-```crux expect-error=E0414
+```agni expect-error=E0414
 module collections::signed_wide_hash;
 
 import std::hash;
@@ -493,7 +493,7 @@ fn digest(value: i128): u64 {
 **Not yet (E0901)** Interface methods cannot declare their own type
 parameters. The `Hash.hash` method takes a concrete `&mut SipHash13`.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module collections::generic_method;
 
 import std::hash::Hasher;
@@ -511,7 +511,7 @@ old value (`V?`), `get` / `get_mut` return `null` for a missing key, `get_or_ins
 update" entry point, and `for (kv in map)` walks the entries (`kv.key`, `kv.value`) in an unspecified
 order; `keys()` / `values()` walk one side.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module collections::maps;
 
 import std::collection::Map;
@@ -563,7 +563,7 @@ Holding a `get` result or looping over the map while inserting is a borrow error
 and shared by default maps in the same process. `Map<K, V>.with_seed(k0, k1)`
 sets the key explicitly, for example to reproduce a test.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module collections::character_key;
 
 import std::collection::Map;
@@ -585,7 +585,7 @@ name the entry (`var e = m.entry(k); let v = e.or_insert(0);`). `retain` keeps t
 `get_or_insert_str(key, value)` / `get_or_insert_str_with(key, make)` (and fallible
 `try_get_or_insert_str*`) probe with a `StringView` first and allocate an owned key only on a miss.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module collections::map_entries;
 
 import std::collection::Map;
@@ -623,7 +623,7 @@ The loop over `values_mut()` names the iterator and moves it in (`for (n in move
 **Not yet (E0102)** You cannot chain `or_insert` after `and_modify`.
 The latter returns `void`. Name the entry and call each method on it.
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module collections::entry_chain;
 
 import std::collection::Map;
@@ -639,7 +639,7 @@ stops early; the table stays allocated for reuse). `extend(other)` moves another
 incoming value winning for a key both hold; `try_extend` reserves room first, so on failure the map is
 unchanged. `Set` has the same three.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module collections::map_drain;
 
 import std::collection::Map;
@@ -671,7 +671,7 @@ To use a different iterator, loop over it and insert each entry.
 **Not yet (E0003)** An `Iterator` bound cannot specify an associated type
 with `Item = X`.
 
-```crux expect-error=E0003
+```agni expect-error=E0003
 module collections::item_constraint;
 
 import std::iter::Iterator;
@@ -688,7 +688,7 @@ there, `take` hands the stored value back and `get` borrows it. `for (v in set)`
 `is_subset` / `is_superset` / `is_disjoint` compare two sets, and `intersection` / `difference` walk
 the values of one set that are (or are not) in another, borrowing both.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module collections::sets;
 
 import std::collection::Set;
@@ -735,7 +735,7 @@ their elements/keys/values implement `Clone`. Alongside the lazy borrowing itera
 `union` / `intersection` / `difference`, `Set<T: ops::Clone>` provides `union_set(&other)`,
 `intersection_set(&other)`, and `difference_set(&other)` returning newly allocated owned sets.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module collections::clone_sets_and_str_insert;
 
 import std::collection::Map;
@@ -785,7 +785,7 @@ fn main(): i32 {
 
 Holding a reference to an `ArrayList` element across `push` fails with `E0202`:
 
-```crux expect-error=E0202
+```agni expect-error=E0202
 module collections::borrow_across_push;
 
 import std::collection::ArrayList;
@@ -801,7 +801,7 @@ fn main(): i32 {
 
 Derived `Hash` and `Eq` work together automatically on composite keys (`impl ops::Eq, hash::Hash`), and `OrderedMap` keeps keys sorted by `ops::Order`:
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module collections::derived_hash_and_ordered;
 
 import std::collection::{Map, OrderedMap, Bound};

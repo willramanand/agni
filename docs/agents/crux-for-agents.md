@@ -1,14 +1,14 @@
-# Crux for agents (and anyone who knows Rust / C / Zig)
+# Agni for agents and programmers familiar with Rust, C or Zig
 
-You have no training data on Crux. Read this page first: it maps the spellings you already know onto the
-ones `cruxc` accepts today. Every ` ```crux ` block below is compiled by the `agents-doctest` ctest (same
-runner as the manual), so the page cannot drift from the compiler. The spec
-(`docs/Crux_Language_Spec.md`) stays the authority on edge rules; the manual (`docs/manual/`) teaches each
-topic; `docs/std-index.md` lists every public std item.
+Use the table to translate familiar constructs into Agni. Run `agni check FILE.agni` for a
+single file, or `agni check` in a package. The `agents-doctest` suite uses the manual test runner
+to check the examples. See the [specification](../Crux_Language_Spec.md) for language rules,
+the [manual](../manual/README.md) for worked examples and the [standard library index](../std-index.md)
+for public API names.
 
 ## Translation table
 
-| You would write (Rust / C / Zig) | Crux writes | Where |
+| You would write (Rust / C / Zig) | Agni writes | Where |
 |---|---|---|
 | `fn f(x: i32) -> i32` | `fn f(x: i32): i32` | spec 4 |
 | `let mut x = 1;` | `var x = 1;` (`let` never reassigns) | spec 4, manual 01 |
@@ -49,7 +49,7 @@ topic; `docs/std-index.md` lists every public std item.
 
 ## Functions, `var`, explicit `return`
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module agents::basics;
 
 fn add(a: i32, b: i32): i32 {
@@ -69,7 +69,7 @@ fn main(): i32 {
 
 A body ending in a bare expression is a syntax error with a note (no implicit tail return):
 
-```crux expect-error=E0003
+```agni expect-error=E0003
 module agents::tail;
 
 fn add(a: i32, b: i32): i32 {
@@ -83,7 +83,7 @@ fn main() {}
 
 Methods are module-scope `fn Type.name`; conformance is declared on the type head.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module agents::interfaces;
 
 interface Shape {
@@ -120,7 +120,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0003
+```agni expect-error=E0003
 module agents::impl_block;
 
 interface Shape {
@@ -140,7 +140,7 @@ fn main() {}
 An `unsafe interface` (like `std::memory::Allocator`) is implemented with `impl unsafe`; a plain `impl` is
 `E0422`, and Rust's `impl I for T` / `unsafe impl I for T` block is a parse error (`E0003`) with a note.
 
-```crux run expect-exit=3
+```agni run expect-exit=3
 module agents::unsafe_interface;
 
 /// `width` is at most 4.
@@ -163,7 +163,7 @@ fn main(): i32 {
 
 ## Errors: `fails` + `try`
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module agents::errors;
 
 enum ParseError {
@@ -197,7 +197,7 @@ fn main(): i32 {
 
 Postfix `?` is a syntax error with a note naming `try`:
 
-```crux expect-error=E0003
+```agni expect-error=E0003
 module agents::question;
 
 enum E {
@@ -218,7 +218,7 @@ fn main() {}
 
 ## Ownership: `own`, `new`, `move`
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module agents::ownership;
 
 struct Counter {
@@ -238,7 +238,7 @@ fn main(): i32 {
 
 ## Borrows: `from` instead of lifetimes, `ref struct`
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module agents::borrows;
 
 struct Item {
@@ -274,7 +274,7 @@ fn main(): i32 {
 
 ## Closures
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module agents::closures;
 
 fn apply<F: Fn(i32): i32>(f: F, x: i32): i32 {
@@ -299,7 +299,7 @@ fn main(): i32 {
 
 ## Generic types and bounds
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module agents::generic_types;
 
 interface Source {
@@ -346,7 +346,7 @@ fn main(): i32 {
 
 ## Collections, text, views, `params`, arenas
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module agents::collections;
 
 import std::memory::arena::Arena;
@@ -382,7 +382,7 @@ fn main(): i32 {
 
 ## Optionals, enums, `match`, `defer`
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module agents::control;
 
 enum Event {
@@ -430,7 +430,7 @@ fn main(): i32 {
 `module a::b;` is the first line of every file and must match its path under the module root. `import a::b;`
 binds `b` (use `b::item`); `import a::b::Item;` binds `Item`; `pub import a::b::Item;` re-exports.
 
-```crux file=geo/shapes.agni
+```agni file=geo/shapes.agni
 module geo::shapes;
 
 pub fn area(w: i32, h: i32): i32 {
@@ -438,13 +438,13 @@ pub fn area(w: i32, h: i32): i32 {
 }
 ```
 
-```crux file=geo.agni
+```agni file=geo.agni
 module geo;
 
 pub import geo::shapes::area;
 ```
 
-```crux run expect-exit=42 file=main.agni
+```agni run expect-exit=42 file=main.agni
 module agents::app;
 
 import geo;
@@ -457,7 +457,7 @@ fn main(): i32 {
 
 ## Unsafe, raw memory, C
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module agents::unsafe_c;
 
 @link::name("abs")
@@ -483,7 +483,7 @@ fn main(): i32 {
 ## Common agent mistakes
 
 - Rust spellings: `->`, `let mut`, `impl I for T`, `unsafe impl`, postfix `?`, `'a`, `|x|`, `S::new()`,
-  `name!()`, `Vec` / `str` / `Box` / `Option`. Each is rejected with a `note:` naming the Crux form
+  `name!()`, `Vec` / `str` / `Box` / `Option`. Each is rejected with a `note:` naming the Agni form
   (manual ch 13).
 - Forgetting `move`: passing or assigning a move type (`own T`, a struct with a destructor, `String`,
   `ArrayList`) without `move` is `E0205`; a fresh value (`new T { .. }`) needs none.
@@ -497,8 +497,8 @@ fn main(): i32 {
 - `defer f(&mut x)` holds its loan to block exit: a second `defer` on `x` is `E0202` (friction log).
 - Known bug: `match` on a generic call returning `&T fails E` is `E9000` (internal); use `try` (debt row
   R5.6b).
-- Known bug: tools/fmt-cx refuses a generic method call `p.cast<H>()` that `crux fmt` accepts; std code uses
-  `transmute` there (debt row R5.6b).
+- Use `agni fmt --check FILE.agni` to inspect formatting. On refusal, read the diagnostic
+  and preserve the original input. See [source formatting](../manual/02-toolchain.md#agni-fmt).
 - Field and method names share one namespace: `fn W.items()` beside field `items` is `E0101`.
 - Generic dogfood gaps (friction log `R4d d5`): no `<ref T>` / `linear struct` / `const N` params yet;
   `&mut x` where `&T` is wanted: write `&*x`; `&Point { .. }` is `E0106` (bind a `let` first); a
@@ -523,7 +523,7 @@ fn main(): i32 {
 | C interop | 14 | 17 |
 | collections | (std) | 19 |
 
-- `crux explain E0205` prints the code's meaning and the manual section; `docs/manual/13-diagnostics.md`
+- `agni explain E0205` prints the code's meaning and the manual section; `docs/manual/13-diagnostics.md`
   "Code index" lists every code.
 - `docs/std-index.md`: every public std item (module, kind, signature, first doc line), generated by
   `scripts/gen_std_index.py`.

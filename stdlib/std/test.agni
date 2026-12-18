@@ -9,11 +9,11 @@ import std::sys::windows as sys;
 @target::family("posix")
 import std::sys::posix as sys;
 
-/// Ends the running test as skipped (not passed, not failed): `crux test` reports it with
+/// Skips the current test. `agni test` reports it with
 /// `reason` and counts it apart (`N skipped`, JSON `"status": "skipped"`). Use it when the
 /// environment lacks what the test needs: `if (!gpu_present()) { skip("no adapter"); }`.
 /// Nothing after the call runs, cleanup included (like `process::exit`). The reason is one
-/// line: text after a line break is not shown. Outside `crux test` the process prints the
+/// line: text after a line break is not shown. Outside `agni test` the process prints the
 /// same line and exits with status 77 (the automake "skipped" status).
 pub fn skip(reason: StringView): never {
     discard io_stdio::print("crux-test-skip ");

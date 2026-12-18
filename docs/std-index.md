@@ -2687,7 +2687,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SipHash13.write_u16` | fn | `pub fn SipHash13.write_u16(self: &mut Self, x: u16)` | Feeds 2 little-endian bytes. |
 | `SipHash13.write_u32` | fn | `pub fn SipHash13.write_u32(self: &mut Self, x: u32)` | Feeds 4 little-endian bytes. |
 | `SipHash13.write_u64` | fn | `pub fn SipHash13.write_u64(self: &mut Self, x: u64)` | Feeds 8 little-endian bytes. |
-| `SipHash13.write_usize` | fn | `pub fn SipHash13.write_usize(self: &mut Self, x: usize)` | Feeds 8 little-endian bytes (`usize` is 64-bit on every Crux target). |
+| `SipHash13.write_usize` | fn | `pub fn SipHash13.write_usize(self: &mut Self, x: usize)` | Feeds 8 little-endian bytes (`usize` is 64-bit on every Agni target). |
 | `SipHash13.write_str` | fn | `pub fn SipHash13.write_str<ref T: Text>(self: &mut Self, text: T)` | Feeds text the way Rust's `str` hashes: its UTF-8 bytes, then `0xff` (a byte no UTF-8 text contains, so `("ab", "c")` and `("a", "bc")` feed different bytes). |
 | `hash_one` | fn | `pub fn hash_one<ref T: Hash>(k0: u64, k1: u64, value: &T): u64` | The SipHash-1-3 hash of `value` under key (`k0`, `k1`) (Rust `BuildHasher::hash_one`). |
 | `sv::StringView.hash` | fn | `pub fn sv::StringView.hash(self: &sv::StringView, state: &mut SipHash13)` | Feeds borrowed UTF-8 text via `write_str`, matching `std::string::String.hash`. |
@@ -5225,7 +5225,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `copy` | fn | `pub unsafe fn copy<T>(source: const T*, dest: T*, count: usize)` | memmove of `count` elements. |
 | `copy_nonoverlapping` | fn | `pub unsafe fn copy_nonoverlapping<T>(source: const T*, dest: T*, count: usize)` | memcpy of `count` elements; the ranges must not overlap. |
 | `set_bytes` | fn | `pub unsafe fn set_bytes<T>(dest: T*, value: u8, count: usize)` | memset of `count` elements. |
-| `with_exposed_provenance` | fn | `pub unsafe fn with_exposed_provenance<T>(address: usize): T*` | Integer to pointer (`inttoptr`); the address must belong to an exposed allocation or to non-Crux memory. |
+| `with_exposed_provenance` | fn | `pub unsafe fn with_exposed_provenance<T>(address: usize): T*` | Integer to pointer (`inttoptr`); the address must belong to an exposed allocation or to non-Agni memory. |
 | `without_provenance` | fn | `pub unsafe fn without_provenance<T>(address: usize): T*` | A pointer with no provenance (sentinels, ZST pointers); reading or writing through it is undefined. |
 | `alloc` | fn | `pub fn alloc(size: usize, align: usize): u8*?` | Raw allocation (runtime); `None` on failure, `align` a power of two. |
 | `free` | fn | `pub unsafe fn free(p: u8*, size: usize, align: usize)` | Frees `p` from `alloc` / `realloc` with the same `size` and `align`. |
@@ -5323,7 +5323,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `Record` | interface | `pub interface Record` | Marker interface implemented by every `struct` and `c struct`. |
-| `Enum` | interface | `pub interface Enum` | Marker interface implemented by every Crux `enum`. |
+| `Enum` | interface | `pub interface Enum` | Marker interface implemented by every Agni `enum`. |
 | `Field` | struct | `pub struct Field<linear ref T, linear ref F> impl Copy` | Compile-time descriptor for a single field of `T`, with field type `F`. |
 | `Variant` | struct | `pub struct Variant<linear ref E> impl Copy` | Compile-time descriptor for a single variant of enum `E`. |
 | `Type` | struct | `pub struct Type<linear ref T> impl Copy` | Compile-time descriptor for a type `T`, returned by `meta::of<T>()`. |
@@ -6157,7 +6157,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Com.cast` | fn | `pub fn Com.cast<U: Interface>(self: &Self): Com<U> fails HResult` | The same object through interface `U` (QueryInterface with `U`'s IID): fails with the HRESULT (`E_NOINTERFACE`) when the object does not implement it; nothing leaks either way. |
 | `Com.adopt_out` | fn | `pub unsafe fn Com.adopt_out(hr: i32, out: void*?): Com<T> fails HResult` | Adopts the reference an out-parameter call (`QueryInterface`, `CoCreateInstance`, a generated `_COM_Outptr_` wrapper) wrote to `out`: fails with `hr` when it is negative, with `E_POINTER` when the... |
 | `Com.adopt_ptr` | fn | `pub unsafe fn Com.adopt_ptr(hr: i32, out: T*?): Com<T> fails HResult` | Adopts the reference a typed out-parameter call wrote to `out` (as `adopt_out`). |
-| `Object` | c struct | `pub c struct Object<V, T>` | A COM object implemented in Crux: one allocation whose interface pointer (the address COM callers hold) is the object itself, so the vtable pointer comes first (C layout, D-C398), then the referenc... |
+| `Object` | c struct | `pub c struct Object<V, T>` | A COM object implemented in Agni: one allocation whose interface pointer (the address COM callers hold) is the object itself, so the vtable pointer comes first (C layout, D-C398), then the referenc... |
 | `MAX_OBJECT_REFS:` | const | `pub const MAX_OBJECT_REFS: u32 = 2147483647` | Counts stop the program at this value instead of wrapping to a freed object. |
 | `new_object` | fn | `pub unsafe fn new_object<I: Interface, V, T: Share + Transfer>(value: T, vtbl: V): Com<I>` | A new object holding `value` with count 1, behind the interface pointer `I*`. |
 | `Object.value_of` | fn | `pub unsafe fn Object.value_of<P>(this: P*): const T*` | The value behind an interface pointer, for a slot thunk to call its method. |
@@ -8694,7 +8694,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `skip` | fn | `pub fn skip(reason: StringView): never` | Ends the running test as skipped (not passed, not failed): `crux test` reports it with `reason` and counts it apart (`N skipped`, JSON `"status": "skipped"`). |
+| `skip` | fn | `pub fn skip(reason: StringView): never` | Skips the current test. |
 | `Bencher` | c struct | `pub c struct Bencher` | Iteration handle for `bench "name" (b: &mut test::Bencher) { ... |
 | `Bencher.next` | fn | `pub fn Bencher.next(self: &mut Self): bool` | Advances one benchmark iteration; returns `false` when the batch completes. |
 | `Bencher.bytes` | fn | `pub fn Bencher.bytes(self: &mut Self, per_iteration: u64)` | Records `per_iteration` bytes processed per iteration for MB/s reporting. |
@@ -8730,7 +8730,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `MainThread` | struct | `pub struct MainThread<T: Owned>` | State only the main thread may touch (R8.5, D-C128 / D-C129, history.md#game-ergonomics GE.1): a `static UI: MainThread<Ui> = MainThread.new(..)` holds a `T` that need not be `Share` or `Transfer`... |
 | `fn` | const | `pub const fn MainThread.new(value: T): Self` | A main-thread cell holding `value` (const: fits a `static`). |
 | `MainThread.with` | fn | `pub fn MainThread.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R` | Runs `f` with `&mut T`. |
-| `adopt_current` | fn | `pub fn adopt_current<ref T: Text>(name: T)` | Adopts a foreign-created OS thread into Crux runtime diagnostics: sets OS thread name (when non-empty) and initializes per-thread stack guard / sigaltstack if `std::crash` is active. |
+| `adopt_current` | fn | `pub fn adopt_current<ref T: Text>(name: T)` | Adopts a foreign-created OS thread into Agni runtime diagnostics: sets OS thread name (when non-empty) and initializes per-thread stack guard / sigaltstack if `std::crash` is active. |
 
 ## `std::time`
 

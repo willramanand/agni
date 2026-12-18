@@ -1,5 +1,7 @@
 # Formatting text: `$".."` holes and `std::fmt`
 
+To reformat source files, see [`agni fmt`](02-toolchain.md#agni-fmt).
+
 An interpolated literal `$"..{expr}.."` formats straight into a target: `io::println($"..")` writes to
 standard output, `buf.try_write($"..")` into a `std::fmt::Buffer` over caller storage, `s.try_write($"..")`
 appends into an existing `std::string::String`, and `String.format($"..")` allocates and returns a new
@@ -26,7 +28,7 @@ Think of `$"..."` **not** as a runtime format-string interpreter like `printf`, 
 
 ## Coming from C / C++ / Rust
 
-| Feature | C (`printf` / `snprintf`) | C++20 (`std::format`) | Rust (`format!` / `write!`) | Crux (`$"..."` + `std::fmt`) |
+| Feature | C (`printf` / `snprintf`) | C++20 (`std::format`) | Rust (`format!` / `write!`) | Agni (`$"..."` + `std::fmt`) |
 |---|---|---|---|---|
 | Type safety | Unchecked varargs (UB on mismatch) | Compile-time format string check | Compile-time macro check | Compile-time check (`E0125`, `E0102`) |
 | Zero-alloc formatting | `snprintf(buf, n, ...)` (truncates) | `std::format_to_n` | `write!(&mut buf, ...)` | `buf.try_write($"...")` (atomic rollback, `FormatOverflow`) |
@@ -66,7 +68,7 @@ rounds to zero (`-0.001` -> `-0.00`).
 
 Non-finite values print `NaN`, `Infinity` and `-Infinity` (with or without `F`).
 
-```crux run expect-output
+```agni run expect-output
 module formatting::floats;
 
 import std::io;
@@ -88,7 +90,7 @@ fn main(): i32 fails io::IoError {
 **Not yet (E0901)** Scientific notation with uppercase `E` is unavailable.
 Omit the specifier for the shortest representation.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module formatting::exponent_upper;
 
 import std::io;
@@ -100,7 +102,7 @@ fn main() fails io::IoError {
 
 **Not yet (E0901)** Lowercase `e` is also unavailable.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module formatting::exponent_lower;
 
 import std::io;
@@ -112,7 +114,7 @@ fn main() fails io::IoError {
 
 **Not yet (E0901)** The general format specifier `G` is unavailable.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module formatting::general;
 
 import std::io;
@@ -135,7 +137,7 @@ digits at run time:
 | `write_f64(v)` / `write_f32(v)` | shortest round-trip text, like `{v}` |
 | `write_f64_fixed(v, digits)` / `write_f32_fixed(v, digits)` | fixed text, like `{v:F<digits>}` |
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module formatting::buffer;
 
 import std::fmt::Buffer;
@@ -172,7 +174,7 @@ The free functions behind the holes live in `std::string::float`: `format_f64` /
 `String.format($"..")` returns a freshly allocated `String` directly from an interpolated literal, and
 `s.try_write($"..")` appends into an existing `String` (`fails AllocError`):
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module formatting::string_format;
 
 import std::string::String;
@@ -206,7 +208,7 @@ fn main(): i32 {
 
 Signed integers format in two's complement of their own width for `X` / `x` / `B`, and `Display` streams into `Buffer.try_display`:
 
-```crux run expect-output
+```agni run expect-output
 module formatting::signed_bits_and_display;
 
 import std::fmt::{Buffer, Display, Formatter};
@@ -252,7 +254,7 @@ FF ffff 11111111 -1
 
 Using a `Display`-only type inside `$"{p}"` fails with `E0102`, and using a specifier on `bool` fails with `E0125`:
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module formatting::display_not_hole;
 
 import std::fmt::{Display, Formatter};
@@ -269,7 +271,7 @@ fn main() fails io::IoError {
 }
 ```
 
-```crux expect-error=E0125
+```agni expect-error=E0125
 module formatting::spec_on_bool;
 
 import std::io;

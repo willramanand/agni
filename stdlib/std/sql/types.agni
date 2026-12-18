@@ -1,4 +1,4 @@
-/// SQL value types without a native Crux counterpart: calendar `Date`, wall-clock `Time`, naive
+/// SQL value types without a native Agni counterpart: calendar `Date`, wall-clock `Time`, naive
 /// `Timestamp`, exact `Decimal` and `Uuid`. Pure data + text forms; `std::sql::value` binds and
 /// decodes them (SQLite stores the canonical text, ODBC binds typed structs / typed text).
 ///

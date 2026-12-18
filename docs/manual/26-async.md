@@ -43,12 +43,12 @@ Four rules make this mental model click:
 
 - **Flow-based `pin` (`pin self`, `E0211`) instead of Rust's `Pin<&mut Self>` + `Unpin`.** In Rust,
   self-referential futures force callers to wrap pointers in `Pin<Box<F>>` / `pin!` and use macros
-  (`pin-project`) to access fields. In Crux, pinning is a *compile-time flow fact* tracked by the
+  (`pin-project`) to access fields. In Agni, pinning is a *compile-time flow fact* tracked by the
   borrow checker: `Operation.poll(pin self: &mut Self, ...)` and `LocalExecutor.spawn_in(pin slot)`
   pin the caller's place in situ with zero wrapper types and zero `unsafe`, while `std::iter::Iterator`
   (`Iterator.next(&mut self)`) stays unpinned so iterators can always move freely.
 - **No hidden heap allocation.** C#, Kotlin, and JavaScript allocate every async frame on the heap;
-  Go allocates dynamic goroutine stacks. Crux keeps every `async fn` inline by default so game
+  Go allocates dynamic goroutine stacks. Agni keeps every `async fn` inline by default so game
   engines and network servers can run frame loops with flat zero-allocation counts (`LocalExecutor` +
   `ErasedOp.in_buffer`), opting into `std::task::erased::boxed` only for recursion or dynamic lists.
 - **Linear rollback at cancellation points (`E0208`) and single-statement `defer await`.** A
@@ -62,7 +62,7 @@ Four rules make this mental model click:
 
 ## Coming from C / C++ / Rust
 
-| Concept | C++20 Coroutines | Rust (`async` / `tokio`) | Go | Crux (`std::task` / `async fn`) |
+| Concept | C++20 Coroutines | Rust (`async` / `tokio`) | Go | Agni (`std::task` / `async fn`) |
 |---|---|---|---|---|
 | Frame allocation | heap by default (HALO opt) | inline `Future` (user boxes) | growable heap stack | inline `Operation` (`erased::boxed` opt-in) |
 | Self-referential borrows | manual frame lifetime | `Pin<&mut Self>` + `Unpin` | safe (stack copies/GCs) | flow-based `pin self` (`E0211`, no `Pin` type) |
@@ -79,7 +79,7 @@ A leaf implements `task::Operation` by hand, polling with `cx: &mut task::Cx` (r
 wake source registers through `cx.register(&handle)`; dropping the returned registration deregisters
 it, so cancelling an operation is dropping it. `timer::sleep(d)` is such a leaf:
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module manual::async_leaf;
 
 import std::task;
@@ -142,7 +142,7 @@ its cleanup, including one with a trivial body. You can move it into a container
 that drops its contents. You cannot pass it or that container to
 `memory::forget` (E0102) or safely write it to `Uninit` (E0830).
 
-```crux
+```agni
 module manual::async_fn;
 import std::task;
 
@@ -166,7 +166,7 @@ fn main() {}
 
 `await` outside an `async fn` is E0920; awaiting something that is not an operation is E0921:
 
-```crux expect-error=E0920
+```agni expect-error=E0920
 module manual::await_sync;
 import std::task;
 
@@ -179,7 +179,7 @@ fn main() {
 }
 ```
 
-```crux expect-error=E0921
+```agni expect-error=E0921
 module manual::await_value;
 import std::task;
 
@@ -209,7 +209,7 @@ and may still move between threads. This annotation withholds `Share` only. Ever
 parameter and retained value still needs `Transfer` for handoff. Choose at most one
 of these annotations and place it before the declaration, including any `pub` modifier.
 
-```crux
+```agni
 module manual::local_task;
 import std::shared::Shared;
 import std::task;
@@ -233,7 +233,7 @@ loans until it is finished or dropped, like a `ref struct`: the caller cannot to
 place while the operation lives (E0202), and an executor takes it as a `ref` generic
 (`block_on<ref O: Operation>`).
 
-```crux
+```agni
 module manual::async_borrow;
 import std::task;
 
@@ -261,7 +261,7 @@ fn main() {
 
 Once polled, an async operation is pinned in place (`pin self` on `Operation.poll` and `pin slot` on `LocalExecutor.spawn_in`). Because the state machine cannot relocate after its first suspension, borrows of its own frame (locals, by-value parameters and loop views) remain valid across `await` and unwind in strict LIFO registration order on normal completion, error exit or cancellation:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::frame_borrow;
 import std::task;
 
@@ -282,7 +282,7 @@ fn main(): i32 { return task::block_on(total()); }
 
 Flow-based pinning prevents moving or overwriting storage once a `pin` borrow has anchored it. `Operation.poll(pin self: &mut Self, cx: &mut task::Cx)` pins every polled operation, and `LocalExecutor.spawn_in(pin slot: &mut Task<O>)` safely spawns stack-pinned task slots without `unsafe` (`Task.take()` retrieves the output once finished). Moving, reassigning or passing a pinned value to a non-`pin` `&mut` parameter fails with `E0211`:
 
-```crux expect-error=E0211
+```agni expect-error=E0211
 module manual::pin_move;
 import std::task::local::LocalExecutor;
 import std::task::local::Task;
@@ -306,7 +306,7 @@ fn main(): i32 {
 
 Types marked `@task::not_across_await` — including lock guards (`MutexGuard`, `RwLockReadGuard`, `RwLockWriteGuard`) and `MainThread` tokens — cannot stay live across an `await`, including when dropped implicitly after the suspension point (`E0923`). Drop or scope the guard before awaiting:
 
-```crux expect-error=E0923
+```agni expect-error=E0923
 module manual::guard_across_await;
 import std::sync::mutex::Mutex;
 import std::task;
@@ -332,7 +332,7 @@ cooperative cancellation — such as flushing `AsyncTlsStream.close_notify()` be
 connection (nested `await` inside `defer`'s operand or multi-statement `defer { ... }` blocks are
 rejected with `E0901`):
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::async_let_defer_await;
 import std::task;
 
@@ -358,7 +358,7 @@ fn main(): i32 {
 The caller can own the value and lend it to the operation. The loan then
 remains valid across `await`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::caller_borrow;
 import std::task;
 
@@ -384,7 +384,7 @@ polling never allocate, so a frame loop that respawns into the same `Task` slots
 allocation count. `run_until_stalled` polls each woken task once and returns how many it polled
 (0: nothing ready, the frame moves on); `run` repeats it until no task is spawned.
 
-```crux
+```agni
 module manual::local_executor;
 import std::task;
 import std::task::local::LocalExecutor;
@@ -449,7 +449,7 @@ E0301 on an overwrite or unhandled exit.
 
 An `async fn` may be generic (`async fn run<B: Backend>(dev: &B.Device)`), and interfaces may declare `async fn` requirements (with or without default `async fn` bodies). Each instance has its own operation type, and its body may await generic operations (`FenceWait<B>`), interface methods (`await self.step(d)`), or other generic `async fn`s.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::async_interface;
 
 import std::task;
@@ -485,7 +485,7 @@ fn main(): i32 {
 An async operation implements `task::Operation`. Include `import std::task;`
 in the program. Omitting the module gives `E0901`.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module manual::without_task;
 
 async fn answer(): i32 { return 42; }
@@ -499,7 +499,7 @@ selected arm suspends. A `match` whose arms await needs a place as its
 input or a value that owns no resource. Use an explicit branch for a
 conditional await and name intermediate results to preserve evaluation order.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::await_branch;
 
 import std::task;
@@ -520,7 +520,7 @@ fn main(): i32 { return task::block_on(answer(true)); }
 
 **Supported since L10.10:** `async fn main()` may be the entry point (returning `void`, `i32`, `u8`, `() fails E`, or `i32 fails E` without an explicit `import std::task;`).
 
-```crux
+```agni
 module manual::async_entry;
 
 async fn one(): i32 { return 1; }
@@ -532,7 +532,7 @@ async fn main(): void {
 
 **Not yet (E0901)** An `async fn` cannot return a borrow. Return an owned value.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module manual::return_loan;
 
 import std::task;
@@ -544,7 +544,7 @@ fn main() {}
 
 **Not yet (E0901)** Unboxed self-recursive `async fn` calls (`await count(n - 1)`) have infinite frame size and are rejected; wrap the recursive call in `std::task::erased::boxed(...)` (re-exported as `std::task::scope::boxed`) to heap-erase it into a `BoxedOp<T>`.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module manual::recursive_await;
 
 import std::task;
@@ -557,7 +557,7 @@ async fn count(n: i32): i32 {
 fn main() {}
 ```
 
-```crux run expect-exit=21
+```agni run expect-exit=21
 module manual::boxed_recursive_await;
 
 import std::task;
@@ -577,7 +577,7 @@ fn main(): i32 {
 
 **Not yet (E0901)** The right operand of `&&` cannot contain an `await`.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module manual::and_await;
 
 import std::task;
@@ -591,7 +591,7 @@ fn main() {}
 
 **Not yet (E0901)** The right operand of `||` cannot contain an `await`.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module manual::or_await;
 
 import std::task;
@@ -605,7 +605,7 @@ fn main() {}
 
 **Not yet (E0901)** A match guard cannot suspend.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module manual::guard_await;
 
 import std::task;
@@ -621,7 +621,7 @@ fn main() {}
 
 **Not yet (E0901)** A loop condition cannot suspend.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module manual::loop_await;
 
 import std::task;
@@ -638,7 +638,7 @@ fn main() {}
 
 **Not yet (E0901)** A `defer` cannot contain an `await`.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module manual::defer_await;
 
 import std::task;
@@ -657,7 +657,7 @@ fn main() {}
 
 **Not yet (E0901)** An `await` cannot follow a call in the same expression.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module manual::call_await;
 
 import std::task;
@@ -680,7 +680,7 @@ allocating; `Context.none()` is never done and `Context.timeout(d)` has only a d
 `CancelSource.child_of(&ctx)` makes a scope that ends with its parent. Dropping a source cancels
 it (Go's `defer cancel()`). `canceller()` hands the trigger to another thread.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module manual::context;
 
 import std::context::CancelSource;
@@ -748,7 +748,7 @@ what each signal did before. A Windows service's main fn gets a `&Context` the s
 `os::windows::service::run_service` cancels it on an SCM stop, and `run_service_or_console` in
 console mode on Ctrl-C / console close.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module manual::signal_cancel;
 
 import std::context::CancelSource;
@@ -780,7 +780,7 @@ directly on a struct (experimental `gen fn` / `yield` syntax was removed as `E09
 in explicit struct fields, `next()` takes `&mut self` (so iterators stay unpinned and movable),
 and `for (n in iter)` loops until `next()` returns `null`:
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module manual::iterators;
 import std::iter;
 
@@ -826,7 +826,7 @@ its own struct fields.
    rollback. The same rule rejects holding an `ArrayList<Ticket>` across `await` when `Ticket` is
    linear without a `drop fn`, because the compiler cannot assume the list is empty at suspension:
 
-```crux expect-error=E0208
+```agni expect-error=E0208
 module manual::async_linear_param_no_drop;
 
 import std::task;

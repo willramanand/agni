@@ -22,7 +22,7 @@ If you are new to systems error handling, separate **expected failures** from **
 
 ## Fallible functions
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module errors::basics;
 
 enum ReadError {
@@ -64,7 +64,7 @@ fn main(): i32 {
 Ignoring a result is an error, not a warning. A result left unhandled at scope exit (or overwritten) is
 `E0301`:
 
-```crux expect-error=E0301
+```agni expect-error=E0301
 module errors::unhandled;
 
 enum ReadError {
@@ -87,7 +87,7 @@ fn main(): i32 {
 To drop a result on purpose, say so with `discard result;`. Overwriting a `var` that holds an unhandled
 `Result` before handling or discarding it is also `E0301`:
 
-```crux expect-error=E0301
+```agni expect-error=E0301
 module errors::overwrite_unhandled;
 
 enum ReadError { invalid }
@@ -101,7 +101,7 @@ fn main() {
 }
 ```
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module errors::discarded;
 
 enum ReadError {
@@ -128,7 +128,7 @@ A function can inspect a result through `&Result<T, E>`. Matching through
 that parameter leaves the caller responsible for handling its own result.
 Here the caller explicitly discards the original after reading it.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module errors::inspect;
 
 enum Failure { absent, }
@@ -147,7 +147,7 @@ fn main(): i32 {
 
 Returning after the call with the result still unhandled gives `E0301`.
 
-```crux expect-error=E0301
+```agni expect-error=E0301
 module errors::inspect_unhandled;
 
 enum Failure { absent, }
@@ -164,7 +164,7 @@ fn main(): i32 {
 
 ## `try` needs a fallible caller
 
-```crux expect-error=E0302
+```agni expect-error=E0302
 module errors::try_outside;
 
 enum ReadError {
@@ -185,7 +185,7 @@ fn main(): i32 {
 There is no implicit conversion between error types. Map one explicitly by matching and returning
 `err(...)` of the outer type:
 
-```crux run expect-exit=2
+```agni run expect-exit=2
 module errors::mapping;
 
 enum ParseError {
@@ -224,7 +224,7 @@ An error enum can declare `name wraps E`: a variant with one field `cause: E`. I
 `fails` that enum, `try`, `return` and an `=>` body wrap any `Result<_, E>` into it, so no mapping
 code is needed. `match` binds the original error as `.io { cause }`:
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module errors::wrapping;
 
 enum IoError {
@@ -280,7 +280,7 @@ type: optionals, references and results cannot be wrapped (`E0305`), and two var
 same type (`E0304`). A generic enum may wrap one of its type parameters only in its sole `wraps`
 variant (`E0304`), so no instance can wrap one type twice. An explicit `err(...)` never wraps.
 
-```crux expect-error=E0304
+```agni expect-error=E0304
 module errors::wrap_twice;
 
 enum IoError {
@@ -301,7 +301,7 @@ Use `wraps` to preserve a cause automatically. When the destination error
 has a different meaning, match the result and construct the error you want
 to return. Here an absent input becomes an application error.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module errors::translate;
 
 enum Input { missing, }
@@ -326,7 +326,7 @@ For one-step conversions without a `wraps` variant, import `std::result` and `st
 - `Result.map_err(f)` / `Result.or_err(e2)` translate the `err` case; `Result.map(f)`, `Result.and_then(f)`, `Result.or_else(f)`, and `Result.ok()` transform `ok` values and recover from errors.
 - `Option.ok_or(e)` / `Option.ok_or_else(f)` turn `null` into `err(...)` so `try` propagates it cleanly.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module errors::combinators;
 
 import std::option;
@@ -360,7 +360,7 @@ allocation failures. Import `std::option` to turn a null handle into a
 separate error with `ok_or`. The `try new` expression reports `AllocError`
 when allocation fails.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module errors::ffi;
 
 import std::collection::ArrayList;
@@ -454,7 +454,7 @@ must-handle rule.
   without early returns, so `try` cannot appear inside a deferred expression (and an unhandled fallible
   call in `defer` fails `E0301`):
 
-```crux expect-error=E0303
+```agni expect-error=E0303
 module errors::defer_try;
 
 enum E { fail }
@@ -469,5 +469,5 @@ fn main() {}
 ```
 
 - **Typed error payloads discarded via `err(_)` trigger `--lint` (`W0928`).** When matching a `Result`
-  whose error enum carries information, `agnic check --lint` flags `err(_)` unless an intentionality
+  whose error enum carries information, `agni check FILE.agni --lint` flags `err(_)` unless an intentionality
   comment explains why the error details are ignored.

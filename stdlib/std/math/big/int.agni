@@ -770,7 +770,7 @@ pub fn BigInt.try_mul(self: &Self, rhs: &Self): BigInt fails BigIntError {
 
 /// Truncated division toward zero `(quotient, remainder)`:
 /// `self == q * rhs + r`, `sign(q) = sign(self) * sign(rhs)`, `sign(r) = sign(self)`, `0 <= |r| < |rhs|`.
-/// Matches Crux `i64`/`i128` `/` and `%`.
+/// Matches Agni `i64`/`i128` `/` and `%`.
 /// Fails with `BigIntError`: `division_by_zero` or `out_of_memory`.
 pub fn BigInt.div_rem(self: &Self, rhs: &Self): (BigInt, BigInt) fails BigIntError {
     if (rhs.is_zero()) {

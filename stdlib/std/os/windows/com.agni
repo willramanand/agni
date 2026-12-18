@@ -1,7 +1,7 @@
 /// COM (Windows; spec §14 "COM (Windows)", history.md#native-interop `### COM`, H9.3c): reference-owning
 /// interface pointers, HRESULT failures and object creation.
 ///
-/// Interfaces are the sealed structs `crux bind-c --com` emits from SDK C declarations
+/// Interfaces are the sealed structs `agni bind-c --com` emits from SDK C declarations
 /// (`pub struct IFoo impl unsafe com::Interface { lpVtbl: const IFooVtbl*; com_seal: Sealed; }`
 /// + `fn IFoo.iid()` + typed wrapper methods on `IFoo`). `Com<IFoo>` owns one reference:
 /// `clone` = AddRef, drop = Release, `cast<U>` = QueryInterface; `get()` reaches the wrapper
@@ -202,7 +202,7 @@ drop fn Sealed(self: &mut Sealed) {}
 /// A COM interface struct: a sealed struct (private fields + `Sealed`) whose first field is the
 /// vtable pointer, whose first three slots are IUnknown's. Unsafe to implement: `iid()` must be
 /// the interface's IID and the struct this layout, since `Com<T>.cast` / `get` trust both.
-/// `crux bind-c --com` emits the conformance with the interface's IID.
+/// `agni bind-c --com` emits the conformance with the interface's IID.
 pub unsafe interface Interface {
     /// The interface identifier (IID).
     fn iid(): Guid;
@@ -210,7 +210,7 @@ pub unsafe interface Interface {
 
 /// IUnknown's vtable (every interface's first three slots).
 pub c struct IUnknownVtbl impl Copy {
-    /// `QueryInterface(this, riid, ppv)`; null pointers as bind-c spells them (a Crux object
+    /// `QueryInterface(this, riid, ppv)`; null pointers as bind-c spells them (an Agni object
     /// answers a null `ppv` / `riid` with `E_POINTER`).
     pub QueryInterface: extern C fn(IUnknown*, (const Guid*)?, void**?): i32;
     /// `AddRef(this)`: the new count.
@@ -351,12 +351,12 @@ drop fn Com(self: &mut Com<T>) {
 
 // ---- Crux-implemented COM objects (H9.3d, D-C73, D-C398) ----
 
-/// A COM object implemented in Crux: one allocation whose interface pointer (the address COM
+/// A COM object implemented in Agni: one allocation whose interface pointer (the address COM
 /// callers hold) is the object itself, so the vtable pointer comes first (C layout, D-C398), then
 /// the reference count, the vtable `V` itself (`lpVtbl` points at `vtbl`: no generic statics
 /// yet) and the value. Never a value of its own: `new_object` returns the interface pointer, the
 /// slots reach `value` through it, the last Release drops it.
-/// `crux bind-c --com` emits `X.implement(value)` + one `extern C` thunk per slot over these.
+/// `agni bind-c --com` emits `X.implement(value)` + one `extern C` thunk per slot over these.
 pub c struct Object<V, T> {
     lpVtbl: const V*;
     refs: u32;

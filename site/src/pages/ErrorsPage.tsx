@@ -127,16 +127,21 @@ export function ErrorsPage() {
           Agni Error &amp; Diagnostic Encyclopedia
         </h1>
         <p className="mt-2 max-w-2xl text-sm sm:text-base text-text-secondary">
-          Every compiler error (<code className="font-mono text-xs">E00xx–E90xx</code>), lint/doc
-          warning (<code className="font-mono text-xs">W*</code>), formatter diagnostic (
-          <code className="font-mono text-xs">F*</code>), and runtime panic (
-          <code className="font-mono text-xs">P*</code>), mapped directly to the Agni Manual.
+          Search errors, warnings, formatter diagnostics and runtime panics. For the explanation
+          from your installed compiler, run{" "}
+          <code className="font-mono text-xs">agni explain {focusedEntry?.code ?? "E0202"}</code>.
+          See how to{" "}
+          <Link to="/docs/02-toolchain#color-and-diagnostics" className="font-medium text-agni-orange hover:underline">
+            show source spans and adjust color
+          </Link>
+          .
         </p>
 
         {/* Search + Severity Filters */}
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <input
             type="search"
+            aria-label="Search diagnostics by code, keyword or chapter"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search by code (E0204), keyword (borrow, unsafe), or chapter…"

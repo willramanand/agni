@@ -25,27 +25,6 @@ function walkAgniFiles(dir) {
   return results;
 }
 
-function normalizeBranding(text) {
-  // Normalize residual Crux/Clynx display mentions to Agni while preserving
-  // literal C ABI symbols (crux_panic, crux_rt_*, crux_*) and variable `cx`.
-  let out = text.replace(/\r\n/g, "\n");
-  out = out.replace(/```crux\b/g, "```agni");
-  out = out.replace(/```cx\b/g, "```agni");
-  out = out.replace(/\bcrux\.toml\b/g, "agni.toml");
-  out = out.replace(/\bcrux\.lock\b/g, "agni.lock");
-  out = out.replace(/\bcrux-fmt\.toml\b/g, "agni-fmt.toml");
-  out = out.replace(/\.crux\//g, ".agni/");
-  out = out.replace(/\bfmt-cx\b/g, "fmt-agni");
-  out = out.replace(/\bCRUX_/g, "AGNI_");
-  out = out.replace(/\bcruxc\b/g, "agnic");
-  out = out.replace(/\bCrux\b/g, "Agni");
-  out = out.replace(/\bClynx\b/g, "Agni");
-  out = out.replace(/\bclynx\b/g, "agni");
-  out = out.replace(/\bcrux\b(?![_\w])/g, "agni");
-  out = out.replace(/(\S)\.cx\b/g, "$1.agni");
-  return out;
-}
-
 function formatDocComment(rawLines) {
   if (!rawLines.length) return "";
   const stripped = rawLines.map((l) => {
@@ -82,7 +61,7 @@ function formatDocComment(rawLines) {
     }
     formatted.push(l);
   }
-  return normalizeBranding(formatted.join("\n")).trim();
+  return formatted.join("\n").trim();
 }
 
 function summarizeDocs(md) {

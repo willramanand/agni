@@ -1,10 +1,10 @@
 # User annotations and `const for`
 
-Crux lets libraries and applications attach typed compile-time metadata (`@module::Type`) to declarations, fields, variants, and functions, and unroll checked loops over fields or enum variants with `const for` and `std::meta`. Unlike token macros, every annotation struct and `const for` body is type-checked and borrow-checked once under ordinary module visibility rules.
+Agni lets libraries and applications attach typed compile-time metadata (`@module::Type`) to declarations, fields, variants, and functions, and unroll checked loops over fields or enum variants with `const for` and `std::meta`. Unlike token macros, every annotation struct and `const for` body is type-checked and borrow-checked once under ordinary module visibility rules.
 
 ## Mental Model
 
-Think of Crux's reflection and metadata system as **two zero-overhead compile-time layers** plus **one opt-in runtime layer**:
+Think of Agni's reflection and metadata system as **two zero-overhead compile-time layers** plus **one opt-in runtime layer**:
 
 1. **Typed annotations (`@meta::annotation`)**: An annotation is a plain `Copy` struct holding compile-time constants (`u8`, `bool`, `StringView`, nested constant structs). You attach it with `@module::Type { ... }` (or `@module::Type` for defaults) to `"struct"`, `"enum"`, `"field"`, `"variant"`, or `"fn"` targets.
 2. **Compile-time unrolling (`const for` + `std::meta`)**: A `const for` loop over `meta::fields<T>()`, `meta::variants<E>()`, `v.fields()`, or `meta::methods<T>()` is **not** a runtime loop. At monomorphization time, the compiler expands one copy of the loop body per field, variant, or method, binding `f` / `v` / `m` to a compile-time handle (`meta::Field`, `meta::Variant`, `meta::Method`). Constant conditions (`if (f.has<Skip>())`, `if (f.is<u32>())`) fold away untaken branches completely, leaving straight-line code and **zero** runtime metadata tables.
@@ -12,14 +12,14 @@ Think of Crux's reflection and metadata system as **two zero-overhead compile-ti
 
 ## Why This Design
 
-- **Typed `const for` vs Rust procedural macros (`#[derive(...)]`)**: Rust procedural macros run as separate crates over untyped `TokenStream`s: IDE type-checking stops at macro boundaries, hygiene bugs are subtle, and type errors appear only after macro expansion. In Crux, `const for <F: Bound>(f in meta::fields<T>())` type-checks and borrow-checks the loop body **once** against the bound `F`, operates under normal module privacy, and reports precise field-level diagnostics (`E0806`) at the call site.
-- **Zero-cost compile-time default vs always-on runtime reflection**: Languages like C# or Go embed reflection metadata for types in the binary. Crux keeps `std::meta` purely compile-time so unused metadata costs zero bytes, and gates runtime tables behind `reflect`.
+- **Typed `const for` vs Rust procedural macros (`#[derive(...)]`)**: Rust procedural macros run as separate crates over untyped `TokenStream`s: IDE type-checking stops at macro boundaries, hygiene bugs are subtle, and type errors appear only after macro expansion. In Agni, `const for <F: Bound>(f in meta::fields<T>())` type-checks and borrow-checks the loop body **once** against the bound `F`, operates under normal module privacy, and reports precise field-level diagnostics (`E0806`) at the call site.
+- **Zero-cost compile-time default vs always-on runtime reflection**: Languages like C# or Go embed reflection metadata for types in the binary. Agni keeps `std::meta` purely compile-time so unused metadata costs zero bytes, and gates runtime tables behind `reflect`.
 - **Encapsulation by default (`@meta::fields("all")`)**: External `meta::fields<T>()` skips non-`pub` fields unless `T` opts in with `@meta::fields("all")` (while `meta::has_hidden<T>()` lets generic code detect hidden fields and `static_assert`). A library never accidentally leaks private invariants to external serialization code.
 - **Why `@meta::annotation` requires `Copy` + const-representable fields (`E0807`)**: Annotation payloads must fold into compile-time constants and read-only `.rodata` descriptors without destructors, heap allocations, or mutable state.
 
 ## Coming from C / C++ / Rust
 
-| Feature | C / C++ | Rust | Crux |
+| Feature | C / C++ | Rust | Agni |
 |---|---|---|---|
 | Metadata on declarations | C++ `[[attr]]` (fixed set, untyped) | `#[attr]` / derive helper attributes (tokens) | `@meta::annotation("...")` typed `Copy` structs |
 | Compile-time field iteration | Template tuple tricks / C++26 `std::meta` | `#[derive(...)]` proc-macros (separate crate) | `const for <F: Bound>(f in meta::fields<T>())` |
@@ -31,7 +31,7 @@ Think of Crux's reflection and metadata system as **two zero-overhead compile-ti
 
 Declare an annotation by placing `@meta::annotation(...)` on any non-generic `Copy` struct (including a `ref struct` holding `StringView` literals). List the permitted attachment targets from `"struct"`, `"enum"`, `"field"`, `"variant"`, and `"fn"`.
 
-```crux file=net.agni
+```agni file=net.agni
 module net;
 
 import std::string::StringView;
@@ -50,7 +50,7 @@ pub ref struct Tag impl Copy {
 }
 ```
 
-```crux file=main.agni run expect-exit=0
+```agni file=main.agni run expect-exit=0
 module manual::ua_basics;
 
 import net;
@@ -101,7 +101,7 @@ fn main(): i32 {
 
 A `const for` loop iterates `meta::fields<T>()` (requiring `T: meta::Record`, implemented by every `struct` and `c struct`), `meta::variants<E>()` (`E: meta::Enum`), or `v.fields()` over a variant's payload fields. Putting bounds on `<F: Bound>` type-checks the loop body once against `F`, then specializes each copy per field at instantiation:
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module manual::ua_derive;
 
 import std::meta;
@@ -150,7 +150,7 @@ fn main(): i32 {
 
 `const for` also runs inside `const fn` at compile time (used for arrays, lookup tables, and `static_assert`). External `meta::fields<T>()` skips non-`pub` fields by default (`meta::has_hidden<T>()` reports true) unless `T` explicitly opts in with `@meta::fields("all")`. Types marked `reflect` emit read-only runtime descriptor tables queried through `std::reflect`:
 
-```crux file=model.agni
+```agni file=model.agni
 module model;
 
 import std::string::StringView;
@@ -177,7 +177,7 @@ pub reflect struct Audio {
 }
 ```
 
-```crux file=main.agni run expect-exit=0
+```agni file=main.agni run expect-exit=0
 module manual::ua_const_and_reflect;
 
 import model;
@@ -247,7 +247,7 @@ fn main(): i32 {
 - `meta::of<T>().annotation<A>()` and `meta::annotation<A>(path::f)` inspect struct/enum and function annotations directly at compile time.
 - Inside `const for`, `f.has_default(): bool` checks whether a struct field declares a default value (`true` only on structs with a default; `false` on variant fields), and `f.default(): F` materializes that constant default value at compile time (failing compilation if `has_default()` is `false`).
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module manual::ua_field_defaults;
 
 import std::meta;
@@ -310,7 +310,7 @@ Three argument forms are supported:
 
 References inside a deprecated declaration's own body or signature do not emit `W0937`, and individual use sites can opt out with `// agni:allow(W0937)`:
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module manual::deprecation_forms;
 
 @deprecated("use new_add instead")
@@ -340,7 +340,7 @@ fn main(): i32 {
 }
 ```
 
-```crux compile
+```agni compile
 module manual::deprecation_allow;
 
 @deprecated(since = "0.5.0", note = "use v2")
@@ -361,7 +361,7 @@ fn main() {}
 Compiler annotations have their own rules. For example, the built-in
 [`@target` conditions](12-targets.md) can select a function for a target.
 
-```crux compile
+```agni compile
 module manual::target_annotation;
 
 @target::pointer_width("64")
@@ -373,7 +373,7 @@ fn main() {}
 The proposed `@codegen::naked` annotation in section 15 of the specification
 is still unavailable. The compiler reports `E0801` for the unknown annotation.
 
-```crux expect-error=E0801
+```agni expect-error=E0801
 module manual::naked_annotation;
 
 @codegen::naked
@@ -385,7 +385,7 @@ fn main() {}
 Mismatched annotation targets or unqualified uses fail with `E0801`.
 Invalid annotation struct declarations fail with `E0807`.
 
-```crux expect-error=E0801
+```agni expect-error=E0801
 module manual::ua_bad_target;
 
 @meta::annotation("struct")
@@ -401,7 +401,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0807
+```agni expect-error=E0807
 module manual::ua_bad_decl;
 
 @meta::annotation("field")
@@ -416,7 +416,7 @@ fn main(): i32 {
 
 Calling `meta::fields<T>()` outside `const for` (or returning a field handle from `const for`) reports `E0805`, and a field missing a `<F: Bound>` requirement reports `E0806`:
 
-```crux expect-error=E0805
+```agni expect-error=E0805
 module manual::ua_bad_meta;
 
 import std::meta;
@@ -431,7 +431,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0806
+```agni expect-error=E0806
 module manual::ua_bad_bound;
 
 import std::meta;
@@ -464,7 +464,7 @@ See `docs/Crux_Language_Spec.md` §13 and [chapter 13](13-diagnostics.md) for ex
 
 Wrapping a non-conforming field in `if (!f.has<Skip>())` inside a `<F: Bound>` header still fails with `E0806`, and repeating a user annotation or using a non-constant initializer fails with `E0803` / `E0802`:
 
-```crux expect-error=E0806
+```agni expect-error=E0806
 module manual::ua_header_bound_all_fields;
 
 import std::meta;
@@ -499,7 +499,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0803
+```agni expect-error=E0803
 module manual::ua_repeated;
 
 @meta::annotation("field")
@@ -514,7 +514,7 @@ struct S {
 fn main() {}
 ```
 
-```crux expect-error=E0802
+```agni expect-error=E0802
 module manual::ua_nonconst;
 
 @meta::annotation("field")

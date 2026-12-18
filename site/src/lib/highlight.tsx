@@ -493,7 +493,7 @@ export function highlightCode(code: string, rawLanguage: string): ReactNode {
   const lang = rawLanguage.trim().toLowerCase();
   let tokens: Token[] | null = null;
 
-  if (lang === "agni" || lang === "cx" || lang === "crux" || lang === "rust" || lang === "rs") {
+  if (lang === "agni" || lang === "rust" || lang === "rs") {
     tokens = tokenizeAgni(code);
   } else if (lang === "toml" || lang === "ini") {
     tokens = tokenizeTomlOrYaml(code, true);

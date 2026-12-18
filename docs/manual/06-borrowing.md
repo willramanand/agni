@@ -39,7 +39,7 @@ Think of borrowing as **checked temporary access** governed by four simple rules
 - `*r` reads through a reference; `*r = v` and `*r += v` write through a `&mut`. Field access and method calls
   look through references automatically (`r.value`, `r.get()`).
 
-```crux run expect-exit=43
+```agni run expect-exit=43
 module borrowing::basics;
 
 fn bump(target: &mut i32) {
@@ -66,7 +66,7 @@ automatically (chapter 4).
 Taking a reference creates a *loan* on the place. The loan lasts until the reference's last use, not until the
 end of the scope, so this is fine:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module borrowing::last_use;
 
 struct Counter {
@@ -93,7 +93,7 @@ fn main(): i32 {
 Using the place while a conflicting loan is still live is `E0202`. Here `reader` is read after the write, so
 its shared loan is still live at `counter.add(2)`:
 
-```crux expect-error=E0202
+```agni expect-error=E0202
 module borrowing::conflict;
 
 struct Counter {
@@ -124,7 +124,7 @@ so `&mut s.a` and `&s.b` may coexist.
 
 A reference to a local cannot leave the local's scope. Returning one is `E0204`:
 
-```crux expect-error=E0204
+```agni expect-error=E0204
 module borrowing::dangling;
 
 fn broken(): &i32 {
@@ -145,7 +145,7 @@ free function defaults to the **union** of all borrowed inputs—keeping all of 
 site. Write `from NAME` to narrow to one input or a subset, and callers keep only those listed inputs
 borrowed:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module borrowing::from_input;
 
 struct Inventory {
@@ -181,7 +181,7 @@ fn main(): i32 {
 - Writing a redundant single-source `from self` on a method or `from p` on a function with one borrowed input emits
   `W0933`; omit `from` when it matches the default.
 
-```crux expect-error=E0204
+```agni expect-error=E0204
 module borrowing::wrong_source;
 
 fn choose(first: &i32, second: &i32): &i32 from second {
@@ -203,7 +203,7 @@ non-receiver interface requirements with two or more borrowed inputs default to 
 inputs (explicitly listing every borrowed input emits `W0933`; write `from x` or `from p.f` when
 narrowing). A list takes whole inputs: a field path (`from p.f`) names one source only, so `from p.f, q` is `E0204`.
 
-```crux run expect-exit=4
+```agni run expect-exit=4
 module borrowing::two_sources;
 
 struct Item { n: i32; }
@@ -225,7 +225,7 @@ fn main(): i32 {
 
 Changing `y` while `r` is still used is `E0202`, even when `r` came from `x`: the signature is the contract.
 
-```crux expect-error=E0202
+```agni expect-error=E0202
 module borrowing::listed_loans;
 
 fn pick(x: &i32, y: &i32, first: bool): &i32 from x, y {
@@ -247,7 +247,7 @@ is a sealed list in std (spec section 6 "audited APIs"): `Arena.create` and `Are
 arena by `&` and return `&mut T`. Each result is a fresh place of its own, so several can be mutated
 together, and each holds a shared loan on the arena while it is used:
 
-```crux run expect-exit=13
+```agni run expect-exit=13
 module borrowing::arena;
 
 import std::memory::arena::Arena;
@@ -270,7 +270,7 @@ loans, so the captured places stay borrowed while the result lives. `ArenaList.g
 `&T?` view that carries every loan the list holds, so stored `&Fn` passes run in order and stay
 in the list for the next frame (a frame graph):
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module borrowing::frames;
 
 import std::memory::arena::Arena;
@@ -307,7 +307,7 @@ captured local is `E0204`.
 **Not yet (E0100)** `ArenaList` has no `iter` method. Walk the indices with
 `len` and `get` as above.
 
-```crux expect-error=E0100
+```agni expect-error=E0100
 module borrowing::arena_iterator;
 
 import std::memory::arena::ArenaList;
@@ -320,7 +320,7 @@ fn walk(items: &ArenaList<i32>) {
 Resetting, moving or dropping the arena while a result is still used later is `E0202`; a result kept past
 the arena's scope is `E0204`. Users cannot add functions to the list (no annotation exists for it).
 
-```crux expect-error=E0202
+```agni expect-error=E0202
 module borrowing::arena_reset;
 
 import std::memory::arena::Arena;
@@ -339,7 +339,7 @@ block lives in an arena. The list holds a shared loan on the arena, and each `pu
 value's loans to the list's own, so every borrow stays valid while the list lives. `pop_front` takes
 the values back in push order. Push onto the list as a local (`E0204` through a parameter or a field):
 
-```crux run expect-exit=34
+```agni run expect-exit=34
 module borrowing::arena_list;
 
 import std::memory::arena::Arena;
@@ -374,7 +374,7 @@ References cannot be stored in ordinary struct fields or globals. A parameter ma
 borrows (`& &u32`, `&Slice<u8>`, `&mut &u32`): the reference carries the inner loans, and a borrow stored
 through `&mut` must carry only the loans the referent already holds (`E0204`):
 
-```crux expect-error=E0204
+```agni expect-error=E0204
 module borrowing::ref_to_ref;
 
 fn put(slot: &mut &u32, value: &u32) {
@@ -387,7 +387,7 @@ fn main() {}
 A local may hold such a reference too. Each use of `rr`, and each read through it, also uses `r`, so the loans
 `r` holds last while `rr` does:
 
-```crux expect-error=E0202
+```agni expect-error=E0202
 module borrowing::local_ref_to_ref;
 
 ref struct View { at: &i32; }
@@ -414,7 +414,7 @@ reference from `arena.create`. Mutable reference results to these records and ne
 For a local binding, a reference to a ref struct must also stay at the
 top level of the type. Wrapping it in an optional gives `E0902`.
 
-```crux expect-error=E0902
+```agni expect-error=E0902
 module borrowing::nested_view;
 
 ref struct View { x: &i32; }
@@ -429,7 +429,7 @@ fn main() {
 A function can borrow a `StringView` variable exclusively. The bytes the
 view refers to remain read-only.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module borrowing::view_argument;
 
 import std::string::StringView;
@@ -448,7 +448,7 @@ A plain struct cannot hold a reference (`E0204`). A `ref struct` can: its fields
 `StringView` or other ref structs. The value keeps every loan stored into it, at construction or by a later
 field assignment, until its last use:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module borrowing::ref_struct;
 
 ref struct Window {
@@ -478,7 +478,7 @@ by value. An ordinary struct or enum cannot store it. The same restriction
 applies to a global, an `own Window` handle or a `new Window` allocation
 (`E0207`).
 
-```crux expect-error=E0207
+```agni expect-error=E0207
 module borrowing::ref_struct_storage;
 
 ref struct Window {
@@ -498,7 +498,7 @@ Methods take a ref struct by reference: `self: &mut Tokens` borrows the struct, 
 live as long as that borrow does. `from self.field` says a result borrows what that field borrows, not the
 struct itself, so it outlives the next call:
 
-```crux run expect-exit=5
+```agni run expect-exit=5
 module borrowing::tokens;
 
 ref struct Tokens {
@@ -534,7 +534,7 @@ fn main(): usize {
 Through `&mut self` a borrowed field may take only a value carrying the loans that field already holds: re-slicing
 it in place is fine, because the caller's view of the loans never grows. That is the core of a slice iterator:
 
-```crux run expect-exit=6
+```agni run expect-exit=6
 module borrowing::items;
 
 ref struct Items {
@@ -565,7 +565,7 @@ Any other loan stored through the reference is `E0204`: another parameter (`self
 another field's loans (`self.a = self.b`), a fresh reborrow of an exclusive `SliceMut` field
 (`self.rest = self.rest[1..n]`), or a whole new value (`*self = w`).
 
-```crux expect-error=E0204
+```agni expect-error=E0204
 module borrowing::store_other;
 
 ref struct Items {
@@ -588,7 +588,7 @@ a store of the whole field fills it; the store may carry the moved view or a par
 the field (`E0204`). Every exit with the hole still open, `return`, `try` or the end, is `E0206`. Any other `move`
 through a reference (a local `&mut`, two references deep) stays `E0902`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module borrowing::items_mut_split;
 
 import std::slice;
@@ -618,7 +618,7 @@ fn main(): u32 {
 }
 ```
 
-```crux expect-error=E0206
+```agni expect-error=E0206
 module borrowing::move_out_exit;
 
 import std::slice;
@@ -637,7 +637,7 @@ fn ItemsMut.next(self: &mut ItemsMut, stop: bool): &mut u32? from self.rest {
 }
 ```
 
-```crux run expect-exit=9
+```agni run expect-exit=9
 module borrowing::items_mut;
 
 ref struct ItemsMut {
@@ -668,7 +668,7 @@ fn main(): u32 {
 }
 ```
 
-```crux expect-error=E0201
+```agni expect-error=E0201
 module borrowing::move_restore_read;
 
 ref struct ItemsMut {
@@ -684,7 +684,7 @@ Because `next` hands out a part split off the moved view, the item is no longer 
 items of different calls never overlap: several live at once. Each still borrows the array the iterator borrows
 (writing `values` while one lives is `E0202`).
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module borrowing::items_mut_pair;
 
 import std::slice;
@@ -721,7 +721,7 @@ That is why such a result may not be a borrow of the field: `&mut self.rest[0]` 
 also through `&ItemsMut`) stays reachable from `self`, so the next call could hand out the same element. With an
 exclusive field, `from self.rest` through a reference takes only the moved view or a part split from it (`E0204`).
 
-```crux expect-error=E0204
+```agni expect-error=E0204
 module borrowing::items_mut_reborrow;
 
 ref struct ItemsMut {
@@ -740,7 +740,7 @@ A field reached through `&Window` is read-only even when it is `&mut` (`E0104`).
 A `StringView` field carries the loans of the text it views, like a `Slice<u8>`
 field. An array of ref structs keeps the loans of its elements.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module borrowing::view_array;
 
 ref struct View { n: &i32; }
@@ -759,7 +759,7 @@ binding (to the loop's exit), a `[move g]` closure capture (with the closure) an
 `make(&buf).len()` (to the end of the enclosing block). In a generic body a
 value that may run a destructor in some instance (a `ref T` value, a ref struct over `T`) counts too:
 
-```crux expect-error=E0202
+```agni expect-error=E0202
 module borrowing::dropck;
 
 struct Buf {
@@ -784,7 +784,7 @@ fn main() {
 Moving a value while a loan on it is live is `E0202` whatever its type. In a generic body that includes a
 plain `T`, since an instance may give it a destructor:
 
-```crux expect-error=E0202
+```agni expect-error=E0202
 module borrowing::move_generic;
 
 fn sink<T>(t: T) {
@@ -816,7 +816,7 @@ keeps all concrete instances borrowed whenever it holds any raw-pointer field (s
 `ref struct MixedView<ref T> { p: u8*; x: T; }`) or stores no `<ref>` parameter by value (such as
 `ErasedOp<T>`).
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module borrowing::ref_param;
 
 ref struct Wrap<ref T> {
@@ -838,7 +838,7 @@ fn main(): u32 {
 }
 ```
 
-```crux expect-error=E0213
+```agni expect-error=E0213
 module borrowing::plain_param;
 
 fn id<T>(x: T): T {
@@ -858,7 +858,7 @@ checked as that store (`*dest = value`): a local `dest` takes `value`'s loans, l
 through a parameter's reference `value` may carry only loans `*dest` already holds (`null` takes an item
 out). The old value holds the loans `*dest` held:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module borrowing::replace_ref;
 
 import std::memory;
@@ -888,7 +888,7 @@ fn main(): u32 {
 
 A local takes the new loans, so it must not outlive them:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module borrowing::swap_views;
 
 import std::memory;
@@ -904,7 +904,7 @@ fn main(): u32 {
 }
 ```
 
-```crux expect-error=E0204
+```agni expect-error=E0204
 module borrowing::replace_new_loan;
 
 import std::memory;
@@ -930,7 +930,7 @@ An interface's associated type is owned unless it says `ref type`. Only then may
 borrowed type, and a method result typed `Self.Item` must come from the loans the value already holds
 (`from self.s`), never from the `&mut self` borrow itself, so items outlive the `next` call:
 
-```crux run expect-exit=6
+```agni run expect-exit=6
 module borrowing::ref_type;
 
 interface Iter {
@@ -976,7 +976,7 @@ holds, not in the `&mut it` borrow, so it may be returned with the default `from
 `E0202` there: the body does not know whether `I.Item` is `&mut` (a `next` that reborrows the same `&mut u32` twice
 would alias).
 
-```crux run expect-exit=3
+```agni run expect-exit=3
 module borrowing::ref_type_generic;
 
 interface Iter {
@@ -1022,7 +1022,7 @@ A plain enum payload cannot hold a reference either (`E0204`, with the hint "dec
 is the tagged-union form of a ref struct: each payload may borrow, and the value keeps the loans of the variant
 it holds. A `match` by value moves them into the bindings:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module borrowing::ref_enum;
 
 ref enum Pick {
@@ -1053,7 +1053,7 @@ fn main(): i32 {
 The [ref struct storage rules](#borrowed-structs-ref-struct) apply to ref enums too.
 Here a local array holds a ref enum whose payload contains a ref struct.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module borrowing::borrowed_payload;
 
 ref struct Window { data: &i32; }
@@ -1071,7 +1071,7 @@ fn main(): i32 {
 
 Removing `ref` from the enum makes the payload invalid.
 
-```crux expect-error=E0207
+```agni expect-error=E0207
 module borrowing::ordinary_payload;
 
 ref struct Window { data: &i32; }
@@ -1080,7 +1080,7 @@ enum Holder { some { window: Window }, }
 
 Writing `value` while `p` is used later gives `E0202`.
 
-```crux expect-error=E0202
+```agni expect-error=E0202
 module borrowing::ref_enum_live;
 
 ref enum Pick {
@@ -1120,7 +1120,7 @@ field-scoped contract directly on `self`:
   method body is `E0201`.
 - Writing a `pub fn` view wider than the method body actually uses triggers lint warning `W0929`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module borrowing::field_scoped;
 
 struct World {
@@ -1145,7 +1145,7 @@ fn main(): i32 {
 Passing an existing `&mut` reference or calling an `&mut self` method can evaluate later arguments that
 read the same place before the mutation activates—a *two-phase reborrow*:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module borrowing::two_phase;
 
 import std::collection::ArrayList;
@@ -1183,7 +1183,7 @@ into a `let` beforehand.
   only one branch of an `if` / `match` and reassigned on another, the checker conservatively assumes the
   loan may still be live after the merge:
 
-```crux expect-error=E0202
+```agni expect-error=E0202
 module borrowing::may_conflict;
 
 fn main(): i32 {

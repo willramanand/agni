@@ -5,8 +5,8 @@ and formatter safety checks use `F`. Match on the code because message text can 
 
 ## Mental Model
 
-Crux treats diagnostics as **structured stage reports**, not unstructured compiler prose. Every `check`,
-`build`, or `run` walks the program through ordered gates:
+Agni reports diagnostics by compilation stage. The `check`, `build` and `run` commands
+share the following stage order.
 
 ```text
   [1. syntax] ──► [2. types] ──► [3. ownership] ──► [4. code_generation] ──► [5. link / panics / docs]
@@ -17,13 +17,13 @@ Crux treats diagnostics as **structured stage reports**, not unstructured compil
   - `E9xxx`: host, file, object-emission, linker, or internal compiler errors.
   - `W0xxx`: non-fatal warnings (`W07xx` doc-check warnings, `W09xx` opt-in `--lint` and capability warnings).
   - `P00xx`: runtime panic traps printed to stderr (exit code 3) in both debug and release builds.
-  - `F0001`: formatter (`crux fmt`) round-trip verification refusal (leaves the file untouched).
-  - `PKGxxxx` / `FMTxxxx`: project-tool (`crux` / `agni`) manifest/lockfile/build errors and formatter messages.
+  - `F0001`: formatter (`agni fmt`) round-trip verification refusal (leaves the file untouched).
+  - `PKGxxxx` and `FMTxxxx` identify project and formatter diagnostics.
 - **How to read the three diagnostic kinds (1.2 / `--diagnostic-style=plain|rich`):**
   - `[rule violation]` (`"kind": "proven"`): the compiler proved a language rule or contract was broken (e.g., type mismatch, use-after-move, `unsafe fn` called without `unsafe { }`).
   - `[analysis limit]` (`"kind": "conservative"`): the compiler could not construct a safety proof across all control-flow paths or through a nested indirection (for example, a borrow that may conflict on one incoming branch, or an opaque array of references). Simplifying control flow or naming an intermediate owner usually resolves it.
   - `[unsupported feature]` (`"kind": "unsupported"`): the construct falls outside the compiler's implemented surface (such as linking a non-host target binary without `--emit-obj`).
-- **Two CLI families (`crux`/`cruxc` and `agni`/`agnic`):** Both names invoke the exact same compiler/project tool and share the same diagnostic codes, schemas, and `explain <CODE>` lookup.
+- Use `agni explain CODE` to look up a diagnostic from a standalone file or a project.
 
 ## Why This Design
 
@@ -34,7 +34,7 @@ Crux treats diagnostics as **structured stage reports**, not unstructured compil
 
 ## The human format
 
-Run `agnic check FILE --diagnostic-style=plain` for compact location lines
+Run `agni check FILE --diagnostic-style=plain` for compact location lines
 with explanations. Use `--diagnostic-style=rich` for source excerpts. Both
 styles show the locations behind a decision and the next step when the
 compiler has that information. Read `[rule violation]` as an established
@@ -43,7 +43,7 @@ proof, including possible conflicts across branches. An
 `[unsupported feature]` needs an alternative the compiler implements.
 
 The project commands `agni check` and `agni build` accept the same flag.
-`AGNI_DIAGNOSTIC_STYLE` sets a default for both tools. Without an override
+`AGNI_DIAGNOSTIC_STYLE` sets the default for file and project commands. Without an override
 or forced color, `auto` selects rich output in a terminal and short output
 when redirected. Use `--diagnostic-style=short` for the original compact
 format below. Run `agni explain E0202` to see an example and manual links.
@@ -57,16 +57,16 @@ main.agni:13:16: note: exclusive loan taken here
   the GCC / Clang `file:line:col:` shape jump to it.
 - `error CODE: message` is the diagnostic itself. `note:` lines that follow belong to it and point at a related
   place: the loan, the other definition, the earlier move.
-- `cruxc check` exits 0 with no output on success and 1 on any error. Host and tool failures (a missing file,
-  a failed link) use the `E9xxx` codes and the same shape.
-- Spellings from other languages keep their usual code and add one `note:` naming the Crux form:
+- `agni check main.agni` exits 0 on success and 1 on error. A successful check can still report
+  warnings. Host and tool failures such as a failed link use `E9xxx` codes.
+- Spellings from other languages keep their usual code and add one `note:` naming the Agni form:
   `unsafe impl I for T`, postfix `?`, `let mut`, `fn f() -> T`, `S::new()`, `name!(..)`, `|x|` closures, a
   block ending in a bare expression, a `'a` lifetime, and `Vec` / `str` / `Box` / `Option` as type names.
   The full Rust / C / Zig table (doc-tested examples) is `docs/agents/crux-for-agents.md`.
 
 ## How many errors you see
 
-```crux expect-error=E0108
+```agni expect-error=E0108
 module diagnostics::several;
 
 fn half(value: i32): i32 {
@@ -91,18 +91,18 @@ line saying so.
 
 ## Doc checks
 
-`cruxc check FILE --doc-check` also checks `///` doc comments: tags against the signature (`@param`,
+`agni check FILE --doc-check` also checks `///` doc comments: tags against the signature (`@param`,
 `@returns`, `@fails`), unknown tags, `{@link path}` / `@see path` targets, and missing docs on `pub`
-items, and an `@example` with no `crux` code fence after it (`W0711`: no doc-test runs). Names that
+items, and an `@example` with no `agni` code fence after it (`W0711`: no doc-test runs). Names that
 point at nothing are errors (`E0702`, `E0704`, `E0705`); the rest are warnings
 (`W07xx`), printed as `file:line:col: warning W0700: ...` after the errors. Warnings never change the
 exit code. In the std tree (source files under `--std-root DIR`) a missing doc and an unknown tag are
-errors instead (`E0700`, `E0707`: same check, `E` letter). Without the flag no doc comment is read. `cruxc doc FILE [--out PATH.json]` runs the same
+errors instead (`E0700`, `E0707`: same check, `E` letter). Without the flag no doc comment is read. `agni doc FILE [--out PATH.json]` runs the same
 checks and writes the API docs as JSON (`schema_version` `"1.1"`; minor bumps only add keys).
 
 ## JSON
 
-`cruxc check FILE --format json` (also `build`) prints one JSON object instead (`schema_version` `"1.1"`,
+`agni check FILE --format json` (also `build`) prints one JSON object instead (`schema_version` `"1.1"`,
 schema `docs/diagnostics.schema.json`):
 
 ```text
@@ -119,9 +119,9 @@ ran: a stage after a failed one is `not_run`. When the parser recovered from syn
 Some lint warnings include a single edit and a source hash in `fixes`. Use `check` or `build` for JSON reports.
 
 Add `--diagnostics-version 1.2` to either command with `--format json` to opt into
-`docs/diagnostics-1.2.schema.json`. The default remains 1.1. For project commands
-with `crux`, the version applies to the nested `compiler_report_json` only.
-Both tools list supported versions in `diagnostics_versions` under `capabilities`.
+`docs/diagnostics-1.2.schema.json`. The default remains 1.1. In a project report, the version
+applies only to the nested `compiler_report_json`. Run `agni capabilities --format json` and
+check `diagnostics_versions` for the supported versions.
 
 In 1.2, borrow conflicts, moves on some incoming paths, invalid return sources,
 escaping references and rejected borrowed storage include four extra fields.
@@ -185,7 +185,7 @@ conformance is a statement `T impl I;` in a module that defines I or a type in I
 `u32 impl Hash;` lives in the interface's module). `Self` is the conforming type inside every `fn T.m`. This is the
 shape that compiles:
 
-```crux run expect-exit=9
+```agni run expect-exit=9
 module diagnostics::shapes;
 
 interface Shape {
@@ -215,7 +215,7 @@ list `struct T impl I` is the conformance form, a legacy `struct T: I` is a synt
 **`E0412`, missing requirement.** A declared conformance has no `fn T.m` or `type T.Name` for one of the
 interface's requirements. Add it.
 
-```crux expect-error=E0412
+```agni expect-error=E0412
 module diagnostics::missing_method;
 
 interface Shape {
@@ -238,7 +238,7 @@ fn main(): i32 {
 or result type, receiver mode, `from` source, `unsafe`; or a `type T.Name` / foreign `fn q::T.m` names something
 no conformance requires. Make the signature equal to the requirement, with `Self` replaced by the type.
 
-```crux expect-error=E0413
+```agni expect-error=E0413
 module diagnostics::mismatch;
 
 interface Shape {
@@ -262,7 +262,7 @@ fn main(): i32 {
 structure alone never counts. Add `impl Shape` to the declaration. A `Copy` bound is no conformance, so an unmet
 `Copy` stays `E0102`.
 
-```crux expect-error=E0414
+```agni expect-error=E0414
 module diagnostics::undeclared;
 
 interface Shape {
@@ -289,7 +289,7 @@ declare it; a statement in the type's own module is refused too (list it on the 
 statement into the interface's module. The method below is written `pub` (see `E0417`), so only the coherence
 rule fires.
 
-```crux file=shapes/geometry.agni
+```agni file=shapes/geometry.agni
 module shapes::geometry;
 
 pub interface Shape {
@@ -297,7 +297,7 @@ pub interface Shape {
 }
 ```
 
-```crux file=shapes/square.agni
+```agni file=shapes/square.agni
 module shapes::square;
 
 pub struct Square {
@@ -305,7 +305,7 @@ pub struct Square {
 }
 ```
 
-```crux expect-error=E0415 file=main.agni
+```agni expect-error=E0415 file=main.agni
 module diagnostics::coherence;
 
 import shapes::geometry;
@@ -330,7 +330,7 @@ requirement or drop one conformance. In generic code, `T.make(..)` on a type par
 declare `make` is `E0416` too: name the interface, `T.Maker.make(..)` (chapter 4, Interface functions
 without `self`). A value call `x.get()` with two such bounds is the same error; call `T.Maker.get(x)`.
 
-```crux expect-error=E0416
+```agni expect-error=E0416
 module diagnostics::shared_name;
 
 interface Shape {
@@ -357,7 +357,7 @@ fn main(): i32 {
 **`E0417`, visibility.** When the interface and the type are both `pub`, the methods that meet its requirements
 must be `pub` too, or callers elsewhere could not use what the conformance promises. Add `pub` to the method.
 
-```crux expect-error=E0417
+```agni expect-error=E0417
 module diagnostics::visibility;
 
 pub interface Shape {
@@ -380,7 +380,7 @@ fn main(): i32 {
 **`E0418`, duplicate.** One interface is declared once per type (per type argument list for a generic
 interface), across all modules. Delete the second one.
 
-```crux expect-error=E0418
+```agni expect-error=E0418
 module diagnostics::duplicate;
 
 interface Shape {
@@ -405,7 +405,7 @@ contract (an `Allocator` block really has `layout.size()` bytes), so a conforman
 `impl unsafe I` and keep that contract ([chapter 14](14-unsafe-raw-memory.md#unsafe-blocks-and-functions),
 D840). `impl unsafe` on a safe interface is `E0102`.
 
-```crux expect-error=E0422
+```agni expect-error=E0422
 module diagnostics::unsafe_conformance;
 
 unsafe interface Narrow {
@@ -428,7 +428,7 @@ value, generic, or mentioning `Self` in a parameter or the result has no slot an
 reference can call (spec §11 Object safety, checked per method). Call it on the concrete type
 (`T.m(..)`, or through a generic bound `T: I`); the other methods of `&I` still work.
 
-```crux expect-error=E0421
+```agni expect-error=E0421
 module diagnostics::dispatch;
 
 interface Shape {
@@ -464,7 +464,7 @@ one of them (or a `fn(A): R` pointer) is expected must conform with the same sig
 `FnMut` closure as `&Fn`, a capturing closure as a `fn(A): R` pointer, an `extern C fn` pointer as
 `&Fn`, an `FnOnce`-bounded `F` called through `&F`.
 
-```crux expect-error=E0423
+```agni expect-error=E0423
 module diagnostics::call_conformance;
 
 fn main(): i32 {
@@ -482,10 +482,10 @@ a syntax error with a note naming `struct T impl I`.
 
 ## Coming from C, C++, and Rust
 
-| Concept | GCC / Clang (C / C++) | Rust (`rustc` / `cargo`) | Crux (`cruxc` / `agni`) |
+| Concept | GCC / Clang (C / C++) | Rust (`rustc` / `cargo`) | Agni |
 |---|---|---|---|
 | Machine-readable output | `-fdiagnostics-format=json` | `--error-format=json` | `--format json` (`1.1` default, `--diagnostics-version 1.2`) |
-| Code lookup | `-W<name>` flags (no unified code) | `rustc --explain E0xxx` | `crux explain E0xxx` / `agni explain E0xxx` |
+| Code lookup | `-W<name>` flags (no unified code) | `rustc --explain E0xxx` | `agni explain E0xxx` |
 | Proven vs heuristic split | N/A | N/A (prose-based) | `kind`: `"proven"` vs `"conservative"` (`[analysis limit]`) |
 | Safe auto-fix markers | Fix-it hints | `MachineApplicable` vs `MaybeIncorrect` | `machine_applicable` vs `requires_review` + `original_sha256` |
 | Doc-comment validation | `-Wdocumentation` (Clang) | `rustdoc` / `missing_docs` lint | `--doc-check` (`W07xx`; strict errors in `--std-root`) |
@@ -502,12 +502,12 @@ a syntax error with a note naming `struct T impl I`.
    Outside `std`, `--doc-check` reports missing doc comments (`W0700`) and unknown doc tags as non-fatal warnings, while broken `@param` (`E0702`), `@fails` (`E0704`), and `{@link}` (`E0705`) references are always errors. Inside `--std-root`, missing docs (`E0700`) and unknown tags (`E0707`) become hard errors, whereas a detached `///` block (`W0701`) stays a warning everywhere.
 4. **Never blindly accept `"requires_review"` edits.**
    Unlike mechanical cleanups (such as prefixing an unused local with `_` or removing a redundant `from` clause), `1.2` fixes for `E0205` (`take(move x)`), `E0301` (`try` vs `discard`), and `E0830` / `E0601` (`unsafe { ... }`) alter ownership, error propagation, or safety invariants. Check the safety contract before applying them.
-5. **Opt-in checks are not run by bare `cruxc check`.**
-   A clean `cruxc check` proves syntax, types, and ownership for the **host** target only. Cross-target issues (`--target`), lint warnings (`--lint`), doc-comment errors (`--doc-check`), and panic-freedom proofs (`--deny-panic-from`) require their respective flags.
+5. **Opt-in checks are not run by bare `agni check FILE.agni`.**
+   A clean `agni check FILE.agni` proves syntax, types, and ownership for the **host** target only. Cross-target issues (`--target`), lint warnings (`--lint`), doc-comment errors (`--doc-check`), and panic-freedom proofs (`--deny-panic-from`) require their respective flags.
 6. **Intentionality comments silence opt-in lints without suppressing real checks.**
    When `--lint` flags an unused local/parameter, unreachable code after a diverging statement, or a narrowing `as` cast, adding a brief comment explaining the intent (or prefixing `_` for unused bindings) satisfies the lint cleanly.
 
-```crux expect-error=E0202
+```agni expect-error=E0202
 module diagnostics::stage_order;
 
 fn main(): i32 {
@@ -599,11 +599,11 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `E0603` | invalid foreign declaration: an `extern C fn` with a body, an `extern C let` / `var` with an initializer or without its C type, a C name or `@link::name` symbol that is no plain ASCII C identifier | [17](17-c-interop.md) |
 | `E0604` | a `match` on a `c enum` without a `_` arm (any value of its integer type is valid) | [17](17-c-interop.md) |
 | `E0605` | an `as` conversion into or out of a `c enum` (use `E.from_raw(v)` / `e.raw()`) | [17](17-c-interop.md) |
-| `E0606` | `crux bind-c` report line (not an error): a macro that clang does not evaluate to an integer or floating constant is not bound | [17](17-c-interop.md) |
+| `E0606` | `agni bind-c` report line (not an error): a macro that clang does not evaluate to an integer or floating constant is not bound | [17](17-c-interop.md) |
 | `E0607` | a `c opaque` type used by value: a local, parameter, field, array element, or a pointer read / write / step through it | [17](17-c-interop.md) |
 | `E0608` | unsupported calling convention (`extern Rust fn`: only `C`) | [17](17-c-interop.md) |
 | `E0609` | type has no C layout here: `c struct` field of a non-C type (`bool`, `char`, `i32?`, view, ...), generic `c struct`, `drop fn` on a `c struct`; or a native type in a C function signature; or a `c struct` / `c union` by value on a target without its C rule yet (an `f16` / `bf16` record on x86_64, a `Simd` record on x86_64 Linux / macOS) or of size zero | 13, [17](17-c-interop.md) |
-| `E0610` | C binding feature not implemented yet (`export C let` / `var`: Crux-defined storage C reads) | [17](17-c-interop.md) |
+| `E0610` | C binding feature not implemented yet (`export C let` / `var`: Agni-defined storage C reads) | [17](17-c-interop.md) |
 | `E0611` | duplicate C symbol across the program (`@link::name` symbols included), or one reserved by the runtime (`main`, `crux_*`) | [17](17-c-interop.md) |
 | `E0612` | `c union` member read / write / borrow outside an `unsafe { }` block (no active member is tracked) | 13 |
 | `E0613` | an `export C fn` named by `--deny-panic-from` can reach a panic (run-time check, `panic`, allocation failure, or a call through a function pointer); the message names the call chain | [17](17-c-interop.md) |
@@ -638,7 +638,7 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `E0864` | `ReloadSafe` bound not met (the text names the failing field path; required for hot-reload state across `std::dylib::reload`) | [17](17-c-interop.md) |
 | `E0865` | an operation keeps an incompatible local or child across `await`. End its scope before suspension, suppress `Share` with `@task::no_share`, or suppress both `Transfer` and `Share` with `@task::local` | [26](26-async.md) |
 | `E0870` | argument to a C variadic (`...`) not of a C default-promoted type: `f32` (`as f64`), `bool` / 8 / 16-bit integers (`as c_int`), aggregates, `c enum` / `distinct` (`.repr()`), slices / `StringView` / references, untyped `null`, an integer literal over `c_int` | [17](17-c-interop.md) |
-| `E0871` | `...` outside an `extern C fn` import or an `extern C fn(..)` pointer type (a Crux definition or `export C fn`), or not the last parameter | [17](17-c-interop.md) |
+| `E0871` | `...` outside an `extern C fn` import or an `extern C fn(..)` pointer type (a Agni definition or `export C fn`), or not the last parameter | [17](17-c-interop.md) |
 | `E0872` | `std::dylib` `Library.symbol<F>` with an `F` that is not an `extern C fn(..)` pointer type or a raw pointer; `load_table<T>` / `resolve_table<T>` with a `T` that is not a `reflect c struct` of `pub` such fields (or their optionals), naming the field | [17](17-c-interop.md) |
 | `E0880` | bad `test` declaration: empty name or control characters in it, duplicate name in the module, malformed `panics` code | [2](02-toolchain.md) |
 | `E0881` | an `extern` or `export C` function cannot take `std::source::Caller` | [17](17-c-interop.md) |
@@ -688,7 +688,7 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `W0707` | doc check: unknown doc tag | 13 |
 | `E0707` | doc check: `W0707` in a `std` module (an error there) | 13 |
 | `W0709` | doc check: `@since` is not a dotted version | 13 |
-| `W0711` | doc check: `@example` without a `crux` code fence (nothing runs) | 13 |
+| `W0711` | doc check: `@example` without a `agni` code fence (nothing runs) | 13 |
 | `E9000` | file / tool error, or internal compiler error | 13 |
 | `E9001` | object generation failed | |
 | `E9002` | linking failed | |
@@ -706,5 +706,5 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `P0012` | runtime: an async operation polled again after it completed | [26](26-async.md) |
 
 An `E9000` that says "internal compiler error" is a compiler bug: the message names the saved IR file to
-attach to a report. `crux` project commands add their own `PKG` codes (for example `PKG0901` for an
-unsupported native route); `crux fmt` uses `FMT` codes.
+attach to a report. `agni` project commands add their own `PKG` codes (for example `PKG0901` for an
+unsupported native route); `agni fmt` uses `FMT` codes.

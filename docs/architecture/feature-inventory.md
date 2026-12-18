@@ -1,5 +1,7 @@
 # Feature inventory
 
+> Status — implemented. Reviewed at `dbf72df49`.
+
 `agni capabilities` publishes schema 2.0 from
 [features.toml](../../features.toml). The language specification defines
 the language. The inventory describes what the toolchain can do.

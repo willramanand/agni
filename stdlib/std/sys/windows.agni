@@ -1943,7 +1943,7 @@ fn wtf8_bytes(value: u32, out: &mut u8[4]): usize {
 }
 
 /// Writes the calling thread's name (its description, WTF-8) to `out`, at most `capacity`
-/// bytes and never a cut character; the byte count, 0 when it has none. Nothing on the Crux
+/// bytes and never a cut character; the byte count, 0 when it has none. Nothing on the Agni
 /// heap: the panic path calls it (an allocation failure there would panic again).
 pub(pkg) fn thread_name_into(out: u8*, capacity: usize): usize {
     var found: (const u16*)? = null;

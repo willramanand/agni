@@ -162,10 +162,10 @@ const PILLARS = [
     linkLabel: "Read Targets & Interop →",
   },
   {
-    title: "Batteries-Included Toolchain",
-    body: "One unified CLI (`agni`) handles builds, incremental compilation, testing, formatting, LSP, and sparse registry packages via pkg.agnilang.org.",
-    link: "/docs/02-toolchain",
-    linkLabel: "Read Toolchain Guide →",
+    title: "One command for files and projects",
+    body: "Use agni run hello.agni for one file or agni run for a package. Open agni ui to choose a project action with the keyboard or mouse.",
+    link: "/docs/02-toolchain#terminal-menu",
+    linkLabel: "Explore the terminal menu →",
   },
 ];
 

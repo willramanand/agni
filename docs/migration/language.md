@@ -9,15 +9,15 @@ with the same compiler revision. Keep both successful and failing cases.
 
 Compiler revision `4e752f1ad` replaces two conflicting feature lists with
 [capability schema 2.0](../architecture/feature-inventory.md). This change
-affects consumers of `agnic capabilities` (formerly schema 0.1) and
-`agni capabilities` (formerly 1.0), including both Crux command aliases.
+affects readers of the former standalone schema 0.1 and project schema 1.0.
+Request the current inventory with `agni capabilities --format json`.
 Build and diagnostic reports keep their own version numbers.
 
 Search integration code and stored reports with
 `rg -n 'capabilities|unsupported_details|c_interop_checkpoints|parallel_codegen'`.
 Inspect code that reads `features` as an array or consults `unsupported`,
 `unsupported_details`, `stage`, `scheduler` or `c_interop_checkpoints`.
-The last five fields have been removed. Select the reporting binary's
+The last five fields have been removed. Select the report's
 `commands` for command availability and the feature record for language
 or tool support. Do not infer a scheduler policy from a feature status.
 
@@ -41,7 +41,7 @@ the selected target to match the host.
 
 There is no compiler diagnostic for an old reader. Its JSON decoder can
 reject the new object or silently make the wrong decision. Refresh cached
-reports, or key them by schema, toolchain and target. Test both commands
+reports, or key them by schema, toolchain and target. Test `agni capabilities --format json`
 on the host and with `--target linux-arm64`. Verify that the reader accepts
 `parallel_codegen` on both profiles and restricts `native_linking` to
 a matching host. Check that it identifies `generators` as experimental
@@ -68,20 +68,17 @@ a compiler option dynamically, inspect the command it actually runs.
 
 ### Rewrite
 
-Remove the entire `--frontend=cxx`, `--frontend=crux` or `--frontend=agni` argument.
-For example, replace `cruxc check examples/arithmetic.agni --frontend=agni` with
-`cruxc check examples/arithmetic.agni`. The old invocation reports
-`E0005: unknown option '--frontend=agni'`. The same rule applies to the `agnic` alias.
-
-Remove the ignored `AGNI_FRONTEND` and `CRUX_FRONTEND` variables and the obsolete
-`CRUX_FRONTEND_CX` CMake option. Leave the separate frontend thread-count settings alone.
-Build `cruxc` directly in place of `cruxc0` or `cxfront-lib`. Remove any custom steps that
-copy the private `cxfront` library or generated bridge header. No source syntax edits are required.
+Remove the entire `--frontend=...` option. This selector is no longer supported.
+The compiler reports `E0005` for an unknown option. Also remove obsolete frontend
+selectors from the environment and CMake configuration. Keep any separate
+frontend thread-count settings. Build the `agni` target and remove custom steps
+that copy the former frontend library or generated bridge header. No source
+syntax edits are required.
 
 ### Verify
 
 From the compiler checkout, put the new compiler on your path and run
-`cruxc check examples/arithmetic.agni`. Expect exit code zero. Then rerun your project's normal
+`agni check examples/arithmetic.agni`. Expect exit code zero. Then rerun your project's normal
 build and tests using the updated command or wrapper.
 
 ## L1.3 — Update diagnostic consumers
@@ -92,7 +89,7 @@ editor integrations and scripts. Use the [code mapping](../architecture/diagnost
 to update each case. For example, a builtin argument count test expecting
 `E0102` should expect `E0127`. An ordinary type mismatch still reports
 `E0102`. Avoid a global replacement. Run both fixtures with
-`cruxc check path/to/main.agni --format json` and verify the codes.
+`agni check path/to/main.agni --format json` and verify the codes.
 
 ## LC2 — Rename local modules under std
 
@@ -112,12 +109,12 @@ shipped library alone. A hand-written source plan that uses `std` as a
 package ID or dependency alias reports `E0005`. Update the ID and its
 references or choose a different alias.
 
-Look for `std` keys under `[dependencies]` in `agni.toml` or `crux.toml`.
+Look for `std` keys under `[dependencies]` in `agni.toml`.
 The package manager reports `PKG0004` for that alias. Rename it to a project
 name such as `widgets`, change the matching imports and run `agni fetch` to
 refresh the lockfile. A package named `std` can still run tests. Rename the
 package if its `tests/*.agni` programs need to import it by name. Check the
-entry file with `cruxc check` and rerun the package tests.
+entry file with `agni check FILE.agni` and rerun the package tests.
 
 ## L10.0 — Check async operation handoffs
 
@@ -148,7 +145,7 @@ write `@tags::local` or `@tags::no_share`. The original spellings now select
 compiler directives, even if the module is imported. Other annotations such
 as `@task::Trace` keep their meaning.
 
-Run `cruxc check` on the entry point and rebuild the application to check concrete
+Run `agni check FILE.agni` on the entry point and rebuild the application to check concrete
 generic frames. Exercise local execution and every remaining worker handoff.
 
 ## L10.0b — Roll back linear values on cancellation
@@ -264,7 +261,7 @@ import `std::time::instant::Instant` for the deadline.
   or next wait. Waking it after reactor shutdown must be safe. Cancellation uses it
   after marking the task ready.
 
-Check the implementation with `cruxc check`. Run a pending `ctx.done()` through
+Check the implementation with `agni check FILE.agni`. Run a pending `ctx.done()` through
 the executor and cancel it from another thread. Then run it with just a deadline.
 Both waits should finish without a polling loop. With `OsReactor`, `len()` now
 counts pending timers, and cancellation alone takes no socket registration.
@@ -293,7 +290,7 @@ callee takes ownership. Only built-in `ok` and `err` pass return position to the
 Leave moves in assignments, aggregate construction and ownership captures alone. The rules for
 `discard`, conditions, scrutinees and block endings are unchanged.
 
-Run `cruxc check` on the entry point and test each exit path. A conflicting loan or deferred read
+Run `agni check FILE.agni` on the entry point and test each exit path. A conflicting loan or deferred read
 still prevents a move. When returning one field, check that the remaining fields are dropped once
 in the original order. See [Moves at calls and returns](../manual/05-ownership.md#moves-at-calls-and-returns).
 
@@ -467,7 +464,7 @@ To migrate:
   `B<u8>[1]` (`E0301`) with `ArrayList<B<u8>>` or handle the `Result` before
   storing.
 
-Run `cruxc check` and `cruxc build` with both `AGNI_STD_SNAPSHOT=on` and
+Run `agni check FILE.agni` and `agni build FILE.agni` with both `AGNI_STD_SNAPSHOT=on` and
 `AGNI_STD_SNAPSHOT=off`. Verify that signature-first and body-first
 instantiation orders produce the same diagnostics and that custom destructors
 execute once on scope exit. See [capability derivation](../architecture/capability-derivation.md#instances-first-formed-after-signatures).
@@ -511,7 +508,7 @@ cross-type equality operand without breaking `Order`, keep
 specialization `Box<T: ops::Eq<i32>> impl ops::Eq<i32>;` with
 `fn Box<T: ops::Eq<i32>>.ops::Eq<i32>.eq(self: &Self, other: &i32): bool`.
 
-Run `cruxc check` and `cruxc build` with `AGNI_STD_SNAPSHOT=on` and `off`, and
+Run `agni check FILE.agni` and `agni build FILE.agni` with `AGNI_STD_SNAPSHOT=on` and `off`, and
 exercise both `==` and `<` on the affected generic instances. See
 [equality in an ordering bound](../architecture/order-equality-bound.md).
 
@@ -536,62 +533,75 @@ or `from p`. If `x` is the intended mutable source, change `x: &u8?` to
 `x: &mut u8?`. If the return only needs shared access, change the return type to
 `&u8?`.
 
-Check callers with `cruxc check` on both empty and populated variants, and
+Check callers with `agni check FILE.agni` on both empty and populated variants, and
 verify that writing to the source target while the returned loan remains live
 reports `E0202`.
 
-## L6.6 — Adopt canonical Agni naming over legacy Crux aliases
+## L6.6 — Move to a single Agni executable
 
-Revision `e16da0495` makes **Agni** the canonical name across CLI binaries
-(`agni`, `agnic`), project manifests and lockfiles (`agni.toml`,
-`agni.lock`), formatter configs (`agni-fmt.toml`), workspace directories
-(`.agni/`), environment variables (`AGNI_*`), JSON diagnostic reports
-(`"component": "agni"` / `urn:agni:diagnostics:1.2`), and LSP methods/settings
-(`agni/stats`, `agni/dumpAnalysis`, `agni.*`). Legacy `crux` / `cruxc`
-invocations and `CRUX_*` aliases remain backwards-compatible for now to avoid
-breaking existing scripts, with TTY/`AGNI_DEPRECATION_WARNINGS=always`
-warnings ahead of eventual alias removal. See
-[Agni naming sweep](../architecture/agni-naming-sweep.md).
+Revision `e16da0495` introduced canonical Agni names during a transition that
+still supported aliases. The current toolchain ships one `agni` executable.
+Update build jobs, editor launch settings, packaging and cached installation
+paths together. See the [naming reference](../architecture/agni-naming-sweep.md)
+for the current paths and environment variables.
 
-Search affected manifests, scripts, CI configs, and editor settings:
+### Find outdated references
+
+Search from each repository root. Include CI configuration, local build presets,
+packaging lists, editor settings and scripts maintained outside the repository.
 
 ~~~sh
-rg -n --hidden -g '!.git' '\b(crux|cruxc|crux-lsp)\b|CRUX_[A-Z0-9_]+|crux\.toml|crux\.lock|crux-fmt\.toml|\.crux/'
+rg -n --hidden -g '!.git' '\b(agnic|crux|cruxc|crux-lsp|fmt-cx)\b|CRUX_[A-Z0-9_]+|\.cx\b'
 ~~~
 
-Before (legacy `Crux` names):
+Review each match in context. Preserve historical records, third-party names
+and binary interface symbols. A source suffix change also affects manifest
+entry paths, source plans, fixtures and file discovery.
 
-~~~toml
-# cruxc / crux.toml / CRUX_STD_CACHE / crux-fmt.toml
-~~~
+### Update the installation and project files
 
-~~~sh
-CRUX_STD_CACHE=/tmp/cache cruxc build src/main.agni -o app
-crux check --format json
-~~~
+1. Install a complete matching release. Point compiler and project settings at
+   the same `bin/agni` or `bin/agni.exe`. Remove installer steps that copy a
+   second compiler or formatter. Use `agni lsp` for the language server.
+2. In each package or workspace, rename `crux.toml` to `agni.toml` and `crux.lock`
+   to `agni.lock`. Rename formatter configuration to `agni-fmt.toml` and source
+   files to use `.agni`. If both names exist, compare the files and reconcile
+   local changes before renaming. Preserve locked versions and checksums.
+3. Exclude `/.agni/` from version control and keep exclusions for old build
+   trees while they exist. Let Agni create fresh build and compiler caches.
+   Update `--manifest-path` and explicit output directories in automation.
+4. Use current environment names such as `AGNI_DAEMON`, `AGNI_STD_CACHE` and
+   `AGNI_COLOR`. Remove retired binary selectors. For CMake use the `agni`
+   target. For source code examples use the `agni` fence language.
 
-After (canonical `Agni` names):
+### Preserve the intended command
 
-~~~sh
-AGNI_STD_CACHE=/tmp/cache agnic build src/main.agni -o app
-agni check --format json
-~~~
+| Intent | Current invocation |
+|---|---|
+| Check one entry file | `agni check --format json src/main.agni` |
+| Build one entry file with an explicit output | `agni build src/main.agni -o app` |
+| Check the package with its features and dependencies | `agni check --manifest-path agni.toml --locked` |
+| Build and run the package | `agni run` |
+| Check formatting without writing files | `agni fmt --check` |
+| Get command and target metadata | `agni capabilities --format json` |
 
-To migrate:
+For `check`, `build`, `run` and `doc`, passing a source file selects the standalone
+compiler. Omit that operand to use the manifest. An options-only call such as
+`agni check --format json` checks the package. For interactive help, run `agni ui`.
+For logs and CI, run the desired command directly. See [terminal controls](../manual/02-toolchain.md#terminal-menu)
+and [color settings](../manual/02-toolchain.md#color-and-diagnostics).
 
-- Run `agni migrate --dry-run` and then `agni migrate` in package roots to
-  rename `crux.toml` -> `agni.toml`, `crux.lock` -> `agni.lock`, `.crux/` ->
-  `.agni/`, and `/.crux/` gitignore rules -> `/.agni/`.
-- Rename `crux-fmt.toml` to `agni-fmt.toml` and switch `CRUX_*` environment
-  variables (e.g. `AGNI_DAEMON`, `AGNI_STD_CACHE`, `AGNI_STD_SNAPSHOT`) and
-  LSP settings (`agni.*`) to `AGNI_*` / `agni.*`.
+### Verify the migration
 
-Diagnostics: placing both `agni.toml` and `crux.toml` in the same package
-directory fails with `PKG0001`. Legacy `crux` / `cruxc` CLI invocations emit a
-deprecation warning when `stderr` is a TTY or `AGNI_DEPRECATION_WARNINGS=always`
-is set.
+Run `agni --version` and `agni capabilities --format json`. From the package,
+run `agni check --locked` and `agni test --locked`. Inspect any requested
+lockfile changes before accepting them. After fetching the locked dependencies,
+repeat with `--offline` to verify cache use. Check any standalone build separately
+with the original file and options.
 
-Verify with `agni check`, `agni build`, and `tests/test_agni_migration.py`.
+For source-level language migrations, preview `agni fix --migrate all` and review
+the diff before adding `--apply`. This command works on a recognized Agni project.
+Complete the project file renames first.
 
 ## LC4a — Enforce Transfer wrappers on HTTP ResponseBody callbacks and Mutex protection on MySqlConnector
 
@@ -647,7 +657,7 @@ with an unwrapped `ChunkProducer` fails type checking (`E0102`); external calls
 to `RawUpgradeAdapter.from_ref` fail visibility checks (`E0111`).
 
 Verify by checking and running HTTP/TLS/WebSocket streaming callers and
-`tests/test_lc4a_containers.py` under `cruxc check` and `cruxc build`.
+run the Python regression suite `tests/test_lc4a_containers.py`.
 
 ## L10.2 — Park default task::block_on and return ErrorKind.unsupported from blocking leaves
 

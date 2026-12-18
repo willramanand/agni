@@ -1,7 +1,7 @@
 /// Doc-test fixture for `test_manual.py --doc-json` (history.md#crux-doc "`@example` doc-tests").
 ///
 /// @example run expect-exit=3
-/// ```crux
+/// ```agni
 /// module example::exit;
 ///
 /// fn main(): i32 {
@@ -15,14 +15,14 @@ module examples;
 /// @param value the input
 /// @returns value + 1
 /// @example
-/// ```crux
+/// ```agni
 /// module example::check;
 ///
 /// fn main() {
 /// }
 /// ```
 /// @example expect-error=E0102
-/// ```crux
+/// ```agni
 /// module example::error;
 ///
 /// fn main(): i32 {
@@ -37,7 +37,7 @@ pub fn increment(value: i32): i32 {
 /// Never run.
 ///
 /// @example
-/// ```crux ignore
+/// ```agni ignore
 /// not Crux at all
 /// ```
 pub fn skipped() {}

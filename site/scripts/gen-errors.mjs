@@ -9,31 +9,12 @@ const incPath = path.join(repoRoot, "src", "diagnostic_index.inc");
 const manualDir = path.join(repoRoot, "docs", "manual");
 const outPath = path.join(siteRoot, "src", "generated", "errors.ts");
 
-function normalizeBranding(text) {
-  let out = text.replace(/\r\n/g, "\n");
-  out = out.replace(/```crux\b/g, "```agni");
-  out = out.replace(/```cx\b/g, "```agni");
-  out = out.replace(/\bcrux\.toml\b/g, "agni.toml");
-  out = out.replace(/\bcrux\.lock\b/g, "agni.lock");
-  out = out.replace(/\bcrux-fmt\.toml\b/g, "agni-fmt.toml");
-  out = out.replace(/\.crux\//g, ".agni/");
-  out = out.replace(/\bCRUX_/g, "AGNI_");
-  out = out.replace(/\bcruxc\b/g, "agnic");
-  out = out.replace(/\bCrux\b/g, "Agni");
-  out = out.replace(/\bClynx\b/g, "Agni");
-  out = out.replace(/\bclynx\b/g, "agni");
-  out = out.replace(/\bcrux\b(?![_\w])/g, "agni");
-  out = out.replace(/(\S)\.cx\b/g, "$1.agni");
-  out = out.replace(/\]\(([0-9]{2}-[a-z0-9-]+)\.md(#[^)]+)?\)/g, "](/docs/$1$2)");
-  return out;
-}
-
 // Map two-digit chapter number -> { num, slug, title }
 const chapterMap = new Map();
 for (const file of fs.readdirSync(manualDir).filter((f) => /^[0-9]{2}-.*\.md$/.test(f)).sort()) {
   const slug = file.replace(/\.md$/, "");
   const num = slug.slice(0, 2);
-  const raw = normalizeBranding(fs.readFileSync(path.join(manualDir, file), "utf8"));
+  const raw = fs.readFileSync(path.join(manualDir, file), "utf8");
   const h1 = /^#\s+(.+)$/m.exec(raw);
   const title = h1 ? h1[1].replace(/`([^`]+)`/g, "$1").trim() : slug;
   chapterMap.set(num, { num, slug, title });
@@ -94,7 +75,7 @@ const lineRe = /^DIAGNOSTIC\(\s*([A-Z]\d{4})\s*,\s*"((?:[^"\\]|\\.)*)"\s*,\s*"([
 
 for (const m of src.matchAll(lineRe)) {
   const code = m[1];
-  const explanation = normalizeBranding(unescapeCString(m[2]));
+  const explanation = unescapeCString(m[2]);
   const rawChapters = m[3]
     .split(",")
     .map((s) => s.trim())

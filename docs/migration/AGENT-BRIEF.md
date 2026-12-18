@@ -1,30 +1,27 @@
 # Agni Package Migration Agent Brief (L11.3)
 
-Self-contained runbook for migrating Agni packages across breaking compiler and standard-library updates using the canonical `agni` / `agnic` toolchain and `agni fix --migrate`.
-
-References:
-- [Language migration guide](language.md) — manual migration rules, examples, search patterns, and verification steps.
-- [Migration fix-it engine](../architecture/migrate-fixit-engine.md) — `agni fix --migrate` contract and safety guarantees.
-- [Agni naming sweep](../architecture/agni-naming-sweep.md) — canonical Agni binaries, manifests, env vars, and legacy Crux aliases.
+Use this runbook to update a package across compiler and standard library changes.
+Read the [language migration guide](language.md), the [migration fix-it contract](../architecture/migrate-fixit-engine.md)
+and the [Agni naming reference](../architecture/agni-naming-sweep.md).
 
 ---
 
 ## Step 1 — Pin compiler revision and verify toolchain coherence
 
-1. Record the compiler repository commit (`git rev-parse --short=9 HEAD`) and build or select the matching toolchain binaries (`agni` and `agnic`). Never run a stale `agnic` binary against an updated `stdlib/std` checkout; rebuild both binaries before testing any package.
-2. Verify canonical tool identity and versions:
+1. Record the compiler revision with `git rev-parse --short=9 HEAD` from its checkout.
+   Use an `agni` build and standard library from that same revision.
+2. Record the installed version and supported features.
+
    ```sh
    agni --version
-   agnic --version
    agni capabilities --format json
    ```
-   Confirm `agni` and `agnic` report the same `compiler_version` and `"component": "agni"`.
-3. On Windows hosts executing native builds or tests, verify the MSVC/Windows SDK `INCLUDE`, `LIB`, and LLVM `PATH` (`lld-link`, `rc.exe`) environment is active.
-4. If the target package still uses legacy Crux project metadata (`crux.toml`, `crux.lock`, `.crux/`, `crux-fmt.toml`), migrate the package layout first:
-   ```sh
-   agni migrate --dry-run --manifest-path path/to/crux.toml
-   agni migrate --manifest-path path/to/crux.toml
-   ```
+
+3. On Windows, verify the MSVC tools, Windows SDK and linker environment before native builds.
+4. If the package predates the current file names, follow the
+   [layout migration](language.md#update-the-installation-and-project-files).
+   Confirm that `agni.toml` selects the intended `.agni` entry point and preserve `agni.lock`.
+   Source migrations operate on this package layout.
 
 ## Step 2 — Run `agni fix --migrate <id|all>` (preview, apply, verify)
 

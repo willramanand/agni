@@ -4,14 +4,34 @@
 
 # Agni
 
-**Agni** is a systems programming language and native LLVM/Clang 23 toolchain licensed under the [MIT License](LICENSE). It ships two native executables:
-
-- **agnic** — compiles Agni sources and verifies types, ownership, borrowing, and explicit error-handling obligations.
-- **agni** — manages packages, lockfiles, git/registry dependencies (`https://pkg.agnilang.org`), formatting, LSP, and native builds.
+**Agni** is a systems programming language built on LLVM/Clang 23 and distributed under the [MIT License](LICENSE).
+The `agni` executable checks types, ownership, borrowing and error handling. It also builds native programs,
+manages packages, formats source and runs the language server.
 
 The [language specification](docs/Crux_Language_Spec.md) is the normative authority. For day-to-day learning and API lookup, see the [Programmer's Manual](docs/manual/README.md), [Agent Guide](docs/agents/crux-for-agents.md), [Standard Library Index](docs/std-index.md), [decision index](docs/ledger.md), and [historical designs](docs/history.md).
 
-`agni fmt FILE...` formats source files (`--check`, `--stdin`, `agni.toml`), and `agni lsp` serves compiler-backed diagnostics, symbols, hover, go-to-definition, code actions, and formatting over stdio.
+## Get started
+
+[Install Agni](https://agnilang.org/install) or [build it from source](#build-the-toolchain).
+With the installation's `bin` directory on `PATH`, open a new terminal and create a project.
+
+~~~text
+agni --version
+agni new hello
+cd hello
+agni check
+agni run
+~~~
+
+Run `agni` or `agni ui` in the project to open the [terminal menu](docs/manual/02-toolchain.md#terminal-menu).
+Use the arrow keys or mouse wheel to select an action, then press Enter or click **Launch**.
+Press **?** for the selected action's guide or **Esc** to return. Use `agni --help` for plain command help.
+
+Have a single source file? Run `agni check hello.agni` or `agni run hello.agni`.
+Omit the file to use the current package. See `agni help files` and `agni help projects` for the options.
+
+Use [`agni fmt --check`](docs/manual/02-toolchain.md#agni-fmt) to check formatting without writing files.
+`agni lsp` serves diagnostics, symbols, hover, navigation, code actions and formatting over standard I/O.
 
 ## Language highlights
 
@@ -22,7 +42,7 @@ The [language specification](docs/Crux_Language_Spec.md) is the normative author
 
 ## Feature support
 
-Run `agnic capabilities --format json` or `agni capabilities --format json` to inspect the [capability report](docs/architecture/feature-inventory.md) for IDs in [features.toml](features.toml) and the [implementation status appendix](docs/Crux_Language_Spec.md#implementation-status).
+Run `agni capabilities --format json` to inspect the [capability report](docs/architecture/feature-inventory.md) for IDs in [features.toml](features.toml) and the [implementation status appendix](docs/Crux_Language_Spec.md#implementation-status).
 
 <!-- BEGIN generated feature inventory -->
 | Scope | Stable | Limited | Experimental | Unsupported | Planned | Removed |
@@ -49,32 +69,39 @@ bash scripts/build-linux.sh
 bash scripts/build-linux.sh Release
 ~~~
 
-Linux test builds [stage std libraries](docs/architecture/linux-vendor-stage.md) alongside `agnic` (see also [Linux CI checks](docs/architecture/linux-ci.md)). Use `CRUX_CLANG`, `CRUX_LLVM_VERSION`, and `CRUX_CXX` to select an explicit Clang installation. <!-- rename-crux:keep -->
+Linux test builds [stage native libraries](docs/architecture/linux-vendor-stage.md) for the standard library.
+See the [Linux CI checks](docs/architecture/linux-ci.md) for the corresponding build stages.
+For a custom CMake configuration, select a matching toolchain with `CMAKE_CXX_COMPILER`, `AGNI_CLANG` and `AGNI_LLVM_VERSION`.
 
-`agnic check --target` checks cross-target [target profiles](docs/manual/12-targets.md); `agnic build --target` emits objects with `--emit-obj`.
+After a release build, run `./build-release/agni.exe --version` on Windows or
+`./build-linux-release/agni --version` on Linux. For an installation, keep the executable
+with its matching [libraries and share directory](docs/manual/02-toolchain.md#installation).
 
 ## Compile & run directly
 
+From the repository root, run the following commands in PowerShell.
+
 ~~~powershell
-./build-release/agnic.exe check examples/aggregate-results.agni --format json
-./build-release/agnic.exe build examples/arithmetic.agni -o build-release/arithmetic.exe
+./build-release/agni.exe check examples/aggregate-results.agni --format json
+./build-release/agni.exe build examples/arithmetic.agni -o build-release/arithmetic.exe
 ./build-release/arithmetic.exe
-./build-release/agnic.exe run examples/modules/main.agni
-./build-release/agnic.exe capabilities --format json
+./build-release/agni.exe run examples/modules/main.agni
+./build-release/agni.exe capabilities --format json
 ~~~
+
+The arithmetic example returns 30 as its exit status. Use `--target` with `check` to verify a
+[target profile](docs/manual/12-targets.md) and `build --emit-obj` to emit objects for that profile.
 
 ## Packages & sparse registry
 
-With `agni` on `PATH`:
+From the `hello` directory created above, run these commands to prepare the locked dependencies
+and check a reproducible build. For a project with external dependencies, the fetch step may need network access.
 
 ~~~text
-agni new my-app
-cd my-app
-agni add json_utils@^1.0          # resolve from https://pkg.agnilang.org (or --path / --git)
+agni fetch --locked
 agni check --offline --locked
 agni build --offline --locked
 agni test --offline --locked
-agni run --offline --locked
 ~~~
 
 `agni.toml` supports local path dependencies, pinned Git dependencies (`agni add ALIAS --git URL --rev HASH`), and versioned packages from `https://pkg.agnilang.org` (`agni login`, `agni publish`, `agni yank`, `agni owner`; see [package registry architecture](docs/architecture/package-registry.md)). `agni.lock` pins exact versions, SHA-256 archive digests, and unpacked BLAKE3 tree checksums.
@@ -93,7 +120,7 @@ Generated bindings are cached deterministically under `.agni/cimport/` via `libc
 ## Quality, sanitizers & migration
 
 - **C++ formatting & tidy**: `./scripts/check-cpp.ps1 -FixFormat`, `cmake --build build --target quality`, `git config --local core.hooksPath .githooks`. On Ubuntu, `bash scripts/setup-linux-quality.sh` and `python3 scripts/check_cpp.py --build-dir build-linux`.
-- **Sanitizers & fuzzing (Linux Clang)**: `bash scripts/build-linux.sh --sanitize` (`build-linux-asan`), `bash scripts/build-linux.sh --fuzz` (`build-linux-fuzz/crux-fuzz-{lexer,parser,checker,borrow,formatter}`).
+- **Sanitizers & fuzzing (Linux Clang)**: `bash scripts/build-linux.sh --sanitize` (`build-linux-asan`), `bash scripts/build-linux.sh --fuzz` (harnesses in `build-linux-fuzz/`).
 - **Toolchain migration**: see the [language migration guide](docs/migration/language.md).
 
 ## License

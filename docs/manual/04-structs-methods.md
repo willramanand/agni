@@ -1,6 +1,6 @@
 # Structs and methods
 
-A Crux struct is a plain value type, like a C struct: named fields, no hidden header, no inheritance. Methods
+An Agni struct is a plain value type, like a C struct: named fields, no hidden header, no inheritance. Methods
 are ordinary functions whose first parameter is the receiver, declared with `fn Type.name`.
 
 ## Mental model
@@ -21,7 +21,7 @@ If you are new to structs and interfaces, picture three separate building blocks
 
 ## Declaring and initializing
 
-```crux run expect-exit=41
+```agni run expect-exit=41
 module structs::basics;
 
 struct Position {
@@ -58,7 +58,7 @@ fn main(): i32 {
 A field default is a constant expression. Both local and static initializers
 can omit that field. An explicit value overrides the default.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module structs::field_defaults;
 
 struct Config { retries: u32 = 3; }
@@ -74,7 +74,7 @@ fn main(): u32 {
 In a local initializer, a missing required field gives `E0103` and a
 duplicate field gives `E0101`. In a static initializer, a missing field gives `E0102` and a duplicate field gives `E0101`.
 
-```crux expect-error=E0103
+```agni expect-error=E0103
 module structs::missing;
 
 struct Size {
@@ -90,7 +90,7 @@ fn main(): i32 {
 
 ## Methods
 
-```crux run expect-exit=11
+```agni run expect-exit=11
 module structs::methods;
 
 struct Counter {
@@ -129,7 +129,7 @@ fn main(): i32 {
 - A method cannot share a name with a field on the same struct (`E0101`), so `s.name` is never ambiguous
   between reading a field and calling a method:
 
-```crux expect-error=E0101
+```agni expect-error=E0101
 module structs::field_method_collision;
 
 struct Boxed {
@@ -143,7 +143,7 @@ fn main() {}
 
 A `&mut` receiver needs a mutable place, so calling `advance` on a `let` binding is an error:
 
-```crux expect-error=E0104
+```agni expect-error=E0104
 module structs::receiver;
 
 struct Counter {
@@ -166,7 +166,7 @@ fn main(): i32 {
 A function or method whose body is one expression may write `=> expression;` instead of a block. It
 means exactly `{ return expression; }`, or `{ expression; }` when the result is `void`:
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module structs::expression_bodies;
 
 enum ParseError {
@@ -213,7 +213,7 @@ Structs, fields and methods are private to their module unless marked `pub`, and
 its fields public. Outside the module, a struct with a private field can only be built by a factory in its
 own module:
 
-```crux file=shapes/circle.agni
+```agni file=shapes/circle.agni
 module shapes::circle;
 
 pub struct Circle {
@@ -230,7 +230,7 @@ pub fn Circle.diameter(self: &Circle): i32 {
 }
 ```
 
-```crux run expect-exit=10 file=main.agni
+```agni run expect-exit=10 file=main.agni
 module structs::visibility;
 
 import shapes::circle;
@@ -259,7 +259,7 @@ Each argument set of a generic struct or enum is its own type (`Pair<u8, u16>`).
 generic alias (`Twin<u8>.make(..)`). The definition never repeats them: `fn Pair<A, B>.make`,
 `fn Holder<T>.I<A>.m` and `type Holder<T>.I<A>.Name` are `E0419` (write `fn Pair.make`).
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module structs::generic_pair;
 
 struct Pair<A, B> {
@@ -286,7 +286,7 @@ another instance is `E0414`, with a hint naming the statement and method to add.
 dropping or adding a parameter is still `E0419`. Std uses the same form for view methods
 (`fn Slice<T: ops::Eq>.contains`, so `view.contains(&x)` after `import std::slice`).
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module structs::bounded_member;
 import std::ops;
 
@@ -325,7 +325,7 @@ optionally negative, range-checked against its type, or an enclosing const param
 its own instance with its own layout: `Buf<u8, 4>` and `Buf<u8, 5>` are different types. A type
 where a constant belongs (or the reverse) is `E0102`.
 
-```crux run expect-exit=26
+```agni run expect-exit=26
 module structs::generic_const;
 
 import std::memory;
@@ -352,7 +352,7 @@ Functions can also take constant parameters. Here the call infers `N` from
 an array. The buffer implements an interface and has a destructor. Its
 method can use the constant declared on the type.
 
-```crux run expect-exit=4
+```agni run expect-exit=4
 module structs::constant_members;
 
 interface Size { fn len(self: &Self): usize; }
@@ -372,7 +372,7 @@ fn main(): i32 {
 **Not yet (E0102)** A struct literal without an expected type cannot infer a constant
 argument from its fields. Write `Buf<2>` as above.
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module structs::constant_inference;
 
 struct Buf<const N: usize> { data: u8[N]; }
@@ -384,7 +384,7 @@ fn main() {
 
 **Not yet (E0901)** Generic aliases cannot declare constant parameters.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module structs::constant_alias;
 
 type Bytes<const N: usize> = u8[N];
@@ -395,7 +395,7 @@ fn main() {}
 **Not yet (E0901)** Fields of a generic struct cannot declare defaults.
 Supply the values in the initializer.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module structs::generic_field_default;
 
 struct Config<T> {
@@ -422,7 +422,7 @@ a borrowed argument needs `<ref T>` (E0213), `<linear T>` with a linear argument
 linear (it must be consumed like the argument, `E0208`), and a plain `T` given a linear argument
 is `E0126`.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module structs::phantom;
 
 import std::memory;
@@ -487,7 +487,7 @@ parts may not declare the conformance (`E0415`), and one (interface, arguments, 
 most once across the program (`E0418`). A generic bound `T: Hash` is met only by a declared
 conformance, never by a matching method alone (`E0414`).
 
-```crux run expect-exit=12
+```agni run expect-exit=12
 module structs::interfaces;
 
 interface Area {
@@ -536,7 +536,7 @@ both requiring `mul` and `Output`, the short `fn Vec3.mul` / `type Vec3.Output` 
 ambiguous (`E0416`). Qualify the member with the conformance: `type Vec3.Mul<i32>.Output = Vec3;`
 and `fn Vec3.Mul<i32>.mul(..)`. A call to a qualified method names it the same way.
 
-```crux run expect-exit=20
+```agni run expect-exit=20
 module structs::qualified;
 
 interface Mul<R> {
@@ -573,7 +573,7 @@ A generic struct's list covers every instance: `struct Holder<T: Score> impl Sco
 `Holder<X>` conform, and its methods use `T` through the bound. Each instance is bound-checked
 when it is formed.
 
-```crux run expect-exit=10
+```agni run expect-exit=10
 module structs::holder;
 
 interface Score {
@@ -622,7 +622,7 @@ the form above. The interface errors `E0412`-`E0418` and `E0423` have examples i
 An interface can require a constant. Each implementing type supplies its
 own value. The concrete type's constant can set an array length.
 
-```crux run expect-exit=4
+```agni run expect-exit=4
 module structs::concrete_length;
 
 interface Length { const N: usize; }
@@ -638,7 +638,7 @@ fn main(): i32 {
 **Not yet (E0901)** An interface cannot supply a default value for an
 associated constant.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module structs::constant_default;
 
 interface Length { const N: usize = 4; }
@@ -647,7 +647,7 @@ interface Length { const N: usize = 4; }
 **Not yet (E0901)** A generic body cannot use a type parameter's
 associated constant as an array length.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module structs::parameter_length;
 
 interface Length { const N: usize; }
@@ -664,7 +664,7 @@ An interface can provide a body for a method. The default can call other
 requirements. Here `Points` implements `base` with an expression body and
 uses the default `total`. Defining `fn Points.total` would override it.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module structs::defaults;
 
 interface Score {
@@ -688,7 +688,7 @@ fn main(): i32 {
 If two interfaces provide competing defaults, implement the method explicitly.
 Leaving the choice to the compiler fails with `E0416`.
 
-```crux expect-error=E0416
+```agni expect-error=E0416
 module structs::ambiguous_default;
 
 interface A { fn size(self: &Self): i32 { return 1; } }
@@ -704,7 +704,7 @@ A type can implement an interface only for the instances that satisfy a
 bound. In this example `Box<T>` can hold any ordinary `T`. Comparing two
 boxes requires `T` to implement equality.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module structs::conditional;
 
 import std::ops;
@@ -737,7 +737,7 @@ interface, `T.Maker.make(1)` (`E0416` otherwise). A `self` requirement can be ca
 way (`T.get(&t)` is `t.get()`). Calling a receiver-less requirement on a value is `E0102`, and
 through `&I` it is `E0421`: there is no value to find the table.
 
-```crux run expect-exit=21
+```agni run expect-exit=21
 module structs::factories;
 
 interface Maker {
@@ -785,7 +785,7 @@ fn main(): i32 {
 table chosen at run time (dynamic dispatch). `&T` converts to `&I` where an `&I` is expected,
 and `&mut T` to `&mut I`. One function then serves every implementor:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module structs::shapes;
 
 interface Shape {
@@ -854,7 +854,7 @@ an ordinary `&Shape` argument still needs `*x`.
 A generic interface such as `Read<T>` can have implementations. Borrow a
 concrete implementor to call its method.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module structs::concrete_reader;
 
 interface Read<T> { fn read(self: &Self): T; }
@@ -872,7 +872,7 @@ fn main(): i32 {
 An interface reference cannot target a generic interface (`&I<A>`, `E0901`),
 even when all the type arguments are known.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module structs::generic_reader;
 
 interface Read<T> { fn read(self: &Self): T; }
@@ -885,7 +885,7 @@ by value statically, or `own Shape` (`new Concrete { ... }`) to heap-box an eras
 interface object that you can pass, move, and store without a generic parameter
 (alongside [owned callable types](18-closures.md)):
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module structs::owned_interface;
 
 interface Shape { fn area(self: &Self): i32; }
@@ -943,7 +943,7 @@ their own chapter: [Unsafe and raw memory](14-unsafe-raw-memory.md).
   `{ ... }` initializer (`E0901`; write `Type { ... }`). Missing fields in a
   `static Type { ... }` initializer report `E0102` rather than `E0103` (duplicate fields report `E0101`):
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module structs::static_missing_field;
 
 struct Pair {

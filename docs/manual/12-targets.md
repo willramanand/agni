@@ -1,6 +1,6 @@
 # Targets and `@target`
 
-Platform-specific code in Crux is chosen by declaration, not by a preprocessor. A declaration can carry
+Platform-specific code in Agni is chosen by declaration, not by a preprocessor. A declaration can carry
 `@target::...` conditions; the compiler keeps the ones that match the target it is checking for and drops the
 rest before name lookup and type checking. This works like Rust's `#[cfg(target_os = "...")]`, not C's `#ifdef`:
 every alternative is still parsed, so a syntax error in Linux-only code fails a Windows build too.
@@ -14,7 +14,7 @@ any name resolution, type checking, or borrow checking:
   source (.agni)
        │
        ▼
-  [1. Lex & Parse]          All branches (active and inactive) must be valid Crux syntax.
+  [1. Lex & Parse]          All branches (active and inactive) must be valid Agni syntax.
        │
        ▼
   [2. Target & Build Pass]  Evaluates @target::... and @build::... for the chosen target/profile:
@@ -32,7 +32,7 @@ any name resolution, type checking, or borrow checking:
 Because inactive declarations and block statements vanish before type checking:
 - An active function on Linux can call Linux-only imports or pass types that do not exist on Windows, and a
   Windows build never tries to resolve those names or open those imported files.
-- Every branch must still parse cleanly as Crux syntax: you cannot put arbitrary tokens or half-closed braces
+- Every branch must still parse cleanly as Agni syntax: you cannot put arbitrary tokens or half-closed braces
   inside an inactive `@target::os("linux")` block.
 - When you compile or check with `--target <profile>`, you are running steps 2–4 for that target's OS,
   architecture, ABI, pointer width, and C scalar sizes (`c_long`, `c_char`), even from another host OS.
@@ -40,14 +40,14 @@ Because inactive declarations and block statements vanish before type checking:
 ## Why This Design
 
 1. **Structural predicates instead of token-stream `#ifdef`:** C's preprocessor can splice half an `if`
-   statement or hide syntax errors in `#if 0` blocks, which makes formatting (`crux fmt`), refactoring, and
-   IDE tooling fragile. Parsing the full file first lets `crux fmt` format every platform branch uniformly and
+   statement or hide syntax errors in `#if 0` blocks, which makes formatting (`agni fmt`), refactoring, and
+   IDE tooling fragile. Parsing the full file first lets `agni fmt` format every platform branch uniformly and
    guarantees every branch is syntactically sound.
 2. **No precedence or "fallback" magic:** Stacked `@target::...` conditions combine with logical AND, and
    mutually active definitions always conflict instead of silently picking "the more specific one". Explicit
    disjoint conditions (`@target::not(os("windows"))` or `@target::all(...)`) make it obvious on inspection
    which target gets which definition.
-3. **Additive package features:** Cargo/Crux dependency graphs unify features across all dependents of a
+3. **Additive package features:** Cargo/Agni dependency graphs unify features across all dependents of a
    library. If a library could remove a `pub` item when a feature is turned *on* (`not(feature("..."))`),
    enabling a feature in one dependency would break another dependency that expects that `pub` item. Forbidding
    `pub` removal under `not(feature)` keeps feature unification monotonic and safe.
@@ -58,7 +58,7 @@ Because inactive declarations and block statements vanish before type checking:
 
 ## Choosing a definition
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module targets::select;
 
 @target::os("windows")
@@ -107,7 +107,7 @@ fn main(): i32 {
 target model. A condition on a block statement keeps or drops that block; on an enum variant it keeps or drops
 the variant, and a `match` arm naming a gated variant repeats the variant's condition:
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module targets::blocks;
 
 enum Backend {
@@ -145,7 +145,7 @@ fn main(): i32 {
 An import behind an inactive condition is never opened, so a module that exists only on one platform can be
 imported conditionally:
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module targets::imports;
 
 @target::os("macos")
@@ -164,7 +164,7 @@ missing module (`E0110`); every other target never looks.
 Two definitions active for the same target is `E0123`. Conditions have no precedence, so an unconditional
 definition next to a conditional one overlaps on every target the condition matches:
 
-```crux expect-error=E0123
+```agni expect-error=E0123
 module targets::overlap;
 
 fn platform(): i32 {
@@ -188,7 +188,7 @@ fn main(): i32 {
 
 An unknown predicate is `E0120`, an unknown value `E0121`:
 
-```crux expect-error=E0120
+```agni expect-error=E0120
 module targets::unknown_predicate;
 
 @target::cpu("x86_64")
@@ -201,7 +201,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0121
+```agni expect-error=E0121
 module targets::unknown_value;
 
 @target::os("win64")
@@ -220,7 +220,7 @@ fn main(): i32 {
 
 ## Package features and profiles
 
-A package declares features in `crux.toml`; `@build::feature("name")` tests them in that package's
+A package declares features in `agni.toml`; `@build::feature("name")` tests them in that package's
 code only. A dependency gets the union of what every dependent asks for: its own `default` (unless
 that dependent sets `default_features = false`), the dependent's `features = [..]`, and any
 `"dep/feature"` entry of an enabled feature.
@@ -238,20 +238,21 @@ debug_draw = []
 inherits = "release"
 ```
 
-- `crux build --features debug_draw`, `--no-default-features`, `--all-features` choose the root's
-  features; `--profile bench` builds into `.crux/build/bench` and `@build::profile("release")` is
+- `agni build --features debug_draw`, `--no-default-features`, `--all-features` choose the root's
+  features; `--profile bench` builds into `.agni/build/bench` and `@build::profile("release")` is
   true there too.
-- `crux.lock` (format 2) records each package's default feature set; CLI choices never rewrite it,
+- `agni.lock` (format 2) records each package's default feature set; CLI choices never rewrite it,
   and `--locked` fails when a manifest change would. A format-1 lock is refused: delete it and run
-  `crux fetch`.
+  `agni fetch`.
 - Toggling a feature rebuilds only the modules whose conditions read it (and their importers when
   an interface changes).
 
 ## Test builds (`@build::test`)
 
-`@build::test` is a zero-argument build condition active during test builds (`crux test`, `crux check --test`,
-`cruxc build --test`, `cruxc check --test`) and in LSP analysis. It combines with `@target::not(build::test)`,
-`@target::any(...)`, and `@target::all(...)`.
+`@build::test` takes no arguments. It is active in the language server, in projects using
+`agni test` or `agni check --test`, and in standalone files using `agni build main.agni --test`
+or `agni check main.agni --test`. Combine it with `@target::not(build::test)`,
+`@target::any(...)` or `@target::all(...)`.
 
 - Pair `@build::test import ...;` with `@build::test test "..." { ... }` or `@build::test` helper declarations
   (`fn`, `struct`, `enum`, `const`, `impl`) and `@build::test { ... }` blocks so test-only imports and helpers are
@@ -261,26 +262,26 @@ inherits = "release"
 ## `--target` and `capabilities`
 
 ```text
-cruxc check main.agni --target macos-arm64
-cruxc check main.agni --target linux-arm64 --format json
-crux check --target linux-x64 --offline --locked
-cruxc capabilities
+agni check main.agni --target macos-arm64
+agni check main.agni --target linux-arm64 --format json
+agni check --target linux-x64 --offline --locked
+agni capabilities --format json
 ```
 
 - Profiles: `windows-x64`, `windows-arm64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`.
 - `--target` selects declarations and checks the program as that target would see it. Only the host target
-  links an executable: `cruxc build --target linux-x64` on Windows is `E0901`. Every profile emits objects:
-  `cruxc build app.agni --target linux-arm64 --emit-obj -o out` writes `out/cgu-0.o` .. (ELF / COFF / Mach-O for
+  links an executable: `agni build main.agni --target linux-x64` on Windows is `E0901`. Every profile emits objects:
+  `agni build app.agni --target linux-arm64 --emit-obj -o out` writes `out/cgu-0.o` .. (ELF / COFF / Mach-O for
   that target, runtime symbols left undefined, no link). Checking every profile in CI catches code that only
   compiles on the host.
-- `cruxc capabilities` prints JSON: the host, supported features, and one entry per profile with its OS,
+- `agni capabilities --format json` prints JSON: the host, supported features, and one entry per profile with its OS,
   architecture, ABI, pointer width, families and `code_generation` (`host_only` for the host, `codegen_only`
-  for the rest: objects, no link). Both `crux` and `cruxc` use capability
-  schema 2.0. See `docs/architecture/feature-inventory.md` for the record
+  for the rest, which emit objects without linking). The report uses capability schema 2.0.
+  See `docs/architecture/feature-inventory.md` for the record
   fields and the meaning of each status.
   Look up an ID in `features` and check its status, targets and requirements.
   An ID alone does not imply support. For example, `generators` is experimental.
-- `crux fmt` keeps every alternative as written; it never selects for the host.
+- `agni fmt` keeps every alternative as written; it never selects for the host.
 
 The profile list above excludes 32-bit, musl and freestanding targets.
 The compiler tests `test_cross_object_emission` and `test_embedded_runtime`
@@ -288,21 +289,21 @@ check object generation and the host-only link restriction in `tests/test_compil
 
 ## Coming from C, C++, and Rust
 
-| Concept | C / C++ | Rust | Crux |
+| Concept | C / C++ | Rust | Agni |
 |---|---|---|---|
 | Conditional function / item | `#ifdef _WIN32 ... #endif` | `#[cfg(target_os = "windows")]` | `@target::os("windows")` |
 | Boolean combinators | `&&`, `\|\|`, `!`, `defined(...)` | `all(...)`, `any(...)`, `not(...)` | `@target::all(...)`, `@target::any(...)`, `@target::not(...)` |
 | Stacked attributes | Nested `#if` | Multiple `#[cfg]` (AND) | Multiple `@target::...` (AND) |
-| Inactive branch syntax check | **Skipped** by preprocessor | Parsed (must be valid tokens/AST) | **Parsed** (must be valid Crux AST) |
+| Inactive branch syntax check | **Skipped** by preprocessor | Parsed (must be valid tokens/AST) | **Parsed** (must be valid Agni AST) |
 | Conditional block / arm | `#ifdef` around statements / cases | `#[cfg]` on stmts / match arms | `@target::... { ... }`; gated arm repeats variant condition |
 | Conditional struct field | `#ifdef` inside `struct` | `#[cfg]` on struct fields | Disallowed (`E0122`); gate the whole `struct` or use a gated `enum` variant |
 | Feature flags | `-DFOO` macros | `#[cfg(feature = "foo")]` | `@build::feature("foo")` (no removing `pub` items via `not`) |
 | Test-only code | `-DTESTING` | `#[cfg(test)]` | `@build::test` |
 | Static CPU feature selection | `#ifdef __AVX2__` | `#[cfg(target_feature = "avx2")]` | `@target::feature("avx2")` (compile-time target config) |
 
-Unlike C++ `if constexpr`, which runs during template instantiation and skips semantic checks only in the untaken branch *after* parsing and name lookup of non-dependent names, Crux's `@target` pass executes **before** name lookup. Inside an inactive `@target::os("linux") { ... }` block, you can call Linux-only functions that do not exist on Windows—just make sure the block is syntactically valid Crux.
+Unlike C++ `if constexpr`, which runs during template instantiation and skips semantic checks only in the untaken branch *after* parsing and name lookup of non-dependent names, Agni's `@target` pass executes **before** name lookup. Inside an inactive `@target::os("linux") { ... }` block, you can call Linux-only functions that do not exist on Windows—just make sure the block is syntactically valid Agni.
 
-Unlike Rust `#[cfg]` on struct fields, Crux rejects `@target` on struct and union fields (`E0122`). When a struct needs platform-specific fields, either gate two separate `struct` definitions or store a target-specific `enum` / wrapper type inside an unconditional field.
+Unlike Rust `#[cfg]` on struct fields, Agni rejects `@target` on struct and union fields (`E0122`). When a struct needs platform-specific fields, either gate two separate `struct` definitions or store a target-specific `enum` / wrapper type inside an unconditional field.
 
 ## Counter-Intuitive Behavior & Watch-Outs
 
@@ -319,7 +320,7 @@ Unlike Rust `#[cfg]` on struct fields, Crux rejects `@target` on struct and unio
 6. **`@target::feature("...")` vs runtime CPU dispatch.**
    `@target::feature("avx2")` tests the *compile-time* target CPU/feature flags (and implies dependencies such as `"avx"` and `"sse4.2"`). For runtime feature detection on a baseline binary, use `std::cpu::has_feature` with `@codegen::target_feature` instead ([chapter 24](24-simd.md#cpu-features-and-dispatch)).
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module targets::watchouts;
 
 @target::feature("avx2")

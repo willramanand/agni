@@ -5,9 +5,9 @@
 ///
 /// Rust parity: `Hash` / `Hasher` / `SipHash13` are Rust's `Hash` / `Hasher` / `SipHasher13`;
 /// `hash_one(k0, k1, &v)` is `BuildHasher::hash_one`. Differences: `Hash.hash` takes the
-/// concrete `&mut SipHash13` (Crux has no generic interface methods yet, so no
+/// concrete `&mut SipHash13` (Agni has no generic interface methods yet, so no
 /// `fn hash<H: Hasher>`); integers feed their little-endian bytes (Rust: native-endian, the same
-/// bytes on every Crux target); `StringView` conforms to `Hash` (`write_str`), while raw byte
+/// bytes on every Agni target); `StringView` conforms to `Hash` (`write_str`), while raw byte
 /// views (`Slice<u8>`) feed `write`.
 module std::hash;
 
@@ -194,7 +194,7 @@ pub fn SipHash13.write_u64(self: &mut Self, x: u64) {
     self.short_write(x, 8);
 }
 
-/// Feeds 8 little-endian bytes (`usize` is 64-bit on every Crux target).
+/// Feeds 8 little-endian bytes (`usize` is 64-bit on every Agni target).
 pub fn SipHash13.write_usize(self: &mut Self, x: usize) {
     self.short_write(x as u64, 8);
 }

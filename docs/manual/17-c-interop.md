@@ -1,31 +1,31 @@
 # C interop
 
-Crux calls C and C calls Crux cleanly through C ABI types (`c_int`, `c struct`, `c union`, `c enum`, `c opaque`). The **preferred, recommended way** to call a C library is **declarative header interop**: configure `[c-interop]` in `agni.toml` and import headers directly in source via `import c "<header>" as <alias>;` or `@import_c("<header>")`. The compiler resolves and caches the generated Crux bindings under `.agni/cimport/` through `libclang`, links configured libraries automatically, and keeps `unsafe { ... }` boundaries intact at C calls, `c union` reads, and raw pointer dereferences.
+Agni calls C and C calls Agni cleanly through C ABI types (`c_int`, `c struct`, `c union`, `c enum`, `c opaque`). The **preferred, recommended way** to call a C library is **declarative header interop**: configure `[c-interop]` in `agni.toml` and import headers directly in source via `import c "<header>" as <alias>;` or `@import_c("<header>")`. The compiler resolves and caches the generated Agni bindings under `.agni/cimport/` through `libclang`, links configured libraries automatically, and keeps `unsafe { ... }` boundaries intact at C calls, `c union` reads, and raw pointer dereferences.
 
-When fine-grained manual ABI layout, custom calling conventions, variadic signatures, or hand-tuned Tier 2 bindings are needed, Crux also provides manual `extern C fn` / `export C fn`, `[c-import.<name>]` / `agni bind-c`, and runtime loading (`std::dylib`) as explicit escape hatches. Exported C storage follows (`docs/Crux_Language_Spec.md` section 14). A prebuilt library inside your package (a static library or a DLL's import library) links by name from `library_dirs` / `library-dirs`; C / C++ sources under `[c-source.*]` are compiled and linked into the program.
+When fine-grained manual ABI layout, custom calling conventions, variadic signatures, or hand-tuned Tier 2 bindings are needed, Agni also provides manual `extern C fn` / `export C fn`, `[c-import.<name>]` / `agni bind-c`, and runtime loading (`std::dylib`) as explicit escape hatches. Exported C storage follows (`docs/Crux_Language_Spec.md` section 14). A prebuilt library inside your package (a static library or a DLL's import library) links by name from `library_dirs` / `library-dirs`; C / C++ sources under `[c-source.*]` are compiled and linked into the program.
 
 ## Mental Model
 
-Think of the C ABI boundary as an **explicit trust wall** between Crux's checked world and C's unchecked binary interface:
+Think of the C ABI boundary as an **explicit trust wall** between Agni's checked world and C's unchecked binary interface:
 
 ```text
-  Safe Crux code  ──(wrapper module: Slice, StringView, fails E, drop fn)──►  unsafe { ... }
+  Safe Agni code  ──(wrapper module: Slice, StringView, fails E, drop fn)──►  unsafe { ... }
                                                                                     │
   • C functions:   extern C fn / export C fn / extern <abi> fn                      ▼
   • C data types:  c_* scalars, c_bool, c struct, c union, c enum, c opaque, T*?
   • C strings:     c"..." (CStr) / w"..." (WStr) / CString / WString  ──► .ptr() (never StringView)
 ```
 
-1. **Exact target ABI lowering:** Native Crux structs and `enum`s let the compiler reorder fields or pack tags freely. Types marked `c struct`, `c union`, `c enum`, `c_bool`, and `c_*` freeze layout and register/stack classification to match the target C compiler (MSVC x64, System V x64, or AAPCS64).
+1. **Exact target ABI lowering:** Native Agni structs and `enum`s let the compiler reorder fields or pack tags freely. Types marked `c struct`, `c union`, `c enum`, `c_bool`, and `c_*` freeze layout and register/stack classification to match the target C compiler (MSVC x64, System V x64, or AAPCS64).
 2. **Three ways in, one safety wall:** Whether bindings come from `import c "..."` (`[c-interop]`), generated modules (`agni bind-c` / `[c-import.*]`), manual `extern C fn` declarations, or `std::dylib`, every foreign call, raw pointer dereference, C global access, and `c union` field access stays inside `unsafe { ... }` with a `/// SAFETY(...): ...` justification.
 3. **No silent conversions:** `StringView` and `Slice<T>` never decay into raw pointers, `bool` never silently substitutes for `c_bool`, and a nullable pointer (`T*?`) never pretends to be non-null (`T*`). Every conversion is written at the boundary so mistakes show up at compile time.
 
 ## Why This Design
 
-1. **Explicit `c"..."` / `w"..."` literals instead of automatic `StringView` coercion:** Crux `StringView` is a `(ptr, len)` fat slice: it is *not* NUL-terminated and *may* hold interior `\0` bytes. Allowing `StringView` to coerce to `const c_char*` would either read past a slice's end or silently truncate at an interior `\0`. Requiring `c"..."` (validated at compile time) or `CString.from(...)` (validated at runtime with `NulError`) prevents both bugs.
+1. **Explicit `c"..."` / `w"..."` literals instead of automatic `StringView` coercion:** Agni `StringView` is a `(ptr, len)` fat slice: it is *not* NUL-terminated and *may* hold interior `\0` bytes. Allowing `StringView` to coerce to `const c_char*` would either read past a slice's end or silently truncate at an interior `\0`. Requiring `c"..."` (validated at compile time) or `CString.from(...)` (validated at runtime with `NulError`) prevents both bugs.
 2. **Separate `c enum` and `c_bool` boundaries:** In C, an `enum` is just an integer that can arrive holding an undocumented value, and `_Bool` has a 1-byte `0`/`1` ABI. Keeping `c enum` open (requiring `_` in `match`) and requiring `c_bool` in C signatures prevents UB when foreign code passes unexpected bits.
 3. **Nullable pointers (`T*?`) as the default C pointer shape:** C headers routinely accept or return `NULL` without marking it. Mapping C pointers to `T*?` (represented as a single machine pointer with a null niche) forces callers to check with `if let p = ptr` before reading or writing.
-4. **Static panic-freedom proofs and ABI hashes for C hosts:** A Crux runtime trap (`P000x`) terminates the whole process, including a C/C++ caller. Providing `--deny-panic-from` and `--emit-header` (with `_Static_assert`s and an ABI hash symbol) turns subtle host crashes and header drift into build-time errors.
+4. **Static panic-freedom proofs and ABI hashes for C hosts:** An Agni runtime trap (`P000x`) terminates the whole process, including a C/C++ caller. Providing `--deny-panic-from` and `--emit-header` (with `_Static_assert`s and an ABI hash symbol) turns subtle host crashes and header drift into build-time errors.
 
 ## Recommended: Declarative header interop (`import c` and `[c-interop]`)
 
@@ -43,7 +43,7 @@ clang_builtins = true
 
 In `.agni` sources, import a C header directly using any of the three equivalent declarative forms (omitting `as <alias>` derives an identifier from the header stem): `import c "<header>" as <alias>;`, `@import_c("<header>") as <alias>;`, or `const <alias> = @import_c("<header>");` (angled system specs like `import c "<zlib.h>" as zlib;` are also accepted; paths cannot use `\`, `:`, `.`, or `..` segments). Every imported C call, `c union` field access, and raw pointer dereference stays inside `unsafe { ... }`:
 
-```crux ignore
+```agni ignore
 module app::compress;
 
 import c "zlib.h" as zlib;
@@ -54,7 +54,7 @@ pub fn bound(len: usize): usize {
 }
 ```
 
-```crux ignore
+```agni ignore
 module app::db;
 
 import c "sqlite3.h" as sql;
@@ -74,10 +74,10 @@ pub fn probe_memory(): i32 {
 
 Key properties of `[c-interop]` and `.agni/cimport/`:
 
-- **Deterministic cache:** Generated bindings and manifests live under `.agni/cimport/<target>-<req_hash>.{cx,manifest.toml}`; unchanged headers skip `libclang` on rebuilds (`agni check`, `agni build`, `agni run`, `agni test`, `--offline`, `--locked`).
+- **Deterministic cache.** Generated bindings and manifests are cached by target and request under `.agni/cimport/`. Rebuilding with unchanged headers reuses the cached bindings.
 - **Per-target overrides:** `[c-interop.target.<triple>]` (or platform aliases like `windows-x64`, `linux-x64`) overrides or extends `include_dirs`, `defines`, `libs`, `library_dirs`, and `pkg_config`.
 - **Confinement & security:** Header specifiers and `#include` graphs are strictly confined to declared include roots; `${ENV}` expansions and `pkg_config` invocations are restricted to the root manifest (`PKG0001` in dependencies).
-- **Safe facades:** Keep `unsafe { ... }` tightly scoped around raw `c_*` calls and expose safe Crux wrappers (`StringView`, `Slice`, `fails Error`, RAII `drop`) to callers.
+- **Safe facades:** Keep `unsafe { ... }` tightly scoped around raw `c_*` calls and expose safe Agni wrappers (`StringView`, `Slice`, `fails Error`, RAII `drop`) to callers.
 
 ## Escape hatch: manual `extern C fn`
 
@@ -85,7 +85,7 @@ When a binding needs custom hand-written signatures, variadic C functions, non-C
 the linker symbol (no module prefix), and every call sits inside an `unsafe { }` block: the
 compiler cannot see what the C side does, so the caller vouches for it (`E0830` otherwise).
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module interop::abs;
 
 extern C fn abs(x: c_int): c_int;
@@ -104,7 +104,7 @@ A C string argument is a [`c"..."` literal](03-types.md#c-string-literals-c-and-
 `.ptr()`: `strlen(c"crux".ptr())`, `CreateWindowExW(0, w"Class".ptr(), ...)`. The literal carries
 its NUL; there is no implicit conversion from `StringView` or `CStr` to a pointer.
 
-```crux run expect-exit=4
+```agni run expect-exit=4
 module interop::strlen;
 
 extern C fn strlen(s: const c_char*): usize;
@@ -125,7 +125,7 @@ Windows `*W` calls): `CString.from(text)` copies the text and appends the NUL, o
 also reports allocator failure. `.ptr()` is valid while the `CString` lives unchanged; the memory
 is freed on drop.
 
-```crux run expect-exit=5
+```agni run expect-exit=5
 module interop::owned;
 
 import std::ffi::CString;
@@ -153,7 +153,7 @@ fn main(): i32 {
 a `CStr` (the type of `c"..."`) also takes an owned string through `.as_cstr()` (`.as_wstr()`): a
 view that borrows the owner, so it cannot outlive it and the owner cannot move while it is used.
 
-```crux run expect-exit=3
+```agni run expect-exit=3
 module interop::views;
 
 import std::ffi::CStr;
@@ -182,7 +182,7 @@ inside your package (a Rust `staticlib`, a C archive, a DLL's import library) is
 while the program runs goes through [`std::dylib`](#loading-libraries-at-run-time-stddylib).
 C / C++ sources declared under `[c-source.*]` are compiled and linked into the program.
 
-```crux expect-error=E0830
+```agni expect-error=E0830
 module interop::needs_unsafe;
 
 extern C fn abs(x: c_int): c_int;
@@ -197,7 +197,7 @@ fn main() {
 `export C fn` defines a function C code calls by its plain name, with the target's C calling
 convention. Use `export C unsafe fn` when the function trusts pointers its foreign caller passes.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module interop::api;
 
 export C fn api_version(): u32 {
@@ -218,7 +218,7 @@ A panic ends the whole process, the C host included. A library can prove its C e
 reach one:
 
 ```text
-agnic check lib.agni --deny-panic-from=api_version,api_hash --panic-allowlist=panics.txt
+agni check lib.agni --deny-panic-from=api_version,api_hash --panic-allowlist=panics.txt
 ```
 
 The check (also on `build` and `run`) follows every call from each named `export C fn` through
@@ -241,9 +241,9 @@ LLVM optimization: a check that the optimizer would remove still counts.
 
 The wrapper below uses a `fails` error helper with explicit bounds checks and wrapping arithmetic
 (`-%`, `+%`), converting null pointers and overflow into C status codes without reaching any panic
-(`agnic check --deny-panic-from=c_safe_add`):
+(`agni check lib.agni --deny-panic-from=c_safe_add`):
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module interop::fallible_c_api;
 
 enum ApiErr {
@@ -315,26 +315,26 @@ name = "cmath"    # optional; default: the package name
 (`kind = "static"`). A shared library exports exactly the `export C fn`s; everything else stays
 local. The dev profile adds debug info (a PDB beside the DLL; DWARF inside the `.so`, and inside the
 archive's objects). An unchanged rebuild is a no-op; deleting the import library relinks it.
-Single files build the same with `agnic build lib.agni --lib shared|static`.
+Single files build the same with `agni build lib.agni --lib shared|static`.
 
 Things a host must know:
 
 - A panic still ends the whole process, the host included (prove entries panic-free with
   `--deny-panic-from` above).
 - `std::env::args` is empty: the host owns the command line.
-- A static library carries the Crux runtime: link at most one Crux static library into one host.
+- A static library carries the Agni runtime: link at most one Agni static library into one host.
 - `agni run` refuses a `[lib]` package; test it with `agni test` or a C host.
 
 ### The generated C header
 
-`[lib] header = "include/cmath.h"` (or `agnic build --lib .. --emit-header include/cmath.h`)
+`[lib] header = "include/cmath.h"` (or `agni build lib.agni --lib shared --emit-header include/cmath.h`)
 writes one C11 header for the library, next to each build; never edit it by hand. It holds:
 
 - one prototype per `export C fn`, with its `///` doc comment as `//` lines and its parameter
   names (a name C reserves gets a trailing `_`: `default_`);
 - every `c struct` / `c union` an exported signature reaches, field for field, followed by
   `_Static_assert`s on its size, alignment and field offsets: a C compiler that lays a record out
-  differently from Crux fails the host build instead of corrupting memory at run time;
+  differently from Agni fails the host build instead of corrupting memory at run time;
 - a `c enum` as its integer typedef plus `Name_member` constants; a `distinct` as its typedef;
 - `Simd` fields as clang vector types (`crux_f32x4`), with an aligned-array struct elsewhere;
 - `c opaque` types and native structs reached only through a pointer as opaque handles
@@ -352,7 +352,7 @@ share the same C name.
 
 The header round-trips: `agni bind-c` over it gives back the library's declarations (same
 signatures, record layouts and enum values; a `c enum` / `distinct` comes back as its integer
-type, since C keeps no more). So a second Crux package can bind a Crux library like any C one.
+type, since C keeps no more). So a second Agni package can bind an Agni library like any C one.
 The `_Static_assert`s are the guard against drift: a host compiled with `-fpack-struct`, or a
 hand-edited copy whose records no longer match, fails to compile. Rebuilding the library
 rewrites the header, so ship the header from the same build as the library.
@@ -370,7 +370,7 @@ from C, and the compiler cannot see what it points at. Records travel by value w
 rules as direct C calls. A C pointer never converts to a native `fn(A): R` or back (`E0102`).
 A `void*` parameter carries the caller's context through C back into the callback:
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module interop::callbacks;
 
 export C fn bump(context: void*, by: c_int): c_int {
@@ -418,7 +418,7 @@ Other pieces for the same code:
   `Atomic<(extern C fn(..): R)?>` per entry, or `static TABLE: Once<Table>` (`TABLE.set(t)` once,
   `TABLE.get()` in the callback; `std::sync::Once` is Rust's `OnceLock`).
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module c_interop::user_data;
 
 import std::atomic::Atomic;
@@ -468,14 +468,14 @@ host, for declarations, `export` definitions and pointer types alike:
 | `efiapi` | UEFI: `win64` on x86-64, `C` on aarch64 |
 | `vectorcall` | Microsoft `__vectorcall`, windows-x64 only; HFA / HVA records (1-4 members of one float / vector type) go in free XMM registers, other records and `i128` follow `win64` |
 
-```crux
+```agni
 module app;
 extern win64 fn ms_entry(a: c_int): c_int;          // a Windows-convention symbol on Linux
 export sysv64 fn sysv_entry(a: c_int): c_int { return a + 1; }
 extern sysv64 fn on_event(code: c_int): c_int { return code * 2; }   // body form
 ```
 
-The body form `extern <abi> fn f(..) { .. }` is a Crux-local function (no C symbol, so no
+The body form `extern <abi> fn f(..) { .. }` is an Agni-local function (no C symbol, so no
 `@link::name`: `E0603`) that is safe to call and whose address is an `extern <abi> fn(..)`
 pointer: a callback for C without exporting a name. Write `extern <abi> unsafe fn` to make
 calling it unsafe (its address is still an `extern <abi> fn(..)` pointer). The convention is part of the pointer type: `extern C fn(c_int): c_int` and
@@ -491,7 +491,7 @@ pointer. The signature must still use types the C convention can pass.
 Here the callback takes a pointer to `Item<T>`. Passing a bare `T` by
 value would give `E0609`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module interop::generic_callback;
 
 struct Item<T> { id: i32; value: T; }
@@ -507,7 +507,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0609
+```agni expect-error=E0609
 module interop::bare_parameter;
 
 extern C fn accept<T>(item: T): i32 {
@@ -519,12 +519,12 @@ extern C fn accept<T>(item: T): i32 {
 
 An `extern C fn` import may end its parameters with `...` (`printf`, `snprintf`, `open`). A call
 passes the fixed arguments as usual, then any number of extra ones; LLVM applies each target's
-variadic convention. Crux never promotes an extra argument implicitly: it must already have a C
+variadic convention. Agni never promotes an extra argument implicitly: it must already have a C
 default-promoted type, which is `c_int` / `c_uint` or a wider integer, `f64`, a raw or nullable
 pointer, or an `extern C fn(..)` pointer (`E0870` names the fix otherwise). An integer literal
 there is a `c_int`.
 
-```crux
+```agni
 module interop::variadic;
 
 extern C fn printf(format: const c_char*, ...): c_int;
@@ -536,7 +536,7 @@ fn report(count: u8, ratio: f32, total: u64) {
 }
 ```
 
-```crux expect-error=E0870
+```agni expect-error=E0870
 module interop::variadic_float;
 
 extern C fn printf(format: const c_char*, ...): c_int;
@@ -549,13 +549,13 @@ fn report(ratio: f32) {
 `f32` needs `as f64`; `bool`, `c_char` and 8 / 16-bit integers need `as c_int`; a `c enum` or
 `distinct` needs `.repr()`; a `StringView`, slice or reference needs an explicit pointer
 (`.ptr()`, `&raw x`); untyped `null` needs a type (`let none: void*? = null;`). `...` is refused
-on a Crux definition or `export C fn` (`E0871`): Crux defines no C variadic functions. An
+on an Agni definition or `export C fn` (`E0871`): Agni defines no C variadic functions. An
 `extern C fn(const c_char*, ...): c_int` pointer type (a variadic looked up at run time) is
 allowed and called with the same rules.
 
 ## Nullable pointers at the C boundary: `T*?`
 
-A C pointer that may be `NULL` is `T*?` in Crux (a const one `(const T*)?`, a callback that
+A C pointer that may be `NULL` is `T*?` in Agni (a const one `(const T*)?`, a callback that
 may be missing `(extern C fn(T): R)?`). In a C signature or a C function pointer type it
 crosses as one plain C pointer: `null` goes to C as `NULL`, and a `NULL` from C arrives as
 `null`, so an `if let` checks it before use. A plain `T*` promises C it is never `NULL`. A
@@ -563,7 +563,7 @@ crosses as one plain C pointer: `null` goes to C as `NULL`, and a `NULL` from C 
 `c struct` field: `c struct Node { next: Node*?; id: u32; }` has C's layout. Other optionals
 (`i32?`, a `c struct?`, a native `(fn(T): R)?`) have no C form (`E0609`).
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module interop::nullable;
 
 export C fn first_or(values: (const c_int*)?, fallback: c_int): c_int {
@@ -598,7 +598,7 @@ refused (`E0605`). It crosses a C signature as its integer, by value both ways.
 A `match` on a c enum takes its constants as `.name` arms and always needs `_` (`E0604`): an
 unnamed value is still a valid value.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module interop::status;
 
 c enum Status: u32 { ok = 0, failed = 1, busy = 7 }
@@ -619,7 +619,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0604
+```agni expect-error=E0604
 module interop::status_match;
 
 c enum Status { ok = 0, failed = 1 }
@@ -638,7 +638,7 @@ context). It has no size, fields or value: it appears only behind a pointer (`Na
 a field read, or a pointer read / write / step through it is `E0607`. A type alias
 (`type Fd = c_int;`) is the same C type as what it names, in C signatures too.
 
-```crux expect-error=E0607
+```agni expect-error=E0607
 module interop::handle;
 
 c opaque Context;
@@ -649,7 +649,7 @@ fn copy(p: Context*): Context { unsafe { return p.read(); } }
 ## C globals: `extern C let` and `extern C var`
 
 `extern C let name: T;` names a global variable that C code defines; `extern C var` names one
-Crux may also write. The name is the C symbol, there is no initializer (`E0603`) and the type
+Agni may also write. The name is the C symbol, there is no initializer (`E0603`) and the type
 must exist in C: a C scalar, `c_bool`, a raw / C fn / nullable pointer, a `c enum`,
 `c struct` or `c union`, `i128`, or a fixed array of those (`E0609`). A C `const` object is an
 `extern C let`.
@@ -659,7 +659,7 @@ behind the compiler's back, and a `let` is never folded to a constant. Assigning
 `extern C let` (or taking `&raw mut` of it) is `E0602`. No safe reference `&g` / `&mut g` can
 point at C storage (`E0601`); use `&raw g` / `&raw mut g` in the `unsafe` block.
 
-```crux
+```agni
 module interop::globals;
 
 c struct Pair { a: i32; b: i32; }
@@ -681,7 +681,7 @@ fn bump(): c_int {
 fn main() {}
 ```
 
-```crux expect-error=E0602
+```agni expect-error=E0602
 module interop::globals_ro;
 
 extern C let lib_version: u32;
@@ -693,7 +693,7 @@ Data in a DLL on Windows is reached through the DLL's import table (`__imp_name`
 plain symbol: mark the declaration `@link::dllimport`. Data from a static library or an object
 file stays unmarked. Other targets ignore the annotation (their linker resolves either kind).
 
-```crux
+```agni
 module interop::dll_data;
 
 @link::dllimport
@@ -704,13 +704,13 @@ fn main() {}
 
 ## Symbol names and system libraries
 
-A C declaration's name is its linker symbol. When the C name does not suit Crux (a keyword, a
+A C declaration's name is its linker symbol. When the C name does not suit Agni (a keyword, a
 clash, a better spelling), `@link::name("symbol")` names the symbol and the declaration keeps its
-Crux name. It attaches to `extern C fn`, `export C fn` and `extern C let / var`; the symbol is an
+Agni name. It attaches to `extern C fn`, `export C fn` and `extern C let / var`; the symbol is an
 ASCII C identifier (`E0603`), and two declarations of one symbol, or `main` / `crux_*`, are
 `E0611`. On a plain `fn` or `let` it is `E0801`.
 
-```crux
+```agni
 module interop::renamed;
 
 @link::name("abs")
@@ -741,7 +741,7 @@ on Windows and `-lm` elsewhere, found on the SDK / toolchain search paths, unles
 `library-dirs` holds it (below); a linker flag or a path is refused (`PKG0001`), so a manifest
 cannot smuggle options onto the link line. Only the selected target's list is used, every
 package in the graph contributes, and an edit rebuilds. Only a package that names `libraries`
-or `library-dirs` changes its `agni.lock` digest. `agnic build` takes the same
+or `library-dirs` changes its `agni.lock` digest. `agni build FILE.agni` takes the same
 names as `--link-lib=NAME` (`E0005` otherwise).
 
 ### Your own prebuilt libraries: `library-dirs`
@@ -824,7 +824,7 @@ cargo build --release --manifest-path native/Cargo.toml
 RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --manifest-path native/Cargo.toml
 ```
 
-The exports are ordinary `#[no_mangle] pub extern "C" fn`s, declared on the Crux side with
+The exports are ordinary `#[no_mangle] pub extern "C" fn`s, declared on the Agni side with
 `extern C fn` (or bound with `agni bind-c` from a header); the boundary rules of
 [Calling a runtime-loaded library safely](#calling-a-runtime-loaded-library-safely) apply the
 same way, minus the run-time lookup.
@@ -835,7 +835,7 @@ same way, minus the run-time lookup.
 loaders such as Vulkan's) and looks up its symbols. Both steps are `unsafe`: loading runs the
 library's initializers, and nothing checks that a symbol has the type you name.
 
-```crux
+```agni
 module interop::plugin;
 
 import std::dylib::DylibError;
@@ -903,7 +903,7 @@ outlive the library. A missing optional field is null; a missing required one fa
 `missing` naming the symbol. Any other field type, a private field or a table that is not a
 `reflect c struct` is `E0872`, naming the field.
 
-```crux
+```agni
 module interop::table;
 
 import std::dylib::DylibError;
@@ -929,10 +929,10 @@ fn add_with(path: PathView): i32 fails DylibError {
 
 A table does not have to be written by hand. `agni bind-c --dylib-table Plugin` (or
 `dylib_table = "Plugin"` in a `[c-import]` table) adds one to the generated module, with a
-field of the C function's type for each function bind-c binds and `@link::name` where the Crux
+field of the C function's type for each function bind-c binds and `@link::name` where the Agni
 name differs from the symbol:
 
-```crux
+```agni
 module plugin;
 
 pub extern C fn plugin_add(a: c_int, b: c_int): c_int;
@@ -951,7 +951,7 @@ Every field is required, so `load_table<plugin::Plugin>()` fails with `missing` 
 symbol the library lacks. For an optional entry point, copy the generated struct and make that
 field optional. The functions are still bound as `extern C fn` declarations too: calling one of
 those links the library at build time; the table never does. The name must be an identifier
-that is not a Crux keyword or built-in type name, given once, and no other bound declaration
+that is not an Agni keyword or built-in type name, given once, and no other bound declaration
 may take it (`E0611`). A header binds at most 65,536 functions into the table, and a symbol
 longer than 1,024 bytes is left out and listed in the skip report.
 
@@ -967,7 +967,7 @@ down and keep it narrow:
 
 - **Allocate and free on the same side.** Memory the library allocates is freed by the library,
   through a function it exports for that (`buf_free`); memory the caller allocates is passed in
-  and freed by the caller. The two sides may use different allocators (a Rust DLL its own, Crux
+  and freed by the caller. The two sides may use different allocators (a Rust DLL its own, Agni
   its own), so freeing across them corrupts the heap.
 - **Bound every length on both sides.** Before reading `len` bytes the library handed back, check
   `len <= cap` and `len` against a limit you chose; the library checks the lengths you pass in the
@@ -975,7 +975,7 @@ down and keep it narrow:
 - **No unwinding across the boundary.** A Rust export wraps its body in
   `std::panic::catch_unwind` and returns a status code; a C++ export catches every exception. A
   Rust panic that reaches an `extern "C"` boundary aborts the process (Rust 1.81 and later;
-  undefined behaviour before), and a C++ exception that crosses into Crux is undefined behaviour.
+  undefined behaviour before), and a C++ exception that crosses into Agni is undefined behaviour.
 - **A native abort still ends the process.** Out of memory, a segfault or `abort()` inside the
   library kill the whole program; run untrusted or crash-prone code in a separate process.
 - **Handshake first.** The library exports an ABI version function and the caller checks it before
@@ -987,7 +987,7 @@ down and keep it narrow:
 A worked example: a library renders into a buffer it owns, `ThothBuf { ptr, len, cap }`, and
 exports `thoth_buf_free` to release it.
 
-```crux
+```agni
 module interop::thoth;
 
 import std::dylib::DylibError;
@@ -1073,17 +1073,17 @@ of the program a safe API whose types carry the contract:
   never a length from elsewhere; check ranges the C side does not (`level` below). Treat every
   length, count and index the library returns as untrusted: compare it with the buffer you gave
   it before using it.
-- **Status codes become errors.** Turn each C status into a `fails E` result with a Crux error
+- **Status codes become errors.** Turn each C status into a `fails E` result with an Agni error
   type; never return a C status or a null pointer to safe code.
 - **Copy out what C owns.** A pointer into the library's memory is valid only as long as the
-  library says; copy the bytes into a Crux value (or return a view tied to the owner with
+  library says; copy the bytes into an Agni value (or return a view tied to the owner with
   `from self`) before the owner can free them.
 - **No panic across the boundary.** An `export C fn` handed to C as a callback must not panic:
   prove it with `--deny-panic-from` and return a status instead.
 - **Write the threading rule down.** Whether a handle may be used from two threads is the
   library's rule, not the compiler's; state it on the wrapper type.
 
-```crux
+```agni
 module interop::codec;
 
 /// The library's encoder state; only `codec_free` releases it.
@@ -1148,7 +1148,7 @@ pub fn Encoder.encode(self: &mut Self, input: Slice<u8>, out: SliceMut<u8>): usi
 
 ## Binding a C header: `agni bind-c`
 
-`agni bind-c` reads a C header through libclang and writes a Crux module of bindings:
+`agni bind-c` reads a C header through libclang and writes an Agni module of bindings:
 
 ```text
 agni bind-c --header include/shapes.h --module shapes --target windows-x64 --out src/shapes.agni
@@ -1157,12 +1157,12 @@ agni bind-c --header include/shapes.h --module shapes --target windows-x64 --out
 Functions become `pub extern C fn`, structs `pub c struct` (fields `pub`), typedefs `pub type`, and
 C scalars the `c_*` types below (`size_t` -> `c_size`, `uint32_t` -> `u32`). A pointer in a function
 signature is nullable (`c_int*?`, `(const c_char*)?`) because C may pass or return `NULL`; a struct
-field keeps `T*`. A C name that is a Crux keyword gets a trailing `_` and keeps its symbol:
+field keeps `T*`. A C name that is an Agni keyword gets a trailing `_` and keeps its symbol:
 `int type(int);` becomes `@link::name("type") pub extern C fn type_(..)`.
 
 The other C kinds map as follows:
 
-| C | Crux |
+| C | Agni |
 |---|---|
 | `enum E { A, B = 7 };` | `pub c enum E: c_int { A = 0, B = 7 }` (the target's enum integer type) |
 | `enum { N = 4 };` (no name) | `pub const N: c_int = 4;` |
@@ -1184,11 +1184,10 @@ end of the file.
 
 The header is untrusted input. No default include path is searched: every file it opens must lie
 under the header's own directory, an `--include DIR` or the `--sysroot DIR`, else nothing is
-written. `--define NAME[=VALUE]` sets macros. Two C names that land on one Crux name (a
+written. `--define NAME[=VALUE]` sets macros. Two C names that land on one Agni name (a
 `struct stat` beside a function `stat`) are `E0611`. The file named by `--out` and its manifest are
-the only writes. libclang is loaded only by this command (`AGNI_LIBCLANG` overrides the path the
-build found; the older `CRUX_LIBCLANG` is read when `AGNI_LIBCLANG` is unset); every other
-`agni` command runs without it.
+the only writes. To override the configured libclang, set `AGNI_LIBCLANG` to the absolute
+path of the library. `agni bind-c` loads it when generating bindings.
 
 ### Manifest, skip report and cache
 
@@ -1237,7 +1236,7 @@ record whose clang layout needs `__declspec(align)` / `#pragma pack` gets `@layo
 `anonymous` (`anonymous1`, ..) of a generated record `Outer_0` (`Outer_1`, ..), and a field of an
 unnamed record type (`struct { .. } inner;`) a record `Outer_inner`; a record bind-c cannot reproduce byte for
 byte (a hidden aligned member, a packed union) is skipped, never bound with a wrong layout. Each binding module owns its copy of a
-shared C type: `vk::HWND__` and `win::HWND__` are different Crux types.
+shared C type: `vk::HWND__` and `win::HWND__` are different Agni types.
 
 ### Escape hatch in `agni.toml`: `[c-import.<name>]`
 
@@ -1282,20 +1281,19 @@ manifest written before this check existed has no options digest and is held to 
 (a build without `--locked` warns; re-run `agni bind-c --vendor`). Header bytes outside the
 package (an SDK or other `${NAME}` root) are not checked for vendored tables: they differ per
 machine. For a table built into the cache, `agni check --locked` compares the options too and
-fails with `(options)` and the hint `run agni build` after a `agni.toml` edit not yet built.
+fails with `(options)` and the hint `run agni build` after an `agni.toml` edit not yet built.
 `--locked` reports an edited vendored `.agni` as drifted output.
 
-Names: a project whose manifest is `agni.toml` uses `agni.lock` and the `.agni/` state
-directory (`.agni/c-import/`, `.agni/build/`). A project still on `crux.toml` keeps `crux.lock`
-and `.crux/` until `agni migrate`; a directory holding both manifests is `PKG0001`. Environment
-variables are read as `AGNI_<NAME>` first, then the older `CRUX_<NAME>`.
+Agni reads `agni.toml`, records dependencies in `agni.lock`, and keeps project state in
+`.agni/`. Generated bindings live in `.agni/c-import/` and the default build directory is
+`.agni/build/`.
 
 bind-c gives libclang 600 s per header (`--timeout SECONDS` on the command line); a header that
 never finishes parsing is an error, not a hang.
 
 ## C scalar types
 
-| Crux | C | Width |
+| Agni | C | Width |
 |---|---|---|
 | `c_char`, `c_schar`, `c_uchar` | `char`, `signed char`, `unsigned char` | 8 (plain `char` signed on x86_64) |
 | `c_short`, `c_ushort` | `short`, `unsigned short` | 16 |
@@ -1319,7 +1317,7 @@ Use a `c_bool`, a `c struct`, a raw pointer or a status result with an
 out pointer as appropriate. The optional types that cross this boundary
 are nullable raw pointers (`T*?`) and nullable C function pointers.
 
-```crux expect-error=E0609
+```agni expect-error=E0609
 module interop::native_bool;
 
 export C fn ready(): bool {
@@ -1346,7 +1344,7 @@ free registers (six integer, eight SSE) are copied onto the stack; a large resul
 through a hidden pointer. Every shape is checked against clang-compiled C in both directions
 on Windows and Linux.
 
-```crux ignore
+```agni ignore
 module interop::point;
 
 c struct Point {
@@ -1375,7 +1373,7 @@ and macOS. Passing these records by value gives `E0609`.
 
 ## Coming from C, C++, and Rust
 
-| Concept | C / C++ | Rust | Crux |
+| Concept | C / C++ | Rust | Agni |
 |---|---|---|---|
 | Import a C header | `#include "foo.h"` | `bindgen` build script | `import c "foo.h" as foo;` (`[c-interop]`) or `agni bind-c` |
 | Foreign function | `extern "C" int f(int);` | `extern "C" { fn f(x: c_int) -> c_int; }` | `extern C fn f(x: c_int): c_int;` |
@@ -1387,14 +1385,14 @@ and macOS. Passing these records by value gives `E0609`.
 | Nullable C pointer | `T*` (implicitly nullable) | `Option<NonNull<T>>` / `*mut T` | `T*?` (single pointer word; unwrap with `if let`) |
 | Dynamic library load | `dlopen` / `LoadLibraryW` | `libloading::Library` | `std::dylib::Library` + `load_table<T>` |
 
-Unlike C++, where `#include` pastes declarations directly into your global namespace and inherits preprocessor macro pitfalls, `import c "foo.h" as foo;` namespaces every imported C symbol under `foo::` and caches typed bindings per target. Unlike Rust's `#[repr(C)] enum`, where receiving an unknown discriminant from C is immediate undefined behavior, Crux's `c enum` is explicitly open (`E.from_raw(v)` / `_` arm required).
+Unlike C++, where `#include` pastes declarations directly into your global namespace and inherits preprocessor macro pitfalls, `import c "foo.h" as foo;` namespaces every imported C symbol under `foo::` and caches typed bindings per target. Unlike Rust's `#[repr(C)] enum`, where receiving an unknown discriminant from C is immediate undefined behavior, Agni's `c enum` is explicitly open (`E.from_raw(v)` / `_` arm required).
 
 ## Counter-Intuitive Behavior & Watch-Outs
 
 1. **NUL bytes in C strings: compile-time `E0010` vs runtime `NulError` vs `Bstr`.**
    Both `c"a\0b"` and `w"a\0b"` are rejected at lex/decode time with `E0010` because C functions stop reading at the first NUL. Dynamic `CString.from(text)` and `WString.from(text)` inspect `text` at runtime and return `NulError { position }` on any interior zero. If you genuinely need length-prefixed UTF-16 with embedded NULs (for Windows COM), use `std::os::windows::bstr::Bstr` ([chapter 25](25-native-interop.md#strings-bstr)) or pass a `(ptr, len)` slice pair.
 2. **`c_bool` vs `bool` in C signatures (`E0609`).**
-   Inside Crux expressions, `c_bool` resolves to `bool`, so `true`, `false`, and `if` conditions work identically on `c_bool` values. At the C signature boundary (`extern C fn`, `export C fn`, `extern C fn(...)`, `c struct`), the checker inspects the written type spelling and rejects `bool` with `E0609` while accepting `c_bool`. Always spell the C boundary type `c_bool` directly—do not hide native `bool` behind a `type` alias.
+   Inside Agni expressions, `c_bool` resolves to `bool`, so `true`, `false`, and `if` conditions work identically on `c_bool` values. At the C signature boundary (`extern C fn`, `export C fn`, `extern C fn(...)`, `c struct`), the checker inspects the written type spelling and rejects `bool` with `E0609` while accepting `c_bool`. Always spell the C boundary type `c_bool` directly—do not hide native `bool` behind a `type` alias.
 3. **`c_char` signedness and `c_long` width vary across targets.**
    `c_char` is **unsigned** (`u8`) on `linux-arm64` and **signed** (`i8`) on `windows-x64`, `windows-arm64`, `linux-x64`, `macos-x64`, and `macos-arm64`. Likewise, `c_long` / `c_ulong` is 32-bit on Windows (LLP64, including `windows-arm64`) and 64-bit on Linux and macOS (LP64). Use `c_schar` / `c_uchar` or fixed-width `i32` / `i64` whenever signedness or bit width matters.
 4. **Struct padding, `@layout::packed(N)`, and bitfield rules differ between MSVC and Itanium.**
@@ -1410,11 +1408,11 @@ Unlike C++, where `#include` pastes declarations directly into your global names
 
 | Code | Rule / Limitation | What to do |
 |---|---|---|
-| `E0610` | `export C let` / `export C var` (Crux-defined global storage exported to C) is unimplemented | Export `export C fn` accessor/setter functions instead |
+| `E0610` | `export C let` / `export C var` (Agni-defined global storage exported to C) is unimplemented | Export `export C fn` accessor/setter functions instead |
 | `E0864` | Hot-reload state passed across `std::dylib::reload` must satisfy `ReloadSafe` | Keep non-reloadable OS/borrowed handles out of reload state |
-| `E0881` | `extern` or `export C` functions cannot take `std::source::Caller` | Capture caller info in a native Crux wrapper before calling C |
+| `E0881` | `extern` or `export C` functions cannot take `std::source::Caller` | Capture caller info in a native Agni wrapper before calling C |
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module interop::watchouts;
 
 import std::memory::core as mem;

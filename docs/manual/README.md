@@ -1,10 +1,11 @@
 # The Agni Programmer's Manual
 
-A guide to Agni (formerly Crux) for C, C++ and Rust programmers. It covers what the compiler (`agnic` / `agni`) accepts today;
-the language spec (`docs/Crux_Language_Spec.md`) stays the authority on edge rules.
+Start with the [tour](01-tour.md) for a complete program, or follow the [installation steps](02-toolchain.md#installation).
+The [toolchain chapter](02-toolchain.md) covers standalone files, packages, the [terminal menu](02-toolchain.md#terminal-menu)
+and [source formatting](02-toolchain.md#agni-fmt). The [language specification](https://github.com/willramanand/agni/blob/main/docs/Crux_Language_Spec.md) defines the language rules.
 
-Every `crux` code block in these chapters is compiled and run by the manual doc-test harness.
-Static site: `python scripts/build_manual.py` (output `build/manual-site/`, offline, no JS).
+The manual test runner checks the Agni examples according to their fence annotations.
+To build the offline HTML manual, run `python scripts/build_manual.py` and open `build/manual-site/`.
 
 ## Chapters
 
@@ -13,7 +14,7 @@ Static site: `python scripts/build_manual.py` (output `build/manual-site/`, offl
 | # | Chapter | Status |
 |---|---|---|
 | 01 | [Tour](01-tour.md) | written |
-| 02 | [Toolchain: `agnic`, `agni` projects, `agni fmt`](02-toolchain.md) | written |
+| 02 | [Using `agni` for files, packages and formatting](02-toolchain.md) | written |
 | 03 | [Types and numeric checks](03-types.md) | written |
 | 04 | [Structs and methods](04-structs-methods.md) | written |
 | 05 | [Ownership and moves](05-ownership.md) | written |
@@ -49,7 +50,7 @@ Static site: `python scripts/build_manual.py` (output `build/manual-site/`, offl
 
 ## "Which one" tables (D-C222)
 
-Where Crux keeps more than one tool for a job, the owning chapter carries one decision table (job -> tool -> why):
+These chapters compare the available tools for each task.
 
 - Cleanup (ch 07, with R4b b4 / b5): destructor `drop T { }` / `defer` / `linear` must-finish (`errdefer` cut, SA.8).
 - Interior mutability (ch 15): `InteriorMut` / `Cell` / `Atomic` / `Mutex` / `Once` / `MainThread` / `Shared` +
@@ -59,12 +60,12 @@ Where Crux keeps more than one tool for a job, the owning chapter carries one de
 
 ## Authoring rules (short)
 
-- Every ` ```crux ` block is compiled by the `manual-doctest` ctest. Mark the mode in the fence:
-  `compile` (default), `run`, `run expect-exit=N`, `run expect-output` (followed by an ` ```output ` block),
+- The `manual-doctest` suite reads each Agni fence. Mark its mode in the opening line with
+  `compile` (default), `run`, `run expect-exit=N`, `run expect-output` (followed by an `output` block),
   `expect-error=E0204`, `run expect-panic="integer overflow"`, or `ignore`.
 - A block is a whole file. Start a compiler restriction paragraph with
   `**Not yet (E0901)**`, using the actual code. Follow it immediately with
-  a minimal `crux expect-error=E0901` example. For a group of files put the
+  a minimal `agni expect-error=E0901` example. For a group of files put the
   matching code on the last block. Include a working example nearby.
   Describe proposed features as planned and point readers to their design.
 - Change a chapter in the same commit as the feature it describes.
@@ -77,9 +78,9 @@ Where Crux keeps more than one tool for a job, the owning chapter carries one de
 
 These blocks are run by `manual-doctest`, so they double as a check of the runner against the real compiler.
 
-A program that only has to type-check (`crux`, `crux compile`):
+A program that only has to type-check (`agni`, `agni compile`):
 
-```crux
+```agni
 module manual::check;
 
 fn double(value: i32): i32 {
@@ -93,7 +94,7 @@ fn main(): i32 {
 
 `main(): i32` is the process exit code today, so `run expect-exit=N` is the output check:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::exit;
 
 fn main(): i32 {
@@ -103,7 +104,7 @@ fn main(): i32 {
 
 A rejected program names its diagnostic code, never its message:
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module manual::mismatch;
 
 fn main(): i32 {
@@ -114,7 +115,7 @@ fn main(): i32 {
 
 A runtime trap names its category:
 
-```crux run expect-panic="integer overflow"
+```agni run expect-panic="integer overflow"
 module manual::overflow;
 
 fn increment(value: u8): u8 {

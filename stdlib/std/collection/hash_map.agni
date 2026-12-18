@@ -136,7 +136,7 @@ fn lowest(g: usize, bits: u64): usize {
 }
 
 /// Group `g`'s 8 control bytes as one word, byte j = bits 8j..8j+7 on the little-endian
-/// targets Crux ships (x86-64, AArch64); `from_le` is not implemented yet (same friction row).
+/// Agni targets (x86-64 and AArch64).
 fn load_group(ctrl: u8*, g: usize): u64 {
     /// SAFETY(pun): `ctrl` is 8-byte aligned (`GROUP`) and `g < room / 8`, so reading a `u64` control word is aligned and in-bounds.
     unsafe {

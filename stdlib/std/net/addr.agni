@@ -1,5 +1,5 @@
 /// IPv4, IPv6, and socket address types with RFC 4291 parsing and RFC 5952 canonical
-/// formatting (`docs/history.md#vortex-net-crypto`). Pure Crux: no OS imports.
+/// formatting (`docs/history.md#vortex-net-crypto`). Pure Agni: no OS imports.
 ///
 /// Layer: core.
 module std::net::addr;

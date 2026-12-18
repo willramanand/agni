@@ -1,6 +1,6 @@
 # Types and numeric checks
 
-Crux's scalar types are the ones you know from C and Rust, with fixed widths and no implicit lossy
+Agni's scalar types are the ones you know from C and Rust, with fixed widths and no implicit lossy
 conversions. Integer arithmetic is checked: a result that does not fit is a panic at run time or an error at
 compile time, never a silent wrap and never undefined behavior.
 
@@ -37,7 +37,7 @@ See [Storing callback results](#storing-callback-results) for the generic case.
 A 128-bit integer can hold values beyond the range of a 64-bit integer.
 Here the literal is two to the power of 64. Shifting right by 64 bits gives one.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module types::wide;
 
 fn main(): i32 {
@@ -51,7 +51,7 @@ Literals: decimal `42`, hex `0xFF`, binary `0b1010`, digit separators `1_000_000
 A literal takes its type from context (the declared type, the parameter, the other operand); with no context
 an integer literal is `i32` and a float literal `f64`. A literal that does not fit its type is an error:
 
-```crux expect-error=E0501
+```agni expect-error=E0501
 module types::literal;
 
 fn main(): i32 {
@@ -64,7 +64,7 @@ fn main(): i32 {
 Static calls go through it too: with `type FeatureSet = Flags<Feature>;`, `FeatureSet.empty()` is
 `Flags<Feature>.empty()` and `let s: FeatureSet = .depth | .compute;` builds the flag set.
 
-```crux run expect-exit=12
+```agni run expect-exit=12
 module types::alias;
 
 type Meters = i32;
@@ -83,10 +83,10 @@ fn main(): i32 {
 
 Widening that keeps every value is implicit: `i32` to `i64`, `u8` to `u32`, and unsigned to a wider signed
 type (`u8` to `i16`, `u32` to `i64`). That also applies to mixed operands: `a + b` with `a: i32` and
-`b: i64` is an `i64`, and so is `a: u32` plus `b: i64`. `cruxc check --lint` flags an `as` that only
+`b: i64` is an `i64`, and so is `a: u32` plus `b: i64`. `agni check FILE.agni --lint` flags an `as` that only
 widens an argument or a returned value (`W0921`, `f(n as u64)` for a `u64` parameter and `n: u32`).
 
-```crux run expect-exit=9
+```agni run expect-exit=9
 module types::widen;
 
 fn total(small: i32, large: i64): i64 {
@@ -103,7 +103,7 @@ Everything else needs `as`: narrowing (`i64` to `i32`), a signedness change (`i3
 float, float to integer, and `f32` to `f64`. Without it the type checker rejects the program and suggests
 the cast:
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module types::narrow;
 
 fn main(): i32 {
@@ -117,7 +117,7 @@ fn main(): i32 {
 `P0004: conversion out of range`. Float to integer rejects NaN, infinities and out-of-range values the same
 way.
 
-```crux run expect-panic="conversion out of range"
+```agni run expect-panic="conversion out of range"
 module types::cast;
 
 fn to_byte(value: i32): u8 {
@@ -142,7 +142,7 @@ never fail:
 | `x.to_bits()` on `f32` / `f64` | the IEEE 754 bits as `u32` / `u64` (a NaN keeps its payload) |
 | `f32.from_bits(b)` / `f64.from_bits(b)` | the float with those bits |
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module types::bit_casts;
 
 import std::math;
@@ -162,7 +162,7 @@ fn main(): i32 {
 Use a `checked_to_*` method from `std::math` when a conversion may fail.
 For example, `checked_to_u8()` returns `null` if the value falls outside the byte range.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module types::try_byte;
 
 import std::math;
@@ -179,7 +179,7 @@ Use `distinct` to give a representation its own type identity. An ID and a
 count can both use 64 bits while the compiler keeps them separate.
 Construct an ID with `Id.from_repr` and read its value with `repr`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module types::identifier;
 
 distinct Id: u64;
@@ -192,7 +192,7 @@ fn main(): i32 {
 
 Assigning the underlying integer directly is a type mismatch.
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module types::raw_identifier;
 
 distinct Id: u64;
@@ -205,7 +205,7 @@ fn main() {
 A `distinct` type inherits only `==` and `!=` from its representation. Arithmetic operators such as `+` are
 rejected (`E0102`) unless you unwrap with `.repr()` or conform via `std::ops` (chapter 16):
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module types::distinct_no_math;
 
 distinct Meter: i32;
@@ -231,7 +231,7 @@ fn main(): i32 {
 A panic prints `file:line:col: PNNNN: category` on stderr and exits with code 3. Debug and release builds
 behave the same.
 
-```crux run expect-panic="division by zero"
+```agni run expect-panic="division by zero"
 module types::divide;
 
 fn ratio(total: i32, parts: i32): i32 {
@@ -245,7 +245,7 @@ fn main(): i32 {
 
 Unsigned subtraction below zero is an overflow too, not a wrap:
 
-```crux run expect-panic="integer overflow"
+```agni run expect-panic="integer overflow"
 module types::underflow;
 
 fn remaining(budget: u32, cost: u32): u32 {
@@ -257,7 +257,7 @@ fn main(): u32 {
 }
 ```
 
-```crux run expect-panic="shift count out of range"
+```agni run expect-panic="shift count out of range"
 module types::shift;
 
 fn bit(index: u32): u32 {
@@ -272,7 +272,7 @@ fn main(): u32 {
 When every operand is a constant, the compiler evaluates the operation and reports the problem as `E0501`
 instead of building a program that would trap:
 
-```crux expect-error=E0501
+```agni expect-error=E0501
 module types::constant;
 
 const LIMIT: u8 = 200;
@@ -290,7 +290,7 @@ Use `+%`, `-%`, `*%` or their compound forms to keep the low N bits of
 an N-bit result. A wrapping addition to 255 starts over at zero for a
 byte. The `saturating_add` method in `std::math` stops at 255.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module types::wrap_byte;
 
 import std::math;
@@ -311,7 +311,7 @@ fn main(): i32 {
 give NaN. The compiler never enables fast-math reassociation, but bit-identical results across platforms are
 not promised. `f32` and `f64` do not mix implicitly; convert with `as`.
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module types::floats;
 
 fn scale(value: f32): f64 {
@@ -337,7 +337,7 @@ release builds. Bad inputs give NaN or infinity, never an error, except `x.clamp
 P0011 when `lo > hi` or a bound is NaN (a NaN `x` stays NaN). Only programs that call them link the math
 code. Constants such as `PI` and `TAU` live in `std::math` (they are `f64`; `as f32` rounds them once).
 
-```crux run expect-exit=5
+```agni run expect-exit=5
 module types::math;
 
 import std::math;
@@ -358,7 +358,7 @@ bits everywhere, and lane `i` of `fast::sin(v)` equals `fast::sin(v[i])`. The er
 domains such as `abs(x) <= 8192` for `sin`) is in `stdlib/std/math/fast.agni`. A float `Simd` also has the
 correctly rounded methods (`v.sin()`, `v.powf(w)`), one scalar call per lane.
 
-```crux run expect-exit=1
+```agni run expect-exit=1
 module types::fast_math;
 
 import std::math::fast;
@@ -371,7 +371,7 @@ fn main(): i32 {
 }
 ```
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module types::halves;
 
 fn main(): i32 {
@@ -390,7 +390,7 @@ fn main(): i32 {
 `==`, `!=`, `<`, `<=`, `>`, `>=` give a `bool`. `&&` and `||` short-circuit; `!` negates. Conditions must be
 `bool` (no integer truthiness), and chained comparisons are an error rather than C's surprising meaning:
 
-```crux expect-error=E0004
+```agni expect-error=E0004
 module types::chained;
 
 fn between(low: i32, value: i32, high: i32): bool {
@@ -415,7 +415,7 @@ byte (see [Byte literals](#byte-literals-and-byte-strings)).
 scalar (checked like `u32 as T`); the only way back is `char.from_u32(x)`, which gives a `char?` that is
 `null` for a non-scalar.
 
-```crux run expect-exit=3
+```agni run expect-exit=3
 module types::chars;
 
 fn main(): u32 {
@@ -432,7 +432,7 @@ fn main(): u32 {
 
 `'a' + 1` is an error (convert with `as u32`); `x as char` is too, so every `char` stays a valid scalar.
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module types::char_math;
 
 fn main(): i32 {
@@ -444,7 +444,7 @@ fn main(): i32 {
 A malformed literal (empty `''`, two scalars `'ab'`, a bad escape, a surrogate `'\u{D800}'`) is `E0008`;
 a byte literal outside ASCII (`b'é'`) is `E0009`.
 
-```crux expect-error=E0008
+```agni expect-error=E0008
 module types::char_bad;
 
 fn main(): i32 {
@@ -461,7 +461,7 @@ the bytes as written, no NUL added. Neither takes `\u{...}` (write UTF-8 bytes a
 source character inside either is `E0009`. Byte literals read well where a `u8` meets ASCII, such as a lexer
 comparing `c == b'_'` instead of `c == 0x5F`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module types::bytes;
 
 fn digit(c: u8): bool {
@@ -487,7 +487,7 @@ fn main(): i32 {
 
 A bad byte escape (`b"\x4"`, `b"\q"`, `b"\u{41}"`) is `E0007`, like a bad text escape; `b'\x4'` is `E0008`.
 
-```crux expect-error=E0009
+```agni expect-error=E0009
 module types::bytes_bad;
 
 fn main(): i32 {
@@ -505,7 +505,7 @@ bytes (not scalars) and `.bytes()` the bytes as a `Slice<u8>`. `StringView` is p
 `ref struct` holding one `Slice<u8>`, in the small module `std::string::view` that the compiler loads for any
 file with a text literal. A plain `struct` cannot hold one as a field (E0207); a `ref struct` can.
 
-```crux expect-error=E0207
+```agni expect-error=E0207
 module types::view_field;
 
 import std::string::StringView;
@@ -515,7 +515,7 @@ struct Name {
 }
 ```
 
-```crux run expect-exit=5
+```agni run expect-exit=5
 module types::views;
 
 import std::string::StringView;
@@ -534,7 +534,7 @@ A view carries the loans of the bytes it views, so `let b = s.bytes();` names th
 (a literal's bytes live for the whole program). A text literal can initialize
 a `StringView` constant. Use [`String`](#owned-text-string) for owned text.
 
-```crux run expect-exit=2
+```agni run expect-exit=2
 module types::text_constant;
 
 import std::string::StringView;
@@ -551,7 +551,7 @@ viewing the same bytes. The bounds are byte offsets: a bound past the end, a rev
 end inside a multi-byte scalar panics `P0006`. Text views are read-only, so `&mut s[a..b]` is
 `E0104`.
 
-```crux run expect-exit=4
+```agni run expect-exit=4
 module types::text_slices;
 
 fn main(): usize {
@@ -562,7 +562,7 @@ fn main(): usize {
 }
 ```
 
-```crux run expect-panic="index out of bounds"
+```agni run expect-panic="index out of bounds"
 module types::text_split;
 
 fn main(): usize {
@@ -585,7 +585,7 @@ static `StringView` as `"..."`.
   last line break are not part of the value, and every line break reads as LF, even in a CRLF
   checkout (a lone CR is `E0007`).
 
-```crux run expect-exit=31
+```agni run expect-exit=31
 module types::raw_text;
 
 fn main(): usize {
@@ -609,7 +609,7 @@ without the NUL. A `CStr` is not a `StringView` (`E0102`). `import std::ffi::CSt
 Like `StringView`, both are std `ref struct`s that borrow the data they view: a generic function takes
 one as `<ref T>`, and a plain struct field cannot hold one.
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module types::c_text;
 
 fn main(): usize {
@@ -624,7 +624,7 @@ fn main(): usize {
 }
 ```
 
-```crux expect-error=E0010
+```agni expect-error=E0010
 module types::c_text_nul;
 
 fn main() {
@@ -638,7 +638,7 @@ are literal braces. When every hole is constant text the compiler folds the whol
 hole has no allocation-free value on its own: it needs a handler target such as
 `buf.try_write($"...")` (below), else `E0901` (D600).
 
-```crux run expect-exit=12
+```agni run expect-exit=12
 module types::interpolated;
 
 fn main(): usize {
@@ -648,7 +648,7 @@ fn main(): usize {
 }
 ```
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module types::runtime_hole;
 
 fn main(): i32 {
@@ -679,7 +679,7 @@ a hole of the wrong type). Integer output is .NET invariant-culture compatible
 (`tests/vectors/fmt_int.json`); float holes are covered in [Formatting](29-formatting.md).
 `std::string::String` also implements `fmt::Handler`, so `s.try_write($"...")` formats holes directly into a growable `String` (`fails AllocError`, with no fixed stack buffer ceiling or UTF-8 revalidation), and `String.format($"...")` builds and returns a fresh `String` in one expression. User types opt into zero-allocation writer formatting via `fmt::Display` (`fn fmt(self: &Self, out: &mut Formatter): bool`), streaming directly into a `fmt::Buffer` (`buf.try_display(&v)`) or a `String` (`fmt::display_to(&v, &mut sink)`).
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module types::string_and_display;
 
 import std::fmt;
@@ -726,7 +726,7 @@ fn main(): i32 {
 }
 ```
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module types::buffer_format;
 
 import std::fmt::Buffer;
@@ -754,7 +754,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0125
+```agni expect-error=E0125
 module types::bad_format;
 
 import std::fmt::Buffer;
@@ -780,7 +780,7 @@ above U+10FFFF):
 | `encoded_len(c: char): usize` | 1 to 4 |
 | `encode(c: char, out: SliceMut<u8>): usize` | writes `c` at `out[0..]`, returns its length, or 0 (nothing written) when `out` is too short |
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module types::utf8_count;
 
 import std::string::utf8;
@@ -798,7 +798,7 @@ fn main(): i32 {
 
 Decoding walks the bytes one scalar at a time; encoding writes into a buffer you own:
 
-```crux run expect-exit=4
+```agni run expect-exit=4
 module types::utf8_walk;
 
 import std::string::utf8;
@@ -821,7 +821,7 @@ fn main(): usize {
 `first_error` says where and why bytes are not UTF-8 (`kind` is a `Utf8ErrorKind`: `stray_continuation`,
 `invalid_lead`, `overlong`, `surrogate`, `too_large`, `bad_continuation`, `truncated`):
 
-```crux run expect-exit=2
+```agni run expect-exit=2
 module types::utf8_error;
 
 import std::string::utf8;
@@ -862,7 +862,7 @@ Allocation follows `ArrayList`: `String.new()` and `String.from(..)` use the sys
 takes an `AllocRef`. `new()` allocates nothing until the first push; `with_capacity(n)` and `reserve(n)` make room
 ahead. Text equality is byte equality (no normalization).
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module types::owned_text;
 
 import std::string::String;
@@ -890,7 +890,7 @@ fn main(): i32 {
 A view of a `String` borrows it: bind it to a local or return it from a function that takes the string by
 reference, but the string cannot change or move while the view lives.
 
-```crux expect-error=E0202
+```agni expect-error=E0202
 module types::bound_view;
 
 import std::string::String;
@@ -912,7 +912,7 @@ fails on content: each maximal ill-formed subpart becomes one U+FFFD (the Unicod
 `F1 80 80` before a `62` is one replacement, not three). `push_utf8_lossy` appends the same way to an
 existing string. Well-formed input comes out byte for byte.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module types::bytes_to_text;
 
 import std::collection::ArrayList;
@@ -958,7 +958,7 @@ with `P0009` ("String: allocation failed") when the allocator cannot give the me
 `try_from_utf8_lossy`) that returns `fails AllocError` and leaves the string unchanged. The lossy forms size the
 result first and allocate at most once, so a failure never leaves half a replacement behind.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module types::try_text;
 
 import std::memory::AllocRef;
@@ -985,7 +985,7 @@ fn main(): i32 {
 Use `chars()` to visit Unicode scalar values. In this example the first
 scalar takes two UTF-8 bytes. [Slicing](#slicing-text) uses byte offsets.
 
-```crux run expect-exit=2
+```agni run expect-exit=2
 module types::scalar_values;
 
 import std::string;
@@ -1001,7 +1001,7 @@ fn main(): i32 {
 
 **Not yet (E0102)** A single index cannot select a scalar from a text view.
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module types::scalar_index;
 
 import std::string;
@@ -1011,7 +1011,7 @@ fn main() { let c = "λ!"[0]; }
 
 **Not yet (E0102)** Owned strings cannot be joined with `+`. Use `push_str` to append text.
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module types::owned_add;
 
 import std::string::String;
@@ -1025,7 +1025,7 @@ fn main() {
 
 **Not yet (E0901)** An owned `String` cannot be a constant.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module types::owned_const;
 
 import std::string::String;
@@ -1086,7 +1086,7 @@ arithmetic hierarchy.
   the other, `let s = a + b;` fails with `E0102`. Yet `fn f(): i64 { return a + b; }` succeeds because
   both `u32` and `i32` widen implicitly into the expected `i64` result:
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module types::mixed_sign_no_ctx;
 
 fn main(): i64 {
@@ -1102,7 +1102,7 @@ fn main(): i64 {
   Likewise, negating the minimum signed value (`-(-128 as i8)`) is `E0501` when constant and `P0001` at
   runtime:
 
-```crux run expect-panic="integer overflow"
+```agni run expect-panic="integer overflow"
 module types::unary_neg_unsigned_trap;
 
 fn main(): u8 {

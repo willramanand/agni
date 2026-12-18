@@ -8,7 +8,7 @@ generic code, or an owned callback such as `own Fn(i32): i32` to store one.
 
 ## Mental Model
 
-Under the hood, every closure literal `fn [captures](params): R { body }` compiles to **two ordinary Crux constructs**:
+Under the hood, every closure literal `fn [captures](params): R { body }` compiles to **two ordinary Agni constructs**:
 
 1. **A compiler-generated environment struct** (`$env`) containing one field for each outer variable the closure body uses:
    - By default, outer variables are captured **by borrow**: `&x` if the body only reads `x`, or `&mut x` if the body mutates `x` (assigns it, takes `&mut x`, or calls a `&mut self` method). That makes the environment a `ref struct` tied to the caller's stack frame.
@@ -23,13 +23,13 @@ Heap-boxing with `new fn [move x](...)` allocates that environment struct on the
 
 ## Why This Design
 
-- **Per-variable `[move x]` instead of C++ `[=]`/`[&]` or Rust all-or-nothing `move ||`**: C++ `[=]` silently copies pointers or large values, while `[&]` makes dangling stack references easy to write. Rust's `move ||` forces *every* captured name to move, requiring extra `let copy = x.clone();` bindings before the closure when only one value should move and another should borrow. Crux lets you mix borrows and explicit moves in one list (`fn [move job](i32) => job.id + bonus`), while still inferring moves when a closure consumes an owned local (`finish(move a)`) and inferring copies for unmutated `Copy` values inside `new fn`.
+- **Per-variable `[move x]` instead of C++ `[=]`/`[&]` or Rust all-or-nothing `move ||`**: C++ `[=]` silently copies pointers or large values, while `[&]` makes dangling stack references easy to write. Rust's `move ||` forces *every* captured name to move, requiring extra `let copy = x.clone();` bindings before the closure when only one value should move and another should borrow. Agni lets you mix borrows and explicit moves in one list (`fn [move job](i32) => job.id + bonus`), while still inferring moves when a closure consumes an owned local (`finish(move a)`) and inferring copies for unmutated `Copy` values inside `new fn`.
 - **Explicit `new fn` for heap allocation**: Generic bounds (`F: Fn`) and borrowed callbacks (`&Fn`) execute with zero heap allocations. Requiring `new fn` to create a storable `own Fn` makes heap allocation visible at the call site—while capture-free functions and literals coerce to `own Fn` with a `null` environment and zero allocation.
 - **`Fn` / `FnMut` / `FnOnce` as compiler-known interfaces**: Separating shared (`Fn`), exclusive (`FnMut`), and consuming (`FnOnce`) calls integrates closures directly with borrow checking and `var` vs `let` mutability, preventing aliased mutation inside callbacks at compile time.
 
 ## Coming from C / C++ / Rust
 
-| Concept | C / C++ | Rust | Crux |
+| Concept | C / C++ | Rust | Agni |
 |---|---|---|---|
 | Stateless callback | Function pointer `R (*)(A)` / captureless lambda `[](){}` | `fn(A) -> R` | `fn(A): R` (or capture-free `fn(A): R => ...`) |
 | Default capture mode | C++: explicit `[&]`, `[=]`, `[x, &y]` (no borrow checker) | By borrow (`&`/`&mut`/`move` inferred per use) | By borrow (`&`/`&mut`), with `[move x]` per binding |
@@ -67,7 +67,7 @@ A `?`, `[N]` or `*` suffix after the type belongs to the result (`fn(): i32[2]` 
 Parenthesize to apply it to the pointer: an array of pointers is `(fn(i32): i32)[4]`, and
 `fn(&mut World)[4]` without the parentheses is `E0003` (D743).
 
-```crux run expect-exit=12
+```agni run expect-exit=12
 module closures::table;
 
 struct Op {
@@ -98,7 +98,7 @@ pointer: pass it, store it in a field or an array, or bind it to a local.
 
 For an expression body or immediately expected callable type (`fn(A): R`, `own Fn(...)`, or a `F: Fn(...)` generic bound), the compiler infers missing parameter types and expression return types from context (`let inc: fn(i32): i32 = fn(x) => x + 1;`). When there is no immediate expected type, annotate parameter types (and block return types).
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::inferred_and_zero_alloc;
 
 fn add1(x: i32): i32 => x + 1;
@@ -110,7 +110,7 @@ fn main(): i32 {
 }
 ```
 
-```crux run expect-exit=30
+```agni run expect-exit=30
 module closures::literals;
 
 fn apply(f: fn(i32): i32, x: i32): i32 {
@@ -129,7 +129,7 @@ fn main(): i32 {
 
 Parenthesize a closure literal to call it immediately.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::immediate;
 
 fn main(): i32 {
@@ -140,7 +140,7 @@ fn main(): i32 {
 **Not yet (E0003)** A closure cannot declare its own type parameters.
 Use a named generic function.
 
-```crux expect-error=E0003
+```agni expect-error=E0003
 module closures::type_parameter;
 
 fn main() {
@@ -158,7 +158,7 @@ only is `Fn` and can be called through a `let`; one that mutates is `FnMut` and 
 like any ref struct ([chapter 6](06-borrowing.md)): touching a mutably captured variable while the
 closure is still used later is `E0202`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::borrowing;
 
 fn main(): i32 {
@@ -174,7 +174,7 @@ fn main(): i32 {
 
 A capturing closure never becomes a `fn(A): R` pointer (it carries borrows): `E0423`.
 
-```crux expect-error=E0423
+```agni expect-error=E0423
 module closures::capture;
 
 fn adder(k: i32): fn(i32): i32 {
@@ -204,7 +204,7 @@ function's type to give it its own error type. In `fn make(): fn(): i32 fails E`
 only `make` can fail. In `fn make(): (fn(): i32 fails E) fails Other`, `make`
 can fail with `Other` and the function it returns can fail with `E`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::bounds;
 
 fn apply<F: Fn(i32): i32>(f: F, x: i32): i32 {
@@ -234,7 +234,7 @@ returning it or putting it inside another type is `E0204`, so it never outlives 
 closure whose signature or Fn-ness does not match is `E0414` (an `FnMut` closure does not meet
 `Fn`).
 
-```crux expect-error=E0204
+```agni expect-error=E0204
 module closures::escape;
 
 fn keep<F: Fn(): i32>(f: F): F {
@@ -254,7 +254,7 @@ An `Fn..` bound implies `ref` (a closure may borrow its captures, see `<ref T>` 
 `<ref T>` fn or sit in a `ref struct` local, and a closure inside the generic fn captures `f`
 by reference (two exclusive reborrows of an `FnMut` at once are `E0202`):
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::bound_ref;
 
 fn look<G: Fn(): i32>(a: &G, b: &G): i32 { return a() + b(); }
@@ -276,7 +276,7 @@ implies `FnOnce`), and any `fn(A): R`. The call `f(x)` takes `f` by value, so a 
 does not meet an `Fn` / `FnMut` bound (`E0414`). Each capture is dropped once: by the consuming
 call for an `FnOnce` closure, at the end of the generic fn for an `Fn` / `FnMut` one.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::once_bound;
 
 struct Job { id: i32; }
@@ -307,7 +307,7 @@ env, so a call is direct and a bound `F: Fn(A): R` or an `&Fn(A): R` takes it as
 rules are those of any closure: an unbounded `T` is move-only, so read a captured `T` through a
 `T: Copy` bound or move it in with `[move x]`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::generic;
 
 fn apply<F: Fn(i32): i32>(f: F, x: i32): i32 {
@@ -338,7 +338,7 @@ A non-capturing closure can use the enclosing function's type parameter.
 Each instance gets a function pointer with the corresponding signature.
 Use `id<i32>` to take the address of the integer instance.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::instance;
 
 fn id<T>(x: T): T {
@@ -355,7 +355,7 @@ fn main(): i32 {
 **Not yet (E0901)** A bare generic function name cannot become a pointer.
 Select the instance explicitly as above.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module closures::bare_generic;
 
 fn id<T>(x: T): T { return x; }
@@ -367,7 +367,7 @@ instance builds its own vtable. A closure that calls a captured `FnMut`
 parameter needs a `var` binding (`E0104` otherwise). Move an `FnOnce`
 parameter into the closure with `fn [move f]`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::captured_bound;
 
 fn twice<F: FnMut(): i32>(f: F): i32 {
@@ -392,7 +392,7 @@ for an `FnMut`) to make one;
 the closure stays borrowed while the reference lives (`E0202`). A closure reads its shared-borrow
 captures as they are: a method's `self: &S`, a slice, a `&T` or a `&Fn` parameter.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::references;
 
 fn run(f: &Fn(i32): i32): i32 {
@@ -424,7 +424,7 @@ A `&Fn(A): R` also meets an `F: Fn(A): R` or `FnMut(A): R` bound (a `&mut FnMut(
 the vtable. A shared `&FnMut` lacks exclusive access to the captures. It cannot be called directly
 or passed as a callable to a generic helper, even one that calls it only once.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::erased_bound;
 
 fn apply<F: Fn(i32): i32>(f: F, x: i32): i32 {
@@ -445,7 +445,7 @@ fn main(): i32 {
 An `FnMut` closure does not become `&Fn` (`E0423`), nor does a value that conforms to no call
 interface (an integer, a struct).
 
-```crux expect-error=E0423
+```agni expect-error=E0423
 module closures::fnmut_ref;
 
 fn main(): i32 {
@@ -466,7 +466,7 @@ closure captures that closure's own parameters and locals, and names from furthe
 enclosing closure then captures them as well, and the inner one borrows through it (a write makes
 both `FnMut`).
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::mut_capture;
 
 struct Counter { n: i32; }
@@ -510,7 +510,7 @@ For a pair with an owned `left` field, `fn [move pair]() => pair.left` returns t
 The call consumes the closure (`FnOnce`) and drops the remaining fields. If `left.size` is
 an `i32`, then `fn [move pair]() => pair.left.size` copies the size and can run repeatedly.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::move_capture;
 
 struct Job { id: i32; }
@@ -529,7 +529,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0201
+```agni expect-error=E0201
 module closures::move_once;
 
 struct Job { id: i32; }
@@ -581,7 +581,7 @@ callback with trivial captures. Move it, call it or let it drop. Passing it to
 `memory::forget` gives E0102 and a safe `Uninit.write` gives E0830. Borrowed
 callbacks and function pointers own no captures.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::owned;
 
 struct Job { id: i32; }
@@ -606,7 +606,7 @@ fn main(): i32 {
 }
 ```
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::owned_once;
 
 struct Job { id: i32; }
@@ -627,7 +627,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0207
+```agni expect-error=E0207
 module closures::owned_borrow;
 
 fn main() {
@@ -643,7 +643,7 @@ and calls through it). An `extern C fn` pointer conforms to nothing (`E0423`). I
 bounded `f: &F` (or `&mut F` for `FnMut`) passes on as `&Fn` (or `&mut FnMut`); each instance
 builds the vtable for its F. An `F: FnMut` parameter cannot become a shared `&Fn` (`E0423`).
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::erased_pointer;
 
 fn double(v: i32): i32 {
@@ -669,7 +669,7 @@ fn main(): i32 {
 **Not yet (E0901)** A closure cannot use the fallible allocation form
 `try new fn`. The ordinary `new fn` form stops the program on allocation failure.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module closures::fallible_box;
 
 import std::memory::AllocError;
@@ -686,7 +686,7 @@ Calling `FnOnce` consumes the closure. Pass an `own FnOnce` or take a
 type parameter bounded by `FnOnce`. A borrowed `&FnOnce` cannot provide
 the owner.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module closures::borrowed_once;
 
 fn run(f: &FnOnce(): i32): i32 { return f(); }
@@ -697,7 +697,7 @@ An ordinary struct or enum cannot put a closure bound on a type parameter
 (`E0901`). A `ref struct` can store a borrowing closure with a `ref F`
 parameter.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::borrowed_holder;
 
 ref struct Hold<ref F: Fn(): i32> { f: F; }
@@ -709,14 +709,14 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module closures::struct_bound;
 
 struct Hold<F: Fn(): i32> { f: F; }
 fn main() {}
 ```
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module closures::enum_bound;
 
 enum Job<F: Fn(): i32> { run { f: F }, }
@@ -727,14 +727,14 @@ On a function parameter, the [thread markers](23-threads.md#what-may-cross)
 `Share` and `Transfer` may accompany a closure bound. Combining it with
 another interface bound gives `E0901`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::markers;
 
 fn run<F: Fn(): i32 + Share + Transfer>(f: F): i32 { return f(); }
 fn main(): i32 { return run(fn(): i32 => 42); }
 ```
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module closures::extra_bound;
 
 interface Label { fn label(self: &Self): i32; }
@@ -745,7 +745,7 @@ fn main() {}
 **Not yet (E0901)** A closure cannot implicitly borrow a noncopyable
 ref struct, including a borrowing `FnMut` closure. Capture it with `move`.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module closures::capture_view;
 
 ref struct View { p: &mut i32; }
@@ -759,7 +759,7 @@ fn read(v: View): i32 {
 **Not yet (E0901)** A closure cannot reassign a captured reference.
 To change the value it points to, assign through `*r`.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module closures::reassign;
 
 fn rebind(r: &mut i32, q: &mut i32) {
@@ -771,7 +771,7 @@ fn rebind(r: &mut i32, q: &mut i32) {
 **Not yet (E0901)** A local binding in a closure cannot reuse the name
 of a captured variable.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module closures::rebind;
 
 fn main() {
@@ -787,7 +787,7 @@ fn main() {
 **Not yet (E0901)** A function returning a borrow cannot become a function
 pointer. Call it directly.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module closures::borrow_result;
 
 fn first(x: &i32): &i32 { return x; }
@@ -802,12 +802,12 @@ An `export C fn` uses the C calling convention. Its address has the type
 - **`FnMut` bound parameters and `own FnMut` bindings require `var`, even in generics (`E0104`)**: Writing `fn repeat<F: FnMut()>(f: F)` without `var f: F` fails with `E0104` at `f()` because calling `FnMut` takes `&mut f`. The same `E0104` applies to `let g: own FnMut() = ...; g();` and to a `let` closure that captures and calls an `FnMut` closure (`let o = fn [move c]() => c(); o();`).
 - **`new fn` infers copies for unmutated `Copy` captures, but rejects mutating them without `[move x]` (`E0207`)**: In `new fn() => x + 1`, a `Copy` local `x` is implicitly copied; however, `new fn() { count += 1; }` fails with `E0207` so you never mutate a hidden copy by accident. Write `new fn [move count]() { count += 1; }` if you want the box to own and mutate its own copy.
 - **Unlisted owned move-out infers `[move x]` (`FnOnce`)**: Writing `let once = fn() => finish(move a);` without `[move a]` compiles and infers `[move a]`, moving `a` out of the outer scope (`E0201` if you still use `a` afterwards).
-- **`--lint` warns on over-strict bounds (`W0934`) and redundant `ref` (`W0935`)**: `cruxc check --lint` suggests relaxing `<F: Fn()>` to `FnMut` / `FnOnce` when appropriate (`W0934`) and flags redundant `<ref F: Fn()>` without `+ Transfer` (`W0935`, because `Fn` bounds already imply `ref`).
+- **`--lint` warns on over-strict bounds (`W0934`) and redundant `ref` (`W0935`)**: `agni check FILE.agni --lint` suggests relaxing `<F: Fn()>` to `FnMut` / `FnOnce` when appropriate (`W0934`) and flags redundant `<ref F: Fn()>` without `+ Transfer` (`W0935`, because `Fn` bounds already imply `ref`).
 - **Generic parameter order with `Fn` + markers**: `F: Fn(): i32 + Share + Transfer` is allowed, whereas combining `Fn` with an ordinary user interface (`F: Fn() + Label`) is `E0901`.
 
 An `FnMut` generic parameter or a closure calling a captured `FnMut` must be bound with `var`, otherwise calling it fails with `E0104`:
 
-```crux expect-error=E0104
+```agni expect-error=E0104
 module closures::fnmut_let_bound;
 
 fn call_twice<F: FnMut()>(f: F) {
@@ -823,7 +823,7 @@ fn main() {
 
 Mutating a `Copy` variable inside `new fn` without `[move x]` fails with `E0207`:
 
-```crux expect-error=E0207
+```agni expect-error=E0207
 module closures::box_mut_copy;
 
 fn main() {
@@ -835,7 +835,7 @@ fn main() {
 
 An unmutated `Copy` capture inside `new fn` is copied automatically, and moving an owned local out inside a closure infers `[move a]`:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module closures::inferred_captures;
 
 struct Token { v: i32; }

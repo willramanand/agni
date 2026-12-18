@@ -5,7 +5,7 @@
 /// string (COM treats a null `BSTR` as `""`), and embedded NULs are kept: the length is the
 /// prefix, not the first zero. Programs that import this module link `oleaut32` automatically.
 ///
-/// Binding-tool mapping (`crux bind-c --com`): a `BSTR` parameter is a caller-owned borrow
+/// Binding-tool mapping (`agni bind-c --com`): a `BSTR` parameter is a caller-owned borrow
 /// (`&Bstr`, passed with `as_raw()`); a trailing `BSTR*` out-parameter of an HRESULT method is
 /// callee-allocated and returned as a `Bstr` the caller owns.
 ///

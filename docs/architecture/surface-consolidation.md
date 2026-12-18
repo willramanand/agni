@@ -74,7 +74,7 @@ L7.10 in Phase 4 and L-OWN.6 in Phase 2.)*
   (`src/parser.cpp:4286-4294`), remove `diagnostic_rules::task_group` (or keep
   only if retired via registry policy in `src/diagnostic_rules.hpp` /
   `src/diagnostic_index.inc`), and remove `"spawn"` from `spaced_words` in
-  `src/formatter.cpp:309`. Update editor grammars (`editors/tree-sitter-crux/`,
+  `src/formatter.cpp:309`. Update editor grammars (`editors/tree-sitter-agni/`,
   `editors/vscode/`, `editors/zed/`).
 
 ### 3. Move `inline` / `noinline` to `@codegen::inline` / `@codegen::noinline`
@@ -129,7 +129,7 @@ L7.10 in Phase 4 and L-OWN.6 in Phase 2.)*
 | Module loading, driver & checking | `src/modules.cpp`, `src/checker.cpp`, `src/lint.cpp`, `src/main.cpp`, `src/project.cpp`, `src/std_snapshot.cpp` | Remove `std_only` checks (`refuse_std_only` in `modules.cpp`/`main.cpp`) and serialization (bump snapshot version), unreserve `"public"` in `project.cpp` `valid_alias`, auto-load `Iterator` and `std.memory.core` lang items, preserve shadowing |
 | Formatter & LSP | `src/formatter.cpp`, `src/lsp/documents.cpp`, `src/lsp/features_completion.cpp`, `src/lsp/features_actions.cpp` | Remove `spawn` spacing rule, remove `refuse_std_only`, update keyword completion and code-action fix-its |
 | Standard library & tests | `stdlib/std/**/*.agni` (~816 `pub(std)` sites), `tests/test_compiler.py`, `tests/test_fmt_cx.py`, `tests/test_lsp.py`, `tests/test_diagnostic_parity.py`, `tests/test_features.py` | Sweep `pub(std)` → `pub(pkg)` and `inline`/`noinline` → `@codegen::*`, test unreserved identifiers, migration diagnostics, fix-its, and import-free `gen fn` / `size_of` / `align_of` / `offset_of` |
-| Docs, inventory & editors | `features.toml`, `docs/Crux_Language_Spec.md`, `docs/manual/*`, `docs/migration/language.md`, `editors/tree-sitter-crux/*`, `editors/vscode/*`, `editors/zed/*` | Update spec/manual/inventory/migration guide and syntax grammars/highlights |
+| Docs, inventory & editors | `features.toml`, `docs/Crux_Language_Spec.md`, `docs/manual/*`, `docs/migration/language.md`, `editors/tree-sitter-agni/*`, `editors/vscode/*`, `editors/zed/*` | Update spec/manual/inventory/migration guide and syntax grammars/highlights |
 
 ## Verification
 

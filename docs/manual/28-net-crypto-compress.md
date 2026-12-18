@@ -2,11 +2,11 @@
 
 > **Stability: `experimental`.** `std::compress`, `std::crypto`, and `std::net` are newly shipped for initial Vortex and CLI workloads. APIs, error variants, and performance tuning may still evolve before `stable`. (`std::net::quic` has moved out of `std` into the ecosystem `quic` package.)
 
-Crux wraps vetted C implementations (`lz4`, `zstd`, `zlib-ng`, `AWS-LC`, `libargon2`, and `blake3`) behind safe, length-checked Crux modules:
+Agni wraps vetted C implementations (`lz4`, `zstd`, `zlib-ng`, `AWS-LC`, `libargon2`, and `blake3`) behind safe, length-checked Agni modules:
 
 - **`std::compress`** (`gzip`, `lz4`, `zstd`): bounded frame/block encoders and decoders that require explicit decompression `Limits` so untrusted headers cannot trigger unbounded allocations.
 - **`std::crypto`** (`sha2`, `sha3`, `blake2`, `blake3`, `hmac`, `hkdf`, `aead`, `ecdsa`, `ed25519`, `x25519`, `kdf`, `password`, `x509`): FIPS-off AWS-LC primitives and Argon2id password hashing with redacted debug descriptions, zeroization on drop/failure, OS CSPRNG entropy via `std::random::os`, and constant-time equality checks.
-- **`std::net`** (`addr`, `url`, `tcp`, `udp`, `unix`, `dns`, `tls`, `async_tcp`, `async_tls`, `wait`): pure-Crux address/URL parsing, blocking and non-blocking TCP/UDP/Unix sockets integrated with `&std::context::Context` and `OsReactor` (`std::task::reactor`), plus standalone/async TLS 1.2/1.3 over AWS-LC.
+- **`std::net`** (`addr`, `url`, `tcp`, `udp`, `unix`, `dns`, `tls`, `async_tcp`, `async_tls`, `wait`): pure-Agni address/URL parsing, blocking and non-blocking TCP/UDP/Unix sockets integrated with `&std::context::Context` and `OsReactor` (`std::task::reactor`), plus standalone/async TLS 1.2/1.3 over AWS-LC.
 - **`quic` (ecosystem package)**: QUIC v1 (RFC 9000 / 9001 / 9221) moved out of `std` into `agni-packages/packages/quic`, exposed both as a sans-IO state machine (`quic::Engine`) and an async UDP driver (`quic::Endpoint`).
 
 ## Mental model: layers, boundaries, and threat models
@@ -57,7 +57,7 @@ Each of these three domains separates **pure state/parsing** from **OS/wire boun
 
 ## Coming from C / C++ / Rust
 
-| Domain / Task | C / C++ | Rust | Crux (`std::net` / `crypto` / `compress`) |
+| Domain / Task | C / C++ | Rust | Agni (`std::net` / `crypto` / `compress`) |
 |---|---|---|---|
 | TCP / UDP sockets | POSIX sockets / Winsock / Boost.Asio | `std::net` / `tokio::net` | `std::net::{tcp, udp, unix, async_tcp}` + `&Context` |
 | TLS stream | OpenSSL `SSL*` / libtls | `rustls` / `native-tls` | `std::net::tls` / `async_tls` (AWS-LC, sans-IO `TlsSession`) |
@@ -70,7 +70,7 @@ Each of these three domains separates **pure state/parsing** from **OS/wire boun
 
 Pass `compress::Limits` whenever decoding untrusted compressed data. Both `zstd` and `lz4` enforce `max_output` and `window_log_max` before growing output buffers.
 
-```crux run vendor=lz4,zstd
+```agni run vendor=lz4,zstd
 module compress_demo;
 
 import std::collection::ArrayList;
@@ -116,7 +116,7 @@ fn main(): i32 {
 
 Symmetric authenticated encryption (`std::crypto::aead`), digests (`sha2`, `blake3`), KDFs (`hkdf`), and signatures (`ed25519`) live in focused submodules so binaries link only what they import. On any decryption authentication failure, `Key.open` wipes the destination buffer via `crypto::cleanse`.
 
-```crux run vendor=aws-lc
+```agni run vendor=aws-lc
 module crypto_demo;
 
 import std::crypto::aead;
@@ -208,7 +208,7 @@ previous behavior of returning a truncated prefix as a successful read.
 the OS default. Values above 2,147,483,647 return `invalid_input` before the
 socket is created. The OS can adjust a requested size.
 
-```crux run
+```agni run
 module udp_demo;
 
 import std::net::addr as net;
@@ -263,7 +263,7 @@ fn main(): i32 {
 
 `quic::Engine` runs the QUIC state machine purely in memory (useful for deterministic simulation, fuzzing, and custom transports), while `quic::Endpoint` attaches it to a non-blocking `UdpSocket` and exposes `endpoint.next()` for `OsReactor`.
 
-```crux ignore
+```agni ignore
 module quic_demo;
 
 import std::net::addr as net;
@@ -364,13 +364,13 @@ fn main(): i32 {
 }
 ```
 
-## Common tasks: Crux vs Rust vs Go
+## Common tasks in Agni, Rust and Go
 
 The comparisons below track ergonomic parity for everyday compression, AEAD encryption, and QUIC tasks.
 
 ### Zstd compress and bounded decompress
 
-```crux ignore
+```agni ignore
 import std::collection::ArrayList;
 import std::compress::zstd;
 import std::compress::Limits;
@@ -398,7 +398,7 @@ try zstd::decompress_to(compressed.as_slice(), &mut plain, limits);
 
 ### AEAD seal and open (AES-256-GCM)
 
-```crux ignore
+```agni ignore
 import std::crypto::aead;
 
 let key = try aead::Key.new(.aes_256_gcm, key_bytes);
@@ -423,7 +423,7 @@ let plain_len = try key.open(nonce, aad, &out[0..sealed_len], &mut opened[..]);
 
 ### QUIC client stream and datagram (`Endpoint` + `OsReactor`)
 
-```crux ignore
+```agni ignore
 import std::net::addr as net;
 import std::net::quic;
 import std::task::reactor::OsReactor;
@@ -498,7 +498,7 @@ Blocking TCP sockets use `TcpListener.bind` and `TcpStream.connect(&ctx, addr)` 
 `&Context.none()` when no timeout or cancellation scope is needed), and implement `std::io::{Read,
 Write, Flush}`:
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module net::tcp_loopback;
 
 import std::context::Context;

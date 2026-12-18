@@ -1,7 +1,7 @@
 # Atomics and statics: `std::atomic`, `static`
 
 `Atomic<T>` is a value several threads may read and write at once without a lock. Each operation
-is one hardware atomic instruction; the compiler provides them (there is no Crux body to step
+is one hardware atomic instruction; the compiler provides them (there is no Agni body to step
 into), and the memory model is C11 / C++20's as LLVM implements it (spec section 12 Atomics, memory
 model and statics). `Atomic<T>` is `Share` and `Transfer` ([chapter 15](15-interior-mutability.md)),
 so a `&Atomic<T>` may cross threads: [chapter 23](23-threads.md) starts them, and its locks and
@@ -60,10 +60,10 @@ ready.store_explicit(true, .release) ──▶ ready.load_explicit(.acquire) == 
   quietly promotes it to `acquire`.
 - **Only lock-free widths (`E0860`).** C++ `std::atomic<BigStruct>` compiles by silently wrapping a
   hidden global mutex (`is_lock_free() == false`), which deadlocks in signal handlers and breaks ABI
-  expectations. Crux rejects non-lock-free `Atomic<T>` at compile time (`E0860`), so
+  expectations. Agni rejects non-lock-free `Atomic<T>` at compile time (`E0860`), so
   `is_lock_free()` is unconditionally `true` and `Atomic<T>` matches C `_Atomic T` byte for byte.
 - **Explicit `_wrapping` arithmetic.** Hardware `LOCK XADD` wraps silently on overflow; naming it
-  `fetch_add_wrapping` / `fetch_sub_wrapping` preserves Crux's rule that integer wraparound is always
+  `fetch_add_wrapping` / `fetch_sub_wrapping` preserves Agni's rule that integer wraparound is always
   explicit.
 - **Constant `static` initialization (`E0862`).** `static` variables hold constant expressions only
   (no pre-`main` constructors, eliminating C++'s static initialization order fiasco) and require
@@ -71,7 +71,7 @@ ready.store_explicit(true, .release) ──▶ ready.load_explicit(.acquire) == 
 
 ## Coming from C / C++ / Rust
 
-| Concept | C11 (`<stdatomic.h>`) | C++ (`std::atomic<T>`) | Rust (`std::sync::atomic`) | Crux (`std::atomic::Atomic<T>`) |
+| Concept | C11 (`<stdatomic.h>`) | C++ (`std::atomic<T>`) | Rust (`std::sync::atomic`) | Agni (`std::atomic::Atomic<T>`) |
 |---|---|---|---|---|
 | Type spelling | `_Atomic uint32_t` | `std::atomic<uint32_t>` | `AtomicU32` / `AtomicPtr<T>` | `Atomic<u32>` / `Atomic<T*>` / `Atomic<T*?>` |
 | Non-lock-free `T` | allowed (hidden lock) | allowed (hidden lock) | does not exist | rejected at compile time (`E0860`) |
@@ -100,9 +100,9 @@ alignment equal to the size: the same bytes as C `_Atomic T`. Every operation ta
 
 `Atomic<T>.new(v)` makes one, `into_inner()` unwraps it, `as_ptr()` gives the address for C (access
 through it is `unsafe` and must stay atomic). Arithmetic says `wrapping` because the hardware wraps,
-and Crux never wraps silently elsewhere.
+and Agni never wraps silently elsewhere.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::atomics;
 
 import std::atomic::Atomic;
@@ -135,7 +135,7 @@ form that takes `std::atomic::MemoryOrder` values after its other arguments: `.r
 `.acquire`, `.release`, `.acq_rel`, `.seq_cst` (no `consume`). `compare_exchange_explicit` takes two:
 the order when it stores and the order of the load when it fails.
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module manual::orders;
 
 import std::atomic;
@@ -164,7 +164,7 @@ order the operation cannot have:
 | `compare_exchange*_explicit` failure order | `.release`, `.acq_rel` (a failed exchange only loads) |
 | `fence`, `compiler_fence` | `.relaxed` (orders nothing) |
 
-```crux expect-error=E0861
+```agni expect-error=E0861
 module manual::bad_order;
 
 import std::atomic::Atomic;
@@ -180,7 +180,7 @@ With a `&mut Atomic<T>` no other thread can see the atomic, so `get_mut()` hands
 `&mut T` (no atomic instruction). `is_lock_free()` is always `true`: an `Atomic<T>` that would need
 a lock is rejected where it is written ([Widths](#widths-e0860) below).
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::atomic_get_mut;
 
 import std::atomic::Atomic;
@@ -204,7 +204,7 @@ relaxed store pairs with an acquire fence after a relaxed load that reads it).
 accesses across it, which is what a signal handler and the code it interrupts need (both run on one
 thread). Both can be imported by name and called bare:
 
-```crux run expect-exit=3
+```agni run expect-exit=3
 module manual::fences;
 
 import std::atomic::Atomic;
@@ -224,7 +224,7 @@ Only lock-free atomics exist. A `T` outside the list above is E0860, and so is a
 x86-64 today: it needs the `cx16` instruction, which the default CPU baseline does not assume yet.
 The message names the target and the missing feature.
 
-```crux expect-error=E0860
+```agni expect-error=E0860
 module manual::wide;
 
 import std::atomic::Atomic;
@@ -238,7 +238,7 @@ Pointer atomics have `load`, `store`, `swap` and `compare_exchange` only (no poi
 `bool` has no arithmetic, `nand`, `min` or `max` (E0102). An optional pointer `T*?` is one word
 (`null` is the null pointer), so `Atomic<T*?>` works the same way and matches C `_Atomic(T *)`:
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module atomics::optional_pointer;
 import std::atomic::Atomic;
 
@@ -263,7 +263,7 @@ struct or array literal of constant parts): the value is in the program's data f
 nothing runs before `main` or after it. `@layout::align(N)` raises its alignment, for example to give
 a hot counter its own cache line.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::statics;
 
 import std::atomic::Atomic;
@@ -298,7 +298,7 @@ fn main(): i32 {
 Every thread may reach a static, so its type must be `Share` (E0862): an `Atomic`, a `Mutex`, plain
 data that never changes. A `Cell` is not:
 
-```crux expect-error=E0862
+```agni expect-error=E0862
 module manual::static_cell;
 
 import std::cell::Cell;
@@ -309,7 +309,7 @@ static COUNT: Cell<u32> = Cell.new(0);
 A static is never assigned (E0862 again); it changes only through its type's own API, so every
 write is an atomic operation or happens under a lock:
 
-```crux expect-error=E0862
+```agni expect-error=E0862
 module manual::static_assign;
 
 static LIMIT: u32 = 10;
@@ -325,11 +325,11 @@ Per-thread globals (`thread_local static`), lock statics and `MainThread` are in
 ## Sharing an atomic with C
 
 `Atomic<T>` has the layout of C `_Atomic T` (the size of `T`, aligned to its size) and the same
-instructions, so C and Crux may work on one object at once: hand C the address from `as_ptr()`, and
+instructions, so C and Agni may work on one object at once: hand C the address from `as_ptr()`, and
 C declares the parameter `_Atomic uint32_t *` (spec section 14, Foreign storage: C atomics are
 `Atomic<T>`). The `c-atomic-twins` test runs exactly this against clang-compiled C.
 
-```crux
+```agni
 module manual::atomic_c;
 
 import std::atomic::Atomic;
@@ -348,14 +348,14 @@ fn tick(): u32 {
 ```
 
 When a record has an `_Atomic` field or a function takes a pointer to an
-`_Atomic` value, `crux bind-c` reports the declaration as “not bound”.
+`_Atomic` value, `agni bind-c` reports the declaration as “not bound”.
 Declare those bindings by hand as above. The `idiom_cases` test in
 `tests/bind_c/test_bind_c.py` checks both cases against a C header.
 
 ## Tested on real threads
 
 The `litmus` test runs the classic shapes on real threads, a million rounds each, through a C
-thread driver and again on Crux threads (under ThreadSanitizer on Linux): message passing
+thread driver and again on Agni threads (under ThreadSanitizer on Linux): message passing
 (release / acquire), store buffering (`seq_cst`), load buffering (release / acquire), read-read
 coherence (relaxed) and IRIW (`seq_cst`, four threads). The forbidden outcome never appears; store
 buffering with release / acquire, which is allowed to show both loads `0`, must show it at least
@@ -367,7 +367,7 @@ once, so a harness that sees no reordering fails instead of passing.
    requires a `MemoryOrder` variant directly at the `_explicit` call site; wrapping `load_explicit`
    in a helper that takes `order: MemoryOrder` is rejected:
 
-```crux expect-error=E0861
+```agni expect-error=E0861
 module manual::dynamic_order;
 
 import std::atomic::Atomic;
@@ -403,10 +403,10 @@ fn main() {}
    every write. Separate hot per-thread or contested atomics with `@layout::align(64)`.
 
 6. **Never mix atomic and plain accesses through `as_ptr()`.** Calling `a.as_ptr()` is safe, but
-   reading or writing that pointer with non-atomic C/Crux dereferences while another thread may
+   reading or writing that pointer with non-atomic C/Agni dereferences while another thread may
    touch `a` is a data race (UB). Use `a.get_mut()` when you hold an exclusive `&mut Atomic<T>` —
    borrow checking proves no other thread can observe it.
 
-7. **`crux bind-c` leaves C `_Atomic` declarations unbound.** If a C header has a struct field or
-   parameter using `_Atomic`, `crux bind-c` skips it; write the `extern C fn` declaration manually
+7. **`agni bind-c` leaves C `_Atomic` declarations unbound.** If a C header has a struct field or
+   parameter using `_Atomic`, `agni bind-c` skips it; write the `extern C fn` declaration manually
    with `u32*` / `Atomic<u32>` as shown in [Sharing an atomic with C](#sharing-an-atomic-with-c).

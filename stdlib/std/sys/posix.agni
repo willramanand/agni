@@ -1447,7 +1447,7 @@ fn online_processors_name(): c_int {
     return 58;
 }
 
-/// Windows stub so std sources check as roots there (`cruxc doc`), like `errno`.
+/// Windows stub so std sources check as roots there (`agni doc`), like `errno`.
 @target::os("windows")
 fn online_processors_name(): c_int {
     return 0;
@@ -1623,7 +1623,7 @@ pub(pkg) fn thread_set_name(name: Slice<u8>) {
     }
 }
 
-/// Windows stub so std sources check as roots there (`cruxc doc`), like `errno`.
+/// Windows stub so std sources check as roots there (`agni doc`), like `errno`.
 @target::os("windows")
 pub(pkg) fn thread_set_name(name: Slice<u8>) {}
 
@@ -2914,7 +2914,7 @@ fn sock_type_cloexec(): c_int {
 fn sock_type_cloexec(): c_int {
     return 0;
 }
-/// Windows stub so std sources check as roots (`cruxc doc`).
+/// Windows stub so std sources check as roots (`agni doc`).
 @target::os("windows")
 fn sock_type_cloexec(): c_int {
     return 0;

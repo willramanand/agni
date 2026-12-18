@@ -1,4 +1,4 @@
-# A tour of Crux
+# A tour of Agni
 
 This chapter walks through one small program end to end. If you know C, C++ or Rust, most of it will look
 familiar; the differences that matter are called out as they come up.
@@ -21,7 +21,7 @@ If this is your first compiled systems language, think of a program as a set of 
 
 ## A whole program
 
-```crux run expect-exit=30
+```agni run expect-exit=30
 module tour::sum;
 
 // Sum of the even numbers below a limit.
@@ -53,14 +53,14 @@ Line by line:
   OS keeps the low bits. A `fn main()` with no result exits with 0.
 - `//` starts a line comment.
 
-Build and run it with `cruxc run sum.agni`, or put it in a project and use `crux run` (chapter 2). The exit
+Save the program as `sum.agni` and run `agni run sum.agni`. In a package, use `agni run` (chapter 2). The exit
 code is 30 here, which is also how this manual checks the example.
 
 ## `let` and `var`
 
 `let` binds a value once. `var` allows reassignment. Assigning to a `let` binding is an error:
 
-```crux expect-error=E0104
+```agni expect-error=E0104
 module tour::immutable;
 
 fn main(): i32 {
@@ -76,7 +76,7 @@ There is no uninitialized local and no implicit zero value.
 
 Leaving off the initializer is rejected (`E0901`):
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module tour::uninitialized;
 
 fn main(): i32 {
@@ -90,7 +90,7 @@ fn main(): i32 {
 Two bindings with the same name in the **same** block are a duplicate-name error (`E0101`), even with
 `let`. An inner `{ ... }` block creates a nested scope and *can* shadow an outer binding without modifying it:
 
-```crux expect-error=E0101
+```agni expect-error=E0101
 module tour::same_block_shadow;
 
 fn main(): i32 {
@@ -100,7 +100,7 @@ fn main(): i32 {
 }
 ```
 
-```crux run expect-exit=1
+```agni run expect-exit=1
 module tour::inner_block_shadow;
 
 fn main(): i32 {
@@ -120,7 +120,7 @@ fn main(): i32 {
 `if` / `else if` / `else`, `while`, `for`, `break`, `continue` and `return` work as in C, with two rules:
 the condition sits in parentheses, and every body is a braced block.
 
-```crux run expect-exit=3
+```agni run expect-exit=3
 module tour::control;
 
 fn sign(value: i32): i32 {
@@ -154,7 +154,7 @@ arm may also leave with `return`. The `else` is required, `else if` chains, and 
 type. Only `if` expression arms end in a value like this. Function bodies still `return`, and an
 `if` at the start of a statement is the statement form above:
 
-```crux run expect-exit=8
+```agni run expect-exit=8
 module tour::if_value;
 
 fn sign(value: i32): i32 {
@@ -182,7 +182,7 @@ arm. An arm may also run loops or `if` statements before its value, or leave wit
 inside a larger expression only constants and immutable locals may come before it (`f(n, if ..)`,
 `1 + if ..`); otherwise bind it with `let` first:
 
-```crux run expect-exit=9
+```agni run expect-exit=9
 module tour::if_flow;
 
 fn first_even(values: Slice<i32>): i32 {
@@ -208,7 +208,7 @@ A label names a loop, so a nested loop can leave it or start its next iteration 
 leaves is cleaned up on the way out (`defer`s and destructors, innermost first), as for a plain
 `break`:
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module tour::labels;
 
 fn main(): i32 {
@@ -232,7 +232,7 @@ Labels go on `while` and `for` only (`E0913`). A `break` / `continue` naming no 
 `E0910`, a label reusing an enclosing loop's label is `E0911`, and a label nothing names is
 `E0912`:
 
-```crux expect-error=E0912
+```agni expect-error=E0912
 module tour::unused_label;
 
 fn main() {
@@ -244,7 +244,7 @@ fn main() {
 A condition must be a `bool`. There is no integer truthiness, so `if (count)` is rejected; write
 `if (count != 0)`:
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module tour::truthiness;
 
 fn main(): i32 {
@@ -260,7 +260,7 @@ A function whose result is `never` does not return. A call to it ends the path l
 `while (true)` without `break`, so a function needing a value has no missing `return` after it,
 and nothing after the call (cleanup included) runs:
 
-```crux
+```agni
 module tour::never_result;
 
 fn stop(): never {
@@ -283,7 +283,7 @@ fn main(): i32 {
 `never` is only a result type (not a parameter, field or local). A `never` body that can reach
 its end or a `return` is `E0815`:
 
-```crux expect-error=E0815
+```agni expect-error=E0815
 module tour::never_returns;
 
 fn stop(flag: bool): never {
@@ -300,7 +300,7 @@ fn main() {
 Use `for (value in items)` to visit a list. The loop borrows each element.
 Chapter 11 covers [ranges and views](11-arrays-views.md#loops-over-ranges-and-views).
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module tour::list_loop;
 
 import std::collection::ArrayList;
@@ -322,7 +322,7 @@ fn main(): i32 {
 Module-level constants need a type and a constant initializer. They are private to the module unless marked
 `pub`.
 
-```crux run expect-exit=12
+```agni run expect-exit=12
 module tour::constants;
 
 const WIDTH: i32 = 4;
@@ -338,7 +338,7 @@ A constant can also be an array or struct literal whose elements are constants (
 a field default. Each use is a fresh copy of the value, so
 a constant can be named before its declaration and cannot be written to:
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module tour::composite;
 
 struct Vec2 {
@@ -366,7 +366,7 @@ fn main(): i32 {
 **Not yet (E0901)** A constant array element cannot call a user-defined function.
 Use a constant expression for each element.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module tour::constant_call;
 
 fn two(): i32 { return 2; }
@@ -379,7 +379,7 @@ Integer arithmetic never wraps silently. An overflow, a division by zero, an out
 that does not fit stops the program with a panic line on stderr (`file:line:col: P0001: integer overflow`)
 and exit code 3:
 
-```crux run expect-panic="integer overflow"
+```agni run expect-panic="integer overflow"
 module tour::overflow;
 
 fn next(value: u8): u8 {
@@ -413,7 +413,7 @@ full rules.
 
 ## Coming from C, C++, and Rust
 
-| Concept | C / C++ | Rust | Agni (Crux) |
+| Concept | C / C++ | Rust | Agni |
 |---|---|---|---|
 | Immutable / mutable local | `const T x` / `T x` (uninit allowed) | `let x` / `let mut x` (init before read) | `let x = ...` / `var x = ...` (init required at declaration) |
 | Same-block redeclaration | Error (redefinition) | Allowed (`let x = ...; let x = ...;`) | `E0101` in same block; allowed in inner `{ ... }` |
@@ -433,7 +433,7 @@ full rules.
   with `return`, `break`, or a panic, the `if` has no value type unless an expected type is present (e.g. a
   typed binding). Otherwise, write an `if (...) { ... } else { ... }` statement instead:
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module tour::if_all_leave;
 
 fn pick(flag: bool): i32 {
@@ -452,10 +452,10 @@ fn main() {}
   loop label fails compilation with `E0912`, and reusing an outer loop's label inside a nested loop fails
   with `E0911`.
 - **Counting `for` loops trigger `--lint` (`W0920`).** A C-style `for (var i = 0; i < n; i += 1)` works,
-  but `cruxc check --lint` suggests `for (i in 0..n)` when the step and bounds match a simple range.
+  but `agni check FILE.agni --lint` suggests `for (i in 0..n)` when the step and bounds match a simple range.
 
 ## Where to go next
 
-- Chapter 2 sets up a `crux` project.
+- [Chapter 2](02-toolchain.md) shows how to set up an Agni project.
 - Chapter 3 covers the scalar types and conversions.
-- Structs, ownership and borrowing (chapters 4-6) are where Crux differs most from C.
+- Structs, ownership and borrowing (chapters 4-6) are where Agni differs most from C.

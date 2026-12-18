@@ -1,5 +1,5 @@
 /// Pure RFC 1035 / 2782 / 3596 / 6844 / 8659 / 6891 DNS wire encoder and decoder
-/// (`docs/architecture/std-net-dns.md`). Pure Crux: no OS or socket imports.
+/// (`docs/architecture/std-net-dns.md`). Pure Agni: no OS or socket imports.
 ///
 /// Layer: coll.
 module std::net::dns::wire;

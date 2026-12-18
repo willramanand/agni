@@ -38,7 +38,7 @@ class SiteTests(unittest.TestCase):
                 self.assertNotIn("](", prose, f"{page}: unconverted markdown link")
             lang, compiler = build_manual.versions()
             index = (out / "index.html").read_text(encoding="utf-8")
-            self.assertIn(f"Crux {lang}, cruxc {compiler}", index)
+            self.assertIn(f"Agni {lang}, compiler {compiler}", index)
 
     def build_one(self, text: str):
         with tempfile.TemporaryDirectory() as raw:
@@ -85,14 +85,14 @@ class SiteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             docs = Path(raw) / "docs"
             docs.mkdir()
-            (docs / "README.md").write_text("# Index\n\n| a |\n|---|\n| [Tool: `cruxc`, x](01-one.md) |\n",
+            (docs / "README.md").write_text("# Index\n\n| a |\n|---|\n| [Tool: `agni`, x](01-one.md) |\n",
                                             encoding="utf-8", newline="\n")
             (docs / "01-one.md").write_text("# One\n\nsee [the `a[0]` rule](01-one.md#x) and `[no](link.md)`\n",
                                             encoding="utf-8", newline="\n")
             build_manual.build(docs, Path(raw) / "out")
             index = (Path(raw) / "out" / "index.html").read_text(encoding="utf-8")
             one = (Path(raw) / "out" / "01-one.html").read_text(encoding="utf-8")
-        self.assertIn('<a href="01-one.html">Tool: <code>cruxc</code>, x</a>', index)
+        self.assertIn('<a href="01-one.html">Tool: <code>agni</code>, x</a>', index)
         self.assertIn('<a href="01-one.html#x">the <code>a[0]</code> rule</a>', one)
         self.assertIn("<code>[no](link.md)</code>", one)
 
@@ -125,7 +125,7 @@ class SiteTests(unittest.TestCase):
             docs = Path(raw) / "docs"
             docs.mkdir()
             (docs / "README.md").write_text("# Index\n", encoding="utf-8", newline="\n")
-            (docs / "01-one.md").write_text("# One\n\n```crux expect-error=E0102\nlet a: Slice<i32> = 1 < 2;\n```\n",
+            (docs / "01-one.md").write_text("# One\n\n```agni expect-error=E0102\nlet a: Slice<i32> = 1 < 2;\n```\n",
                                             encoding="utf-8", newline="\n")
             build_manual.build(docs, Path(raw) / "out")
             text = (Path(raw) / "out" / "01-one.html").read_text(encoding="utf-8")

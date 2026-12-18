@@ -46,7 +46,7 @@ Working with operating systems is easier to reason about when you separate **thr
 
 ## Coming from C / C++ / Rust
 
-| Task | C | C++ (`<filesystem>`) | Rust | Crux (`std::env` / `path` / `fs`) |
+| Task | C | C++ (`<filesystem>`) | Rust | Agni (`std::env` / `path` / `fs`) |
 |---|---|---|---|---|
 | Program args / env | `argc`/`argv`, `getenv` | `argc`/`argv`, `std::getenv` | `env::args_os`, `env::var_os` | `env::args()`, `env::var_os()` / `var_str()` |
 | Borrowed vs owned path | `const char*` / `char[]` | `std::filesystem::path` (always owns) | `Path` (borrowed) / `PathBuf` (owned) | `PathView` (borrowed `ref struct`) / `Path` (owned) |
@@ -65,7 +65,7 @@ directory. Both fail with an `io::IoError`; a NUL byte in a name is `invalid_inp
 its first byte names no variable and is always unset (C `getenv("A=B")` would find part of variable
 `A`).
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module io::environment;
 
 import std::env;
@@ -127,7 +127,7 @@ The rules follow Rust's `std::path`. `next_component` walks prefix, root, a lead
 absolute. `normalize()` drops `.`, removes `name/..` pairs and writes the style's own separator; it does
 not look at symlinks, so `a/link/..` may name another place than `a`.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module io::paths;
 
 import std::path::Path;
@@ -187,7 +187,7 @@ Choose a write helper based on what readers should see after failure.
 Check the destination before retrying an uncertain replacement. Use `fs::remove_file(path)`
 to delete a file.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module io::files;
 
 import std::fs;
@@ -270,7 +270,7 @@ when the directory is already there, also when another process creates it at the
 `fs::remove_dir` removes an empty directory. `fs::read_dir(path)` returns an `ArrayList<DirEntry>`
 (`name` as an `OsString`, `kind` not following symlinks), without `.` and `..`, in the order the OS gives.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module io::dirs;
 
 import std::fs;
@@ -326,7 +326,7 @@ answer describes the moment of the call; it is no access check, since a symlink 
 `std::process::Command` describes a child process. Building the command
 does not start it. Call `start()` to obtain a child handle or an I/O error.
 
-```crux compile
+```agni compile
 module io::child_program;
 
 import std::io;
@@ -344,7 +344,7 @@ For simple capture, `Command.output()` starts the child with null input,
 drains standard output and standard error concurrently and returns both byte
 arrays and the exit status. Use `start()` when you need the child handle.
 
-```crux compile
+```agni compile
 module io::collect_child;
 
 import std::io;
@@ -393,7 +393,7 @@ object is signalled (a descriptor: ready to read) or the timeout runs out, and s
 `WaitResult`; `wait_forever()` has no timeout. Timeouts round up to whole milliseconds. Dropping the
 handle closes it.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module os::wait;
 
 import std::os::WaitHandle;
@@ -442,11 +442,11 @@ fn main(): i32 {
 ([chapter 20](20-io.md)): a reader of the pipe gets it in 8 KiB blocks, not line by line, until the
 program flushes or ends. C's `printf` / `putchar` in the same program keep their own, separate buffer,
 so the order between the two is not kept. Flush at each hand-off: `io::stdout().flush()` before C code
-prints, C `fflush(stdout)` before Crux prints again. A hard crash (killed, aborted, a fault outside a
+prints, C `fflush(stdout)` before Agni prints again. A hard crash (killed, aborted, a fault outside a
 panic) loses whatever is still in either buffer; a panic, `process::exit` and the end of `main` write
-the Crux buffer out first.
+the Agni buffer out first.
 
-```crux run expect-output
+```agni run expect-output
 module os::handoff;
 
 import std::io;
@@ -471,7 +471,7 @@ before the C call, after it
    an ordinary owned `struct` (`E0207`) or return a `PathView` borrowing a local `String`. Convert
    with `Path.from_view(view)` when ownership is needed:
 
-```crux expect-error=E0207
+```agni expect-error=E0207
 module os::pathview_in_struct;
 
 import std::path::PathView;
@@ -497,7 +497,7 @@ fn main() {}
    by `File.create(p)` for locking or exclusive creation (classic TOCTOU race); use
    `OpenOptions` with `create_new: true` and `write: true`:
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module os::exclusive_create;
 
 import std::fs;

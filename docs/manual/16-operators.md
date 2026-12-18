@@ -17,13 +17,13 @@ When the compiler sees an operator like `a + b`, `a == b`, `a < b`, or `a[i]` on
 ## Why This Design
 
 - **`std::ops` interfaces vs C++ free functions**: In C++, `operator+` can be declared as a free function anywhere and discovered via argument-dependent lookup (ADL), often creating subtle overload ambiguities or hidden implicit conversions. Anchoring operators to `std::ops` interfaces enforces coherence (`E0415` prevents orphan implementations outside the owning module) and keeps dispatch predictable.
-- **No `PartialEq` / `PartialOrd` split (`Order` requires `Eq`, floats omit `Order`)**: Rust splits equality and ordering into four traits (`PartialEq`/`Eq`/`PartialOrd`/`Ord`) mainly because `f32`/`f64` have `NaN`. Crux keeps a single `Eq` and a single total `Order`, and excludes `f32`/`f64` from `Order` (`E0414` in generic `<T: Order>` bounds). Generic sorting, heaps, and `OrderedMap` always get a true total order.
+- **No `PartialEq` / `PartialOrd` split (`Order` requires `Eq`, floats omit `Order`)**: Rust splits equality and ordering into four traits (`PartialEq`/`Eq`/`PartialOrd`/`Ord`) mainly because `f32`/`f64` have `NaN`. Agni keeps a single `Eq` and a single total `Order`, and excludes `f32`/`f64` from `Order` (`E0414` in generic `<T: Order>` bounds). Generic sorting, heaps, and `OrderedMap` always get a true total order.
 - **Generic `T: ops::Add` fixes `Output = T`**: Requiring every generic numeric function to spell `Output = T` makes simple chains like `a + b + c` verbose. Fixing `Output = T` inside `<T: ops::Add>` lets generic arithmetic chain naturally while catching incompatible `Output` types (`E0420`) at instantiation.
 - **Non-overloadable control & memory operators**: Keeping `&&`, `||`, `??`, `=`, `move`, `&`, and `as` built-in guarantees short-circuiting, explicit ownership transfer, and borrow-checker clarity.
 
 ## Coming from C / C++ / Rust
 
-| Feature | C / C++ | Rust | Crux |
+| Feature | C / C++ | Rust | Agni |
 |---|---|---|---|
 | Mechanism | C: none; C++: `operator+` member or ADL free fn | `std::ops::Add` trait + `impl Add<Rhs> for T` | `std::ops::Add` interface + `T impl ops::Add<Rhs>` |
 | Compound assignment (`+=`) | Separate `operator+=` | Separate `AddAssign` trait | Rewrites `p += v` to `p = p + v` (or `*a.index_mut(i) += v`) |
@@ -46,7 +46,7 @@ When the compiler sees an operator like `a + b`, `a == b`, `a < b`, or `a[i]` on
 
 The left operand's type picks the conformance; `Output` names the result type.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::ops_add;
 import std::ops;
 
@@ -71,7 +71,7 @@ qualified method `fn Vec2.ops::Mul<i32>.mul(..)`; the right operand's type picks
 
 Structs and enums whose fields or variant payloads all implement `ops::Eq` get member-wise `==` and `!=` automatically from `impl ops::Eq` without writing `fn T.eq`. Likewise, structs and enums whose fields or variant payloads all implement `ops::Order` get lexicographical `<`, `<=`, `>`, `>=`, and `compare` automatically from `impl ops::Eq, ops::Order`. Structs whose visible fields all implement `ops::Clone` inherit member-wise `fn clone(self: &Self): Self` from `impl ops::Clone` (primitives, `String`, `Option<T: Clone>`, `Result<T: Clone, E: Clone>`, `ArrayList<T: Clone>`, `Map`, `OrderedMap`, and `Set` implement `ops::Clone`). Enums or structs with non-`pub` fields (unless annotated `@meta::fields("all")`) provide their own `fn T.clone`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::ops_derive_eq_clone;
 import std::ops::Clone;
 import std::ops::Eq;
@@ -98,7 +98,7 @@ fn main(): i32 {
 `ops::Ordering` (`less`, `equal`, `greater`). A type implementing `Order` must implement `Eq` too.
 Floating-point types never implement `Order` (NaN has no place in a total order).
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::ops_order;
 import std::ops::Eq;
 import std::ops::Order;
@@ -138,7 +138,7 @@ fn main(): i32 {
 
 Derived `Eq` and `Order` compare struct fields in declaration order without writing `eq` or `compare` by hand:
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module manual::ops_derive_order;
 import std::ops::{Eq, Order};
 
@@ -158,7 +158,7 @@ fn main(): i32 {
 
 Operator methods cannot declare `fails` (`E0413`), and assigning through `a[i]` without `ops::IndexMut` reports `E0104`:
 
-```crux expect-error=E0413
+```agni expect-error=E0413
 module manual::ops_no_fails;
 import std::ops;
 
@@ -169,7 +169,7 @@ fn SafeInt.add(self: SafeInt, rhs: SafeInt): SafeInt fails i32 {
 }
 ```
 
-```crux expect-error=E0104
+```agni expect-error=E0104
 module manual::ops_readonly_index;
 import std::ops;
 
@@ -204,7 +204,7 @@ A type that implements only `Eq<i32>` cannot use that implementation to satisfy 
 equality requirement. A generic parameter cannot combine `Order` and `Eq<i32>` because
 that would name two specializations of `Eq`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::ops_generic;
 import std::ops;
 
@@ -230,7 +230,7 @@ is the type itself (`f32` meets `Mul<f32>`), or through a statement conformance
 **Not yet (E0901)** An explicit bound argument cannot name a type
 parameter. Use the default `T: ops::Mul` for multiplication by `T`.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module manual::mul_parameter;
 
 import std::ops;
@@ -249,7 +249,7 @@ still conforms and works outside generic code, but using it for such a `T` is `E
 
 **Not yet (E0003)** A bound cannot specify an associated type with `Output = X`.
 
-```crux expect-error=E0003
+```agni expect-error=E0003
 module manual::mul_output;
 
 import std::ops;
@@ -259,7 +259,7 @@ fn scale<T: ops::Mul<i32, Output = i32>>(x: T) {}
 
 With the default output type, the same bound covers each step of the chain.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::ops_chains;
 import std::ops;
 
@@ -282,7 +282,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0420
+```agni expect-error=E0420
 module manual::ops_output_other;
 import std::ops;
 
@@ -298,7 +298,7 @@ fn main() {
 }
 ```
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::ops_bound_args;
 import std::ops;
 
@@ -327,7 +327,7 @@ declare `fails` (`E0413`); they may trap like built-in arithmetic.
 `f32 impl ops::Mul<Vec2>;` with its method `fn f32.ops::Mul<Vec2>.mul`. An untyped literal on the
 left takes the statement's scalar type.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::ops_scalar;
 import std::ops;
 
@@ -353,7 +353,7 @@ compound assignment (`a[i] += v`), `&mut a[i]` and a `&mut self` method call use
 `*a.index_mut(i)` instead. `Idx` defaults to `usize`; one `type T.Output = X;` serves both
 interfaces. Built-in arrays and views keep their own indexing.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::ops_index;
 import std::ops;
 
@@ -378,7 +378,7 @@ The result borrows `a`: shared for a read, exclusive for a write. A live `&a[0]`
 A write evaluates the right side and the index before it borrows `a`, so `a[0] = a[1]`,
 `a[0] += a[1]` and `a[a[0]] = v` work. A negative literal index (`ring[-1]`) takes the signed `Idx`.
 
-```crux expect-error=E0202
+```agni expect-error=E0202
 module manual::ops_index_alias;
 import std::ops;
 
@@ -406,7 +406,7 @@ fn main() {
 
 Derived `Eq` and `Order` compare struct fields in declaration order without writing `eq` or `compare` by hand:
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module manual::ops_derive_order;
 import std::ops::{Eq, Order};
 
@@ -426,7 +426,7 @@ fn main(): i32 {
 
 Operator methods cannot declare `fails` (`E0413`), and assigning through `a[i]` without `ops::IndexMut` reports `E0104`:
 
-```crux expect-error=E0413
+```agni expect-error=E0413
 module manual::ops_no_fails;
 import std::ops;
 
@@ -437,7 +437,7 @@ fn SafeInt.add(self: SafeInt, rhs: SafeInt): SafeInt fails i32 {
 }
 ```
 
-```crux expect-error=E0104
+```agni expect-error=E0104
 module manual::ops_readonly_index;
 import std::ops;
 

@@ -12,7 +12,7 @@ says how long `thread::sleep` blocks. Nothing here is linked unless a program im
 An OS thread is an independent execution stream scheduled by the kernel with its own call stack
 (2 MiB by default) and CPU registers, sharing the process's heap and `static` memory. Because two
 threads run at the same time, **data races** (two threads touching the same memory with at least one
-write and no ordering) would corrupt memory if left unchecked. Crux prevents data races in safe code
+write and no ordering) would corrupt memory if left unchecked. Agni prevents data races in safe code
 using two capability markers ([chapter 15](15-interior-mutability.md)):
 
 - **`Transfer` (ownership across threads):** safe to **move** a value from one thread to another.
@@ -46,7 +46,7 @@ For sharing mutable state across threads:
   guessing lifetimes, `thread::scope` guarantees all children finish before `scope(...)` returns,
   letting the borrow checker verify disjoint `&` / `&mut` loans statically.
 - **No mutex poisoning.** In Rust, a panic while holding a `MutexGuard` "poisons" the mutex so
-  every subsequent `.lock()` returns `Result<Guard, PoisonError>`. In Crux, any panic terminates the
+  every subsequent `.lock()` returns `Result<Guard, PoisonError>`. In Agni, any panic terminates the
   whole process immediately (no unwinding), so a partially updated invariant behind a `Mutex` can
   never be observed by another thread. `m.lock()` returns `MutexGuard<T>` directly.
 - **Futex-word locks with zero heap allocation.** `Mutex`, `RwLock`, `Condvar`, and `Once` each
@@ -65,7 +65,7 @@ For sharing mutable state across threads:
 
 ## Coming from C / C++ / Rust
 
-| Concept | C (pthreads / C11) | C++20 | Rust (`std`) | Crux (`std::thread`, `std::sync`) |
+| Concept | C (pthreads / C11) | C++20 | Rust (`std`) | Agni (`std::thread`, `std::sync`) |
 |---|---|---|---|---|
 | Spawn thread | `pthread_create` / `thrd_create` | `std::thread` / `std::jthread` | `std::thread::spawn` | `thread::start` / `spawn_void` / `Builder` |
 | Drop handle | leaks / must `join`/`detach` | `std::thread` aborts; `jthread` joins | detaches | detaches (`linear` if `R` is linear!) |
@@ -77,7 +77,7 @@ For sharing mutable state across threads:
 | Thread-local storage | `_Thread_local` | `thread_local` (with dtors) | `thread_local!` | `thread_local static` (no destructor) |
 | Data-race detector | `-fsanitize=thread` | `-fsanitize=thread` | `-Zsanitizer=thread` | `--sanitize=thread` (Linux) |
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::threads;
 
 import std::thread;
@@ -114,7 +114,7 @@ gone (`E0204`, move them in with `fn [move x]`). A `Cell` capture or a `Shared` 
 `E0863`, naming the part that is not `Transfer`. The result type is read off the closure, so no
 type arguments are written.
 
-```crux expect-error=E0204
+```agni expect-error=E0204
 module manual::threads_borrow;
 
 import std::thread;
@@ -130,7 +130,7 @@ fn main() {
 when `T` is `Transfer`. A `Map<K, V>` requires both `K` and `V` to be
 `Transfer`. Here the worker takes ownership of the list and the string.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::transfer_buffers;
 
 import std::collection::ArrayList;
@@ -156,7 +156,7 @@ fn main(): i32 {
 
 Putting a `Cell` in a list keeps it non-`Share` (`Cell` is `Transfer + !Share`).
 
-```crux expect-error=E0863
+```agni expect-error=E0863
 module manual::local_buffer;
 
 import std::collection::ArrayList;
@@ -176,7 +176,7 @@ fn main() { accepts<ArrayList<Cell<i32>>>(); }
   number; unique among live threads, the OS may reuse it after one ends).
 - `thread::current_name()`: the name a `Builder` gave the thread (`String?`; cut to 15 bytes on
   Linux, 4096 on Windows). The program's main thread is `"main"` (in a library, which has no
-  Crux `main`: the thread that started the first thread).
+  Agni `main`: the thread that started the first thread).
 - `thread::yield_now()`, `thread::sleep(d)` (sub-millisecond spans as finely as the OS timer
   allows), `thread::available_parallelism()` (online processors, at least 1).
 - `Duration.from_secs` / `from_millis` / `from_micros` / `from_nanos`, `as_secs`,
@@ -202,7 +202,7 @@ Use `subsec_nanos()` for the fractional part within one second. A saturated coun
 cannot distinguish an exact maximum from overflow. When measuring elapsed time
 against a finite budget, an overflowing nanosecond count has already exhausted it.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::threads_linear;
 
 import std::thread;
@@ -218,7 +218,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module manual::threads_linear_leak;
 
 import std::memory;
@@ -240,7 +240,7 @@ refuses, `invalid_input` for a name with a NUL. A stack size is at least 64 KiB 
 rounds up to a 16 KiB multiple, the same on every OS. A `JoinHandle` is `Transfer` when its
 result is, so another thread may join it.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::threads_builder;
 
 import std::thread;
@@ -278,14 +278,14 @@ fn main(): i32 {
 
 ## Finding data races: `--sanitize=thread`
 
-On Linux, `cruxc build|run FILE.agni --sanitize=thread` builds with ThreadSanitizer. Every Crux
+On Linux, `agni build FILE.agni --sanitize=thread` builds with ThreadSanitizer. Every Agni
 function is instrumented, and the program reports each data race it runs into: two threads touch
 the same memory, at least one writes, and nothing orders the two accesses. A report makes the
 program exit with code 66. Start, join and `Atomic<T>` operations order accesses, so code that
-shares data only through them runs clean. Safe Crux cannot share writable memory without one of
+shares data only through them runs clean. Safe Agni cannot share writable memory without one of
 them; a race needs `unsafe`, like this one:
 
-```crux
+```agni
 module main;
 import std::thread;
 
@@ -321,7 +321,7 @@ WARNING: ThreadSanitizer: data race
 ```
 
 TSan is Linux only: LLVM has no ThreadSanitizer runtime for Windows or for this compiler's macOS
-targets, so there `--sanitize=thread` is `E0816`. `cruxc capabilities` lists `thread` under
+targets, so there `--sanitize=thread` is `E0816`. `agni capabilities --format json` lists `thread` under
 `sanitizers` where it builds.
 
 ## Panics in threads
@@ -333,7 +333,7 @@ thread, `'<unnamed>'` for a thread without a name). When several threads panic a
 one line is printed: the others wait for the abort, so lines never mix. A program that never
 starts a thread prints the plain `main.agni:9:9: ...` line.
 
-```crux run expect-panic="assertion failed: bad input"
+```agni run expect-panic="assertion failed: bad input"
 module manual::threads_panic;
 
 import std::thread::Builder;
@@ -361,7 +361,7 @@ fn main(): i32 {
 thread started on it before it returns what `body` returned. `s.start(f)` starts a scoped thread;
 unlike `thread::start`, `f` may borrow, because the scope outlives every thread it started:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::threads_scope;
 
 import std::thread;
@@ -415,7 +415,7 @@ The rules that keep it sound:
   result, use a callback such as `fn(): i32 { do_work(); return 0; }`. If it returns `void`,
   `E0102` points to the callback argument and shows where the handle requires a value type.
 
-```crux expect-error=E0204
+```agni expect-error=E0204
 module manual::threads_scope_local;
 
 import std::thread;
@@ -429,7 +429,7 @@ fn main() {
 }
 ```
 
-```crux expect-error=E0202
+```agni expect-error=E0202
 module manual::threads_scope_twice;
 
 import std::thread;
@@ -445,7 +445,7 @@ fn main() {
 
 ## Job pools: `std::jobs`
 
-> **Moved to ecosystem package:** `std::jobs` has moved out of `std` into the ecosystem `jobs` package (`agni-packages/packages/jobs`). Keep the syntax reference below marked `crux ignore` until package doctests are wired.
+> **Moved to ecosystem package:** `std::jobs` has moved out of `std` into the ecosystem `jobs` package (`agni-packages/packages/jobs`). Keep the syntax reference below marked `agni ignore` until package doctests are wired.
 
 A scoped thread costs an OS thread start. For many short pieces of work, `jobs::scope(body)` runs
 them on a pool of worker threads instead: `s.start(f)` queues `f` as a job, `join` waits for it,
@@ -453,7 +453,7 @@ and the scope waits for every job before it returns. The rules are the scoped-th
 (borrow only what lives outside the body, loans held to its end, `Transfer` closure and result,
 `&jobs::Scope` stays inside), checked the same way.
 
-```crux ignore
+```agni ignore
 module manual::threads_jobs;
 
 import std::jobs;
@@ -510,7 +510,7 @@ and dropping the guard unlocks. `RwLock<T>` allows concurrent readers (`read()` 
 `RwLockWriteGuard<T>`, implementing `Deref` and `DerefMut`). `m.with(f)` runs `f(&mut T)` under the
 lock. Threads share a lock by borrowing it (a scoped thread) and need no `unsafe`:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::threads_mutex;
 
 import std::sync::Mutex;
@@ -549,7 +549,7 @@ fn main(): i32 {
   ends the whole program.
 - A guard borrows its mutex, so it cannot outlive it (`E0204`).
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::threads_rwlock_and_spawn_void;
 
 import std::sync::RwLock;
@@ -583,7 +583,7 @@ returns; wakes can be spurious, so wait in a loop, or let `wait_while(&mut guard
 loop while `condition(&mut T)` holds. `wait_timeout(&mut guard, span)` returns false when the
 time ran out.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::threads_condvar;
 
 import std::sync::Condvar;
@@ -612,7 +612,7 @@ every call returns the same `&T`. `Barrier.new(n)` holds threads at `wait()` unt
 arrived, then lets them all go (true for exactly one of them, the last); it can be reused, round
 after round.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::threads_once;
 
 import std::sync::Barrier;
@@ -649,7 +649,7 @@ so a fast producer waits for the consumer; `recv()` blocks while it is empty and
 once it is empty and every sender is gone. Each sender's values arrive in the order it sent
 them.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::threads_channel;
 
 import std::sync;
@@ -696,7 +696,7 @@ program. The ends cross threads only when `T` is `Transfer`.
 the last one to drop, on whatever thread, drops the value. Reach the value by `&T` only: put a
 `Mutex` or an `Atomic` inside to change it.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::threads_atomic_shared;
 
 import std::atomic::Atomic;
@@ -731,7 +731,7 @@ data from the start; nothing runs before `main`.
 not be shareable (a `Cell` works), but it must need no cleanup: no destructor runs when a thread
 ends.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::threads_globals;
 
 import std::cell::Cell;
@@ -767,7 +767,7 @@ single-threaded engine system) without a lock. `with` hands the closure `&mut T`
 thread, or again from inside its own closure, it panics. It is never `Transfer`, so it cannot be
 moved to another thread either.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module manual::threads_main;
 
 import std::thread::MainThread;
@@ -795,7 +795,7 @@ this thread) stderr goes out without that flush.
 them, while `println` on the same thread still goes through. The lock stays on its thread (not
 `Transfer`) and unlocks when it drops.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module manual::threads_stdout;
 
 import std::io;
@@ -838,7 +838,7 @@ fn main() fails io::IoError {
    hold a `MutexGuard`, `RwLockReadGuard`, or `RwLockWriteGuard` across an `await` (`E0923`).
    `RwLockReadGuard` and `RwLockWriteGuard` are explicitly marked `not Share, not Transfer` (`E0863`):
 
-```crux expect-error=E0863
+```agni expect-error=E0863
 module manual::guard_not_transfer;
 
 import std::sync::RwLockReadGuard;

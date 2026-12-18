@@ -1,70 +1,66 @@
-# L6.6 — Agni Naming Sweep and Legacy Crux Aliases
+# Agni names and installation paths
 
-> Status — implemented. Reviewed at `5728c2426`.
+> Status — implemented. Reviewed at `dbf72df49`.
 
-## Summary
+The L6.6 transition introduced the Agni names in revisions `e98127ba4` and
+`e16da0495`. Its temporary aliases were part of that historical rollout.
+Use this reference for the single-executable distribution and the
+[migration checklist](../migration/language.md#update-the-installation-and-project-files)
+for existing projects.
 
-Agni is the canonical name across user-visible binaries, CLI help and diagnostics, JSON reports and schemas, environment variables, cache/state directories, formatter configuration, and LSP methods/settings. Legacy Crux spellings are preserved as documented backwards-compatible aliases and covered by regression tests in [tests/test_agni_migration.py](../../tests/test_agni_migration.py).
+## Installed files
 
-## Canonical Agni Surface
+| Path relative to the installation root | Purpose |
+|---|---|
+| `bin/agni` or `bin/agni.exe` | Compiler, project commands, formatter and language server |
+| `share/agni/stdlib/std/` | Matching Agni standard library sources |
+| `lib/agni/vendor/` | Staged native dependency archives and metadata |
+| `share/agni/debug/` | Debugger support files |
+| `share/licenses/agni/` | License and notice files |
 
-| Surface | Canonical (`Agni`) | Legacy Alias (`Crux`) | Notes |
-|---|---|---|---|
-| Binaries | `agni`, `agnic` | `crux`, `cruxc` | CMake builds `agni`/`agnic` as primary targets and publishes `crux`/`cruxc` copies. Legacy invocations emit a deprecation warning when `stderr` is a TTY or `AGNI_DEPRECATION_WARNINGS=always` (suppressed by `AGNI_NO_DEPRECATION_WARNINGS=1`, `-q`, or `--format json`). |
-| Manifest & Lock | `agni.toml`, `agni.lock` | `crux.toml`, `crux.lock` | `agni new` creates `agni.toml` and `agni.lock`. Having both manifests in one directory is rejected (`PKG0001`). `agni migrate` upgrades legacy projects. |
-| Project State & Build Dir | `.agni/`, `.agni/build`, `.agni/compiler` | `.crux/`, `.crux/build`, `.crux/compiler` | Standalone `agnic` defaults to `.agni/compiler`, `.agni/build`, `.<out>.agni-lock`, and `.<out>.agni-staged-*`; `cruxc` keeps `.crux/*` for legacy scripts. |
-| Global Caches | `<CACHE>/agni/std-cache`, `<CACHE>/agni/git`, `<CACHE>/agni/cache-key`, `agni-daemon-*` | `CRUX_STD_CACHE`, `CRUX_HOME` | `<CACHE>` is `%LOCALAPPDATA%` on Windows, `$XDG_CACHE_HOME` or `$HOME/.cache` on POSIX. |
-| Formatter Config & Temp | `agni-fmt.toml`, `.agni-fmt-*` | `crux-fmt.toml`, `.crux-fmt-*` | `agni-fmt.toml` is searched before `crux-fmt.toml` in each ancestor directory. |
-| JSON Reports & Schemas | `"component": "agni"` / `"agnic"`, `urn:agni:diagnostics:1.0`, `urn:agni:diagnostics:1.2` | `"component": "crux"` / `"cruxc"` (when invoked via `crux`/`cruxc`) | Updated in [docs/diagnostics.schema.json](../diagnostics.schema.json), [docs/diagnostics-1.2.schema.json](../diagnostics-1.2.schema.json), `src/project_main.cpp`, `src/format_main.cpp`, and `src/main.cpp`. |
-| LSP Identity & Protocol | `serverInfo.name = "agni-lsp"`, `source = "agni"`, `agni/stats`, `agni/dumpAnalysis`, `agni.target`, `agni.testing`, `agni.inlayHints.*`, `agni.prewarm`, `agni.semanticTokenCap` | `crux-lsp`, `source = "crux"`, `crux/stats`, `crux/dumpAnalysis`, `crux.target`, `crux.testing`, `crux.inlayHints.*`, `crux.prewarm`, `crux.semanticTokenCap` | `agni.*` options take precedence over `crux.*` options when both are supplied. |
-| Doc & Lint Tags | ```` ```agni ````, `// agni:allow` | ```` ```crux ````, `// crux:allow` | Both code-fence info tags and lint suppression comments are accepted. |
-| CMake Build Settings | `AGNI_LLVM_VERSION`, `AGNI_CLANG`, `AGNI_HOST_INCLUDE`, `AGNI_HOST_LIB`, `AGNI_LLD`, `AGNI_VENDOR_STAGE`, `AGNI_SANITIZE`, `AGNI_SANITIZE_THREAD`, `AGNI_FUZZ` | `CRUX_*` (plus `COVAL_*` / `CAIRN_*`) | Canonical `AGNI_*` values map to the internal CMake cache variables at configure time when `CRUX_*` is unset. |
+Use the `agni` build target. A native bootstrap compiler and the static formatter
+archive are build inputs. Install the complete release tree and put its `bin`
+directory on `PATH`. The application should launch `agni lsp` for editor support.
+Build scripts can call `agni check FILE.agni` directly or use `agni check` in
+the package directory.
 
-## Environment Variables (`AGNI_*` Canonical, `CRUX_*` Legacy Fallback)
+## Project files
 
-Every user-facing environment variable resolves `AGNI_<SUFFIX>` first and falls back to `CRUX_<SUFFIX>` when unset:
+| Name | Role |
+|---|---|
+| `agni.toml` | Manifest for a package or workspace |
+| `agni.lock` | Selected dependency versions and checksums |
+| `*.agni` | Source files, including `src/main.agni` and `src/lib.agni` |
+| `agni-fmt.toml` | Formatter settings discovered from the logical source path |
+| `.agni/build/` | Default generated outputs |
+| `.agni/compiler/` | Default compiler cache |
+| `.agni/cimport/` | Cached C bindings |
 
-- `AGNI_BACKEND` (`CRUX_BACKEND`)
-- `AGNI_BUILD_DIR` (`CRUX_BUILD_DIR`)
-- `AGNI_CACHE_DIR` (`CRUX_CACHE_DIR`)
-- `AGNI_COLOR` (`CRUX_COLOR`)
-- `AGNI_COMPILER` (`CRUX_COMPILER`)
-- `AGNI_DAEMON` (`CRUX_DAEMON`)
-- `AGNI_DAEMON_ID` (`CRUX_DAEMON_ID`)
-- `AGNI_DAEMON_IDLE_SECS` (`CRUX_DAEMON_IDLE_SECS`)
-- `AGNI_DAEMON_MAX_RSS_MIB` (`CRUX_DAEMON_MAX_RSS_MIB`)
-- `AGNI_DAEMON_MAX_WORKERS` (`CRUX_DAEMON_MAX_WORKERS`)
-- `AGNI_DAEMON_SOCKET` (`CRUX_DAEMON_SOCKET`)
-- `AGNI_DEPRECATION_WARNINGS` (`CRUX_DEPRECATION_WARNINGS`)
-- `AGNI_DEV_SHARED_DEPS` (`CRUX_DEV_SHARED_DEPS`)
-- `AGNI_DIAGNOSTIC_STYLE` (`CRUX_DIAGNOSTIC_STYLE`)
-- `AGNI_FMT_ENGINE` (`CRUX_FMT_ENGINE`)
-- `AGNI_FRONTEND_THREADS` (`CRUX_FRONTEND_THREADS`)
-- `AGNI_GIT` (`CRUX_GIT`)
-- `AGNI_HOME` (`CRUX_HOME`)
-- `AGNI_JOBS` (`CRUX_JOBS`)
-- `AGNI_LIBCLANG` (`CRUX_LIBCLANG`)
-- `AGNI_MAX_GLOBAL_JOBS` (`CRUX_MAX_GLOBAL_JOBS`)
-- `AGNI_NO_DEPRECATION_WARNINGS` (`CRUX_NO_DEPRECATION_WARNINGS`)
-- `AGNI_NO_INCREMENTAL` (`CRUX_NO_INCREMENTAL`)
-- `AGNI_PRIORITY` (`CRUX_PRIORITY`)
-- `AGNI_PROGRESS` (`CRUX_PROGRESS`)
-- `AGNI_STD_CACHE` (`CRUX_STD_CACHE`)
-- `AGNI_STD_CACHE_MAX_MIB` (`CRUX_STD_CACHE_MAX_MIB`)
-- `AGNI_STD_SNAPSHOT` (`CRUX_STD_SNAPSHOT`)
-- `AGNI_VERIFY_INCREMENTAL` (`CRUX_VERIFY_INCREMENTAL`)
+Keep the manifest, lockfile and shared formatting settings in version control.
+Ignore generated state. Preserve exclusions for old generated directories
+until those directories are gone. Keep the `agni` language identifier in
+documentation fences and editor settings.
 
-## Migration Notes (Crux → Agni)
+## Command settings
 
-1. Replace `crux` / `cruxc` invocations in scripts and CI with `agni` / `agnic`.
-2. Run `agni migrate --dry-run` then `agni migrate` inside existing projects to move `crux.toml` → `agni.toml`, `crux.lock` → `agni.lock`, `.crux/` → `.agni/`, and `.gitignore` entries `/.crux/` → `/.agni/`.
-3. Rename `crux-fmt.toml` to `agni-fmt.toml`.
-4. Replace `CRUX_*` environment variables with `AGNI_*` (in particular `AGNI_GIT`, `AGNI_HOME`, `AGNI_CACHE_DIR`, `AGNI_BUILD_DIR`, `AGNI_STD_CACHE`, `AGNI_DAEMON*`, `AGNI_VERIFY_INCREMENTAL`, `AGNI_NO_INCREMENTAL`).
-5. Update LSP clients/settings to `agni.*` and custom test RPCs to `agni/stats` and `agni/dumpAnalysis`.
+Use `agni help` or `agni help TOPIC` to inspect the installed version.
+Run `agni ui` for the [interactive menu](../manual/02-toolchain.md#terminal-menu).
 
-## Non-Goals / Deferred Out-of-Lane Items
+| Area | Environment settings | Reference |
+|---|---|---|
+| Output | `AGNI_COLOR`, `AGNI_PROGRESS`, `AGNI_DIAGNOSTIC_STYLE`, `AGNI_PRIORITY` | `agni help output` |
+| Build directory | `AGNI_BUILD_DIR` | `agni help projects` |
+| Compilation | `AGNI_BACKEND`, `AGNI_DAEMON` | `agni help codegen` and `agni help cache` |
+| Cache policy | `AGNI_CACHE_DIR`, `AGNI_NO_INCREMENTAL`, `AGNI_VERIFY_INCREMENTAL`, `AGNI_DEV_SHARED_DEPS` | `agni help cache` |
+| Standard library | `AGNI_STD_CACHE`, `AGNI_STD_SNAPSHOT` | [Migration guide](../migration/language.md) |
+| Formatter comparisons | `AGNI_FMT_ENGINE` set to `agni` or `cxx` | [Source formatting](../manual/02-toolchain.md#agni-fmt) |
+| Installation | `AGNI_INSTALL_DIR`, `AGNI_VERSION`, `AGNI_BIN_DIR` for POSIX symlinks | [Install Agni](https://agnilang.org/install) |
 
-- Internal C++ `namespace crux`, `CRUX_INTERNAL_*` test hooks, internal cache-record magic headers, and C runtime ABI symbols (`crux_panic`, `crux_allocate`, `crux_rt_*`, `crux_math_*`) remain unchanged to avoid churn and ABI breaks.
-- Install tree subpaths (`lib/crux/vendor`, `share/crux/debug`, `share/licenses/crux`) and editor TextMate language IDs (`crux` / ```` ```crux ```` hover fences) remain unchanged until coordinated editor/manual updates.
-- `docs/manual/` headings (`01-tour.md`, `02-toolchain.md`, `13-diagnostics.md`) and `src/diagnostic_chapters.inc` / `src/diagnostic_index.inc` stay synchronized and out of Phase 1 L6.6 scope.
-- `docs/migration/language.md` is owned separately in Phase 1 (L11.1).
+A command's explicit color setting takes precedence over the environment.
+In automatic mode, a nonempty `NO_COLOR` disables styling. JSON stays uncolored.
+Use `agni capabilities --format json` to obtain command and feature records.
+Keep diagnostic report versions separate from the capabilities schema.
+
+Internal runtime ABI symbols, historical paths and third-party identifiers have
+their own compatibility requirements. Review them independently when updating a
+consumer. A name used in an older decision record does not imply a supported CLI alias.

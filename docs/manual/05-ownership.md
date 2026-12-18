@@ -38,7 +38,7 @@ A type that owns a resource is a *move type*. The basic owner is `own T`: a heap
 `new`, freed when its owner goes away. A struct with an `own` field, or with a destructor (chapter 7), is a
 move type too.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module ownership::basics;
 
 struct Counter {
@@ -70,7 +70,7 @@ fn main(): i32 {
 - `move counter` hands ownership to `transferred`. The heap value is freed once, when `transferred` goes out of
   scope at the end of `main`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module ownership::fallible_new;
 
 import std::memory::AllocError;
@@ -101,7 +101,7 @@ fn main(): i32 {
 Use `move` to assign an existing noncopyable value or pass it by value. In `return consume(move buffer);`,
 the function returns the result of `consume`. The ordinary call still needs an explicit transfer of `buffer`.
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module ownership::explicit;
 
 struct Buffer {
@@ -120,7 +120,7 @@ fn main(): i32 {
 
 Leaving out `move` on that call argument gives `E0205`.
 
-```crux expect-error=E0205
+```agni expect-error=E0205
 module ownership::implicit;
 
 struct Buffer {
@@ -143,7 +143,7 @@ When you return a noncopyable local, a by-value parameter or a field you own, th
 directly. In this example, `take_left` owns its receiver. The caller gets `left`, and `right` is cleaned up
 when the method returns. Writing `return move self.left;` has the same effect.
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module ownership::return_field;
 
 struct Buffer {
@@ -182,7 +182,7 @@ copying, borrowing and cleanup. The last use of a value elsewhere never implies 
 
 After `move x`, `x` holds nothing. Reading it is `E0201`:
 
-```crux expect-error=E0201
+```agni expect-error=E0201
 module ownership::after_move;
 
 struct Buffer {
@@ -203,7 +203,7 @@ fn main(): i32 {
 When the move happens on only some paths (inside an `if`, say), a later use is `E0203`: the compiler cannot
 know whether the value is still there.
 
-```crux expect-error=E0203
+```agni expect-error=E0203
 module ownership::maybe_moved;
 
 struct Buffer {
@@ -226,7 +226,7 @@ fn main(): i32 {
 
 A `var` that was moved from can be given a new value and is usable again afterwards:
 
-```crux run expect-exit=8
+```agni run expect-exit=8
 module ownership::reassigned;
 
 struct Buffer {
@@ -250,7 +250,7 @@ fn main(): i32 {
 `move x.field` moves a single field out of a struct (one without a custom destructor). The other fields stay
 usable and are cleaned up at scope end; using the whole struct afterwards is `E0206`.
 
-```crux run expect-exit=5
+```agni run expect-exit=5
 module ownership::partial;
 
 struct Buffer {
@@ -276,7 +276,7 @@ fn main(): i32 {
 An [array of owners](11-arrays-views.md#arrays-of-owned-elements) drops
 its elements in reverse order. You can borrow each element in place.
 
-```crux run expect-exit=5
+```agni run expect-exit=5
 module ownership::owner_array;
 
 struct Buffer { size: i32; }
@@ -289,7 +289,7 @@ fn main(): i32 {
 
 **Not yet (E0901)** You cannot move a field out through an owning handle.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module ownership::owned_field;
 
 struct Buffer { size: i32; }
@@ -312,7 +312,7 @@ destructor does not run, and a linear value counts as consumed. That is why dest
 with a destructor is allowed only in the type's own module (`E0208` / `E0206` elsewhere); other structs can be
 destructured wherever their fields are visible.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module ownership::destructure;
 
 struct Buffer {
@@ -334,7 +334,7 @@ fn main(): i32 {
 
 `..` cannot hide a linear field (it would drop it unconsumed):
 
-```crux expect-error=E0208
+```agni expect-error=E0208
 module ownership::destructure_rest;
 
 linear struct Token {
@@ -359,7 +359,7 @@ fn main() {
 
 - **Reinitializing a moved field restores the whole struct:** On a `var` struct without a destructor, moving one field (`move p.left`) leaves a hole (`E0206` if you use `p` as a whole), but assigning a fresh value back into `p.left` fills the hole so `p` is complete again:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module ownership::restore_field;
 
 struct Buffer {

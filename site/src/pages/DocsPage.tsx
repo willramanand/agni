@@ -42,7 +42,7 @@ export function DocsPage() {
   }, [activeSlug]);
 
   useEffect(() => {
-    if (loading) return;
+    if (loading || (chapter && chapter.slug !== activeSlug)) return;
     if (location.hash) {
       const id = location.hash.slice(1);
       const el = document.getElementById(id);
@@ -52,7 +52,7 @@ export function DocsPage() {
       }
     }
     window.scrollTo({ top: 0 });
-  }, [loading, activeSlug, location.hash]);
+  }, [loading, chapter, activeSlug, location.hash]);
 
   const sidebarContent = (
     <nav aria-label="Manual chapters" className="space-y-6">
@@ -152,7 +152,7 @@ export function DocsPage() {
                 <span>{chapter.readingMinutes} min read</span>
               </div>
 
-              <DocMarkdown content={chapter.content} />
+              <DocMarkdown content={chapter.content} toc={chapter.toc} />
 
               {/* Prev / Next Navigation */}
               <div className="mt-12 grid gap-4 border-t border-border-subtle pt-6 sm:grid-cols-2">

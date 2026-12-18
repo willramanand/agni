@@ -82,12 +82,12 @@ const RELEASE_ASSETS = [
   {
     platform: "Windows (x64)",
     filename: "agni-<ver>-windows-x64.zip",
-    notes: "Prebuilt agni.exe, agnic.exe, fmt-cx.exe, stdlib/, and vendored C libs",
+    notes: "bin/agni.exe, standard library, debugger support and native libraries",
   },
   {
     platform: "Linux (x64)",
     filename: "agni-<ver>-linux-x64.tar.gz",
-    notes: "Prebuilt agni, agnic, fmt-cx, stdlib/, and vendored C libs",
+    notes: "bin/agni, standard library, debugger support and native libraries",
   },
   {
     platform: "macOS (Apple Silicon)",
@@ -120,19 +120,17 @@ export function InstallPage() {
       <section className="hero-grid border-b border-border-subtle">
         <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-16">
           <div className="inline-flex items-center gap-2 rounded-full border border-agni-orange/35 bg-agni-orange/10 px-3 py-1 font-mono text-xs font-semibold text-agni-orange">
-            Install Toolchain · Windows, Linux &amp; macOS
+            Install the Agni toolchain
           </div>
 
           <h1 className="mt-4 font-display text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-text-primary">
             Install <span className="agni-gradient-text">Agni</span>
           </h1>
           <p className="mt-3 max-w-2xl text-sm sm:text-base leading-relaxed text-text-secondary">
-            Install the <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs">agni</code>{" "}
-            project manager,{" "}
-            <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs">agnic</code>{" "}
-            compiler,{" "}
-            <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs">fmt-cx</code>{" "}
-            formatter, and full standard library with SHA-256 verification.
+            The <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs">agni</code>{" "}
+            executable includes the compiler, package manager, formatter and language server.
+            Keep the executable and libraries together. Choose a release with an archive for
+            your operating system and architecture.
           </p>
 
           <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -195,7 +193,7 @@ export function InstallPage() {
                     Install on Windows with PowerShell
                   </h2>
                   <p className="mt-1 text-sm text-text-secondary">
-                    Run in PowerShell (Windows 10/11 x64). Downloads the release zip and{" "}
+                    Run the installer in PowerShell on Windows x64. It downloads the release ZIP and{" "}
                     <code className="font-mono text-xs">SHA256SUMS.txt</code>, verifies the SHA-256
                     digest, extracts to{" "}
                     <code className="font-mono text-xs">%LOCALAPPDATA%\agni</code>, and adds{" "}
@@ -216,7 +214,7 @@ export function InstallPage() {
                       Pin a specific version
                     </div>
                     <CopyCommandBox
-                      command={`$env:AGNI_VERSION = "0.5.0"; irm https://agnilang.org/install.ps1 | iex`}
+                      command={`$env:AGNI_VERSION = Read-Host "Release version"\nirm https://agnilang.org/install.ps1 | iex`}
                       language="pwsh"
                     />
                   </div>
@@ -225,7 +223,7 @@ export function InstallPage() {
                       Custom install directory
                     </div>
                     <CopyCommandBox
-                      command={`$env:AGNI_INSTALL_DIR = "C:\\tools\\agni"; irm https://agnilang.org/install.ps1 | iex`}
+                      command={`$env:AGNI_INSTALL_DIR = "C:\\tools\\agni"\nirm https://agnilang.org/install.ps1 | iex`}
                       language="pwsh"
                     />
                   </div>
@@ -246,14 +244,12 @@ export function InstallPage() {
                     Install on Linux or macOS
                   </h2>
                   <p className="mt-1 text-sm text-text-secondary">
-                    POSIX <code className="font-mono text-xs">sh</code> installer. Verifies{" "}
-                    <code className="font-mono text-xs">SHA256SUMS.txt</code> via{" "}
-                    <code className="font-mono text-xs">sha256sum</code> or{" "}
-                    <code className="font-mono text-xs">shasum -a 256</code>, extracts to{" "}
-                    <code className="font-mono text-xs">~/.local/share/agni</code>, and links{" "}
-                    <code className="font-mono text-xs">agni</code> /{" "}
-                    <code className="font-mono text-xs">agnic</code> into{" "}
+                    The POSIX installer verifies the archive digest against{" "}
+                    <code className="font-mono text-xs">SHA256SUMS.txt</code>, installs under{" "}
+                    <code className="font-mono text-xs">~/.local/share/agni</code>, and tries to link{" "}
+                    <code className="font-mono text-xs">agni</code> in{" "}
                     <code className="font-mono text-xs">~/.local/bin</code>.
+                    Check that your release includes the archive for your platform.
                   </p>
                 </div>
 
@@ -269,7 +265,7 @@ export function InstallPage() {
                       Pin a specific version
                     </div>
                     <CopyCommandBox
-                      command="AGNI_VERSION=0.5.0 curl -fsSL https://agnilang.org/install.sh | sh"
+                      command={`printf 'Release version: '\nread -r version\ncurl -fsSL https://agnilang.org/install.sh | AGNI_VERSION="$version" sh`}
                       language="sh"
                     />
                   </div>
@@ -278,17 +274,18 @@ export function InstallPage() {
                       Custom install prefix
                     </div>
                     <CopyCommandBox
-                      command="AGNI_INSTALL_DIR=/opt/agni AGNI_BIN_DIR=/usr/local/bin curl -fsSL https://agnilang.org/install.sh | sh"
+                      command={`curl -fsSL https://agnilang.org/install.sh | AGNI_INSTALL_DIR="$HOME/tools/agni" AGNI_BIN_DIR="$HOME/.local/bin" sh`}
                       language="sh"
                     />
                   </div>
                 </div>
 
                 <div className="rounded-xl border border-border-subtle bg-surface px-4 py-3 text-xs text-text-secondary">
-                  <strong className="text-text-primary">Ensure PATH includes ~/.local/bin:</strong>{" "}
-                  If <code className="font-mono">agni</code> is not found after installing, add{" "}
+                  <strong className="text-text-primary">Use the directory printed by the installer</strong> for{" "}
+                  <code className="font-mono">PATH</code>. If you installed the default link, add{" "}
                   <code className="font-mono">export PATH=&quot;$HOME/.local/bin:$PATH&quot;</code>{" "}
-                  to your shell profile.
+                  to your shell profile. If another file already owns the link, use the installation’s{" "}
+                  <code className="font-mono">bin</code> directory instead.
                 </div>
               </div>
             ) : null}
@@ -301,8 +298,10 @@ export function InstallPage() {
                       Manual Archive Downloads &amp; Checksums
                     </h2>
                     <p className="mt-1 text-sm text-text-secondary">
-                      Download the archive for your platform directly from GitHub Releases and verify
-                      its SHA-256 checksum before extracting.
+                      Download the archive for your platform from GitHub Releases and
+                      download SHA256SUMS.txt from the same release. Compare the digest for your
+                      exact filename before extracting the full archive into a dedicated directory.
+                      Add its bin directory to PATH.
                     </p>
                   </div>
                   <a
@@ -343,22 +342,22 @@ export function InstallPage() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <CopyCommandBox
                     label="Verify on Windows (PowerShell)"
-                    command={`Get-FileHash .\\agni-0.5.0-windows-x64.zip -Algorithm SHA256\nGet-Content .\\SHA256SUMS.txt`}
+                    command={`Get-FileHash .\\agni-*-windows-x64.zip -Algorithm SHA256\nGet-Content .\\SHA256SUMS.txt`}
                     language="pwsh"
                   />
                   <CopyCommandBox
                     label="Verify on Linux / macOS"
-                    command={`sha256sum --check --ignore-missing SHA256SUMS.txt\ntar -xzf agni-0.5.0-linux-x64.tar.gz -C ~/.local/share/agni`}
+                    command={`if command -v sha256sum >/dev/null; then sha256sum agni-*.tar.gz; else shasum -a 256 agni-*.tar.gz; fi\ncat SHA256SUMS.txt`}
                     language="sh"
                   />
                 </div>
 
                 <div className="rounded-xl border border-border-subtle bg-surface p-4 text-xs text-text-secondary">
                   <div className="font-mono font-semibold text-text-primary mb-1.5">
-                    Archive layout (extracts directly into install root):
+                    Release archive contents
                   </div>
                   <code className="font-mono text-text-secondary">
-                    bin/agni(.exe), bin/agnic(.exe), bin/fmt-cx(.exe), stdlib/, lib/, share/
+                    bin/agni (bin/agni.exe on Windows), share/agni/stdlib/, share/agni/debug/, lib/agni/vendor/, share/licenses/agni/
                   </code>
                 </div>
               </div>
@@ -372,23 +371,24 @@ export function InstallPage() {
                       Build &amp; Stage from Source
                     </h2>
                     <p className="mt-1 text-sm text-text-secondary">
-                      Requires Git, CMake 3.25+, Ninja, LLVM/Clang 23.1.x, and Python 3 (plus
-                      Visual Studio Build Tools on Windows).
+                      Use Git, CMake 3.25+, Ninja and Python 3.11 or newer. Windows builds use LLVM 23.1.1,
+                      Visual Studio C++ Build Tools and a Windows SDK. Linux builds use Clang 23.1.6
+                      with native headers and a linker. Add the installed bin directory to PATH.
                     </p>
                   </div>
                   <a
-                    href={REPO_URL}
+                    href={`${REPO_URL}#build-the-toolchain`}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-border-subtle bg-surface px-4 py-2 text-xs font-semibold text-text-primary hover:border-agni-orange/60 transition"
                   >
-                    willramanand/agni ↗
+                    Build instructions ↗
                   </a>
                 </div>
 
                 <CopyCommandBox
                   label="Windows (PowerShell)"
-                  command={`git clone https://github.com/willramanand/agni.git\ncd agni\npwsh -File scripts/build.ps1 Release -SkipTests\ncmake --install build-release --prefix "$env:LOCALAPPDATA\\agni"`}
+                  command={`git clone https://github.com/willramanand/agni.git\ncd agni\npwsh -File scripts/build.ps1 -Configuration Release -SkipTests\ncmake --install build-release --prefix "$env:LOCALAPPDATA\\agni"`}
                   language="pwsh"
                 />
 
@@ -412,29 +412,62 @@ export function InstallPage() {
               Check your toolchain version
             </h2>
             <p className="text-sm text-text-secondary">
-              Confirm <code className="font-mono text-xs">agni</code> and{" "}
-              <code className="font-mono text-xs">agnic</code> are on your{" "}
-              <code className="font-mono text-xs">PATH</code>:
+              Open a new terminal and check that <code className="font-mono text-xs">agni</code>{" "}
+              is on your <code className="font-mono text-xs">PATH</code>. The capabilities report lists
+              this compiler’s host, features and{" "}
+              <Link className="font-medium text-agni-orange hover:underline" to="/docs/12-targets#--target-and-capabilities">
+                target profiles
+              </Link>. Only the host profile can link an executable.
             </p>
-            <CopyCommandBox command={`agni --version\nagnic --version`} language="sh" />
+            <CopyCommandBox command={`agni --version\nagni --help\nagni capabilities --format json`} language="sh" />
           </div>
 
           <div className="rounded-2xl border border-border-subtle bg-surface-elevated p-6 space-y-4">
             <div className="font-mono text-xs uppercase tracking-widest text-agni-orange">
-              2 · Hello World
+              2 · First project
             </div>
             <h2 className="font-display text-xl font-bold text-text-primary">
               Create &amp; run your first project
             </h2>
             <p className="text-sm text-text-secondary">
-              Scaffold an <code className="font-mono text-xs">agni.toml</code> project and run it
-              in one step:
+              The new program exits with status zero and no output. In an interactive terminal,
+              run <code className="font-mono text-xs">agni</code> or{" "}
+              <code className="font-mono text-xs">agni ui</code> here to open the{" "}
+              <Link className="font-medium text-agni-orange hover:underline" to="/docs/02-toolchain#terminal-menu">
+                terminal menu
+              </Link>. Choose a row with the arrow keys or mouse wheel. Press ? or click Guide for help,
+              then Esc or Back to return. Press Enter or click Launch to run the selected action.
             </p>
             <CopyCommandBox
-              command={`agni new hello\ncd hello\nagni run`}
+              command={`agni new hello\ncd hello\nagni check\nagni run`}
               language="sh"
             />
           </div>
+        </section>
+
+        <section className="grid items-center gap-5 rounded-2xl border border-border-subtle bg-surface-elevated p-6 md:grid-cols-2">
+          <div className="space-y-2">
+            <h2 className="font-display text-xl font-bold text-text-primary">Read errors and warnings</h2>
+            <p className="text-sm leading-relaxed text-text-secondary">
+              In your project, show the source around each diagnostic in plain text. Use{" "}
+              <code className="font-mono text-xs">agni explain</code> with the code you see, or search the{" "}
+              <Link className="font-medium text-agni-orange hover:underline" to="/errors">
+                diagnostic index
+              </Link>.
+            </p>
+            <p className="text-sm leading-relaxed text-text-secondary">
+              Set <code className="font-mono text-xs">AGNI_COLOR=never</code> before opening the
+              menu to turn off color. For scripts, use explicit commands and{" "}
+              <Link className="font-medium text-agni-orange hover:underline" to="/docs/02-toolchain#color-and-diagnostics">
+                JSON output
+              </Link>.
+            </p>
+          </div>
+          <CopyCommandBox
+            label="Source spans and code lookup"
+            command={`agni check --diagnostic-style=rich --color=never\nagni explain E0202`}
+            language="sh"
+          />
         </section>
 
         {/* Self-Update (`agni upgrade`) */}
@@ -452,28 +485,19 @@ export function InstallPage() {
               </h2>
             </div>
             <Link
-              to="/docs/02-toolchain"
+              to="/docs/02-toolchain#agni-upgrade"
               className="text-xs font-semibold text-agni-orange hover:underline shrink-0"
             >
-              Read Toolchain Docs →
+              Read the upgrade guide →
             </Link>
           </div>
 
           <p className="max-w-3xl text-sm leading-relaxed text-text-secondary">
-            Once installed, you do not need to re-run the install script.{" "}
-            <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs">
-              agni upgrade
-            </code>{" "}
-            (or alias{" "}
-            <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs">
-              agni self-update
-            </code>
-            ) fetches the latest GitHub Release from{" "}
-            <code className="font-mono text-xs">willramanand/agni</code>, verifies{" "}
-            <code className="font-mono text-xs">SHA256SUMS.txt</code>, and atomically replaces{" "}
-            <code className="font-mono text-xs">agni</code>,{" "}
-            <code className="font-mono text-xs">agnic</code>, and{" "}
-            <code className="font-mono text-xs">stdlib/</code> in place.
+            Run <code className="font-mono text-xs">agni upgrade --check</code> to check for an update.
+            The upgrade command verifies the archive against{" "}
+            <code className="font-mono text-xs">SHA256SUMS.txt</code> before replacing the
+            installed executable and matching libraries. Choose a version from the published
+            release assets for your platform.
           </p>
 
           <div className="grid gap-4 md:grid-cols-2">
@@ -488,12 +512,12 @@ export function InstallPage() {
               language="sh"
             />
             <CopyCommandBox
-              label="Install or switch to specific version"
-              command="agni upgrade --version 0.5.0"
+              label="See how to select a version"
+              command="agni upgrade --help"
               language="sh"
             />
             <CopyCommandBox
-              label="Force reinstall current version"
+              label="Force installation of the selected release"
               command="agni upgrade --force"
               language="sh"
             />

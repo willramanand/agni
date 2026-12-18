@@ -2,7 +2,7 @@
 
 Safe Agni never reads freed memory, misaligned addresses, or invalid bit patterns. Code that talks to C, hardware, or an allocator needs to, so Agni has a small `unsafe` surface: raw pointers, unchecked reads and writes, byte-level reinterpretation, and uninitialized storage. Each unsafe operation states a contract the compiler cannot check; it is allowed only inside an `unsafe { }` block, where the programmer vouches for that contract. Everything else on this page (forming raw addresses, layout queries, `Plain` byte operations) is safe.
 
-Convention: document every `unsafe { }` block and `impl unsafe` declaration with a `/// SAFETY(<class>): <justification>` doc comment (`agnic check --lint` warns `W0932` otherwise; valid classes are `owner`, `immutable`, `sync`, `handle`, `confined`, `carried`, `ffi`, `init`, `pun`, `raw-rw`, `parts`, and `alloc`).
+Convention: document every `unsafe { }` block and `impl unsafe` declaration with a `/// SAFETY(<class>): <justification>` doc comment (`agni check FILE.agni --lint` warns `W0932` otherwise; valid classes are `owner`, `immutable`, `sync`, `handle`, `confined`, `carried`, `ffi`, `init`, `pun`, `raw-rw`, `parts`, and `alloc`).
 
 ## Mental Model
 
@@ -37,7 +37,7 @@ An `unsafe fn` declares a contract the compiler cannot check; every call to it s
 `unsafe { }` block, where the caller takes responsibility for that contract. A call outside one is
 `E0830`. The block is an ordinary block otherwise (its own scope, no value).
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module raw::unsafe_call;
 
 unsafe fn trusted(): i32 {
@@ -64,7 +64,7 @@ compiler cannot check. The thread markers use it too: `impl unsafe Share` / `imp
 ([chapter 15](15-interior-mutability.md)) are conformances to compiler-known unsafe interfaces, with
 the same `///` invariant line.
 
-```crux run expect-exit=3
+```agni run expect-exit=3
 module raw::unsafe_interface;
 
 /// `width` is at most 4 (callers index a `[u8; 4]` with it unchecked).
@@ -95,7 +95,7 @@ Making a raw pointer is safe: `&raw place` gives a `const T*`, `&raw mut place` 
 must be mutable). No reference is made, so it works while the place is borrowed; a moved place is
 refused like any use. A `T*` passes where a `const T*` is expected; pointers compare as addresses.
 
-```crux run expect-exit=1
+```agni run expect-exit=1
 module raw::raw_address;
 
 fn main(): i32 {
@@ -114,7 +114,7 @@ fn main(): i32 {
 
 The operand must be a place (a variable, field, element or `*reference`), else `E0836`:
 
-```crux expect-error=E0836
+```agni expect-error=E0836
 module raw::raw_value;
 
 fn main() {
@@ -127,7 +127,7 @@ is `E0830` (the pointer must be valid, aligned and point to a live value). Writi
 `const T*` is `E0104`. `&raw *p` only computes an address and stays safe. An interface requirement
 or the `fn T.m` meeting it can be an `unsafe fn` too; the two must agree on `unsafe`.
 
-```crux run expect-exit=8
+```agni run expect-exit=8
 module raw::raw_deref;
 
 fn bump(p: i32*) {
@@ -143,7 +143,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0830
+```agni expect-error=E0830
 module raw::raw_deref_safe;
 
 fn read(p: const i32*): i32 {
@@ -154,7 +154,7 @@ fn main() {
 }
 ```
 
-```crux expect-error=E0104
+```agni expect-error=E0104
 module raw::raw_const_write;
 
 fn clear(p: const i32*) {
@@ -170,7 +170,7 @@ fn main() {
 An `unsafe fn` requirement and the `fn T.m` meeting it both say `unsafe`; calls go in `unsafe { }`, and
 the method body is not an `unsafe` block itself:
 
-```crux run expect-exit=9
+```agni run expect-exit=9
 module raw::unsafe_member;
 
 interface Poke {
@@ -207,7 +207,7 @@ return `T*?`: none when the address wraps to 0. `p.addr()` reads the address wit
 `p.expose_provenance()` gives the address and lets integer code reach the allocation later.
 `p.cast<U>()`, `p.cast_mut()` (on `const T*`) and `p.cast_const()` (on `T*`) change only the type.
 
-```crux run expect-exit=100
+```agni run expect-exit=100
 module raw::raw_walk;
 
 fn sum(first: const i32*, count: usize): i32 {
@@ -228,7 +228,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0830
+```agni expect-error=E0830
 module raw::raw_add_safe;
 
 fn next(p: i32*): i32* {
@@ -253,7 +253,7 @@ Reads and writes take any sized pointee: a struct, enum, array or owner is copie
 after `let v = p.read();` of an owner the program must end one of the two copies (`p.write`
 over it, or `memory::forget`), and `p.write(v)` never drops what it overwrites.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module raw::raw_access;
 
 import std::memory;
@@ -272,7 +272,7 @@ fn main(): u32 {
 }
 ```
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module raw::raw_aggregate;
 
 struct Pair {
@@ -300,7 +300,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0830
+```agni expect-error=E0830
 module raw::raw_write_safe;
 
 fn put(p: u32*) {
@@ -321,7 +321,7 @@ live). `p` must come from this trio with the same `size` and `align`. `align` is
 two: a constant that is not is `E0844`, a runtime one panics `P0010`. `new` uses the same
 aligned runtime, so `@layout::align(64)` types heap-allocate too.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module raw::raw_alloc;
 
 import std::memory;
@@ -381,7 +381,7 @@ the raw trio. `std::memory` defines the pieces:
 reaches every error path. `Counting.new(inner)` tracks `live_blocks()`, `live_bytes()`,
 `peak_bytes()` and `allocations()`, so a test can check nothing leaked.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module raw::allocators;
 
 import std::memory::Layout;
@@ -441,7 +441,7 @@ with `P0009` "reference count overflow"; a failed block allocation is `P0009` "a
 failed". `T` follows the generic rules: a `<linear T>` value or a borrow cannot go in (E0126,
 E0213).
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module raw::shared_counts;
 
 import std::cell::Cell;
@@ -483,7 +483,7 @@ one instance per element type whatever allocator it uses. It is itself an `Alloc
   the reference back (the vtable's drop slot), so the count returns to what it was. Pass
   `s.clone()` to keep using the allocator yourself.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module raw::alloc_refs;
 
 import std::memory::Layout;
@@ -541,7 +541,7 @@ is written): the view holds the named `anchor`'s own loans instead of a new rebo
 cut from one anchor can all be written at once. You promise they are disjoint and that `anchor` is not
 used while one lives; the checker still blocks the owner and stops a view outliving the anchor's loan. `&*p` and `&raw (*p).f` work in `unsafe` too; the reference borrows the pointer variable.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module raw::raw_view;
 
 struct Buf {
@@ -569,7 +569,7 @@ fn main(): u32 {
 }
 ```
 
-```crux expect-error=E0204
+```agni expect-error=E0204
 module raw::raw_view_escape;
 
 fn first(p: const u32*): Slice<u32> {
@@ -589,7 +589,7 @@ is the safe form; it validates first. The view shares the bytes' storage and car
 loans, like a `utf8::view` result: it can be bound and returned with the bytes' lifetime, and a
 view of a local array cannot escape its function.
 
-```crux run expect-exit=2
+```agni run expect-exit=2
 module raw::utf8_unchecked;
 
 import std::string::StringView;
@@ -623,7 +623,7 @@ The examples below cover the restrictions on field and signature lengths.
 Inside a generic function `size_of<T>()` is
 a run-time value (one per instance), so it cannot feed a `static_assert` there.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module raw::layout;
 
 import std::memory;
@@ -650,7 +650,7 @@ fn main(): i64 {
 }
 ```
 
-```crux expect-error=E0835
+```agni expect-error=E0835
 module raw::layout_wrong;
 
 import std::memory;
@@ -666,7 +666,7 @@ fn main() {
 }
 ```
 
-```crux expect-error=E0834
+```agni expect-error=E0834
 module raw::offset_wrong;
 
 import std::memory;
@@ -693,7 +693,7 @@ the cap; copy the field out (`let v = s.f;`) or take `&raw s.f`. A field inside 
 record (a nested struct, an array element) has the same limit. Packed fields are
 cleanup-free: an `own T`, a type with `drop fn`, or a `drop fn` on the packed struct is E0833.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module raw::packed;
 
 import std::memory;
@@ -724,7 +724,7 @@ fn main(): i64 {
 }
 ```
 
-```crux expect-error=E0833
+```agni expect-error=E0833
 module raw::packed_borrow;
 
 @layout::packed
@@ -750,7 +750,7 @@ Windows (MSVC) the field keeps M. So `@layout::packed(2) c struct S { a: u8;
 C twin does there. A bare `@layout::packed` keeps the raise on every target. E0833 follows
 the target's answer: `&s.b` is refused only where `b` sits below its alignment.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module raw::packed_c;
 
 import std::memory;
@@ -810,7 +810,7 @@ entry and Vulkan's `VkAccelerationStructureInstanceKHR` (24-bit + 8-bit fields) 
 twins: bit places equal clang's record layout on all six target profiles, and the byte image
 equals clang's on the Windows x64 host.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module raw::native_bits;
 
 import std::memory;
@@ -843,7 +843,7 @@ fn main(): i32 {
 }
 ```
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module raw::bits;
 
 import std::memory;
@@ -891,13 +891,13 @@ them (`_pad: u32[3]`) are CPU-only padding: they take bytes and have no shader m
 named `_x` is the sharp edge: it gets no check). A nested `c struct` must have the same size on
 the CPU and the GPU. Any mismatch is E0841, which names the
 field, the CPU value, the rule's value and a fix: `xs: f32[8]` in std140 is "array stride 4 on
-the CPU, std140 needs 16". `bool` (1 byte in Crux, 4 in GLSL / HLSL), pointers and bitfields
+the CPU, std140 needs 16". `bool` (1 byte in Agni, 4 in GLSL / HLSL), pointers and bitfields
 are E0841 too. Pin the offsets your shader reflects with
 `static_assert(memory::offset_of<..>(..) == N)`, so a shader change shows up as E0835.
 
 **Not yet (E0901)** The compiler recognizes the `hlsl_cbuffer` name but cannot check its layout.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module raw::constant_buffer;
 
 @layout::gpu("hlsl_cbuffer")
@@ -906,7 +906,7 @@ c struct Block { v: u32; }
 
 For a `std140` shader, use the matching layout rule.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module raw::gpu;
 
 import std::memory;
@@ -982,7 +982,7 @@ C out-structs often have padding or nullable pointers, so they are not Plain. Fo
 bool / char, nullable pointers (`T*?`), c enums, c unions and records of them, padding
 anywhere. A non-null pointer, reference or native enum field is E0832 (it names the field).
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module raw::plain_bytes;
 
 import std::memory;
@@ -1011,7 +1011,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0832
+```agni expect-error=E0832
 module raw::plain_public_unpromised;
 
 import std::memory;
@@ -1027,7 +1027,7 @@ fn main() {
 }
 ```
 
-```crux expect-error=E0832
+```agni expect-error=E0832
 module raw::plain_padding;
 
 import std::memory;
@@ -1053,7 +1053,7 @@ the contents must be fully written first. An `Uninit` is never dropped, so a val
 into it only runs its destructor after `assume_init` takes it out. The contents are
 private (E0111); a `<linear T>` value needs `unsafe { }` to `write`.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module raw::uninit_fill;
 
 import std::memory;
@@ -1089,7 +1089,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0830
+```agni expect-error=E0830
 module raw::uninit_read;
 
 import std::memory;
@@ -1102,7 +1102,7 @@ fn main() {
 
 ## Unsafe checks
 
-Unsafe checks catch some broken contracts at run time. `cruxc build|run --unsafe-checks=on|off`
+Unsafe checks catch some broken contracts at run time. `agni build FILE.agni --unsafe-checks=on|off`
 (default `on`, `off` with `--release`; see [the toolchain](02-toolchain.md)) inserts a check before
 each operation in the table below. A failure stops the program with `P0008` and the check name
 and location. The `_unaligned` forms and `&raw *p` are never alignment-checked, `wrapping_add` /
@@ -1120,7 +1120,7 @@ Checked contracts (`P0008: unsafe precondition violated: <check>`):
 | `overlap` | `memory::copy_nonoverlapping` | the source and destination regions overlap |
 | `slice length` | `Slice.from_raw_parts` / `SliceMut.from_raw_parts_mut` | `len * size_of<T>()` exceeds `isize::MAX` bytes |
 
-```crux run expect-panic="unsafe precondition violated: alignment"
+```agni run expect-panic="unsafe precondition violated: alignment"
 module raw::raw_misaligned;
 
 fn main(): u32 {
@@ -1133,7 +1133,7 @@ fn main(): u32 {
 }
 ```
 
-```crux run expect-panic="unsafe precondition violated: overlap"
+```agni run expect-panic="unsafe precondition violated: overlap"
 module raw::raw_overlap;
 import std::memory;
 
@@ -1180,7 +1180,7 @@ The full code list is the [code index](13-diagnostics.md#code-index).
 A generic function can bitcast a `Plain` argument to a type of the same
 size. Here the argument and result are both four bytes.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module memory_examples::generic_bitcast;
 
 import std::memory;
@@ -1194,7 +1194,7 @@ fn main(): i32 { return bits(42 as u32) as i32; }
 
 **Not yet (E0901)** An array field cannot use a layout query as its length.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module memory_examples::field_size;
 
 import std::memory;
@@ -1207,7 +1207,7 @@ fn main() {}
 
 **Not yet (E0901)** An array in a function signature cannot use a layout query as its length.
 
-```crux expect-error=E0901
+```agni expect-error=E0901
 module memory_examples::argument_size;
 
 import std::memory;
@@ -1221,7 +1221,7 @@ fn main() {}
 **Not yet (E0100)** Inline assembly is proposed in section 15 of the specification.
 The compiler treats `asm` as a call to an unknown function.
 
-```crux expect-error=E0100
+```agni expect-error=E0100
 module memory_examples::assembly;
 
 fn main() {

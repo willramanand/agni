@@ -30,7 +30,7 @@ def versions() -> tuple[str, str]:
     config = (ROOT / "src" / "config.hpp.in").read_text(encoding="utf-8")
     lang = re.search(r'#define\s+CRUX_LANGUAGE_VERSION\s+"([^"]+)"', config)
     cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
-    comp = re.search(r"project\(\s*(?:Agni|Crux)\s+VERSION\s+([0-9.]+)", cmake)
+    comp = re.search(r"project\(\s*Agni\s+VERSION\s+([0-9.]+)", cmake)
     if not lang or not comp:
         raise BuildError("cannot read CRUX_LANGUAGE_VERSION / project VERSION")
     return lang.group(1), comp.group(1)
@@ -46,7 +46,7 @@ def html_name(md_name: str) -> str:
 
 class Converter:
     """Markdown subset -> HTML for one file. `known` = the .md file names in the manual.
-    src/doc/markdown.cpp is the C++ port (crux doc); tests/doc/markdown_cases.json holds the shared vectors both
+    src/doc/markdown.cpp is the C++ port (agni doc); tests/doc/markdown_cases.json holds the shared vectors both
     must render identically, so change both together."""
 
     def __init__(self, name: str, text: str, known: set[str], require_title: bool = True):
@@ -209,7 +209,7 @@ class Converter:
     @staticmethod
     def badge(info: str) -> str:
         words = info.split()
-        if not words or words[0] != "crux":
+        if not words or words[0] != "agni":
             return ""
         error = re.search(r"expect-error=(\w+)", info)
         if error:
@@ -360,14 +360,14 @@ blockquote.note { margin:1rem 0; padding:.1rem 1rem; border-left:4px solid var(-
 def page(title: str, body: str, nav: str, pager: str, version: str) -> str:
     return (f'<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>{html.escape(title, quote=False)} - Crux Manual</title><style>{STYLE}</style></head>\n"
+            f"<title>{html.escape(title, quote=False)} - Agni Manual</title><style>{STYLE}</style></head>\n"
             f'<body><div class="layout">{nav}<main>\n{body}\n{pager}</main></div></body></html>\n')
 
 
 def build(docs: Path, out: Path) -> list[str]:
     """Build the site; returns the written page names. Raises BuildError on any unsupported / dangling input."""
     lang, compiler = versions()
-    version = f"Crux {lang}, cruxc {compiler}"
+    version = f"Agni {lang}, compiler {compiler}"
     names = sorted(p.name for p in docs.glob("*.md"))
     chapters = [n for n in names if CHAPTER_RE.match(n)]
     stray = [n for n in names if n != "README.md" and n not in chapters]
@@ -397,7 +397,7 @@ def build(docs: Path, out: Path) -> list[str]:
             toc = '<h2>On this page</h2><ul class="toc">' + "".join(
                 f'<li><a href="#{ident}">{html.escape(text, quote=False)}</a></li>' for ident, text in conv.sections
             ) + "</ul>"
-        nav = (f'<nav class="side"><a class="brand" href="index.html">The Crux Manual</a>'
+        nav = (f'<nav class="side"><a class="brand" href="index.html">The Agni Manual</a>'
                f'<div class="ver">{html.escape(version, quote=False)}</div><ul>{"".join(items)}</ul>{toc}</nav>')
         pager_parts = []
         order = chapters

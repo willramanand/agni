@@ -57,7 +57,7 @@ for locks, one-time initialization and main-thread state.
 
 Two `&Cell` of one cell may be live at once; a write through one is seen through the other.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module interior::counter;
 
 import std::cell::Cell;
@@ -93,7 +93,7 @@ fn main(): i32 {
 
 `get` copies out, so a non-Copy payload uses `replace` / `swap` / `into_inner` instead:
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module interior::not_copy;
 
 import std::cell::Cell;
@@ -120,7 +120,7 @@ promises no other live `&` / `&mut` into the contents during the access (D-C126)
 gives a value that holds an `InteriorMut` (directly, in a field, an array element or a generic
 argument) LLVM `noalias` / `readonly` promises, so the write is defined.
 
-```crux run expect-exit=7
+```agni run expect-exit=7
 module interior::raw;
 
 import std::memory::InteriorMut;
@@ -159,7 +159,7 @@ Private fields count too. A generic instance is checked with its arguments fille
 `Wrap<Cell<i32>>` is not `Share` while `Wrap<i32>` is. Generic code asks for the property with a bound;
 inside the body a type parameter has it only when it carries the bound:
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module interior::markers;
 
 fn needs_share<T: Share>(value: &T) {}
@@ -191,7 +191,7 @@ satisfy the property triggers a lint warning (see the table below). The error na
 InteriorMut<i32>`). The list form covers every instance of a generic type; a conditional opt-in
 is shown below.
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module interior::opt_in;
 
 fn needs_share<T: Share>(value: &T) {}
@@ -209,7 +209,7 @@ fn main(): i32 {
 }
 ```
 
-```crux expect-error=E0863
+```agni expect-error=E0863
 module interior::not_share;
 
 import std::cell::Cell;
@@ -235,7 +235,7 @@ at the use, naming the argument's failing part). Elsewhere the statement is E041
 (a shared allocator sits behind an atomic count). Inside generic code an instance over parameters
 is checked on its parts, so `Wrap<T>` is `Share` under a `T: Share` bound:
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module interior::conditional;
 
 fn needs_share<T: Share>(value: &T) {}
@@ -269,7 +269,7 @@ fn main(): i32 {
 
 - **`Cell<T>` and `InteriorMut<T>` ARE `Transfer` (when `T: Transfer`), NOT `Share`:** Moving a `Cell<i32>` to another thread is safe because only one owner exists (`Transfer`), whereas sharing `&Cell<i32>` across threads is `E0863`:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module interior::transfer_cell;
 
 import std::cell::Cell;
@@ -287,7 +287,7 @@ fn main(): i32 {
 
 - **Using `Store<T>` + `Handle<T>` avoids `Shared<Cell<T>>` cycles:** For object graphs and cross-links, store items in `std::collection::store::Store<T>` and pass copyable `Handle<T>` keys instead of reference-counted cells:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module interior::store_graph;
 
 import std::collection::store::Store;

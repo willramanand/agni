@@ -40,7 +40,7 @@ Think of cleanup as a **unified undo stack** attached to every lexical block `{ 
 
 `defer stmt;` or `defer { ... }` registers code to run lazily when the enclosing lexical block exits, however it exits (falling off the end, `return`, `break`, `continue`, or an error propagated by `try`). Deferred statements and local destructors run in reverse registration order.
 
-```crux run expect-exit=12
+```agni run expect-exit=12
 module cleanup::order;
 
 struct Log {
@@ -62,7 +62,7 @@ fn main(): i32 {
 
 - **Lazy (exit-time) evaluation:** Both the receiver and arguments of `defer` are evaluated when the block exits, not when `defer` is reached. Because no borrow is locked at registration, you can register cleanup first and keep mutating the resource in the same block:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module cleanup::defer_use_after;
 
 struct Buffer {
@@ -89,7 +89,7 @@ fn main(): i32 {
 
 - **Snapshotting and live references:** Because `defer` reads variables as they stand at exit, snapshot a value in a `let` beforehand if cleanup needs the earlier value. Conversely, if `defer` uses a reference variable `r = &x`, `r`'s last use is at block exit—so mutating `x` before exit still conflicts (`E0202`). Moving a variable that `defer` uses at exit is `E0201`.
 
-```crux expect-error=E0202
+```agni expect-error=E0202
 module cleanup::defer_ref_conflict;
 
 fn main(): i32 {
@@ -106,7 +106,7 @@ fn main(): i32 {
 - **Control flow and errors inside `defer`:** A `defer` body cannot jump out of the enclosing scope (`return`, `break`, or `continue` targeting an outer loop is `E0106`), and it cannot propagate errors with `try` (`E0303`). Any `Result` produced inside `defer` must be handled or explicitly `discard`ed (`E0301`).
 - **Async `defer`:** Sync `defer` works inside `async fn` (even across `await`), and `defer await expr;` registers an asynchronous cleanup step that runs on normal return and cancellation exits (see [chapter 26](26-async.md)).
 
-```crux expect-error=E0303
+```agni expect-error=E0303
 module cleanup::defer_try;
 
 enum Fail {
@@ -135,7 +135,7 @@ A struct gets a destructor with `drop fn Type(self: &mut Type)`. It runs once, w
 (or when a `var` holding it is overwritten), after which the struct's own fields are cleaned up in reverse
 declaration order.
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module cleanup::destructor;
 
 struct Counter {
@@ -176,7 +176,7 @@ fn main(): i32 {
   enum); it runs before the payload drops. A variant arm of an owned match (`match (move h)`) would take
   the value apart and skip it, so it is `E0206`: match a borrow (`match (&h)`) instead.
 
-```crux expect-error=E0206
+```agni expect-error=E0206
 module cleanup::no_partial;
 
 struct Counter {
@@ -203,7 +203,7 @@ fn main(): i32 {
 The receiver is an exclusive borrow. A by-value parameter would try to
 take ownership of the value during its own cleanup.
 
-```crux expect-error=E0102
+```agni expect-error=E0102
 module cleanup::owned_receiver;
 
 struct File { handle: i32; }
@@ -214,7 +214,7 @@ fn main() {}
 
 The destructor itself also has to leave owned fields in place.
 
-```crux expect-error=E0206
+```agni expect-error=E0206
 module cleanup::drop_field;
 
 struct File { buffer: own i32; }
@@ -230,8 +230,8 @@ fn main() {}
 ## Scope-exit order
 
 At the end of a block, locals and deferred calls are undone in one sequence: the reverse of the order they
-were declared or registered. A moved-out local is skipped (its new owner cleans it up). `cruxc run
---trace-resources` prints each cleanup step on stderr, which helps when the order matters.
+were declared or registered. A moved-out local is skipped because its new owner cleans it up.
+Run `agni run main.agni --trace-resources` to see each cleanup step on stderr.
 
 ## Exit and cleanup behavior matrix
 
@@ -286,7 +286,7 @@ elements have no rollback.
 | Cancellation before starting or at `await` | Run rollback once. Reject the frame if the value lacks a destructor. |
 | Panic | The process terminates without unwinding. |
 
-```crux run expect-exit=0
+```agni run expect-exit=0
 module cleanup::linear_txn;
 
 struct Ledger {
@@ -330,7 +330,7 @@ fn main(): u32 {
 
 Dropping one on a success path is rejected, with a hint naming the consumers:
 
-```crux expect-error=E0208
+```agni expect-error=E0208
 module cleanup::linear_lost;
 
 linear struct Txn {
@@ -353,7 +353,7 @@ must declare `<linear T>` to accept a linear argument (`E0126`).
 
 - **`return` evaluates its expression before `defer` runs:** Because the return value is evaluated first, mutating a returned local inside `defer` does not change the returned value:
 
-```crux run expect-exit=1
+```agni run expect-exit=1
 module cleanup::defer_return_order;
 
 fn compute(): i32 {
@@ -371,7 +371,7 @@ fn main(): i32 {
 
 - **Error-only cleanup without `errdefer`:** Use a `var committed = false;` flag checked inside `defer`, or a `linear` guard with a `drop fn` rollback:
 
-```crux run expect-exit=10
+```agni run expect-exit=10
 module cleanup::error_flag;
 
 enum Boom {
@@ -406,7 +406,7 @@ fn main(): i32 {
 
 - **Commit without triggering a `linear` rollback `drop fn`:** When a `linear struct` has a rollback `drop fn` (for `try` / `return err` / async cancellation), a normal consuming method `fn Txn.commit(self: Txn)` still runs `Txn`'s `drop fn` when `commit` returns! To commit *and* skip the rollback destructor, destructure `self` inside `Txn`'s defining module:
 
-```crux run expect-exit=42
+```agni run expect-exit=42
 module cleanup::linear_rollback_commit;
 
 linear ref struct Txn {

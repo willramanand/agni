@@ -1,23 +1,23 @@
 # Modules, `pub` and imports
 
-Every Crux file is one module. A module's path is its place below the module root: `shapes::geometry` lives in
+Every Agni file is one module. A module's path is its place below the module root: `shapes::geometry` lives in
 `shapes/geometry.agni`. There are no header files and no textual includes (unlike C), and no `mod` tree to
 declare (unlike Rust): an `import` finds the file, and only items marked `pub` are visible outside it.
 
 ## Mental Model
 
-Think of a Crux program's modules as a directory-mapped filing cabinet where every `.agni` file is both a namespace and a privacy boundary:
+Every `.agni` file defines a namespace and a privacy boundary. Its path determines how other modules import it.
 
 1. **Identity header**: Every file starts with `module <path>;`.
-   - For the **entry file** passed to `agnic run` / `agnic build` (or `[package].entry` in `agni.toml`), that module name is freely chosen (for example `module main;` or `module app::demo;`), as long as it does not start with the reserved `std` root (`E0116`).
+   - For the **entry file** passed to `agni run FILE.agni` or `agni build FILE.agni` (or `[package].entry` in `agni.toml`), that module name is freely chosen (for example `module main;` or `module app::demo;`), as long as it does not start with the reserved `std` root (`E0116`).
    - For every **imported file**, the declared `module` name must match its file path relative to the module root (`shapes/geometry.agni` must declare `module shapes::geometry;`).
 2. **Explicit imports**: An `import a::b;` statement tells the compiler where to look (`<root>/a/b.agni`, or inside a dependency package if `a` is a dependency alias) and binds `b` locally in the current file. Nothing from another file enters scope automatically, and writing an unimported full path like `shapes::geometry::unit` is always an error (`E0110`).
 3. **Three-tier visibility**: Every top-level declaration and struct field defaults to **module-private**. Adding `pub(pkg)` opens it to every module in the same package; adding `pub` opens it to external packages and downstream dependents.
-4. **Module root**: Single-command builds (`agnic run main.agni`) anchor the module root at `main.agni`'s directory (unless `--module-root DIR` overrides it); manifest builds (`agni.toml`) anchor it at the package's source root (`src/` when `entry = "src/main.agni"`).
+4. **Module root**: Standalone builds (`agni run main.agni`) anchor the module root at `main.agni`'s directory (unless `--module-root DIR` overrides it); manifest builds (`agni.toml`) anchor it at the package's source root (`src/` when `entry = "src/main.agni"`).
 
 ## Why This Design
 
-- **One file = one module (no headers, no `mod` declarations)**: C/C++ header files duplicate declarations across `.h` and `.c`/`.cpp` and leak preprocessor state across `#include` order. Rust splits directory mapping (`mod foo;`) from name binding (`use foo;`), which frequently confuses newcomers. Crux merges file layout and module identity: the filesystem path *is* the module tree, and `import` both loads the dependency edge and binds the local name.
+- **One file = one module (no headers, no `mod` declarations)**: C/C++ header files duplicate declarations across `.h` and `.c`/`.cpp` and leak preprocessor state across `#include` order. Rust splits directory mapping (`mod foo;`) from name binding (`use foo;`), which frequently confuses newcomers. Agni merges file layout and module identity: the filesystem path *is* the module tree, and `import` both loads the dependency edge and binds the local name.
 - **No glob (`import a::*;`) or whole-module `pub import` re-exports**: Glob imports hide where identifiers come from and can silently break or shadow local names when an upstream module adds a new `pub` item. Explicit item imports and named `pub import` facades keep every symbol's origin obvious and let the incremental build cache track item-level dependencies rather than rebuilding every importer whenever a facade touches an unrelated item.
 - **Private struct fields by default**: Even on a `pub struct`, fields are private unless marked `pub` or `pub(pkg)`. This forces callers through constructor functions (`shapes::geometry::square`) so modules can uphold invariants without worrying about external code forging `{ ... }` literals.
 - **Acyclic module graph**: Forbidding import cycles guarantees deterministic symbol resolution and type checking order, simplifies incremental caching, and avoids the initialization-order fiascos common in C++ translation units.
@@ -25,7 +25,7 @@ Think of a Crux program's modules as a directory-mapped filing cabinet where eve
 
 ## Coming from C / C++ / Rust
 
-| Concept | C / C++ | Rust | Crux |
+| Concept | C / C++ | Rust | Agni |
 |---|---|---|---|
 | Compilation / namespace unit | `.c`/`.cpp` translation unit + `.h` headers (or C++20 `export module`) | Crate + `mod foo;` tree inside `lib.rs`/`main.rs` | One `.agni` file = one module (`module a::b;`) |
 | Pulling in another unit | `#include "a/b.h"` (textual) or `import a.b;` (C++20) | `mod b;` (declare) + `use crate::a::b;` (bind) | `import a::b;` (loads file & binds `b`) |
@@ -37,7 +37,7 @@ Think of a Crux program's modules as a directory-mapped filing cabinet where eve
 
 ## A module and its importer
 
-```crux file=shapes/geometry.agni
+```agni file=shapes/geometry.agni
 module shapes::geometry;
 
 pub const unit: i32 = 1;
@@ -61,7 +61,7 @@ fn checksum(size: &Size): i32 {
 }
 ```
 
-```crux run expect-exit=14 file=main.agni
+```agni run expect-exit=14 file=main.agni
 module modules::app;
 
 import shapes::geometry;
@@ -84,14 +84,14 @@ fn main(): i32 {
 - `as` renames either form: `import shapes::geometry as geo;`, `import shapes::geometry::area as measure;`.
 - Imports are explicit. A full path that was never imported (`shapes::geometry::unit` with no `import`) is
   `E0110`, and so is an import with no file behind it.
-- Here `main.agni` sits at the module root. `cruxc run main.agni` uses the entry file's directory as the root;
+- Here `main.agni` sits at the module root. `agni run main.agni` uses the entry file's directory as the root;
   `--module-root DIR` names another one (chapter 2).
 
 ### Grouped imports
 
 Several imports that share a path prefix can be written once, with the names in braces (Rust's `use a::{..}`):
 
-```crux file=shapes/geometry.agni
+```agni file=shapes/geometry.agni
 module shapes::geometry;
 
 pub const unit: i32 = 1;
@@ -110,7 +110,7 @@ pub fn area(size: &Size): i32 {
 }
 ```
 
-```crux run expect-exit=10 file=main.agni
+```agni run expect-exit=10 file=main.agni
 module modules::grouped;
 
 import shapes::{geometry, geometry::{Size, area as measure, unit}};
@@ -126,11 +126,11 @@ fn main(): i32 {
   and `@target::..` apply to every name in the group.
 - An empty group (`a::{}`) and a glob (`a::*`) are `E0003`; a name listed twice is the `E0101` of any two
   imports binding one name.
-- `crux fmt` keeps the group as written (no sorting): on one line when it fits, else one item per line.
+- `agni fmt` keeps the group as written (no sorting): on one line when it fits, else one item per line.
 
 ### Unused imports
 
-`cruxc check --lint` and the editor warn `W0922` on an `import` whose name the module never uses; the
+`agni check FILE.agni --lint` and the editor warn `W0922` on an `import` whose name the module never uses; the
 quick fix removes a flat import or an unused name and its separator in a group. For example,
 `import std::string::{String, StringView};` becomes `import std::string::{StringView};` when
 only `StringView` is named. The warning still points to `String`. Adjacent fixes preserve a named
@@ -151,7 +151,7 @@ only it can touch: `Size.id` above is readable inside `shapes::geometry`, never 
 
 Using a private item from another module is `E0111`:
 
-```crux file=shapes/geometry.agni
+```agni file=shapes/geometry.agni
 module shapes::geometry;
 
 pub struct Size {
@@ -164,7 +164,7 @@ pub fn square(side: i32): Size {
 }
 ```
 
-```crux expect-error=E0111 file=main.agni
+```agni expect-error=E0111 file=main.agni
 module modules::private_field;
 
 import shapes::geometry;
@@ -184,7 +184,7 @@ A private field also means other modules cannot build the struct with `{ ... }` 
 its own package and to no other package (like Rust's `pub(crate)` or C#'s `internal`). Helpers that several
 modules of a library share stay out of its public API without one giant module.
 
-```crux file=shapes/parts.agni
+```agni file=shapes/parts.agni
 module shapes::parts;
 
 pub(pkg) fn double(x: i32): i32 {
@@ -196,7 +196,7 @@ pub struct Box {
 }
 ```
 
-```crux run expect-exit=6 file=main.agni
+```agni run expect-exit=6 file=main.agni
 module modules::package_items;
 
 import shapes::parts::double;
@@ -218,7 +218,7 @@ fn main(): i32 {
 A plain `import` is private to the importing module: its importers never see the name. `pub import` makes a
 module a facade that re-exports another module's `pub` item:
 
-```crux file=shapes/geometry.agni
+```agni file=shapes/geometry.agni
 module shapes::geometry;
 
 pub struct Size {
@@ -230,14 +230,14 @@ pub fn square(side: i32): Size {
 }
 ```
 
-```crux file=shapes.agni
+```agni file=shapes.agni
 module shapes;
 
 pub import shapes::geometry::Size;
 pub import shapes::geometry::square;
 ```
 
-```crux run expect-exit=5 file=main.agni
+```agni run expect-exit=5 file=main.agni
 module modules::facade;
 
 import shapes;
@@ -267,7 +267,7 @@ fn main(): i32 {
 
 An imported file that declares a different module than its path says is `E0112`:
 
-```crux file=shapes/geometry.agni
+```agni file=shapes/geometry.agni
 module shapes::geometric;
 
 pub fn side(): i32 {
@@ -275,7 +275,7 @@ pub fn side(): i32 {
 }
 ```
 
-```crux expect-error=E0112 file=main.agni
+```agni expect-error=E0112 file=main.agni
 module modules::mismatch;
 
 import shapes::geometry;
@@ -300,12 +300,11 @@ for the full list.
 
 ## Packages
 
-A `agni` project (chapter 2) uses `agni.toml` and `agni.lock` (legacy `crux` / `crux.toml` / `crux.lock`
-projects remain supported). A project can depend on another package; dependencies are declared in
-`agni.toml` and imported by alias like a module, exposing the entry file's `pub` items:
+An Agni project uses `agni.toml` and `agni.lock` (chapter 2). Declare dependencies in
+`agni.toml` and import each by its alias to access the entry module's `pub` items.
 
 ```text
-# vortex-packer/crux.toml
+# vortex-packer/agni.toml
 [package]
 name = "vortex-packer"
 version = "0.1.0"
@@ -315,7 +314,7 @@ entry = "src/main.agni"
 vortex_common = { path = "../vortex-common", version = "0.1.0" }
 ```
 
-```crux ignore
+```agni ignore
 module main;
 import vortex_common;
 
@@ -328,8 +327,8 @@ fn main(): i32 {
 ```
 
 The block above is not run here because it needs the second package: the full example is
-`examples/packages/` (`agni run --manifest-path examples/packages/vortex-packer/crux.toml --offline`).
-`agni fetch` writes the lockfile (`agni.lock` or `crux.lock`) and `--locked` refuses to change it.
+`examples/packages/` (`agni run --manifest-path examples/packages/vortex-packer/agni.toml --offline`).
+`agni fetch` writes `agni.lock`. Use `--locked` to refuse any change to the lockfile.
 
 A dependency can also come from git, selected by commit hash, tag, branch, or SemVer requirement:
 
@@ -364,7 +363,7 @@ bleed = { git = "ssh://git@example.com/org/bleed.git", branch = "main", subdir =
 The manifest keeps your human selector (`tag`, `branch`, `version`, or short `rev`), while the
 lockfile always pins the resolved full commit OID and the BLAKE3 checksum of its checkout tree (plus
 `subdir` when nested). `agni fetch` (or the first plain build) checks the commit out into a shared
-cache (`AGNI_HOME` / `CRUX_HOME`, else your user cache directory); subsequent plain builds (`build`,
+cache under `AGNI_HOME` or the default user cache directory. Later builds (`build`,
 `run`, `test`, `check`) reuse the locked commit and **never** silently re-resolve `branch`, `tag`,
 `version`, or short `rev`.
 
@@ -425,12 +424,12 @@ internal_auth = { version = "~1.4.2", registry = "corp" }
 
 **Not yet (E0901)** A `pub import` cannot re-export an entire module.
 
-```crux file=item.agni
+```agni file=item.agni
 module item;
 pub fn value(): i32 { return 42; }
 ```
 
-```crux file=main.agni expect-error=E0901
+```agni file=main.agni expect-error=E0901
 module app;
 pub import item;
 fn main() {}
@@ -439,12 +438,12 @@ fn main() {}
 **Not yet (E0003)** Glob imports cannot select every item in a module.
 Name the items explicitly.
 
-```crux file=item.agni
+```agni file=item.agni
 module item;
 pub fn value(): i32 { return 42; }
 ```
 
-```crux file=main.agni expect-error=E0003
+```agni file=main.agni expect-error=E0003
 module app;
 import item::*;
 fn main() {}
@@ -452,17 +451,17 @@ fn main() {}
 
 **Not yet (E0901)** Imports cannot form a cycle.
 
-```crux file=a.agni
+```agni file=a.agni
 module a;
 import b;
 ```
 
-```crux file=b.agni
+```agni file=b.agni
 module b;
 import a;
 ```
 
-```crux file=main.agni expect-error=E0901
+```agni file=main.agni expect-error=E0901
 module app;
 import a;
 fn main() {}
@@ -473,15 +472,15 @@ A local `std/` tree gives `E0116`. See the local `kit/` tree in `examples/import
 
 ## Counter-Intuitive Behavior & Watch-Outs
 
-- **Paths are never resolved without an `import` (`E0110`)**: Even if `shapes/geometry.agni` sits right next to `main.agni`, writing `shapes::geometry::square(3)` without `import shapes::geometry;` fails with `E0110`. In Crux, `::` paths only follow names already bound by `import` (or the current module).
+- **Paths are never resolved without an `import` (`E0110`)**: Even if `shapes/geometry.agni` sits right next to `main.agni`, writing `shapes::geometry::square(3)` without `import shapes::geometry;` fails with `E0110`. In Agni, `::` paths only follow names already bound by `import` (or the current module).
 - **Private fields block `{ ... }` construction, not just field reads (`E0111`)**: Making a single field non-`pub` in a `pub struct` forbids external modules from constructing `Size { width: 3, id: 1 }`. Provide a `pub fn` constructor instead.
 - **`pub(pkg)` cannot be re-exported via `pub import` (`E0111`)**: Even inside the same package, `pub import internal::helper;` fails with `E0111` if `helper` is `pub(pkg)`, because a `pub import` would expose it outside the package. Use a plain `import` or promote `helper` to `pub`.
 - **Implementing a `pub` interface on a `pub` type requires `pub` conformance methods (`E0417`)**: Marking `pub struct S impl PubInterface` requires the required methods (`fn S.method`) to also be `pub`, or callers outside the module could not invoke the interface contract.
 - **Standalone files cannot declare `module std;` (`E0116`)**: Even in a single-file script with no imports, claiming the `std` root is rejected so user code never masquerades as the standard library (`module app::std;` is fine).
 - **Unused-import lint (`W0922`) counts comments, doc links, and inactive `@target` blocks**: Unlike strict AST-only unused-import checks, `--lint` treats an `import` as used if its local name appears in doc links (`{@link}`), comments, or disabled `@target` branches, as well as when a method call resolves through an imported `T impl I;` conformance.
-- **Root-escape and alias collisions (`E0113`, `E0114`)**: Symlinks or relative paths that escape `--module-root` fail with `E0114`, and naming a `agni.toml` dependency the same as a local module folder fails with `E0113` instead of silently shadowing one with the other.
+- **Root-escape and alias collisions (`E0113`, `E0114`)**: Symlinks or relative paths that escape `--module-root` fail with `E0114`, and naming an `agni.toml` dependency the same as a local module folder fails with `E0113` instead of silently shadowing one with the other.
 
-```crux expect-error=E0116
+```agni expect-error=E0116
 module std::tools;
 
 fn main(): i32 {
@@ -489,7 +488,7 @@ fn main(): i32 {
 }
 ```
 
-```crux file=shapes/geometry.agni
+```agni file=shapes/geometry.agni
 module shapes::geometry;
 
 pub struct Size {
@@ -498,7 +497,7 @@ pub struct Size {
 }
 ```
 
-```crux expect-error=E0111 file=main.agni
+```agni expect-error=E0111 file=main.agni
 module modules::private_construct;
 
 import shapes::geometry::Size;
@@ -511,7 +510,7 @@ fn main(): i32 {
 
 Using a module path without an `import` fails with `E0110`:
 
-```crux expect-error=E0110
+```agni expect-error=E0110
 module modules::unimported_path;
 
 fn main(): i32 {

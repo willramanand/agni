@@ -2,6 +2,7 @@ import { isValidElement, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import { Link } from "react-router-dom";
 import remarkGfm from "remark-gfm";
+import type { TocItem } from "../generated/manifest.ts";
 import { highlightCode } from "../lib/highlight.tsx";
 
 function flattenText(node: ReactNode): string {
@@ -19,8 +20,7 @@ function slugifyHeading(text: string): string {
     .replace(/`([^`]+)`/g, "$1")
     .replace(/[^a-z0-9\s-]/g, "")
     .trim()
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-");
+    .replace(/\s+/g, "-");
 }
 
 function CodeBlock({ className, rawCode }: { className?: string; rawCode: string }) {
@@ -67,14 +67,12 @@ function CodeBlock({ className, rawCode }: { className?: string; rawCode: string
   );
 }
 
-export function DocMarkdown({ content }: { content: string }) {
-  const seenIds = new Map<string, number>();
+export function DocMarkdown({ content, toc = [] }: { content: string; toc?: readonly TocItem[] }) {
+  // Use the generator's IDs even when React renders a heading more than once.
+  const headingIds = new Map(toc.map(({ line, id }) => [line, id]));
 
-  function nextHeadingId(children: ReactNode): string {
-    const base = slugifyHeading(flattenText(children)) || "section";
-    const count = seenIds.get(base) ?? 0;
-    seenIds.set(base, count + 1);
-    return count === 0 ? base : `${base}-${count}`;
+  function headingId(line: number | undefined, children: ReactNode): string {
+    return headingIds.get(line ?? 0) ?? (slugifyHeading(flattenText(children)) || "section");
   }
 
   return (
@@ -87,8 +85,8 @@ export function DocMarkdown({ content }: { content: string }) {
               {children}
             </h1>
           ),
-          h2: ({ children }) => {
-            const id = nextHeadingId(children);
+          h2: ({ node, children }) => {
+            const id = headingId(node?.position?.start.line, children);
             return (
               <h2
                 id={id}
@@ -100,8 +98,8 @@ export function DocMarkdown({ content }: { content: string }) {
               </h2>
             );
           },
-          h3: ({ children }) => {
-            const id = nextHeadingId(children);
+          h3: ({ node, children }) => {
+            const id = headingId(node?.position?.start.line, children);
             return (
               <h3
                 id={id}
@@ -129,10 +127,14 @@ export function DocMarkdown({ content }: { content: string }) {
           ),
           hr: () => <hr className="my-8 border-border-subtle" />,
           a: ({ href, children }) => {
-            if (href?.startsWith("/")) {
+            // Resolve actual links only. Examples, literal URLs and ABI names stay verbatim.
+            const target = href
+              ?.replace(/^([0-9]{2}-[a-z0-9-]+)\.md(?=#|$)/, "/docs/$1")
+              .replace(/^\.\.\/std-index\.md(?=#|$)/, "/docs/std-index");
+            if (target?.startsWith("/")) {
               return (
                 <Link
-                  to={href}
+                  to={target}
                   className="font-medium text-agni-orange underline decoration-agni-orange/40 underline-offset-2 hover:text-agni-crimson transition"
                 >
                   {children}

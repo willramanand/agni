@@ -1,16 +1,16 @@
 """Manual doc-test runner (docs/history.md#manual "Doc-test harness", D300-D302, D305).
 
-Every ```crux fenced block in docs/manual/*.md is a test; the fence info string carries the mode:
-  crux | crux compile            cruxc check: exit 0, no diagnostics
-  crux run                       cruxc run: exit 0
-  crux run expect-exit=N         cruxc run: exit N
-  crux run expect-output         cruxc run: stdout == the next ```output block (exit 0)
-  crux expect-error=CODE         cruxc check --format json: non-zero exit, CODE among diagnostics
-  crux run expect-panic="TEXT"   cruxc run: non-zero exit, a stderr panic line `...:L:C: P000N: TEXT`
-  crux ignore                    not run, counted
-  vendor=LIB[,LIB...]            (run modes) the program links these vendored C libraries (lib/crux/vendor,
-                                 D-C32): a library not installed for this cruxc -> the block is
-                                 only checked (cruxc check, clean), printed as a vendor skip with the reason;
+Every ```agni fenced block in docs/manual/*.md is a test; the fence info string carries the mode:
+  agni | agni compile            agni check: exit 0, no diagnostics
+  agni run                       agni run: exit 0
+  agni run expect-exit=N         agni run: exit N
+  agni run expect-output         agni run: stdout == the next ```output block (exit 0)
+  agni expect-error=CODE         agni check --format json: non-zero exit, CODE among diagnostics
+  agni run expect-panic="TEXT"   agni run: non-zero exit, a stderr panic line `...:L:C: P000N: TEXT`
+  agni ignore                    not run, counted
+  vendor=LIB[,LIB...]            (run modes) the program links these vendored C libraries (lib/agni/vendor,
+                                 D-C32): a library not installed for this agni -> the block is
+                                 only checked (agni check, clean), printed as a vendor skip with the reason;
                                  all installed -> it runs as usual. Without the attr a missing library fails.
   file=PATH                      multi-file group: back-to-back blocks with file= (only blank lines between)
                                  form one --module-root tree; the last block is the entry file and carries the
@@ -18,7 +18,7 @@ Every ```crux fenced block in docs/manual/*.md is a test; the fence info string 
 Bounds: TIMEOUT s per invocation, MAX_BLOCKS blocks and TOTAL_BUDGET s per run (a breach = one runner error).
 Usage: test_manual.py CRUXC WORK_DIR [--docs DIR]   (exit 1 on any failure; WORK_DIR is wiped first)
        test_manual.py CRUXC WORK_DIR --doc-json FILE [--module-root DIR]
-  --doc-json: the `@example` blocks of a `cruxc doc --format json` file (history.md#crux-doc "`@example` doc-tests",
+  --doc-json: the `@example` blocks of a `agni doc --format json` file (history.md#crux-doc "`@example` doc-tests",
   schema 1.1 `examples[]` on every module + item) run as single blocks; failures read `file.agni:LINE: mode: FAIL`.
   --module-root DIR: examples get `--module-root DIR`, so they can import the documented modules.
 """
@@ -63,7 +63,7 @@ class Block:
     attrs: dict[str, str | None]
     code: str
     expected_output: str | None = None
-    prose_before: bool = False  # non-blank text or another fence since the previous crux block (ends a file= group)
+    prose_before: bool = False  # non-blank text or another fence since the previous agni block (ends a file= group)
     raw_attrs: str = ""  # doc-json: the example's fence attrs, parsed by run_doc_json
     error: str = ""  # manual: the attrs were rejected (the block is still counted, and fails)
     limit: tuple[int, str] | None = None  # marker line and expected diagnostic on the first block of a group
@@ -89,7 +89,7 @@ class Report:
 
 
 def parse_attrs(info: str) -> dict[str, str | None]:
-    """Tokens after the leading `crux`; `key=value` (shell-style quotes) or bare flag. Unknown = ValueError."""
+    """Tokens after the leading `agni`; `key=value` (shell-style quotes) or bare flag. Unknown = ValueError."""
     attrs: dict[str, str | None] = {}
     for token in shlex.split(info):
         key, sep, value = token.partition("=")
@@ -111,20 +111,20 @@ def parse_chapter(path: Path) -> tuple[list[Block], list[str]]:
     """Fenced blocks of one chapter (line by line, no Markdown library) + runner errors."""
     blocks: list[Block] = []
     errors: list[str] = []
-    pending_output: Block | None = None  # a crux block still waiting for its ```output block
+    pending_output: Block | None = None  # a agni block still waiting for its ```output block
     pending_limit: tuple[int, str] | None = None
     prose: list[str] = []
     paragraph_ended = False
     lines = path.read_text(encoding="utf-8").splitlines()
     i = 0
     name = path.name
-    gap = False  # text seen since the previous crux block
+    gap = False  # text seen since the previous agni block
 
     def missing_limit_example() -> None:
         nonlocal pending_limit
         if pending_limit:
             line, code = pending_limit
-            errors.append(f"{name}:{line}: runner: Not yet needs an immediate crux expect-error={code} example")
+            errors.append(f"{name}:{line}: runner: Not yet needs an immediate agni expect-error={code} example")
             pending_limit = None
 
     def check_prose() -> None:
@@ -166,9 +166,9 @@ def parse_chapter(path: Path) -> tuple[list[Block], list[str]]:
         i += 1
         words = info.split(None, 1)
         lang = words[0] if words else ""
-        if lang not in ("agni", "crux"):
+        if lang != "agni":
             missing_limit_example()
-        if lang in ("agni", "crux"):
+        if lang == "agni":
             if pending_output is not None:
                 errors.append(f"{name}:{pending_output.line}: runner: expect-output block has no ```output block")
                 pending_output = None
@@ -242,35 +242,35 @@ def safe_relative(text: str) -> str | None:
     return str(path)
 
 
-def vendor_root(cruxc: str) -> Path:
-    """The vendored-C root this cruxc links from (src/codegen/link.cpp vendor_root, D-GX.75):
-    $CRUX_INTERNAL_VENDOR_ROOT, else <prefix>/lib/crux/vendor when present, else <exe dir>/vendor-stage
+def vendor_root(agni: str) -> Path:
+    """The vendored-C root this agni links from (src/codegen/link.cpp vendor_root, D-GX.75):
+    $AGNI_INTERNAL_VENDOR_ROOT, else <prefix>/lib/agni/vendor when present, else <exe dir>/vendor-stage
     when present, else the installed path."""
-    override = os.environ.get("CRUX_INTERNAL_VENDOR_ROOT")
+    override = os.environ.get("AGNI_INTERNAL_VENDOR_ROOT")
     if override:
         return Path(override)
-    exe = Path(shutil.which(cruxc) or cruxc).resolve()
-    installed = exe.parent.parent / "lib" / "crux" / "vendor"
+    exe = Path(shutil.which(agni) or agni).resolve()
+    installed = exe.parent.parent / "lib" / "agni" / "vendor"
     if installed.is_dir():
         return installed
     staged = exe.parent / "vendor-stage"
     return staged if staged.is_dir() else installed
 
 
-def invoke(cruxc: list[str], args: list[str], cwd: Path) -> subprocess.CompletedProcess:
+def invoke(agni: list[str], args: list[str], cwd: Path) -> subprocess.CompletedProcess:
     # stdin = DEVNULL: a run block that reads stdin sees end of input, never the caller's terminal.
-    return subprocess.run([*cruxc, *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8",
+    return subprocess.run([*agni, *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=TIMEOUT, stdin=subprocess.DEVNULL)
 
 
-def check_block(cruxc: list[str], mode: str, block: Block, entry: str, extra: list[str], cwd: Path,
+def check_block(agni: list[str], mode: str, block: Block, entry: str, extra: list[str], cwd: Path,
                 cache: Path) -> str | None:
     """None = pass, else a failure reason. `block` carries the mode attrs."""
     attrs = block.attrs
     common = [entry, "--cache-root", str(cache), *extra]
     try:
         if mode in ("check", "error"):
-            result = invoke(cruxc, ["check", *common, "--format", "json"], cwd)
+            result = invoke(agni, ["check", *common, "--format", "json"], cwd)
             try:
                 document = json.loads(result.stdout)
                 codes = [d.get("code") for d in document.get("diagnostics", [])]
@@ -286,7 +286,7 @@ def check_block(cruxc: list[str], mode: str, block: Block, entry: str, extra: li
             if want not in codes:
                 return f"expected error {want}, got diagnostics {codes}"
             return None
-        result = invoke(cruxc, ["run", *common], cwd)
+        result = invoke(agni, ["run", *common], cwd)
     except subprocess.TimeoutExpired:
         return f"timed out after {TIMEOUT}s"
     except OSError as error:
@@ -339,7 +339,7 @@ class Bounds:
 
 def shard_chapters(chapters: list[Path]) -> list[Path]:
     """CRUX_TEST_SHARD=i/n (ctest manual-doctest-<i>, T2 D-T2.3): this shard's chapters. Chapters are dealt
-    largest first (```crux fence count) round robin, so the n shards together check each chapter once and
+    largest first (```agni fence count) round robin, so the n shards together check each chapter once and
     split the blocks about evenly; unset = every chapter."""
     spec = os.environ.get("CRUX_TEST_SHARD")
     if not spec:
@@ -350,7 +350,7 @@ def shard_chapters(chapters: list[Path]) -> list[Path]:
         raise SystemExit(f"CRUX_TEST_SHARD={spec!r}: want i/n")
     if count < 1 or not 0 <= index < count:
         raise SystemExit(f"CRUX_TEST_SHARD={spec!r}: want 0 <= i < n")
-    weight = {path: path.read_text(encoding="utf-8").count("```crux") for path in chapters}
+    weight = {path: path.read_text(encoding="utf-8").count("```agni") for path in chapters}
     dealt = sorted(chapters, key=lambda path: (-weight[path], path.name))
     return sorted(dealt[index::count])
 
@@ -367,7 +367,7 @@ def chapter_groups(blocks: list[Block]):
         index = end
 
 
-def run_docs(docs: Path, cruxc: list[str], work: Path) -> Report:
+def run_docs(docs: Path, agni: list[str], work: Path) -> Report:
     report = Report()
     shutil.rmtree(work, ignore_errors=True)
     cache = work / "cache"
@@ -392,7 +392,7 @@ def run_docs(docs: Path, cruxc: list[str], work: Path) -> Report:
             if group[-1].error:
                 report.fail(f"{group[-1].chapter}:{group[-1].line}: runner: {group[-1].error}")
                 continue
-            reason = run_group(group, cruxc, work, cache, report)
+            reason = run_group(group, agni, work, cache, report)
             if reason:
                 last = group[-1]
                 report.fail(f"{last.chapter}:{last.line}: {describe(last)}: FAIL {reason}", len(group))
@@ -405,7 +405,7 @@ def describe(block: Block) -> str:
     return " ".join(f"{k}={v}" if v is not None else k for k, v in block.attrs.items()) or "compile"
 
 
-def run_group(group: list[Block], cruxc: list[str], work: Path, cache: Path, report: Report,
+def run_group(group: list[Block], agni: list[str], work: Path, cache: Path, report: Report,
               module_root: Path | None = None) -> str | None:
     last = group[-1]
     multi = "file" in last.attrs
@@ -423,7 +423,7 @@ def run_group(group: list[Block], cruxc: list[str], work: Path, cache: Path, rep
         libs = [lib for lib in (last.attrs["vendor"] or "").split(",") if lib]
         if not libs or any(not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", lib) for lib in libs):
             return f"vendor={last.attrs['vendor']!r}: want LIB[,LIB...] (lowercase library names)"
-        root = vendor_root(cruxc[0])
+        root = vendor_root(agni[0])
         missing = [lib for lib in libs if not (root / lib / "DEPS").is_file()]
         if missing:
             mode = "check"  # the link needs the archives; type-check what is there
@@ -458,7 +458,7 @@ def run_group(group: list[Block], cruxc: list[str], work: Path, cache: Path, rep
         extra = ["--module-root", str(chapter_dir)]
     elif module_root is not None:
         extra = ["--module-root", str(module_root)]
-    return check_block(cruxc, mode, last, str(chapter_dir / entry), extra, chapter_dir, cache)
+    return check_block(agni, mode, last, str(chapter_dir / entry), extra, chapter_dir, cache)
 
 
 def doc_examples(document: dict) -> list[Block]:
@@ -472,7 +472,7 @@ def doc_examples(document: dict) -> list[Block]:
     return blocks
 
 
-def run_doc_json(path: Path, cruxc: list[str], work: Path, module_root: Path | None = None) -> Report:
+def run_doc_json(path: Path, agni: list[str], work: Path, module_root: Path | None = None) -> Report:
     report = Report()
     shutil.rmtree(work, ignore_errors=True)
     cache = work / "cache"
@@ -497,7 +497,7 @@ def run_doc_json(path: Path, cruxc: list[str], work: Path, module_root: Path | N
         if "expect-output" in block.attrs and block.expected_output is None:
             report.fail(f"{block.chapter}:{block.line}: runner: expect-output example has no ```output block")
             continue
-        reason = run_group([block], cruxc, work, cache, report, module_root)
+        reason = run_group([block], agni, work, cache, report, module_root)
         if reason:
             report.fail(f"{block.chapter}:{block.line}: {describe(block)}: FAIL {reason}")
         elif "ignore" not in block.attrs:

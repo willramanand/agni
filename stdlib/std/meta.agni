@@ -8,7 +8,7 @@ import std::string::view::StringView;
 @runtime::lang_item("Record")
 pub interface Record {}
 
-/// Marker interface implemented by every Crux `enum`.
+/// Marker interface implemented by every Agni `enum`.
 /// Cannot be implemented manually; satisfied by user `enum` types.
 @runtime::lang_item("Enum")
 pub interface Enum {}
