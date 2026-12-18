@@ -1,4 +1,4 @@
-"""Vendor the LLVM C API headers Crux loads at run time (docs/history.md#fast-builds-p1b-plan, D20).
+"""Vendor the LLVM C API headers Agni loads at run time (docs/history.md#fast-builds-p1b-plan, D20).
 
   vendor_llvm_headers.py copy SRC DEST
   vendor_llvm_headers.py copy-builtins SRC DEST

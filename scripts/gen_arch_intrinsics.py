@@ -26,7 +26,7 @@ import tempfile
 
 PINNED = "6dfe1677ab8dffbc6ec13d53a1e0215d75147689"
 
-# C vendor vector type -> (Crux distinct name, its Simd representation).
+# C vendor vector type -> (Agni distinct name, its Simd representation).
 VECTORS = {
     "__m128": ("M128", "f32x4"), "__m128d": ("M128d", "f64x2"), "__m128i": ("M128i", "i64x2"),
     "__m256": ("M256", "f32x8"), "__m256d": ("M256d", "f64x4"), "__m256i": ("M256i", "i64x4"),
@@ -43,7 +43,7 @@ SCALARS = {
 }
 
 # H7.5 slice 3 (D-C394): NEON vector types are plain Simd (the lane type is in the C name), so
-# `int8x16_t` = `i8x16` and the Crux spelling is the Simd alias itself. poly / mfloat8 / f16 /
+# `int8x16_t` = `i8x16` and the Agni spelling is the Simd alias itself. poly / mfloat8 / f16 /
 # bf16 lanes and the `x2..x4` tuple structs are outside this slice (counted skips).
 NEON_VECTORS = {}
 for _lane, _crux in (("int8", "i8"), ("int16", "i16"), ("int32", "i32"), ("int64", "i64"),
@@ -78,7 +78,7 @@ ARCHES = {
 
 
 def crux_type(c, position, vectors=VECTORS, scalars=SCALARS):
-    """The Crux spelling of C type `c` (None = not in this slice)."""
+    """The Agni spelling of C type `c` (None = not in this slice)."""
     c = re.sub(r"\s+", " ", c.strip())
     if c == "void":
         return "void" if position == "ret" else None
@@ -108,7 +108,7 @@ def crux_type(c, position, vectors=VECTORS, scalars=SCALARS):
 
 
 def find_clang(explicit):
-    for candidate in (explicit, os.environ.get("CRUX_CLANG"), shutil.which("clang"),
+    for candidate in (explicit, os.environ.get("AGNI_CLANG"), shutil.which("clang"),
                       r"C:\Program Files\LLVM\bin\clang.exe"):
         if candidate and os.path.exists(candidate):
             return candidate
@@ -392,7 +392,7 @@ PROBE = 1000000
 
 
 def immediate_window(param, clang_range):
-    """(lo, hi) of the values generated for an immediate of Crux type `param` ("i8", "u32"):
+    """(lo, hi) of the values generated for an immediate of Agni type `param` ("i8", "u32"):
     the type's 256-value window (i8 -128..127, every other type 0..255) intersected with
     clang's [lo, hi] when clang names one (no range diagnostic = any value compiles, the window
     is kept). A clang range reaching past the window is an error, never truncated: pinned

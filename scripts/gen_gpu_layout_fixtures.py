@@ -2,7 +2,7 @@
 
 Offline oracle: each case is a GLSL buffer block compiled by the Vulkan SDK's glslangValidator
 (std140 / std430 / scalar via GL_EXT_scalar_block_layout) and reflected by spirv-reflect; the
-reflected offset and array stride of every block member land in the fixture next to the Crux
+reflected offset and array stride of every block member land in the fixture next to the Agni
 `@layout::gpu` twin and the verdict the checker must give ("ok" = CPU layout equals the oracle,
 "E0841" = it differs). ctest never runs a shader tool: test_gpu_layout_fixtures reads the JSON.
 
@@ -31,7 +31,7 @@ BF16 = F16 + "\n#extension GL_EXT_bfloat16 : require"
 I16 = ("#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require\n"
        "#extension GL_EXT_shader_16bit_storage : require")
 
-# name, rule, GLSL declarations before the block, GLSL block members, Crux declarations
+# name, rule, GLSL declarations before the block, GLSL block members, Agni declarations
 # (the `S` record is the one checked), verdict.
 CASES = [
     ("l22_std430", "std430", "", "vec3 p; float w;",

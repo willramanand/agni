@@ -28,7 +28,7 @@ def find_tool(name, override, cache):
         if resolved: return resolved
         raise RuntimeError(f"tool not found: {override}")
     candidates=[]
-    configured=cache.get("CRUX_CLANG") or cache.get("COVAL_CLANG") or cache.get("CAIRN_CLANG")  # rename-crux:keep
+    configured=cache.get("AGNI_CLANG")
     if configured:
         directory=Path(configured).parent
         candidates.extend((directory/(name+".exe"), directory/(name+"-23"), directory/name))
@@ -182,8 +182,8 @@ def main():
         tidy=find_tool("clang-tidy",args.clang_tidy,cache)
         run([tidy,"--version"])
         env=dict(os.environ)
-        if os.name=="nt" and cache.get("CRUX_HOST_INCLUDE"):
-            env["INCLUDE"]=cache["CRUX_HOST_INCLUDE"]
+        if os.name=="nt" and cache.get("AGNI_HOST_INCLUDE"):
+            env["INCLUDE"]=cache["AGNI_HOST_INCLUDE"]
         jobs=args.jobs or default_tidy_jobs()
         print(f"clang-tidy jobs: {jobs}",flush=True)
         tidy_files([tidy],changed_scope(sources,args.changed_since) if args.changed_since else sources,build,env,jobs=jobs)

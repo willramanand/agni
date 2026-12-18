@@ -1,6 +1,6 @@
 # Generates tests/vectors/fmt_int.json: integer interpolation hole vectors (history.md#string-format F1,
 # R5.9a) produced by .NET itself: [string]::Format(InvariantCulture, "{0,align:format}", value)
-# for every Crux integer width. Needs PowerShell 7 on .NET 8+ (the `B` binary specifier).
+# for every Agni integer width. Needs PowerShell 7 on .NET 8+ (the `B` binary specifier).
 # Usage: pwsh -NoProfile -File scripts/gen_fmt_int_vectors.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
