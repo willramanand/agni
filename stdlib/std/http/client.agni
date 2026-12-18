@@ -236,13 +236,17 @@ pub fn ClientResponse.json<T: json_typed::Decode>(self: &Self): T fails json_err
 
 // ---------- URL parsing & redirect resolution ----------
 
-// Both transports use this adapter. The resolved URL owns the reference
-// base. Only the request target drops the fragment, including on retries.
+/// Validated HTTP connection parameters and request target shared by both client drivers.
 pub(pkg) struct ParsedUrl {
+    /// Absolute base for resolving the next Location reference.
     pub base: Url;
+    /// Host for connection and origin checks, without IPv6 brackets.
     pub host: String;
+    /// Effective port after applying the scheme default.
     pub port: u16;
+    /// Default wire authority with IPv6 brackets and any non-default port.
     pub authority: String;
+    /// Encoded request target, excluding the fragment.
     pub path_and_query: String;
 }
 
@@ -347,6 +351,8 @@ fn http_target(url: Url): ParsedUrl fails HttpError {
     );
 }
 
+/// Parses an absolute HTTP or HTTPS URL for a client request.
+/// @fails Returns `invalid_uri` for malformed or unsupported request URLs.
 pub(pkg) fn parse_url(raw: StringView): ParsedUrl fails HttpError {
     try check_http_authority(raw);
     return match Url.parse(raw) {
@@ -366,6 +372,8 @@ fn resolve_location(base: &ParsedUrl, location: StringView): ParsedUrl fails Htt
     };
 }
 
+/// Advances the request and URL together for a permitted redirect. Returns false to use the current response.
+/// @fails Rejects invalid locations, forbidden origin changes and exhausted hop limits.
 pub(pkg) fn follow_redirect(
     req: &mut ClientRequest,
     parsed: &mut ParsedUrl,
@@ -851,12 +859,14 @@ fn h1_error_to_http(st: &H1RespState, parser: &llhttp::llhttp_t): HttpError {
     return HttpError.with_detail(.protocol, "malformed HTTP/1.1 response");
 }
 
-// Own the serialized request through write completion, error or cancellation.
+/// Serialized request storage that wipes sensitive bytes on drop.
 pub(pkg) struct RequestWire {
+    /// Wire bytes owned until transmission completes or the request is abandoned.
     pub bytes: ArrayList<u8>;
     sensitive: bool;
 }
 
+/// Creates an empty output buffer with the given cleanup policy.
 pub(pkg) fn RequestWire.empty(sensitive: bool): Self {
     return RequestWire { bytes: ArrayList<u8>.new(), sensitive: sensitive };
 }
@@ -869,6 +879,7 @@ drop fn RequestWire(self: &mut RequestWire) {
     }
 }
 
+/// Reserves room for the HTTP/1 request and selects the cleanup policy from its headers.
 pub(pkg) fn ClientRequest.start_h1(
     self: &Self,
     target: StringView,

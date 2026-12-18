@@ -795,6 +795,9 @@ pub fn H2SessionCore.drain_tx(
     return self.drain_request_tx(dst, max_bytes, false);
 }
 
+/// Appends whole outbound frames until the queue is empty or the byte threshold is reached.
+/// A zero threshold drains all frames. Sensitive requests wipe superseded allocations.
+/// @fails Returns `protocol` if frame serialization fails.
 pub(pkg) fn H2SessionCore.drain_request_tx(
     self: &mut Self,
     dst: &mut ArrayList<u8>,

@@ -10,7 +10,9 @@ import std::net::addr::Ipv4Addr;
 import std::net::addr::Ipv6Addr;
 import std::net::addr::SocketAddr;
 
+/// Aligned native address storage shared by TCP and UDP socket calls.
 pub(pkg) c struct SockAddrRaw {
+    /// Bytes of the native IPv4 or IPv6 structure, including platform-specific fields.
     @layout::align(4)
     pub data: u8[28];
 }
@@ -22,6 +24,7 @@ const AF_INET6: u8 = 30;
 @target::os("windows")
 const AF_INET6: u8 = 23;
 
+/// Encodes the socket address and returns the native byte length. IPv6 sockets use mapped IPv4 addresses.
 pub(pkg) fn fill_sockaddr(
     addr: SocketAddr,
     is_v6_socket: bool,
@@ -135,6 +138,8 @@ fn decode(raw: &SockAddrRaw, namelen: c_int, dual_stack: bool): SocketAddr? {
     return SocketAddr.v6(v6, port);
 }
 
+/// Decodes a native peer address, returning `0.0.0.0:0` for an invalid family or length.
+/// Dual-stack sockets report mapped IPv4 peers as IPv4.
 pub(pkg) fn read_sockaddr(raw: &SockAddrRaw, namelen: c_int, dual_stack: bool): SocketAddr {
     return decode(raw, namelen, dual_stack) ?? SocketAddr.v4(0, 0, 0, 0, 0);
 }

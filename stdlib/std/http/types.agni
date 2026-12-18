@@ -322,6 +322,7 @@ pub fn Header.description(self: &Self): StringView {
     return "Header(redacted)";
 }
 
+/// Tests a field name against the case-insensitive list used for cleanup and cross-origin redirects.
 pub(pkg) fn is_sensitive_header(name: StringView): bool {
     return name.eq_ignore_ascii_case("authorization") ||
         name.eq_ignore_ascii_case("proxy-authorization") || name.eq_ignore_ascii_case("cookie") ||
@@ -331,6 +332,7 @@ pub(pkg) fn is_sensitive_header(name: StringView): bool {
 
 // An H2 frame can cross a flush threshold. For sensitive headers, grow by
 // moving the old allocation into a wipe-on-drop owner before copying its data.
+/// Appends a complete HTTP/2 frame and wipes superseded storage when the request is sensitive.
 pub(pkg) fn append_h2_frame(
     dst: &mut ArrayList<u8>,
     frame: Slice<u8>,
@@ -428,7 +430,8 @@ pub fn Headers.set(self: &mut Self, name: StringView, value: StringView) fails H
     return ok();
 }
 
-// Validate the borrowed token before allocating its one retained copy.
+/// Replaces Authorization with a single owned bearer value.
+/// @fails Returns `invalid_header` for an invalid token before changing the collection.
 pub(pkg) fn Headers.set_bearer(self: &mut Self, token: StringView) fails HttpError {
     if (!is_valid_header_value(token)) {
         return err(HttpError.with_detail(.invalid_header, "invalid HTTP header value"));
@@ -492,6 +495,7 @@ pub fn Headers.remove(self: &mut Self, name: StringView) {
     }
 }
 
+/// Returns whether any field needs sensitive storage handling.
 pub(pkg) fn Headers.has_sensitive(self: &Self): bool {
     var i: usize = 0;
     while (i < self.items.len()) {
@@ -503,7 +507,7 @@ pub(pkg) fn Headers.has_sensitive(self: &Self): bool {
     return false;
 }
 
-// Cross-origin redirects must not carry any of the retained credential fields.
+/// Removes sensitive fields before a cross-origin request, wiping their owned values.
 pub(pkg) fn Headers.remove_sensitive(self: &mut Self) {
     var i = self.items.len();
     while (i > 0) {
