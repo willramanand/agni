@@ -1,4 +1,4 @@
-; Crux symbols for outline / tags (tree-sitter tags conventions).
+; Agni symbols for outline / tags (tree-sitter tags conventions).
 
 (module_declaration
   path: (module_path) @name) @definition.module

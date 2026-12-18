@@ -2,20 +2,20 @@
   "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
   "grammars": [
     {
-      "name": "crux",
-      "camelcase": "Crux",
-      "scope": "source.crux",
+      "name": "agni",
+      "camelcase": "Agni",
+      "scope": "source.agni",
       "path": ".",
       "file-types": ["agni"],
       "highlights": "queries/highlights.scm",
       "locals": "queries/locals.scm",
       "tags": "queries/tags.scm",
-      "injection-regex": "^crux$"
+      "injection-regex": "^agni$"
     }
   ],
   "metadata": {
     "version": "0.1.0",
-    "description": "Tree-sitter grammar for the Crux programming language (syntax only)"
+    "description": "Tree-sitter grammar for the Agni programming language (syntax only)"
   },
   "bindings": {
     "c": false,

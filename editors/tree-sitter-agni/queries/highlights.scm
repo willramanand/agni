@@ -1,4 +1,4 @@
-; Crux syntax highlighting (tree-sitter standard capture names).
+; Agni syntax highlighting (tree-sitter standard capture names).
 ; Syntax only: no name resolution. Later patterns win in the tree-sitter CLI,
 ; so general identifier rules come first and specific ones after.
 

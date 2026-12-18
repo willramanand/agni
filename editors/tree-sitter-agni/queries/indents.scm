@@ -1,4 +1,4 @@
-; Crux indentation (nvim-treesitter conventions).
+; Agni indentation (nvim-treesitter conventions).
 
 [
   (block)

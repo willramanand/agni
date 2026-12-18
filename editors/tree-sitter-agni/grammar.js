@@ -1,5 +1,5 @@
 /**
- * Tree-sitter grammar for Crux (syntax only).
+ * Tree-sitter grammar for Agni (syntax only).
  *
  * The grammar recognizes syntax; it does not decide meaning. It follows the shared
  * compiler parser (src/parser.cpp) and the representative grammar in
@@ -9,7 +9,7 @@
  * `unsafe`, `tasks`/`await`/`spawn`). Accepting a form here never means the compiler
  * accepts it.
  *
- * @file Crux grammar for tree-sitter
+ * @file Agni grammar for tree-sitter
  * @license UNLICENSED
  */
 
@@ -62,7 +62,7 @@ function commaSep1(rule) {
 }
 
 module.exports = grammar({
-  name: 'crux',
+  name: 'agni',
 
   word: $ => $.identifier,
 
@@ -199,7 +199,7 @@ module.exports = grammar({
     ),
 
     // L3 (D637, D640): `test "adds" { }` / `test "x" panics P0001 { }`, a module item compiled
-    // only by `crux test`. `test` is a keyword only here (a string literal follows).
+    // only by `agni test`. `test` is a keyword only here (a string literal follows).
     test_declaration: $ => seq(
       optional($.annotations),
       'test',

@@ -1,4 +1,4 @@
-; Crux bracket pairs (Zed / Helix style captures).
+; Agni bracket pairs (Zed / Helix style captures).
 
 ("(" @open ")" @close)
 ("[" @open "]" @close)

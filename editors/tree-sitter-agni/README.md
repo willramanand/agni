@@ -1,9 +1,9 @@
-# tree-sitter-crux
+# tree-sitter-agni
 
 Syntax-only tree-sitter grammar for Agni. It follows the accepted syntax of `src/parser.cpp`
 and the language specification, plus planned forward syntax (interfaces, generics, async,
 closures, arrays, C interop layouts) so editors keep highlighting code written ahead of the
-compiler. It never decides validity: the compiler and, later, `agni lsp` do.
+compiler. It never decides validity: the compiler and `agni lsp` do.
 
 ## Layout
 
@@ -12,7 +12,7 @@ compiler. It never decides validity: the compiler and, later, `agni lsp` do.
   (external scanner for `float_literal`: `1.` is a float, `0..10` an integer + range, as in
   the compiler lexer) and is compiled next to `parser.c`.
 - `queries/`: `highlights.scm`, `locals.scm`, `tags.scm`, `indents.scm`, `brackets.scm`
-  (standard tree-sitter capture names). Zed uses its own copies in `editors/zed/languages/crux/`.
+  (standard tree-sitter capture names). Zed uses its own copies in `editors/zed/languages/agni/`.
 - `test/corpus/`: tree-sitter corpus tests, including error-recovery cases.
 
 ## Commands
@@ -21,11 +21,11 @@ compiler. It never decides validity: the compiler and, later, `agni lsp` do.
 npm ci                     # local tree-sitter-cli (needs a C compiler for parse/test)
 npx tree-sitter generate   # after editing grammar.js; commit the regenerated src/
 npx tree-sitter test       # corpus tests
-python ../../scripts/check-editor-grammars.py [--compiler build/agnic.exe]
+python ../../scripts/check-editor-grammars.py --compiler ../../build/agni
 ```
 
 `scripts/check-editor-grammars.py` parses every `examples/**/*.agni`, the formatter fixtures
 and the accepted-program fixtures extracted from `tests/test_compiler.py` and
 `docs/*_cases.json`; any `ERROR` or `MISSING` node fails it. It also compiles every query file
-(tree-sitter and Zed) against the grammar. With `--compiler`, `agnic check` acts as the
-syntax-validity oracle for the extracted fixtures.
+(tree-sitter and Zed) against the grammar. Pass the path to `agni` (`agni.exe` on Windows) with `--compiler` to check
+extracted fixtures with `agni check`. Omit it to run the grammar checks alone.

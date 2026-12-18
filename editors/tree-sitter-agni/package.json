@@ -1,8 +1,8 @@
 {
-  "name": "tree-sitter-crux",
+  "name": "tree-sitter-agni",
   "version": "0.1.0",
   "private": true,
-  "description": "Tree-sitter grammar for the Crux programming language (syntax only)",
+  "description": "Tree-sitter grammar for the Agni programming language (syntax only)",
   "license": "UNLICENSED",
   "type": "commonjs",
   "files": [

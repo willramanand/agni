@@ -1,4 +1,4 @@
-; Crux local scopes and definitions (syntax only, best effort).
+; Agni local scopes and definitions (syntax only, best effort).
 
 ; Scopes
 (source_file) @local.scope
