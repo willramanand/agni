@@ -173,20 +173,18 @@ std::string without_marks(std::string_view text) {
     return out;
 }
 
-// slug(): `[^a-z0-9]+` -> `-` on the lowercased text, `-` trimmed, empty -> "section".
+// Keep heading IDs in sync with build_manual.py and diagnostic chapter links.
 std::string slug(std::string_view text) {
     std::string out;
-    bool dash = false;
+    size_t spaces = 0;
     for (char c : text) {
-        auto lower = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if ((lower >= 'a' && lower <= 'z') || digit(lower)) {
-            if (dash && !out.empty()) {
-                out += '-';
-            }
-            dash = false;
-            out += lower;
-        } else {
-            dash = true;
+        if (c == ' ' && !out.empty()) {
+            ++spaces;
+        } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || digit(c) ||
+                   c == '_' || c == '-') {
+            out.append(spaces, '-');
+            spaces = 0;
+            out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         }
     }
     return out.empty() ? "section" : out;

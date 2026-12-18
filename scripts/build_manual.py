@@ -37,7 +37,9 @@ def versions() -> tuple[str, str]:
 
 
 def slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "section"
+    # Match the manual links emitted by gen_diagnostic_index and agni doc.
+    plain = re.sub(r"[^A-Za-z0-9 _-]", "", text)
+    return plain.lower().strip().replace(" ", "-") or "section"
 
 
 def html_name(md_name: str) -> str:

@@ -11,6 +11,11 @@
    "html": "<h1 id=\"title-x\">Title <em>x</em></h1>\n<h2 id=\"two-code\">Two <code>code</code></h2>\n<h3 id=\"three\">Three</h3>\n<h2 id=\"two-code-2\">Two <code>code</code></h2>"
   },
   {
+   "name": "heading IDs match manual and diagnostic links",
+   "markdown": "## `--target` and `static_assert`\n## `std::dylib` & `a[i]`\n## !!!\n",
+   "html": "<h2 id=\"--target-and-static_assert\"><code>--target</code> and <code>static_assert</code></h2>\n<h2 id=\"stddylib--ai\"><code>std::dylib</code> &amp; <code>a[i]</code></h2>\n<h2 id=\"section\">!!!</h2>"
+  },
+  {
    "name": "heading trailing spaces",
    "markdown": "## Spaced   \n",
    "html": "<h2 id=\"spaced\">Spaced</h2>"

@@ -11,6 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import build_manual  # noqa: E402
+import gen_diagnostic_index  # noqa: E402
 
 DOCS = ROOT / "docs" / "manual"
 
@@ -25,8 +26,11 @@ class SiteTests(unittest.TestCase):
             for page in ["index.html", *chapters]:
                 self.assertIn(page, written)
                 self.assertTrue((out / page).is_file(), page)
-            for page in written:
-                text = (out / page).read_text(encoding="utf-8")
+            pages = {page: (out / page).read_text(encoding="utf-8") for page in written}
+            ids = {page: set(re.findall(r' id="([^"]+)"', text)) for page, text in pages.items()}
+            for page, text in pages.items():
+                for target, anchor in re.findall(r'href="([^"#:]*)#([^"]+)"', text):
+                    self.assertIn(anchor, ids[target or page], f"{page}: broken link {target}#{anchor}")
                 for href in re.findall(r'href="([^"#]+\.html)(?:#[^"]*)?"', text):
                     self.assertTrue((out / href).is_file(), f"{page}: dangling link {href}")
                 self.assertNotIn("http://", text.replace("http://www.w3.org", ""))
@@ -36,8 +40,18 @@ class SiteTests(unittest.TestCase):
                 prose = re.sub(r"<pre>.*?</pre>|<code[^>]*>.*?</code>", "", text, flags=re.S)
                 self.assertNotRegex(prose, r"@import")
                 self.assertNotIn("](", prose, f"{page}: unconverted markdown link")
+
+            source = (ROOT / "src" / "diagnostic_index.inc").read_text(encoding="utf-8")
+            for code, _, numbers in gen_diagnostic_index.entries(source):
+                for number in numbers:
+                    (chapter,) = DOCS.glob(f"{number.zfill(2)}-*.md")
+                    _, _, anchor = gen_diagnostic_index.chapter_info(DOCS, chapter.name, code)
+                    if anchor:
+                        self.assertIn(anchor, ids[build_manual.html_name(chapter.name)],
+                                      f"{code}: broken link {chapter.name}#{anchor}")
+
             lang, compiler = build_manual.versions()
-            index = (out / "index.html").read_text(encoding="utf-8")
+            index = pages["index.html"]
             self.assertIn(f"Agni {lang}, compiler {compiler}", index)
 
     def build_one(self, text: str):
