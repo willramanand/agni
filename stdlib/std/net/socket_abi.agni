@@ -12,8 +12,8 @@ import std::net::addr::SocketAddr;
 
 /// Aligned native address storage shared by TCP and UDP socket calls.
 pub(pkg) c struct SockAddrRaw {
-    /// Bytes of the native IPv4 or IPv6 structure, including platform-specific fields.
     @layout::align(4)
+    /// Bytes of the native IPv4 or IPv6 structure, including platform-specific fields.
     pub data: u8[28];
 }
 
