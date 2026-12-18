@@ -1,7 +1,7 @@
 """ctest c-struct-twins (R6a.6, history.md#r6a-os-interop Steps 6, spec 14): `c struct` / `c union` by value
 and `i128` / `u128` across the C boundary, both directions, against clang-compiled C at O0 and O2.
 
-Usage: python -I tests/interop_twins/test_c_structs.py <cruxc> <work_dir> [<crux-c-abi-probe>]
+Usage: python -I tests/interop_twins/test_c_structs.py <agni> <work_dir> [<crux-c-abi-probe>]
 
 The shape matrix is generated (SHAPES below): byte arrays of every size 1-40, int / float mixes,
 nested records and arrays of records, unions, packed, bitfield and aligned records. Per shape the
@@ -827,8 +827,8 @@ def main():
     c_defs = headers(clang_ir, "define")
     c_decls = headers(clang_ir, "declare")
     env = dict(os.environ)
-    env["CRUX_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
-    env["CRUX_INTERNAL_VENDOR_LINKS"] = "app=ctwin"
+    env["AGNI_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
+    env["AGNI_INTERNAL_VENDOR_LINKS"] = "app=ctwin"
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"twin-{level}{EXE}"
         cache = work / f"cache-{level}"

@@ -1,14 +1,14 @@
 """ctest c-atomic-twins (H4.2b, history.md#memory-model `## H4.2 implementation notes`, spec 12 Atomics):
 an `Atomic<u32>` shared with clang-compiled C `_Atomic uint32_t` code, at O0 and O2 (--release).
 
-Usage: python -I tests/interop_twins/test_c_atomics.py <cruxc> <work_dir>
+Usage: python -I tests/interop_twins/test_c_atomics.py <agni> <work_dir>
 
 Crux owns one `Atomic<u32>` and hands `as_ptr()` to C. A C thread increments it with a
 `atomic_compare_exchange_weak` loop while the Crux main thread runs `fetch_add_wrapping` on the
 same object; after the join both sides must read 2 * ROUNDS (a lost update = a non-atomic side or
 a layout mismatch). C also pins `sizeof` / `_Alignof(_Atomic uint32_t)` against Crux
 `size_of` / `align_of<Atomic<u32>>`. The C object reaches the link line through the test-only
-vendor fixture (CRUX_INTERNAL_VENDOR_LINKS / _ROOT), like the other twins; H4.4 litmus twins can
+vendor fixture (AGNI_INTERNAL_VENDOR_LINKS / _ROOT), like the other twins; H4.4 litmus twins can
 reuse `build_and_run`. A failing check exits with its index.
 """
 import os
@@ -178,8 +178,8 @@ def vendor(work, name, archive):
 
 def build_and_run(cruxc, work, source, links, label):
     env = dict(os.environ)
-    env["CRUX_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
-    env["CRUX_INTERNAL_VENDOR_LINKS"] = links
+    env["AGNI_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
+    env["AGNI_INTERNAL_VENDOR_LINKS"] = links
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"{label}-{level}{EXE}"
         built = subprocess.run([str(cruxc), "build", str(source), "-o", str(exe),

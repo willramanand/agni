@@ -1,13 +1,13 @@
 """ctest c-data-twins (R6a.7 slice 4, history.md#r6a-os-interop Steps 7c, spec 14 Foreign storage):
 `extern C let / var` against clang-compiled C globals, at O0 and O2 (--release).
 
-Usage: python -I tests/interop_twins/test_c_data.py <cruxc> <work_dir>
+Usage: python -I tests/interop_twins/test_c_data.py <agni> <work_dir>
 
 Static object: Crux reads C globals (scalar, `const` object through `extern C let`, `c struct`,
 array, pointer), writes them (`=`, `+=`, field, element, `&raw mut` + write) and C functions read
 the result back. Windows only: the same through a test DLL whose data is reached through the
 import table (`@link::dllimport`, D-C241: `__imp_name`). The C side reaches the link line through
-the test-only vendor fixture (CRUX_INTERNAL_VENDOR_LINKS / _ROOT) until `crux.toml` libraries land
+the test-only vendor fixture (AGNI_INTERNAL_VENDOR_LINKS / _ROOT) until `crux.toml` libraries land
 (R6a.8). A wrong access shows as a wrong value: the program exits with the failing check's index.
 """
 import os
@@ -150,8 +150,8 @@ def vendor(work, name, archive):
 
 def build_and_run(cruxc, work, source, links, label, extra_dir=None):
     env = dict(os.environ)
-    env["CRUX_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
-    env["CRUX_INTERNAL_VENDOR_LINKS"] = links
+    env["AGNI_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
+    env["AGNI_INTERNAL_VENDOR_LINKS"] = links
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"{label}-{level}{EXE}"
         built = subprocess.run([str(cruxc), "build", str(source), "-o", str(exe),

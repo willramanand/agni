@@ -1,7 +1,7 @@
 """ctest std-com (H9.3c, history.md#native-interop `### COM`, D-C72 / D-C75): `std::os::windows::com::Com<T>` against a
 clang-compiled C counter object, at O0 and O2 (--release).
 
-Usage: python -I tests/interop_twins/test_com.py <cruxc> <work_dir>
+Usage: python -I tests/interop_twins/test_com.py <agni> <work_dir>
 
 The C twin is a COM-shaped object (vtable pointer first, IUnknown's three slots, then `Add` and
 `Poll`) that counts its references. The Crux side declares `ICounter` the way `crux bind-c --com`
@@ -490,8 +490,8 @@ def main():
     (lib / "DEPS").write_text("", encoding="utf-8")
     (lib / "NOTICE.txt").write_text("test twin\n", encoding="utf-8")
     env = dict(os.environ)
-    env["CRUX_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
-    env["CRUX_INTERNAL_VENDOR_LINKS"] = "main=ccom"
+    env["AGNI_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
+    env["AGNI_INTERNAL_VENDOR_LINKS"] = "main=ccom"
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"com-{level}{EXE}"
         built = subprocess.run([str(cruxc), "build", str(work / "main.agni"), "-o", str(exe),

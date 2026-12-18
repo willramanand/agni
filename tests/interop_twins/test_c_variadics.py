@@ -1,7 +1,7 @@
 """ctest c-variadic-twins (H9.1b, history.md#native-interop `### C variadic imports`, D-C65 / D-C67): Crux
 calls to C variadics vs the same calls in clang-compiled C.
 
-Usage: python -I tests/interop_twins/test_c_variadics.py <cruxc> <work_dir>
+Usage: python -I tests/interop_twins/test_c_variadics.py <agni> <work_dir>
        python -I tests/interop_twins/test_c_variadics.py --ir-only <c-abi-probe> <work_dir>
 
 - Run twins (host: Windows UCRT, Linux glibc under G4 / WSL), O0 + O2: `printf` / `snprintf` with
@@ -270,8 +270,8 @@ def run_twins(cruxc, work):
     (lib / "DEPS").write_text("", encoding="utf-8")
     (lib / "NOTICE.txt").write_text("test twin\n", encoding="utf-8")
     env = dict(os.environ)
-    env["CRUX_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
-    env["CRUX_INTERNAL_VENDOR_LINKS"] = "app=cva"
+    env["AGNI_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
+    env["AGNI_INTERNAL_VENDOR_LINKS"] = "app=cva"
 
     def build(source, exe, flags, cache, *, fast=False):
         timings = work / f"{exe.name}.json"

@@ -1,7 +1,7 @@
 """ctest c-foreign-twins (Rhift H2-4 / H2-5, D572 / D573 / D578): pointers that C
 hands out, used from Crux against clang-compiled C, at O0 and O2 (--release).
 
-Usage: python -I tests/interop_twins/test_c_foreign.py <cruxc> <work_dir>
+Usage: python -I tests/interop_twins/test_c_foreign.py <agni> <work_dir>
 
 - Mapped memory (vkMapMemory shape): C writes a pointer to its own block through a `void**`
   out-param and reports the size; Crux views it as `SliceMut<u32>` (`from_raw_parts_mut`, length
@@ -12,7 +12,7 @@ Usage: python -I tests/interop_twins/test_c_foreign.py <cruxc> <work_dir>
   an unknown name); Crux transmutes it to the real `extern C fn` type and calls it. The real OS
   loaders too: `GetProcAddress(GetModuleHandleW("kernel32.dll"), ..)` on Windows,
   `dlsym(RTLD_DEFAULT, ..)` on Linux, compared with what C gets from the same function.
-The C object reaches the link line through the test-only vendor fixture (CRUX_INTERNAL_VENDOR_LINKS
+The C object reaches the link line through the test-only vendor fixture (AGNI_INTERNAL_VENDOR_LINKS
 / _ROOT), like c-callback-twins. A wrong value shows as the exit code: the index of the first
 failing check.
 """
@@ -228,8 +228,8 @@ def main():
     (lib / "DEPS").write_text("", encoding="utf-8")
     (lib / "NOTICE.txt").write_text("test twin\n", encoding="utf-8")
     env = dict(os.environ)
-    env["CRUX_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
-    env["CRUX_INTERNAL_VENDOR_LINKS"] = "app=cfp"
+    env["AGNI_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
+    env["AGNI_INTERNAL_VENDOR_LINKS"] = "app=cfp"
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"twin-{level}{EXE}"
         built = subprocess.run([str(cruxc), "build", str(work / "main.agni"), "-o", str(exe),

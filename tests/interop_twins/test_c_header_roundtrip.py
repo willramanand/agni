@@ -1,15 +1,15 @@
 """ctest c-header-roundtrip (RF2.b2, docs/history.md#library-output "C header emit"): the
-header `cruxc build --lib .. --emit-header` writes, read back by `crux bind-c`, gives the
+header `agni build --lib .. --emit-header` writes, read back by `agni bind-c`, gives the
 declarations the Crux source has.
 
-Usage: python -I tests/interop_twins/test_c_header_roundtrip.py <crux> <cruxc> <work_dir>
+Usage: python -I tests/interop_twins/test_c_header_roundtrip.py <agni> <work_dir>
 
 - fixture = test_c_header.py's module (records, union, enum, opaque, distinct, Simd field,
   callback); shared + static headers.
 - bind-c binds everything but the header's own function-like macros (a `Simd` field included).
 - signatures: every `export C fn` = one bound `extern C fn` (parameter names, types, result),
   modulo what C cannot carry (`c enum` / `distinct` -> their repr, nullability of pointers).
-- records: size / align / field offsets equal three ways: cruxc on the source, cruxc on the bound
+- records: size / align / field offsets equal three ways: agni on the source, agni on the bound
   module, clang (bind-c manifest); field types equal like signatures; enum values equal.
 - the guard: a host that lays records out unlike Crux (`-fpack-struct`) or a hand-edited header
   record fails the host build at its `_Static_assert`s.
@@ -100,9 +100,9 @@ def records(text, aliases):
     return out
 
 
-def layouts(cruxc, source, json_path, module):
-    checked = run([cruxc, "check", source, "--emit-layout", json_path])
-    check(f"cruxc check {source.name}", checked.returncode == 0, checked.stdout + checked.stderr)
+def layouts(agni, source, json_path, module):
+    checked = run([agni, "check", source, "--emit-layout", json_path])
+    check(f"agni check {source.name}", checked.returncode == 0, checked.stdout + checked.stderr)
     if checked.returncode:
         return {}
     report = json.loads(json_path.read_text(encoding="utf-8"))
@@ -112,9 +112,8 @@ def layouts(cruxc, source, json_path, module):
 
 
 def main():
-    crux = Path(sys.argv[1]).resolve()
-    cruxc = Path(sys.argv[2]).resolve()
-    work = Path(sys.argv[3]).resolve()
+    agni = Path(sys.argv[1]).resolve()
+    work = Path(sys.argv[2]).resolve()
     clang = vendor_c.find_tool(None, ["clang"])
     host_env = vendor_c.msvc_environment()
     resource = run([clang, "-print-resource-dir"]).stdout.strip()
@@ -127,21 +126,21 @@ def main():
                       re.finditer(r"(?:c enum|distinct) (\w+): (\w+)", fixture.CRUX_SOURCE)}
     want_fns = functions(fixture.CRUX_SOURCE, r"export C fn", source_aliases)
     want_records = records(fixture.CRUX_SOURCE, source_aliases)
-    want_layouts = layouts(cruxc, source, work / "source-layout.json", "api")
+    want_layouts = layouts(agni, source, work / "source-layout.json", "api")
     check("fixture parsed", len(want_fns) == 5 and len(want_records) == 3 and
           len(want_layouts) == 3, f"{want_fns} {want_records} {want_layouts}")
     for kind in ("shared", "static"):
         out_dir = work / kind
         header = out_dir / "include" / "api.h"
         out_dir.mkdir()
-        built = run([cruxc, "build", source, "--lib", kind, "-o",
+        built = run([agni, "build", source, "--lib", kind, "-o",
                      out_dir / fixture.library_name(kind), "--emit-header", header], cwd=work)
         check(f"{kind} build", built.returncode == 0, built.stdout + built.stderr)
         if built.returncode:
             continue
         bound = out_dir / "bound" / "api.agni"
         bound.parent.mkdir()
-        bind = run([crux, "bind-c", "--header", header, "--module", "api", "--target", TARGET,
+        bind = run([agni, "bind-c", "--header", header, "--module", "api", "--target", TARGET,
                     "--out", bound, "--system-include", Path(resource) / "include"])
         check(f"{kind} bind-c", bind.returncode == 0, bind.stdout + bind.stderr)
         if bind.returncode:
@@ -173,7 +172,7 @@ def main():
             check(f"{kind} enum {member}",
                   re.search(rf"^pub const {member}: \w+ = {value};$", text, re.M) is not None,
                   text[-600:])
-        bound_layouts = layouts(cruxc, bound, out_dir / "bound-layout.json", "api")
+        bound_layouts = layouts(agni, bound, out_dir / "bound-layout.json", "api")
         manifest = tomllib.loads((bound.parent / "api.bind-c.toml").read_text(encoding="utf-8"))
         clang_layouts = {i["name"]: (i["size"], i["align"],
                                      [(f["name"], f["offset_bits"] // 8) for f in i["fields"]])

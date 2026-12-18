@@ -1,6 +1,6 @@
 """ctest litmus (H4.4, history.md#memory-model `### G. Litmus plan (H4.4)`; R8.2 slice 2 rerun on Crux threads).
 
-Usage: python -I tests/interop_twins/test_litmus.py <cruxc> <work_dir>
+Usage: python -I tests/interop_twins/test_litmus.py <agni> <work_dir>
 
 Classic litmus shapes over `static` `Atomic<u32>` cells, run on real threads, outcome histogram per
 test. Forbidden outcomes must never appear:
@@ -695,8 +695,8 @@ def main():
     subprocess.run([ar, "rcs", str(work / "litmus-1.0.a"), str(work / "litmus.o")], check=True)
     vendor(work, "litmus", work / "litmus-1.0.a")
     build_env = dict(env)
-    build_env["CRUX_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
-    build_env["CRUX_INTERNAL_VENDOR_LINKS"] = "app=litmus"
+    build_env["AGNI_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
+    build_env["AGNI_INTERNAL_VENDOR_LINKS"] = "app=litmus"
 
     # 1. C twin driver, O2 full rounds, O0 a tenth.
     twin = None

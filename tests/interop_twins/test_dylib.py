@@ -2,7 +2,7 @@
 test shared library built by this test (Windows DLL, Linux .so) through `std::dylib`, O0 + O2, and the
 search-path mitigations, one row each.
 
-Usage: python -I tests/interop_twins/test_dylib.py <cruxc> <work_dir>
+Usage: python -I tests/interop_twins/test_dylib.py <agni> <work_dir>
 
 - load: `Library.open(<absolute path>)`, an `extern C fn` symbol and a data symbol (`c_int*`) called /
   read; a missing symbol is `missing` with the OS text; `open_beside_exe` finds a copy next to the exe.

@@ -1,12 +1,12 @@
 """ctest c-scalar-twins (R6a.1, history.md#r6a-os-interop Steps 1b, spec 14): every C scalar both ways
 against clang-compiled C, at O0 and O2 (--release).
 
-Usage: python -I tests/interop_twins/test_c_scalars.py <cruxc> <work_dir>
+Usage: python -I tests/interop_twins/test_c_scalars.py <agni> <work_dir>
        python -I tests/interop_twins/test_c_scalars.py --ir-only <c-abi-probe> <work_dir>
 
 Crux calls C (`extern C fn c_echo_* / c_widen_*`) and C calls Crux (`export C fn x_echo_* /
 x_widen_*`, driven by the C function `c_drive`). The C object reaches the link line through the
-test-only vendor fixture (CRUX_INTERNAL_VENDOR_LINKS / _ROOT) until `crux.toml` libraries land
+test-only vendor fixture (AGNI_INTERNAL_VENDOR_LINKS / _ROOT) until `crux.toml` libraries land
 (R6a.8). `widen` returns the argument as a 64-bit value, so a missing `signext` / `zeroext` on a
 SysV caller shows as a wrong result. The IR check compares each definition's / declaration's
 extension attributes with `clang -S -emit-llvm` of the same C prototypes (host triple; the Linux
@@ -274,8 +274,8 @@ def main():
     c_defs = headers(clang_ir, "define")
     c_decls = headers(clang_ir, "declare")
     env = dict(os.environ)
-    env["CRUX_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
-    env["CRUX_INTERNAL_VENDOR_LINKS"] = "app=ctwin"
+    env["AGNI_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
+    env["AGNI_INTERNAL_VENDOR_LINKS"] = "app=ctwin"
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"twin-{level}{EXE}"
         cache = work / f"cache-{level}"

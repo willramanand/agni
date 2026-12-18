@@ -1,11 +1,11 @@
 """R6a.2b fault injection for the std OS layer: std::io::write_all over a write that is always short
 (and, on Linux, fails EINTR every other call) still delivers every byte, in order, O0 + O2.
 
-Usage: python -I tests/std_os/test_fault_shim.py <cruxc> <work_dir>
+Usage: python -I tests/std_os/test_fault_shim.py <agni> <work_dir>
 
 tests/std_os/fault_shim.c replaces the backend's write call (Windows WriteFile import slot, Linux
 write(2) by static interposition) once the program calls fault_install(); it
-reaches the link line through the test-only vendor fixture (CRUX_INTERNAL_VENDOR_LINKS / _ROOT),
+reaches the link line through the test-only vendor fixture (AGNI_INTERNAL_VENDOR_LINKS / _ROOT),
 as in tests/interop_twins. The program also reads the shim's counters, so a link that silently
 used the real call fails.
 """
@@ -392,8 +392,8 @@ def main():
     (lib / "DEPS").write_text("", encoding="utf-8")
     (lib / "NOTICE.txt").write_text("test fault shim\n", encoding="utf-8")
     env = dict(os.environ)
-    env["CRUX_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
-    env["CRUX_INTERNAL_VENDOR_LINKS"] = "app=faultshim"
+    env["AGNI_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
+    env["AGNI_INTERNAL_VENDOR_LINKS"] = "app=faultshim"
     want = bytes(ord("a") + i % 26 for i in range(SIZE)) + b"-12345 printed tail\nbuffered dropped tail\n"
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"fault-{level}{EXE}"

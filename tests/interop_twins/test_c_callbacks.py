@@ -1,13 +1,13 @@
 """ctest c-callback-twins (R6a.7 slice 1, history.md#r6a-os-interop Steps 7a, spec 14): `extern C fn(T): R`
 pointers both ways against clang-compiled C, at O0 and O2 (--release).
 
-Usage: python -I tests/interop_twins/test_c_callbacks.py <cruxc> <work_dir>
+Usage: python -I tests/interop_twins/test_c_callbacks.py <agni> <work_dir>
 
 C calls back into Crux through `export C fn` values (a qsort-style comparator, a messenger-shaped
 register-then-dispatch with a `void*` context the callback writes through, a `WndProc`-shaped
 handler, `c struct` records by value: Win64 / SysV coercion and indirect copies from R6a.6), and
 Crux calls C code through pointers C hands back (scalars, records, sret). The C object reaches
-the link line through the test-only vendor fixture (CRUX_INTERNAL_VENDOR_LINKS / _ROOT) until
+the link line through the test-only vendor fixture (AGNI_INTERNAL_VENDOR_LINKS / _ROOT) until
 `crux.toml` libraries land (R6a.8). A wrong convention shows as a wrong value: the program exits
 with the index of the first failing check.
 """
@@ -404,8 +404,8 @@ def main():
     (lib / "DEPS").write_text("", encoding="utf-8")
     (lib / "NOTICE.txt").write_text("test twin\n", encoding="utf-8")
     env = dict(os.environ)
-    env["CRUX_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
-    env["CRUX_INTERNAL_VENDOR_LINKS"] = "app=ccb"
+    env["AGNI_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
+    env["AGNI_INTERNAL_VENDOR_LINKS"] = "app=ccb"
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"twin-{level}{EXE}"
         built = subprocess.run([str(cruxc), "build", str(work / "main.agni"), "-o", str(exe),

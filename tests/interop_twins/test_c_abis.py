@@ -2,7 +2,7 @@
 / `export <abi> fn` / the body form `extern <abi> fn f(..) {..}` and `extern <abi> fn(..)` pointers
 both ways against clang-compiled C, at O0 and O2 (--release).
 
-Usage: python -I tests/interop_twins/test_c_abis.py <cruxc> <work_dir>
+Usage: python -I tests/interop_twins/test_c_abis.py <agni> <work_dir>
 
 Per ABI the C side defines `<p>_c_*` with the matching clang attribute (`ms_abi`, `sysv_abi`,
 `vectorcall`) and Crux exports `<p>_x_*`. Every host runs win64, sysv64 and efiapi, so the foreign
@@ -15,7 +15,7 @@ x_* exports; a failing check returns its index (abi number * 40 + check, under 2
 adds HFA lines (/*HFA*/, //HFA): 4 x f32 and 3 x f64 records in and out, XMM exhaustion (a second
 HFA, an HFA after five doubles -> by reference, a later one-member HFA still in XMM), an HFA past
 the sixth parameter, and `i128` (by reference in, XMM0 out). The O0 leg also runs
-with CRUX_INTERNAL_SINK_CHECK=1 (text and LLVM sinks print the same conventions).
+with AGNI_INTERNAL_SINK_CHECK=1 (text and LLVM sinks print the same conventions).
 """
 import os
 import shutil
@@ -293,13 +293,13 @@ def main():
     (lib / "DEPS").write_text("", encoding="utf-8")
     (lib / "NOTICE.txt").write_text("test twin\n", encoding="utf-8")
     env = dict(os.environ)
-    env["CRUX_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
-    env["CRUX_INTERNAL_VENDOR_LINKS"] = "app=cabi"
+    env["AGNI_INTERNAL_VENDOR_ROOT"] = str(work / "vendor")
+    env["AGNI_INTERNAL_VENDOR_LINKS"] = "app=cabi"
     for level, flags, sink_check in (("O0", [], "1"), ("O2", ["--release"], None)):
         exe = work / f"twin-{level}{EXE}"
         leg_env = dict(env)
         if sink_check:
-            leg_env["CRUX_INTERNAL_SINK_CHECK"] = sink_check
+            leg_env["AGNI_INTERNAL_SINK_CHECK"] = sink_check
         built = subprocess.run([str(cruxc), "build", str(work / "main.agni"), "-o", str(exe),
                                 "--cache-root", str(work / f"cache-{level}")] + flags,
                                capture_output=True, text=True, timeout=300, cwd=work, env=leg_env)

@@ -1,7 +1,7 @@
-"""ctest library-output (RF2.a1, docs/history.md#library-output): `cruxc build --lib
+"""ctest library-output (RF2.a1, docs/history.md#library-output): `agni build --lib
 shared|static` against clang-built C hosts, O0 + O2.
 
-Usage: python -I tests/interop_twins/test_library_output.py <cruxc> <work_dir>
+Usage: python -I tests/interop_twins/test_library_output.py <agni> <work_dir>
 
 - shared: `<name>.dll` + import library `<name>.lib` (Windows) / `lib<name>.so` (Linux); the export
   table is exactly the `export C fn`s (llvm-readobj --coff-exports / llvm-nm -D --defined-only); a C
