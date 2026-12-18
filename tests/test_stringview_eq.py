@@ -17,8 +17,8 @@ class StringViewEqTests(unittest.TestCase):
             os.environ,
             AGNI_DAEMON="off",
             AGNI_STD_CACHE=str(self.root / "std-cache"),
-            CRUX_INTERNAL_SINK_CHECK="",
-            CRUX_INTERNAL_BORROW_SMALL="",
+            AGNI_INTERNAL_SINK_CHECK="",
+            AGNI_INTERNAL_BORROW_SMALL="",
         )
         self.env.pop("CRUX_DAEMON", None)
 

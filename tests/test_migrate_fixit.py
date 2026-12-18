@@ -18,8 +18,7 @@ ROOT = TESTS.parent
 SCHEMA_1_2 = json.loads((ROOT / "docs/diagnostics-1.2.schema.json").read_text(encoding="utf-8"))
 
 AGNI_EXE = Path(sys.argv[1]).resolve()
-AGNIC_EXE = Path(sys.argv[2]).resolve()
-WORK_ROOT = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None
+WORK_ROOT = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None
 
 
 def sha256_hex(data: bytes) -> str:
@@ -515,7 +514,7 @@ class MigrateFixitTests(unittest.TestCase):
         main_cx.write_text(e0205_src, encoding="utf-8")
 
         raw_12 = json.loads(
-            run_cmd(AGNIC_EXE, "check", main_cx, "--format", "json", "--diagnostics-version", "1.2", expected=1).stdout
+            run_cmd(AGNI_EXE, "check", main_cx, "--format", "json", "--diagnostics-version", "1.2", expected=1).stdout
         )
         validate(raw_12, SCHEMA_1_2)
         self.assertEqual(raw_12["diagnostics"][0]["code"], "E0205")
@@ -907,7 +906,7 @@ class MigrateFixitTests(unittest.TestCase):
             encoding="utf-8",
         )
         chk = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "check",
             main_cx,
             "--lint",

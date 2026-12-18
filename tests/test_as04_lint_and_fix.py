@@ -1,7 +1,7 @@
 """AS-04 tests: W0928/W0938 split, W0939 redundant return move, and `agni fix --code` / `--test`.
 
 Usage:
-  python -I tests/test_as04_lint_and_fix.py [<agni>] [<agnic>] [<work_dir>]
+  python -I tests/test_as04_lint_and_fix.py [<agni>] [<work_dir>]
 """
 import json
 import os
@@ -28,11 +28,11 @@ def find_bin(name, explicit=None):
     raise RuntimeError(f"{name} binary not found")
 
 
-def run_agnic(agnic, args, cwd=None):
+def run_source(agni, args, cwd=None):
     env = os.environ.copy()
     env.setdefault("AGNI_STD_CACHE", "off")
     return subprocess.run(
-        [str(agnic), *args],
+        [str(agni), *args],
         cwd=cwd,
         env=env,
         capture_output=True,
@@ -67,7 +67,7 @@ def apply_byte_fixes(raw_bytes, diagnostics):
     return raw_bytes
 
 
-def test_w0939_redundant_return_move(agnic, work):
+def test_w0939_redundant_return_move(agni, work):
     src = work / "w0939_cases.agni"
     src.write_text(
         "module main;\n"
@@ -195,7 +195,7 @@ def test_w0939_redundant_return_move(agnic, work):
         encoding="utf-8",
     )
 
-    res = run_agnic(agnic, ["check", str(src), "--lint", "--format", "json"])
+    res = run_source(agni, ["check", str(src), "--lint", "--format", "json"])
     assert res.returncode == 0, f"check failed:\n{res.stdout}\n{res.stderr}"
     data = json.loads(res.stdout)
     w939 = [d for d in data["diagnostics"] if d["code"] == "W0939"]
@@ -217,7 +217,7 @@ def test_w0939_redundant_return_move(agnic, work):
 
     fixed = work / "w0939_fixed.agni"
     fixed.write_bytes(apply_byte_fixes(src.read_bytes(), w939))
-    res_fixed = run_agnic(agnic, ["check", str(fixed), "--lint", "--deny-warnings", "--format", "json"])
+    res_fixed = run_source(agni, ["check", str(fixed), "--lint", "--deny-warnings", "--format", "json"])
     assert res_fixed.returncode == 0, f"fixed check failed:\n{res_fixed.stdout}\n{res_fixed.stderr}"
     print("ok   1. W0939 redundant return move detection, exclusions, and autofix")
 
@@ -403,12 +403,11 @@ def test_agni_fix_code_and_test(agni, work):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     agni = find_bin("agni", argv[0] if len(argv) >= 1 else None)
-    agnic = find_bin("agnic", argv[1] if len(argv) >= 2 else None)
-    work = Path(argv[2]).resolve() if len(argv) >= 3 else (REPO / "build-release" / "test-as04-work")
+    work = Path(argv[1]).resolve() if len(argv) >= 2 else (REPO / "build-release" / "test-as04-work")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True, exist_ok=True)
     try:
-        test_w0939_redundant_return_move(agnic, work)
+        test_w0939_redundant_return_move(agni, work)
         test_agni_fix_code_and_test(agni, work)
     finally:
         shutil.rmtree(work, ignore_errors=True)

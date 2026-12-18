@@ -31,7 +31,7 @@ class LateCapabilities(unittest.TestCase):
         self.addCleanup(work.cleanup)
         self.root = Path(work.name)
         self.env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE="off",
-                        CRUX_INTERNAL_SINK_CHECK="", CRUX_INTERNAL_BORROW_SMALL="")
+                        AGNI_INTERNAL_SINK_CHECK="", AGNI_INTERNAL_BORROW_SMALL="")
         self.env.pop("CRUX_DAEMON", None)
 
     def invoke(self, *args, **env):
@@ -220,7 +220,7 @@ class LateCapabilities(unittest.TestCase):
                 result = self.invoke("build", src, "-o", exe, "--cache-root", folder / "cache",
                                      "--timings", timing, "-j", "2", *([] if i < 3 else ["--release"]),
                                      AGNI_STD_CACHE=str(self.root / "std"), AGNI_STD_SNAPSHOT="on",
-                                     CRUX_INTERNAL_RECHECK_INSTANCES=str(int(i == 5)))
+                                     AGNI_INTERNAL_RECHECK_INSTANCES=str(int(i == 5)))
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 if i == 1:
                     counters = json.loads(timing.read_text(encoding="utf-8"))["counters"]

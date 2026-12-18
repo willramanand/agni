@@ -1,7 +1,7 @@
 """scripts/benchmark_runtime.py struct_step call-site evidence: the kernel loop must hold exactly one
 call to an out-of-line `step` (one xorshift round per call). Canned COFF / ELF disassembly cases plus a
 live build: the real kernel passes, a mutant whose `step` lost `noinline` (inlined) fails.
-Usage: test_runtime_struct_step.py CRUXC WORK [unittest args]"""
+Usage: test_runtime_struct_step.py AGNI WORK [unittest args]"""
 import json
 import os
 from pathlib import Path
@@ -113,16 +113,16 @@ class CannedTests(unittest.TestCase):
 
 
 class LiveTests(unittest.TestCase):
-    """Real cruxc -O2 output: the call survives; without `noinline` LLVM inlines it and the check fails."""
+    """Real agni -O2 output: the call survives; without `noinline` LLVM inlines it and the check fails."""
 
     @classmethod
     def setUpClass(cls):
         cache = bench.cache_values(COMPILER.parent)
         cls.env = dict(os.environ)
         for variable in ("INCLUDE", "LIB"):
-            if cache.get("CRUX_HOST_" + variable):
-                cls.env[variable] = cache["CRUX_HOST_" + variable]
-        clang = Path(cache["CRUX_CLANG"])
+            if cache.get("AGNI_HOST_" + variable):
+                cls.env[variable] = cache["AGNI_HOST_" + variable]
+        clang = Path(cache["AGNI_CLANG"])
         cls.objdump = clang.with_name("llvm-objdump.exe" if os.name == "nt" else "llvm-objdump-23")
         shutil.rmtree(WORK, ignore_errors=True)
         WORK.mkdir(parents=True)
@@ -130,11 +130,11 @@ class LiveTests(unittest.TestCase):
     def assembly(self, name, text):
         folder = WORK / name
         folder.mkdir()
-        source, binary = folder / "main.crn", folder / ("program.exe" if os.name == "nt" else "program")
+        source, binary = folder / "main.agni", folder / ("program.exe" if os.name == "nt" else "program")
         source.write_text(text, encoding="utf-8")
         bench.execute([COMPILER, "build", source, "-o", binary, "--release", "--format", "json"], WORK, self.env)
         bench.execute([binary], WORK, self.env)  # output oracle: the run did all the rounds
-        metadata = next(path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+        metadata = next(path for path in (WORK / ".agni/compiler/cache").glob("*/metadata.json")
                         if json.loads(path.read_text())["output"] == str(binary))
         # --release: per-module CGUs (D-P2.30); cgus[0] = unit 0, whose store object holds the kernel.
         key = json.loads(metadata.read_text())["cgus"][0]["key"]
@@ -143,10 +143,10 @@ class LiveTests(unittest.TestCase):
 
     def test_kernel_calls_step_and_inlined_mutant_fails(self):
         texts, _ = bench.aggregate_sources("struct_step", 1000)
-        evidence = bench.call_site_evidence(self.assembly("real", texts["crux"]), 1000)
+        evidence = bench.call_site_evidence(self.assembly("real", texts["agni"]), 1000)
         self.assertEqual(evidence["step_calls_per_iteration"], 1)
-        mutant = texts["crux"].replace("@codegen::noinline fn step", "fn step")
-        self.assertNotEqual(mutant, texts["crux"])
+        mutant = texts["agni"].replace("@codegen::noinline fn step", "fn step")
+        self.assertNotEqual(mutant, texts["agni"])
         with self.assertRaisesRegex(RuntimeError, "kernel shifts"):
             bench.call_site_evidence(self.assembly("inlined", mutant), 1000)
 
