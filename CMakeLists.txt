@@ -1231,8 +1231,16 @@ if(BUILD_TESTING)
     # CRUX_TEST_SANITIZERS: the sets the link capture configured (capabilities must match).
     # AGNI_CLANG: vendor_c.find_tool finds llvm-nm next to it (Linux ships only llvm-nm-23 on PATH).
     list(JOIN CRUX_HOST_SANITIZERS " " crux_test_sanitizers)
+    # These tests also copy agni away from the build tree. A relocated binary
+    # needs the same explicit native tools as the staged installation.
     set_tests_properties(project-tool-${shard} PROPERTIES TIMEOUT 600
-      ENVIRONMENT "CRUX_TEST_SHARD=${shard}/3;CRUX_TEST_SANITIZERS=${crux_test_sanitizers};AGNI_CLANG=${AGNI_CLANG}")
+      ENVIRONMENT "CRUX_TEST_SHARD=${shard}/3;CRUX_TEST_SANITIZERS=${crux_test_sanitizers}")
+    if(agni_stage_args)
+      get_property(project_native_tools TEST stage-install PROPERTY ENVIRONMENT)
+      set_property(TEST project-tool-${shard} APPEND PROPERTY ENVIRONMENT ${project_native_tools})
+    else()
+      set_property(TEST project-tool-${shard} APPEND PROPERTY ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG}")
+    endif()
     list(APPEND CRUX_FAST_SHARDS project-tool-${shard})
   endforeach()
   add_test(NAME formatter COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_formatter.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-formatter-work")

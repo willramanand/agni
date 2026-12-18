@@ -137,7 +137,7 @@ def surviving_symbols(map_text, inputs):
 def relink(line, work, inputs_now, output, extra=()):
     """The captured cruxc link line with its Crux inputs replaced by `inputs_now`."""
     ours = set(crux_inputs(line, work))
-    staged = re.compile(r"[^\s\"]*\.crux-staged-[^\s\"]*")
+    staged = re.compile(r"[^\s\"]*\.agni-staged-[^\s\"]*")
     command, placed = [], False
     for arg in line:
         if arg in ours:

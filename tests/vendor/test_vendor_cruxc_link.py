@@ -80,7 +80,7 @@ def normalized(line, label):
     """Link line with the per-build staging / cache paths and the output name made neutral."""
     text = "\n".join(line)
     text = re.sub(r"[^\s\"]*cache-[A-Za-z0-9_-]+", "<cache>", text)
-    text = re.sub(r"[^\s\"]*crux-staged-[A-Za-z0-9_.-]+", "<staged>", text)
+    text = re.sub(r"[^\s\"]*agni-staged-[A-Za-z0-9_.-]+", "<staged>", text)
     # The cache slot is keyed by the output path (objects are content-addressed and must match).
     text = re.sub(r"cache([\\/])[0-9a-f]{64}", r"cache\1<slot>", text)
     return text.replace(label, "<label>")
