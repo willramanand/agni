@@ -13,6 +13,10 @@ import std::net::addr::SocketAddr;
 import std::net::socket_abi::SockAddrRaw;
 import std::net::socket_abi::fill_sockaddr;
 import std::net::socket_abi::read_sockaddr;
+@target::family("posix")
+import std::net::socket_abi::posix_errno;
+@target::family("posix")
+import std::net::socket_abi::open_socket;
 import std::net::wait as net_wait;
 import std::ops::Eq;
 import std::os::wait;
@@ -125,6 +129,9 @@ fn payload_ptr(bytes: Slice<u8>): u8* {
 
 // ---------- Windows Winsock2 backend ----------
 
+// WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT.
+@target::os("windows")
+const WIN_SOCKET_FLAGS: u32 = 0x81;
 @target::os("windows")
 const WIN_AF_INET: c_int = 2;
 @target::os("windows")
@@ -421,10 +428,6 @@ const LINUX_AF_INET6: c_int = 10;
 @target::family("posix")
 const LINUX_SOCK_DGRAM: c_int = 2;
 @target::family("posix")
-const LINUX_SOCK_NONBLOCK: c_int = 0x800;
-@target::family("posix")
-const LINUX_SOCK_CLOEXEC: c_int = 0x80000;
-@target::family("posix")
 const LINUX_SOL_SOCKET: c_int = 1;
 @target::family("posix")
 const LINUX_SO_SNDBUF: c_int = 7;
@@ -488,9 +491,6 @@ c struct CMsgHdr {
 }
 
 @target::family("posix")
-@link::name("socket")
-extern C fn sys_socket(domain: c_int, sock_type: c_int, proto: c_int): c_int;
-@target::family("posix")
 @link::name("bind")
 extern C fn sys_bind(fd: c_int, addr: (const u8*)?, len: u32): c_int;
 @target::family("posix")
@@ -521,20 +521,6 @@ extern C fn sys_sendto(
     addr: (const u8*)?,
     alen: u32
 ): c_ptrdiff;
-@target::family("posix")
-extern C fn __errno_location(): i32*?;
-
-@target::family("posix")
-fn posix_errno(): i32 {
-    /// SAFETY(ffi): reads thread-local `errno` via `__errno_location()` when non-null.
-    unsafe {
-        if let p = __errno_location() {
-            return *p;
-        }
-    }
-    return 0;
-}
-
 @target::family("posix")
 fn posix_set_sockopt_i32(fd: c_int, level: c_int, opt: c_int, val: i32): bool {
     var v = val;
@@ -728,7 +714,7 @@ pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_erro
     var err_code: i32 = 0;
     /// SAFETY(ffi): creates UDP Winsock handle via `WSASocketW` and paired event via `WSACreateEvent`, closing `sock` if event creation fails.
     unsafe {
-        sock = wsa_socket_w(af, WIN_SOCK_DGRAM, WIN_IPPROTO_UDP, null, 0, 1);
+        sock = wsa_socket_w(af, WIN_SOCK_DGRAM, WIN_IPPROTO_UDP, null, 0, WIN_SOCKET_FLAGS);
         if (sock == WIN_INVALID_SOCKET) {
             err_code = wsa_get_last_error();
         } else {
@@ -785,14 +771,6 @@ pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_erro
             seg_off: Atomic<bool>.new(false),
         }
     );
-}
-
-@target::family("posix")
-fn posix_adopt(fd: i32): wait::WaitHandle {
-    /// SAFETY(handle): `fd` is a newly created valid socket fd (`fd >= 0`) transferred into `WaitHandle` ownership.
-    unsafe {
-        return wait::WaitHandle.from_raw(fd);
-    }
 }
 
 @target::family("posix")
@@ -871,15 +849,8 @@ pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_erro
     if (is_v6) {
         af = LINUX_AF_INET6;
     }
-    var fd: c_int = -1;
-    /// SAFETY(ffi): opens non-blocking `SOCK_DGRAM` socket via `sys_socket`.
-    unsafe {
-        fd = sys_socket(af, LINUX_SOCK_DGRAM | LINUX_SOCK_NONBLOCK | LINUX_SOCK_CLOEXEC, 0);
-    }
-    if (fd < 0) {
-        return err(io_error::IoError.from_os(posix_errno()));
-    }
-    var handle = posix_adopt(fd);
+    let handle = try open_socket(af, LINUX_SOCK_DGRAM, 0, true);
+    let fd = handle.as_raw();
     let caps = posix_configure_socket(fd, is_v6, options);
     var sa = memory_core::c_zeroed<SockAddrRaw>();
     let salen = fill_sockaddr(addr, is_v6, &mut sa);

@@ -2,6 +2,8 @@
 /// their own fixed address layouts must encode those separately.
 module std::net::socket_abi;
 
+import std::io::error as io_error;
+import std::os::wait;
 import std::memory::core as memory_core;
 import std::net::addr::IpAddr;
 import std::net::addr::Ipv4Addr;
@@ -135,4 +137,169 @@ fn decode(raw: &SockAddrRaw, namelen: c_int, dual_stack: bool): SocketAddr? {
 
 pub(pkg) fn read_sockaddr(raw: &SockAddrRaw, namelen: c_int, dual_stack: bool): SocketAddr {
     return decode(raw, namelen, dual_stack) ?? SocketAddr.v4(0, 0, 0, 0, 0);
+}
+
+@target::family("posix")
+const POSIX_F_SETFD: c_int = 2;
+@target::family("posix")
+const POSIX_F_GETFL: c_int = 3;
+@target::family("posix")
+const POSIX_F_SETFL: c_int = 4;
+@target::family("posix")
+const POSIX_FD_CLOEXEC: c_int = 1;
+@target::os("linux")
+const POSIX_O_NONBLOCK: c_int = 0x800;
+@target::os("macos")
+const POSIX_O_NONBLOCK: c_int = 0x4;
+
+@target::os("linux")
+const SOCK_CLOEXEC: c_int = 0x80000;
+@target::os("linux")
+const SOCK_NONBLOCK: c_int = 0x800;
+
+@target::family("posix")
+@link::name("socket")
+extern C fn sys_socket(domain: c_int, sock_type: c_int, proto: c_int): c_int;
+@target::family("posix")
+@link::name("fcntl")
+extern C fn sys_fcntl(fd: c_int, cmd: c_int, ...): c_int;
+@target::os("linux")
+extern C fn __errno_location(): i32*?;
+@target::os("macos")
+extern C fn __error(): i32*?;
+
+@target::family("posix")
+pub(pkg) fn posix_errno(): i32 {
+    @target::os("linux") {
+        /// SAFETY(ffi): `__errno_location()` returns libc's valid thread-local `errno` pointer on Linux.
+        unsafe {
+            if let p = __errno_location() {
+                return *p;
+            }
+        }
+    }
+    @target::os("macos") {
+        /// SAFETY(ffi): `__error()` returns libSystem's valid thread-local `errno` pointer on macOS.
+        unsafe {
+            if let p = __error() {
+                return *p;
+            }
+        }
+    }
+    return 0;
+}
+
+@target::family("posix")
+fn posix_adopt(fd: i32): wait::WaitHandle {
+    /// SAFETY(handle): `fd` is a valid open socket descriptor (`fd >= 0`) transferred into `WaitHandle` ownership.
+    unsafe {
+        return wait::WaitHandle.from_raw(fd);
+    }
+}
+
+@target::family("posix")
+pub(pkg) fn posix_set_nonblocking_fd(fd: c_int, nonblocking: bool) fails io_error::IoError {
+    /// SAFETY(ffi): `fd` is a valid socket descriptor updated via `fcntl(F_GETFL)` / `fcntl(F_SETFL)`.
+    unsafe {
+        let cur = sys_fcntl(fd, POSIX_F_GETFL, 0 as c_int);
+        if (cur < 0) {
+            return err(io_error::IoError.from_os(posix_errno()));
+        }
+        var next = cur & (~POSIX_O_NONBLOCK);
+        if (nonblocking) {
+            next = cur | POSIX_O_NONBLOCK;
+        }
+        if (sys_fcntl(fd, POSIX_F_SETFL, next) < 0) {
+            return err(io_error::IoError.from_os(posix_errno()));
+        }
+    }
+    return ok();
+}
+
+// Linux supplies both flags atomically at socket and accept4. On Darwin
+// adopt first so a failed fcntl drops the descriptor exactly once.
+@target::family("posix")
+fn own_socket(fd: c_int, nonblocking: bool): wait::WaitHandle fails io_error::IoError {
+    if (fd < 0) {
+        return err(io_error::IoError.from_os(posix_errno()));
+    }
+    let owner = posix_adopt(fd);
+    @target::os("macos") {
+        /// SAFETY(ffi): owner keeps the new descriptor live throughout setup.
+        unsafe {
+            if (sys_fcntl(fd, POSIX_F_SETFD, POSIX_FD_CLOEXEC) < 0) {
+                return err(io_error::IoError.from_os(posix_errno()));
+            }
+        }
+        try posix_set_nonblocking_fd(fd, nonblocking);
+    }
+    return ok(move owner);
+}
+
+@target::os("linux")
+fn socket_flags(nonblocking: bool): c_int {
+    return if (nonblocking) { SOCK_CLOEXEC | SOCK_NONBLOCK } else { SOCK_CLOEXEC };
+}
+
+@target::family("posix")
+pub(pkg) fn open_socket(
+    af: c_int,
+    kind: c_int,
+    protocol: c_int,
+    nonblocking: bool
+): wait::WaitHandle fails io_error::IoError {
+    var flags = kind;
+    @target::os("linux") {
+        flags = flags | socket_flags(nonblocking);
+    }
+    /// SAFETY(ffi): socket returns a newly owned descriptor or a negative error.
+    unsafe {
+        return own_socket(sys_socket(af, flags, protocol), nonblocking);
+    }
+}
+
+@target::os("linux")
+@link::name("accept4")
+extern C fn sys_accept4(fd: c_int, addr: u8*?, addrlen: u32*?, flags: c_int): c_int;
+@target::os("macos")
+@link::name("accept")
+extern C fn sys_accept(fd: c_int, addr: u8*?, addrlen: u32*?): c_int;
+
+@target::family("posix")
+pub(pkg) fn accept_socket(
+    listener: &wait::WaitHandle,
+    addr: &mut SockAddrRaw,
+    nonblocking: bool
+): (wait::WaitHandle, c_int) fails io_error::IoError {
+    let interrupted: i32 = 4;
+    while (true) {
+        var length: u32 = 28;
+        var client: c_int = -1;
+        /// SAFETY(ffi): listener stays live and addr holds all 28 writable bytes.
+        unsafe {
+            @target::os("linux") {
+                client = sys_accept4(
+                    listener.as_raw(),
+                    &raw mut addr.data[0],
+                    &raw mut length,
+                    socket_flags(nonblocking)
+                );
+            }
+            @target::os("macos") {
+                client = sys_accept(
+                    listener.as_raw(),
+                    &raw mut addr.data[0],
+                    &raw mut length
+                );
+            }
+        }
+        if (client >= 0) {
+            let handle = try own_socket(client, nonblocking);
+            return ok((move handle, length as c_int)); // ffi: IPv4/IPv6 addresses occupy at most 28 bytes
+        }
+        let code = posix_errno();
+        if (code != interrupted) {
+            return err(io_error::IoError.from_os(code));
+        }
+    }
 }

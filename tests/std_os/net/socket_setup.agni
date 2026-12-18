@@ -1,0 +1,145 @@
+module main;
+
+import std::context::Context;
+import std::io::IoError;
+import std::net;
+import std::time::Duration;
+
+@target::os("windows")
+extern C fn GetCurrentProcess(): c_size;
+@target::os("windows")
+extern C fn GetProcessHandleCount(process: c_size, count: u32*): c_int;
+@target::os("windows")
+extern C fn GetHandleInformation(handle: c_size, flags: u32*): c_int;
+@target::os("windows")
+@link::library("ws2_32")
+extern C fn getsockopt(
+    sock: usize,
+    level: c_int,
+    opt: c_int,
+    val: c_int*,
+    len: c_int*
+): c_int;
+@target::family("posix")
+extern C fn getsockopt(
+    fd: c_int,
+    level: c_int,
+    opt: c_int,
+    val: c_int*,
+    len: u32*
+): c_int;
+@target::family("posix")
+extern C fn fcntl(fd: c_int, cmd: c_int, ...): c_int;
+@target::family("posix")
+extern C fn dup(fd: c_int): c_int;
+@target::family("posix")
+extern C fn close(fd: c_int): c_int;
+
+fn free_slot(sock: usize): u32 {
+    @target::os("windows") {
+        var count: u32 = 0;
+        /// SAFETY(ffi): count is writable and the current process handle is borrowed.
+        unsafe {
+            assert(GetProcessHandleCount(GetCurrentProcess(), &raw mut count) != 0);
+        }
+        return count;
+    }
+    @target::family("posix") {
+        /// SAFETY(ffi): the socket is live. Close the newly allocated duplicate once.
+        unsafe {
+            let probe = dup(sock as c_int);
+            assert(probe >= 0);
+            assert(close(probe) == 0);
+            return probe as u32;
+        }
+    }
+}
+
+fn socket_flags(sock: usize, datagram: bool) {
+    @target::os("windows") {
+        var flags: u32 = 0;
+        /// SAFETY(ffi): sock is live. Windows writes one DWORD.
+        unsafe {
+            assert(GetHandleInformation(sock as c_size, &raw mut flags) != 0);
+        }
+        assert((flags & 1) == 0, "inheritable socket");
+    }
+    @target::family("posix") {
+        let fd = sock as c_int;
+        var nonblock: c_int = 0x800;
+        @target::os("macos") {
+            nonblock = 4;
+        }
+        /// SAFETY(ffi): the caller keeps the socket open for both queries.
+        unsafe {
+            assert((fcntl(fd, 1, 0 as c_int) & 1) != 0, "missing close-on-exec");
+            let flags = fcntl(fd, 3, 0 as c_int);
+            assert(flags >= 0 && ((flags & nonblock) != 0) == datagram);
+        }
+    }
+    if (datagram) {
+        var level: c_int = 65535;
+        var opt: c_int = 4097;
+        @target::os("linux") {
+            level = 1;
+            opt = 7;
+        }
+        for (k in 0..2) {
+            var size: c_int = 0;
+            /// SAFETY(ffi): each opt requests a four-byte int.
+            unsafe {
+                @target::os("windows") {
+                    var n: c_int = 4;
+                    assert(getsockopt(sock, level, opt, &raw mut size, &raw mut n) == 0);
+                }
+                @target::family("posix") {
+                    var n: u32 = 4;
+                    assert(
+                        getsockopt(sock as c_int, level, opt, &raw mut size, &raw mut n) == 0
+                    );
+                }
+            }
+            assert(size >= 65536);
+            opt += 1;
+        }
+    }
+}
+
+fn main(): i32 fails IoError {
+    let v4 = net::SocketAddr.v4(127, 0, 0, 1, 0);
+    let listener = try net::TcpListener.bind(v4);
+    let bound = try listener.local_addr();
+    let client = try net::TcpStream.connect(
+        &Context.timeout(Duration.from_secs(3)),
+        bound
+    );
+    let accepted = try listener.accept();
+    socket_flags(listener.raw_socket(), false);
+    socket_flags(client.raw_socket(), false);
+    socket_flags(accepted.0.raw_socket(), false);
+    var opts = net::UdpOptions.default();
+    opts.send_buf_bytes = 65536;
+    opts.recv_buf_bytes = 65536;
+    let rx = try net::UdpSocket.bind(v4, opts);
+    socket_flags(rx.raw_socket(), true);
+    let addr = try rx.local_addr();
+    let start = free_slot(rx.raw_socket());
+    for (i in 0..64) {
+        match net::UdpSocket.bind(addr, opts) {
+            ok(_) => {
+                return ok(1);
+            },
+            err(e) => {
+                match e.kind {
+                    .addr_in_use => {},
+                    _ => {
+                        return err(e);
+                    },
+                }
+            },
+        }
+    }
+    assert(free_slot(rx.raw_socket()) == start, "failed binds leaked a handle");
+    socket_flags(rx.raw_socket(), true);
+    return ok(0);
+}

@@ -54765,6 +54765,9 @@ fn main(): i32 {
     def test_net_native_loopback(self):
         self.run_std_os_program("net", "native_socket.agni", "net_native_loopback")
 
+    def test_net_socket_setup(self):
+        self.run_std_os_program("net", "socket_setup.agni", "net_socket_setup")
+
     def test_nc5_net_udp(self):
         # NC.5 (history.md#vortex-net-crypto): std::net::{addr, udp}, RFC 5952 differential vectors,
         # 10^6 parse fuzz, IPv4/IPv6/dual-stack loopback, OsReactor + drop-before-wake,

@@ -16,6 +16,14 @@ import std::net::socket_abi::SockAddrRaw;
 import std::net::socket_abi::fill_sockaddr;
 import std::net::socket_abi::read_sockaddr;
 import std::net::socket_abi::read_sockaddr_raw;
+@target::family("posix")
+import std::net::socket_abi::posix_errno;
+@target::family("posix")
+import std::net::socket_abi::open_socket;
+@target::family("posix")
+import std::net::socket_abi::accept_socket;
+@target::family("posix")
+import std::net::socket_abi::posix_set_nonblocking_fd;
 import std::net::wait as net_wait;
 import std::ops::Eq;
 import std::os::wait;
@@ -213,6 +221,9 @@ fn WakeSlot.new(): WakeSlot {
 
 // ---------- Windows Winsock2 backend ----------
 
+// WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT.
+@target::os("windows")
+const WIN_SOCKET_FLAGS: u32 = 0x81;
 @target::os("windows")
 const WIN_AF_INET: c_int = 2;
 @target::os("windows")
@@ -548,18 +559,6 @@ const POSIX_MSG_NOSIGNAL: c_int = 0;
 @target::os("macos")
 const POSIX_SO_NOSIGPIPE: c_int = 0x1022;
 @target::family("posix")
-const POSIX_F_SETFD: c_int = 2;
-@target::family("posix")
-const POSIX_F_GETFL: c_int = 3;
-@target::family("posix")
-const POSIX_F_SETFL: c_int = 4;
-@target::family("posix")
-const POSIX_FD_CLOEXEC: c_int = 1;
-@target::os("linux")
-const POSIX_O_NONBLOCK: c_int = 0x800;
-@target::os("macos")
-const POSIX_O_NONBLOCK: c_int = 0x4;
-@target::family("posix")
 const POSIX_EINTR: i32 = 4;
 @target::os("linux")
 const POSIX_EINPROGRESS: i32 = 115;
@@ -613,17 +612,11 @@ c struct PosixAddrInfo {
 }
 
 @target::family("posix")
-@link::name("socket")
-extern C fn sys_socket(domain: c_int, sock_type: c_int, proto: c_int): c_int;
-@target::family("posix")
 @link::name("bind")
 extern C fn sys_bind(fd: c_int, addr: (const u8*)?, len: u32): c_int;
 @target::family("posix")
 @link::name("listen")
 extern C fn sys_listen(fd: c_int, backlog: c_int): c_int;
-@target::family("posix")
-@link::name("accept")
-extern C fn sys_accept(fd: c_int, addr: u8*?, addrlen: u32*?): c_int;
 @target::family("posix")
 @link::name("connect")
 extern C fn sys_connect(fd: c_int, addr: (const u8*)?, len: u32): c_int;
@@ -655,9 +648,6 @@ extern C fn sys_send(fd: c_int, buf: (const u8*)?, len: c_size, flags: c_int): c
 @link::name("shutdown")
 extern C fn sys_shutdown(fd: c_int, how: c_int): c_int;
 @target::family("posix")
-@link::name("fcntl")
-extern C fn sys_fcntl(fd: c_int, cmd: c_int, ...): c_int;
-@target::family("posix")
 @link::name("poll")
 extern C fn sys_poll(fds: PosixPollFd*?, nfds: c_ulong, timeout: c_int): c_int;
 @target::family("posix")
@@ -672,72 +662,18 @@ extern C fn sys_getaddrinfo(
 @link::name("freeaddrinfo")
 extern C fn sys_freeaddrinfo(res: PosixAddrInfo*?);
 
-@target::os("linux")
-extern C fn __errno_location(): i32*?;
-@target::os("macos")
-extern C fn __error(): i32*?;
-
 @target::family("posix")
-fn posix_errno(): i32 {
-    @target::os("linux") {
-        /// SAFETY(ffi): `__errno_location()` returns libc's valid thread-local `errno` pointer on Linux.
-        unsafe {
-            if let p = __errno_location() {
-                return *p;
-            }
-        }
-    }
+fn posix_configure_tcp(fd: c_int, nodelay: bool) fails io_error::IoError {
     @target::os("macos") {
-        /// SAFETY(ffi): `__error()` returns libSystem's valid thread-local `errno` pointer on macOS.
-        unsafe {
-            if let p = __error() {
-                return *p;
-            }
-        }
-    }
-    return 0;
-}
-
-@target::family("posix")
-fn posix_adopt(fd: i32): wait::WaitHandle {
-    /// SAFETY(handle): `fd` is a valid open socket descriptor (`fd >= 0`) transferred into `WaitHandle` ownership.
-    unsafe {
-        return wait::WaitHandle.from_raw(fd);
-    }
-}
-
-@target::family("posix")
-fn posix_configure_fd_flags(fd: c_int, nodelay: bool) {
-    /// SAFETY(ffi): `fd` is a valid socket descriptor set to `FD_CLOEXEC` via `fcntl`.
-    unsafe {
-        discard sys_fcntl(fd, POSIX_F_SETFD, POSIX_FD_CLOEXEC);
-    }
-    @target::os("macos") {
-        var one: i32 = 1;
-        /// SAFETY(ffi): `fd` is live and `&raw one` is a 4-byte `i32` enabling `SO_NOSIGPIPE` on macOS.
-        unsafe {
-            discard sys_setsockopt(
-                fd,
-                POSIX_SOL_SOCKET,
-                POSIX_SO_NOSIGPIPE,
-                (&raw one).cast<u8>(),
-                4
-            );
+        let code = posix_set_sockopt_i32(fd, POSIX_SOL_SOCKET, POSIX_SO_NOSIGPIPE, 1);
+        if (code != 0) {
+            return err(io_error::IoError.from_os(code));
         }
     }
     if (nodelay) {
-        var one2: i32 = 1;
-        /// SAFETY(ffi): `fd` is live and `&raw one2` is a 4-byte `i32` enabling `TCP_NODELAY`.
-        unsafe {
-            discard sys_setsockopt(
-                fd,
-                POSIX_IPPROTO_TCP,
-                POSIX_TCP_NODELAY,
-                (&raw one2).cast<u8>(),
-                4
-            );
-        }
+        discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_TCP, POSIX_TCP_NODELAY, 1);
     }
+    return ok();
 }
 
 @target::family("posix")
@@ -750,25 +686,6 @@ fn posix_set_sockopt_i32(fd: c_int, level: c_int, opt: c_int, val: i32): i32 {
         }
     }
     return 0;
-}
-
-@target::family("posix")
-fn posix_set_nonblocking_fd(fd: c_int, nonblocking: bool) fails io_error::IoError {
-    /// SAFETY(ffi): `fd` is a valid socket descriptor updated via `fcntl(F_GETFL)` / `fcntl(F_SETFL)`.
-    unsafe {
-        let cur = sys_fcntl(fd, POSIX_F_GETFL, 0 as c_int);
-        if (cur < 0) {
-            return err(io_error::IoError.from_os(posix_errno()));
-        }
-        var next = cur & (~POSIX_O_NONBLOCK);
-        if (nonblocking) {
-            next = cur | POSIX_O_NONBLOCK;
-        }
-        if (sys_fcntl(fd, POSIX_F_SETFL, next) < 0) {
-            return err(io_error::IoError.from_os(posix_errno()));
-        }
-    }
-    return ok();
 }
 
 @target::family("posix")
@@ -992,7 +909,14 @@ pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails 
         var err_code: i32 = 0;
         /// SAFETY(ffi): opens TCP Winsock handle via `WSASocketW` and paired event via `WSACreateEvent`, closing `sock` on error.
         unsafe {
-            sock = wsa_socket_w(af, WIN_SOCK_STREAM, WIN_IPPROTO_TCP, null, 0, 1);
+            sock = wsa_socket_w(
+                af,
+                WIN_SOCK_STREAM,
+                WIN_IPPROTO_TCP,
+                null,
+                0,
+                WIN_SOCKET_FLAGS
+            );
             if (sock == WIN_INVALID_SOCKET) {
                 err_code = wsa_get_last_error();
             } else {
@@ -1066,16 +990,14 @@ pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails 
         if (is_v6) {
             af = POSIX_AF_INET6;
         }
-        var fd: c_int = -1;
-        /// SAFETY(ffi): opens `SOCK_STREAM` socket via `sys_socket`.
-        unsafe {
-            fd = sys_socket(af, POSIX_SOCK_STREAM, POSIX_IPPROTO_TCP);
-        }
-        if (fd < 0) {
-            return err(io_error::IoError.from_os(posix_errno()));
-        }
-        var handle = posix_adopt(fd);
-        posix_configure_fd_flags(fd, false);
+        let handle = try open_socket(
+            af,
+            POSIX_SOCK_STREAM,
+            POSIX_IPPROTO_TCP,
+            options.nonblocking
+        );
+        let fd = handle.as_raw();
+        try posix_configure_tcp(fd, false);
         if (is_v6) {
             var v6only: i32 = 1;
             if (options.dual_stack) {
@@ -1085,9 +1007,6 @@ pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails 
         }
         if (options.reuse_addr) {
             discard posix_set_sockopt_i32(fd, POSIX_SOL_SOCKET, POSIX_SO_REUSEADDR, 1);
-        }
-        if (options.nonblocking) {
-            try posix_set_nonblocking_fd(fd, true);
         }
         /// SAFETY(ffi): `fd` is owned by `handle` and `&raw sa.data[0]` holds `salen` initialized `sockaddr` bytes for `bind` and `listen`.
         unsafe {
@@ -1227,29 +1146,9 @@ pub fn TcpListener.accept(self: &Self): (TcpStream, SocketAddr) fails io_error::
         return ok((move stream, peer));
     }
     @target::family("posix") {
-        var addr_len: u32 = 28;
-        var client: c_int = -1;
-        while (true) {
-            /// SAFETY(ffi): `self.fd_handle` is live; `sys_accept` writes peer address into `sa.data[28]` with `addr_len = 28`.
-            unsafe {
-                client = sys_accept(
-                    self.fd_handle.as_raw(),
-                    &raw mut sa.data[0],
-                    &raw mut addr_len
-                );
-            }
-            if (client >= 0) {
-                break;
-            }
-            let code = posix_errno();
-            if (code != POSIX_EINTR) {
-                return err(io_error::IoError.from_os(code));
-            }
-        }
-        var handle = posix_adopt(client);
-        posix_configure_fd_flags(client, self.nodelay);
-        discard posix_set_nonblocking_fd(client, false);
-        let peer = read_sockaddr(&sa, addr_len as c_int, self.dual_stack); // ffi: range checked for C ABI / wire boundary
+        let (handle, addr_len) = try accept_socket(&self.fd_handle, &mut sa, false);
+        try posix_configure_tcp(handle.as_raw(), self.nodelay);
+        let peer = read_sockaddr(&sa, addr_len, self.dual_stack);
         let stream = new_posix_tcp_stream(move handle, peer.ip.is_v6(), false, false);
         return ok((move stream, peer));
     }
@@ -1639,7 +1538,14 @@ fn connect_blocking(addr: SocketAddr): TcpStream fails io_error::IoError {
         var err_code: i32 = 0;
         /// SAFETY(ffi): opens TCP Winsock handle via `WSASocketW` and paired event via `WSACreateEvent`, closing `sock` on error.
         unsafe {
-            sock = wsa_socket_w(af, WIN_SOCK_STREAM, WIN_IPPROTO_TCP, null, 0, 1);
+            sock = wsa_socket_w(
+                af,
+                WIN_SOCK_STREAM,
+                WIN_IPPROTO_TCP,
+                null,
+                0,
+                WIN_SOCKET_FLAGS
+            );
             if (sock == WIN_INVALID_SOCKET) {
                 err_code = wsa_get_last_error();
             } else {
@@ -1675,16 +1581,9 @@ fn connect_blocking(addr: SocketAddr): TcpStream fails io_error::IoError {
         if (is_v6) {
             af = POSIX_AF_INET6;
         }
-        var fd: c_int = -1;
-        /// SAFETY(ffi): opens `SOCK_STREAM` socket via `sys_socket`.
-        unsafe {
-            fd = sys_socket(af, POSIX_SOCK_STREAM, POSIX_IPPROTO_TCP);
-        }
-        if (fd < 0) {
-            return err(io_error::IoError.from_os(posix_errno()));
-        }
-        var handle = posix_adopt(fd);
-        posix_configure_fd_flags(fd, false);
+        let handle = try open_socket(af, POSIX_SOCK_STREAM, POSIX_IPPROTO_TCP, false);
+        let fd = handle.as_raw();
+        try posix_configure_tcp(fd, false);
         if (is_v6) {
             discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_V6ONLY, 0);
         }
@@ -1733,7 +1632,14 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io_error::IoErr
         var err_code: i32 = 0;
         /// SAFETY(ffi): opens TCP Winsock handle via `WSASocketW` and paired event via `WSACreateEvent`, closing `sock` on error.
         unsafe {
-            sock = wsa_socket_w(af, WIN_SOCK_STREAM, WIN_IPPROTO_TCP, null, 0, 1);
+            sock = wsa_socket_w(
+                af,
+                WIN_SOCK_STREAM,
+                WIN_IPPROTO_TCP,
+                null,
+                0,
+                WIN_SOCKET_FLAGS
+            );
             if (sock == WIN_INVALID_SOCKET) {
                 err_code = wsa_get_last_error();
             } else {
@@ -1816,20 +1722,12 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io_error::IoErr
         if (is_v6) {
             af = POSIX_AF_INET6;
         }
-        var fd: c_int = -1;
-        /// SAFETY(ffi): opens `SOCK_STREAM` socket via `sys_socket`.
-        unsafe {
-            fd = sys_socket(af, POSIX_SOCK_STREAM, POSIX_IPPROTO_TCP);
-        }
-        if (fd < 0) {
-            return err(io_error::IoError.from_os(posix_errno()));
-        }
-        var handle = posix_adopt(fd);
-        posix_configure_fd_flags(fd, false);
+        let handle = try open_socket(af, POSIX_SOCK_STREAM, POSIX_IPPROTO_TCP, true);
+        let fd = handle.as_raw();
+        try posix_configure_tcp(fd, false);
         if (is_v6) {
             discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_V6ONLY, 0);
         }
-        try posix_set_nonblocking_fd(fd, true);
         var imm = false;
         /// SAFETY(ffi): `fd` is owned by `handle` and `&raw sa.data[0]` holds `salen` initialized `sockaddr` bytes for non-blocking `connect`.
         unsafe {
@@ -2598,29 +2496,9 @@ pub(pkg) fn TcpListener.accept_nonblocking(self: &Self): (TcpStream, SocketAddr)
         return ok((move stream, peer));
     }
     @target::family("posix") {
-        var addr_len: u32 = 28;
-        var client: c_int = -1;
-        while (true) {
-            /// SAFETY(ffi): `self.fd_handle` is live; `sys_accept` writes peer address into `sa.data[28]` with `addr_len = 28`.
-            unsafe {
-                client = sys_accept(
-                    self.fd_handle.as_raw(),
-                    &raw mut sa.data[0],
-                    &raw mut addr_len
-                );
-            }
-            if (client >= 0) {
-                break;
-            }
-            let code = posix_errno();
-            if (code != POSIX_EINTR) {
-                return err(io_error::IoError.from_os(code));
-            }
-        }
-        var handle = posix_adopt(client);
-        posix_configure_fd_flags(client, self.nodelay);
-        try posix_set_nonblocking_fd(client, true);
-        let peer = read_sockaddr(&sa, addr_len as c_int, self.dual_stack); // ffi: range checked for C ABI / wire boundary
+        let (handle, addr_len) = try accept_socket(&self.fd_handle, &mut sa, true);
+        try posix_configure_tcp(handle.as_raw(), self.nodelay);
+        let peer = read_sockaddr(&sa, addr_len, self.dual_stack);
         let stream = new_posix_tcp_stream(move handle, peer.ip.is_v6(), false, true);
         return ok((move stream, peer));
     }
@@ -2670,7 +2548,14 @@ pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io_erro
         var err_code: i32 = 0;
         /// SAFETY(ffi): opens TCP Winsock handle via `WSASocketW` and paired event via `WSACreateEvent`, closing `sock` on error.
         unsafe {
-            sock = wsa_socket_w(af, WIN_SOCK_STREAM, WIN_IPPROTO_TCP, null, 0, 1);
+            sock = wsa_socket_w(
+                af,
+                WIN_SOCK_STREAM,
+                WIN_IPPROTO_TCP,
+                null,
+                0,
+                WIN_SOCKET_FLAGS
+            );
             if (sock == WIN_INVALID_SOCKET) {
                 err_code = wsa_get_last_error();
             } else {
@@ -2716,20 +2601,12 @@ pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io_erro
         if (is_v6) {
             af = POSIX_AF_INET6;
         }
-        var fd: c_int = -1;
-        /// SAFETY(ffi): opens `SOCK_STREAM` socket via `sys_socket`.
-        unsafe {
-            fd = sys_socket(af, POSIX_SOCK_STREAM, POSIX_IPPROTO_TCP);
-        }
-        if (fd < 0) {
-            return err(io_error::IoError.from_os(posix_errno()));
-        }
-        var handle = posix_adopt(fd);
-        posix_configure_fd_flags(fd, false);
+        let handle = try open_socket(af, POSIX_SOCK_STREAM, POSIX_IPPROTO_TCP, true);
+        let fd = handle.as_raw();
+        try posix_configure_tcp(fd, false);
         if (is_v6) {
             discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_V6ONLY, 0);
         }
-        try posix_set_nonblocking_fd(fd, true);
         var imm = false;
         /// SAFETY(ffi): `fd` is owned by `handle` and `&raw sa.data[0]` holds `salen` initialized `sockaddr` bytes for non-blocking `connect`.
         unsafe {
