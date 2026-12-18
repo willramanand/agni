@@ -957,7 +957,8 @@ fn run_h1_exchange<ref S: io_stream::Read + io_stream::Write + io_stream::Flush,
     is_head: bool,
     cfg: &ClientConfig,
     ctx: &Context,
-    saw_any_resp_byte: &mut bool
+    saw_any_resp_byte: &mut bool,
+    write_attempted: &mut bool
 ): H1ExchangeResult fails HttpError {
     {
         let eff = try min_timeout((*cfg).read_timeout, ctx);
@@ -965,6 +966,7 @@ fn run_h1_exchange<ref S: io_stream::Read + io_stream::Write + io_stream::Flush,
             return err(move te);
         }
     }
+    *write_attempted = true;
     match io_stream::write_all(stream, wire_req) {
         ok() => {},
         err(e) => {
@@ -1759,7 +1761,8 @@ fn H2Conn.send_request(
     parsed: &ParsedUrl,
     cfg: &ClientConfig,
     ctx: &Context,
-    saw_any_resp_byte: &mut bool
+    saw_any_resp_byte: &mut bool,
+    write_attempted: &mut bool
 ): ClientResponse fails HttpError {
     try check_http_ctx(ctx);
     if (self.state.saw_goaway) {
@@ -1851,6 +1854,7 @@ fn H2Conn.send_request(
     var rbuf: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
     while (true) {
         try apply_socket_timeouts(self.tls.get_ref(), (*cfg).read_timeout, ctx);
+        *write_attempted = true;
         try h2_flush_send(self.session, &mut self.tls, sensitive);
 
         if let ek = self.state.err_kind {
@@ -2280,7 +2284,8 @@ fn Client.send_single_attempt(
     req: &ClientRequest,
     parsed: &ParsedUrl,
     transport: PooledTransport,
-    saw_any_resp_byte: &mut bool
+    saw_any_resp_byte: &mut bool,
+    write_attempted: &mut bool
 ): ClientResponse fails HttpError {
     var tr = move transport;
     let is_head = (*req).method == Method.head;
@@ -2306,7 +2311,8 @@ fn Client.send_single_attempt(
                 is_head,
                 &self.config,
                 ctx,
-                saw_any_resp_byte
+                saw_any_resp_byte,
+                write_attempted
             ) {
                 ok(r) => move r,
                 err(e) => {
@@ -2338,7 +2344,8 @@ fn Client.send_single_attempt(
                 is_head,
                 &self.config,
                 ctx,
-                saw_any_resp_byte
+                saw_any_resp_byte,
+                write_attempted
             ) {
                 ok(r) => move r,
                 err(e) => {
@@ -2365,7 +2372,8 @@ fn Client.send_single_attempt(
                 parsed,
                 &self.config,
                 ctx,
-                saw_any_resp_byte
+                saw_any_resp_byte,
+                write_attempted
             ) {
                 ok(r) => move r,
                 err(e) => {
@@ -2382,20 +2390,45 @@ fn Client.send_single_attempt(
     }
 }
 
+fn is_idempotent_method(m: Method): bool {
+    return match m {
+        .get => true,
+        .head => true,
+        .options => true,
+        .put => true,
+        .delete => true,
+        _ => false,
+    };
+}
+
+/// A missing response does not tell us whether the server processed a write.
+/// At most one fresh connection is tried, and only for a failed pooled attempt.
+pub(pkg) fn retry_pooled(method: Method, saw_response: bool, write_attempted: bool, kind: HttpErrorKind): bool {
+    if (saw_response || (write_attempted && !is_idempotent_method(method))) {
+        return false;
+    }
+    return match kind {
+        .cancelled => false,
+        .timeout => false,
+        .invalid_header => false,
+        .invalid_uri => false,
+        _ => true,
+    };
+}
+
 fn Client.send_once(self: &Self, ctx: &Context, req: &ClientRequest, parsed: &ParsedUrl): ClientResponse fails HttpError {
     let key = make_pool_key(parsed);
     let is_https = (*parsed).base.scheme() == "https";
 
     if let pooled = self.checkout_transport(&key, is_https) {
         var saw_resp = false;
-        match self.send_single_attempt(ctx, req, parsed, move pooled, &mut saw_resp) {
+        var write_attempted = false;
+        match self.send_single_attempt(ctx, req, parsed, move pooled, &mut saw_resp, &mut write_attempted) {
             ok(resp) => {
                 return ok(move resp);
             },
             err(e) => {
-                // Only retry on a fresh connection if the pooled connection failed before any
-                // response bytes arrived and ctx/total_timeout has not cancelled or elapsed.
-                if (saw_resp || e.kind == HttpErrorKind.cancelled || e.kind == HttpErrorKind.timeout || e.kind == HttpErrorKind.invalid_header || e.kind == HttpErrorKind.invalid_uri) {
+                if (!retry_pooled((*req).method, saw_resp, write_attempted, e.kind)) {
                     return err(move e);
                 }
                 try check_http_ctx(ctx);
@@ -2406,7 +2439,8 @@ fn Client.send_once(self: &Self, ctx: &Context, req: &ClientRequest, parsed: &Pa
     try check_http_ctx(ctx);
     let fresh = try self.open_transport(ctx, parsed);
     var saw_resp_fresh = false;
-    return self.send_single_attempt(ctx, req, parsed, move fresh, &mut saw_resp_fresh);
+    var wrote_fresh = false;
+    return self.send_single_attempt(ctx, req, parsed, move fresh, &mut saw_resp_fresh, &mut wrote_fresh);
 }
 
 /// Sends `req` under `ctx`, following redirects per `ClientConfig.redirect` and enforcing

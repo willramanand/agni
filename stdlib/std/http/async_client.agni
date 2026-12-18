@@ -14,11 +14,11 @@ import std::http::client::ParsedUrl;
 import std::http::client::follow_redirect;
 import std::http::client::parse_url;
 import std::http::client::RequestWire;
+import std::http::client::retry_pooled;
 import std::http::core::h1 as h1_core;
 import std::http::core::h2 as h2_core;
 import std::http::types::Headers;
 import std::http::types::HttpError;
-import std::http::types::HttpErrorKind;
 import std::http::types::Method;
 import std::http::types::Status;
 import std::io::error as io_error;
@@ -1225,17 +1225,6 @@ fn complete_h2_attempt(
     return move resp;
 }
 
-fn is_idempotent_method(m: Method): bool {
-    return match m {
-        .get => true,
-        .head => true,
-        .options => true,
-        .put => true,
-        .delete => true,
-        _ => false,
-    };
-}
-
 @task::local
 async fn AsyncClient.send_single_attempt(
     self: &Self,
@@ -1319,7 +1308,7 @@ async fn AsyncClient.send_once(
             err(e) => { attempt_err = move e; },
         }
         if let e = move attempt_err {
-            if (saw_resp || (wrote_bytes && !is_idempotent_method((*req).method)) || e.kind == HttpErrorKind.cancelled || e.kind == HttpErrorKind.timeout || e.kind == HttpErrorKind.invalid_header || e.kind == HttpErrorKind.invalid_uri) {
+            if (!retry_pooled((*req).method, saw_resp, wrote_bytes, e.kind)) {
                 return err(move e);
             }
             try check_deadline_and_scope(dl, sc);

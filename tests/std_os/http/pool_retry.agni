@@ -1,0 +1,105 @@
+module main;
+
+import std::context::Context;
+import std::env;
+import std::http;
+import std::string::StringView;
+import std::task;
+import std::task::reactor::OsReactor;
+import std::time::Duration;
+
+fn request(url: StringView, mode: StringView): http::ClientRequest {
+    if (mode == "post") {
+        return http::ClientRequest.post(url).body_text("once");
+    }
+    return http::ClientRequest.get(url);
+}
+
+fn outcome(response: Result<http::ClientResponse, http::HttpError>): i32 {
+    return match move response {
+        ok(r) => if (r.status.code == 200) { 0 } else { 1 },
+        err(e) => match e.kind {
+            .io => 2,
+            .protocol => 3,
+            .timeout => 4,
+            .body_too_large => 5,
+            .header_too_large => 6,
+            _ => 7,
+        },
+    };
+}
+
+@task::local
+async fn exchange(
+    cfg: http::ClientConfig,
+    url: StringView,
+    mode: StringView,
+    explicit: bool
+): i32 {
+    let client = match http::AsyncClient.with_config(cfg) {
+        ok(c) => move c,
+        err(_) => {
+            return 10;
+        },
+    };
+    let ctx = Context.none();
+    if (mode == "post" || mode == "get") {
+        let prime = http::ClientRequest.get(url);
+        if (explicit) {
+            if (outcome(await client.send_ctx(&ctx, move prime)) != 0) {
+                return 11;
+            }
+        } else if (outcome(await client.send(move prime)) != 0) {
+            return 12;
+        }
+    }
+    let req = request(url, mode);
+    if (explicit) {
+        return outcome(await client.send_ctx(&ctx, move req));
+    }
+    return outcome(await client.send(move req));
+}
+
+fn main(): i32 {
+    let args = env::args();
+    if (args.len() != 4) {
+        return 20;
+    }
+    let client_type = args[1].to_string_lossy();
+    let target = args[2].to_string_lossy();
+    let test_case = args[3].to_string_lossy();
+    let mode = test_case.view();
+    let url = target.view();
+    var cfg = http::ClientConfig.default();
+    cfg.total_timeout = Duration.from_secs(10);
+    if (mode == "body") {
+        cfg.max_response_bytes = 2;
+    }
+    if (client_type.view() == "sync") {
+        let client = match http::Client.with_config(cfg) {
+            ok(c) => move c,
+            err(_) => {
+                return 21;
+            },
+        };
+        let ctx = Context.none();
+        if (mode == "post" || mode == "get") {
+            if (outcome(client.send(&ctx, http::ClientRequest.get(url))) != 0) {
+                return 22;
+            }
+        }
+        return outcome(client.send(&ctx, request(url, mode)));
+    }
+    var reactor = match OsReactor.new() {
+        ok(r) => move r,
+        err(_) => {
+            return 23;
+        },
+    };
+    return match reactor.block_on(
+        exchange(cfg, url, mode, client_type.view() == "ctx")
+    ) {
+        ok(n) => n,
+        err(_) => 24,
+    };
+}

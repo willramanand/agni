@@ -70625,6 +70625,15 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             notices = exe.parent / (exe.name + ".THIRD_PARTY_NOTICES.txt")
             self.assertFalse(notices.exists(), f"standalone validate must not emit vendor notices: {notices}")
 
+    def test_http_pooled_retry_and_bounds(self):
+        import http_pool_peer
+
+        fixture = ROOT / "tests/std_os/http/pool_retry.agni"
+        exe = RUN / ("pool_retry.exe" if os.name == "nt" else "pool_retry")
+        build = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=90)
+        self.assertEqual(build.returncode, 0, self.envelope(build))
+        self.assertEqual(http_pool_peer.exercise(exe), 12)
+
     def test_http_redirect_parity(self):
         import http_redirect_peer
 
