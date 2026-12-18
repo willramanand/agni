@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include "native_tools.hpp"
 #include "crux.hpp"
 #include "diagnostic_related.hpp"
 #include "diagnostic_render.hpp"
@@ -1172,14 +1173,12 @@ std::filesystem::path executable_path() {
 #endif
 }
 
-const std::filesystem::path& shipped_std_root() {
-    namespace fs = std::filesystem;
-    static const fs::path root = []() -> fs::path {
+bool native_tools::development() {
+    static const bool located = [] {
         const auto dir = executable_path().parent_path();
         if (!dir.is_absolute()) {
-            return {};
+            return false;
         }
-
         // Match the actual build directory, including a multi-config generator's
         // configuration subdirectory. A copied binary must use its own installation.
         const fs::path build{AGNI_DEVELOPMENT_BINARY_DIR};
@@ -1197,6 +1196,21 @@ const std::filesystem::path& shipped_std_root() {
             }
             configs.remove_prefix(sep + 1);
         }
+        return development;
+    }();
+    return located;
+}
+
+const std::filesystem::path& shipped_std_root() {
+    namespace fs = std::filesystem;
+    static const fs::path root = []() -> fs::path {
+        const auto dir = executable_path().parent_path();
+        if (!dir.is_absolute()) {
+            return {};
+        }
+
+        const bool development = native_tools::development();
+        std::error_code ec;
         const fs::path candidate = development ? fs::path(CRUX_STDLIB_DIR)
                                                : dir.parent_path() / "share" / "agni" / "stdlib";
         if (!candidate.is_absolute()) {

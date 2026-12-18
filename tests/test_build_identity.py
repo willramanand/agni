@@ -54,8 +54,8 @@ def main(ninja, build, legacy):
     def query(*args):
         return subprocess.check_output([ninja, "-C", build, "-t", *args], encoding="utf-8")
 
-    # Limit the audit to the installed pair. Other Ninja targets include test fixtures.
-    graph = {path(build, name) for name in query("inputs", "agnic", "agni").splitlines()}
+    # Limit the audit to the installed command. Other Ninja targets include test fixtures.
+    graph = {path(build, name) for name in query("inputs", "agni").splitlines()}
     objects = {f for f in graph if f.suffix in (".obj", ".o")}
     if not objects:
         raise SystemExit("Ninja reported no reachable objects")
@@ -67,6 +67,10 @@ def main(ninja, build, legacy):
         "build_id.hpp", "identity-context.txt", "identity-inputs.txt", "config.hpp",
         "runtime/crux_asan_options.h", "natvis.inc", "runtime_objects.inc",
     )}
+    generated.update((build / "generated/formatter").glob("*/agni_fmt.h"))
+    formatter = set((source / "tools/fmt-cx").glob("*.agni"))
+    if source / "tools/fmt-cx/lib.agni" not in formatter or not formatter.issubset(graph):
+        raise SystemExit("Ninja did not include the embedded formatter sources")
     # Ninja can hide configure inputs behind CMake's phony regeneration edges.
     # Check producers of the generated controls and headers independently.
     required = {source / name for name in (
@@ -89,8 +93,10 @@ def main(ninja, build, legacy):
     inputs = {path(source, name) for name in names}
     for f in sorted(inputs):
         if (not f.is_file() or f.is_relative_to(build) or not f.is_relative_to(source)
-                or f.relative_to(source).parts[0] in ("tests", "stdlib", "examples", "tools")
-                or f.suffix in (".o", ".obj", ".lib", ".a", ".exe", ".agni")):
+                or f.relative_to(source).parts[0] in ("tests", "stdlib", "examples")
+                or (f.relative_to(source).parts[0] == "tools" and f not in formatter)
+                or f.suffix in (".o", ".obj", ".lib", ".a", ".exe")
+                or (f.suffix == ".agni" and f not in formatter)):
             errors.append(f"Forbidden identity input: {f}")
 
     def missing(paths):
@@ -102,7 +108,8 @@ def main(ninja, build, legacy):
     if errors:
         raise SystemExit("\n".join(errors))
     # A broken scan that misses either class must not produce a green audit.
-    for name, observed in (("src/main.cpp", graph), ("src/diagnostic_index.inc", deps)):
+    for name, observed in (("src/main.cpp", graph), ("tools/fmt-cx/lib.agni", graph),
+                           ("src/diagnostic_index.inc", deps)):
         item = source / name
         if item not in observed or missing(inputs - {item}) != {item}:
             raise SystemExit(f"Negative control failed: {name}")

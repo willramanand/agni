@@ -84,7 +84,7 @@ def discover_projects(root):
         build = self.work / "build"
 
         def command(argv, *, cwd, env):
-            self.assertEqual(env["AGNI_COMPILER"], str(build / "agnic"))
+            self.assertNotIn("AGNI_COMPILER", env)
             self.assertEqual(env["AGNI_BIN"], str(build / "agni"))
             self.assertEqual(env["AGNI_PACKAGES_DIR"], str(self.pkg / "packages"))
             self.assertNotIn("CRUX_PACKAGES_DIR", env)
@@ -92,7 +92,7 @@ def discover_projects(root):
             self.assertNotIn("AGNI_REGISTRY_TOKEN", env)
             if argv[:2] == ["cmake", "-S"]:
                 self.assertIn(f"-DCMAKE_CXX_COMPILER={self.llvm / 'bin/clang++'}", argv)
-                self.assertIn("-DCRUX_LLVM_VERSION=23.1.6", argv)
+                self.assertIn("-DAGNI_LLVM_VERSION=23.1.6", argv)
                 stdlib = self.root / "other" if mutation == "stdlib" else self.src / "stdlib"
                 write(build / "CMakeCache.txt", f"CRUX_SELECTED_LLD:INTERNAL={self.llvm}/bin/ld.lld\n")
                 write(build / "generated/config.hpp",
@@ -100,9 +100,9 @@ def discover_projects(root):
                       f'#define CRUX_CLANG_PATH R"({self.llvm / "bin/clang"})"\n'
                       f'#define CRUX_LLVM_LIBRARY R"({self.llvm / "lib/libLLVM-23.so"})"\n')
             if argv[:2] == ["cmake", "--build"]:
-                write(build / "agni")
+                self.assertEqual(argv[argv.index("--target") + 1:], ["agni"])
                 if mutation != "missing":
-                    write(build / "agnic")
+                    write(build / "agni")
             if "--agni" in argv and mutation == "locks":
                 write(self.lock, 'root = "different"')
             if argv[-1] == "version" and mutation == "binary":
@@ -124,7 +124,13 @@ def discover_projects(root):
         cmd = [entry["argv"] for entry in data["commands"]]
         self.assertEqual([line[-1] for line in cmd if "--agni" in line], [cli, cli])
         self.assertEqual(sum("--no-agni" in line for line in cmd), 2)
+        self.assertEqual(set(data["executables"]), {"agni"})
+        self.assertEqual(data["executables"]["agni"]["path"], cli)
         self.assertEqual(sum("--test" in line for line in cmd), 6)
+        for line in cmd:
+            if "--test" in line:
+                self.assertEqual(line[:2], [cli, "check"])
+        self.assertEqual([line[:2] for line in cmd if "--source-plan" in line], [[cli, "build"]])
         self.assertTrue(any(line[:2] == [cli, "check"] and "--locked" in line and "--offline" in line
                             for line in cmd))
         self.assertFalse(any("publish" in part for line in cmd for part in line))

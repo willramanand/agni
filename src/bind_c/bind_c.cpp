@@ -9,6 +9,7 @@
 #include "config.hpp"
 #include "crux.hpp"
 #include "hash.hpp"
+#include "native_tools.hpp"
 #include "target.hpp"
 
 #include <algorithm>
@@ -3675,8 +3676,18 @@ std::optional<fs::path> clang_builtin_include_from_binary(const fs::path& bin_or
 // (lib/libclang.so) holding stddef.h; the highest version wins. Path arithmetic only.
 std::optional<fs::path> clang_builtin_include(bool allow_fallback_clang = false,
                                               std::string_view explicit_clang = {}) {
-    if (const auto from_lib = clang_builtin_include_from_binary(libclang_path())) {
-        return from_lib;
+    // Debian keeps Clang headers in the versioned LLVM prefix. Its libclang
+    // symlink points outside that prefix into a multiarch library directory.
+    // Only resource lookup uses the link name. Loading and hashing use its target.
+    const auto selected = native_tools::library(true, /*preserve_leaf=*/true);
+    if (const auto from_prefix = clang_builtin_include_from_binary(selected)) {
+        return from_prefix;
+    }
+    const auto resolved = libclang_path();
+    if (resolved != selected) {
+        if (const auto from_lib = clang_builtin_include_from_binary(resolved)) {
+            return from_lib;
+        }
     }
     if (allow_fallback_clang) {
         const std::string clang_exe = fallback_detail::find_clang_executable(explicit_clang);

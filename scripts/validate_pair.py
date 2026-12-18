@@ -116,12 +116,12 @@ def environment(work, packages, llvm, version, jobs):
     env.update(PATH=os.pathsep.join([str(build), str(llvm / "bin"), os.environ["PATH"]]),
                HOME=str(work / "home"), TMPDIR=str(work / "tmp"), XDG_RUNTIME_DIR=str(work / "runtime"),
                AGNI_HOME=str(work / "agni-home"), AGNI_BUILD_DIR=str(work / "project-build"),
-               AGNI_DAEMON="off", AGNI_JOBS=str(jobs), CRUX_BUILD_JOBS=str(jobs),
+               AGNI_DAEMON="off", AGNI_JOBS=str(jobs), AGNI_BUILD_JOBS=str(jobs),
                AGNI_STD_CACHE=str(work / "std-cache"), AGNI_PARTITION_CACHE=str(work / "partitions"),
                AGNI_PACKAGES_DIR=str(packages / "packages"), AGNI_BIN=str(build / "agni"),
-               AGNI_COMPILER=str(build / "agnic"), CRUX_LLVM_VERSION=version,
-               CRUX_CLANG=str(llvm / "bin/clang"), CRUX_CXX=str(llvm / "bin/clang++"),
-               CRUX_LLVM_AR=str(llvm / "bin/llvm-ar"), CRUX_LLVM_NM=str(llvm / "bin/llvm-nm"))
+               AGNI_LLVM_VERSION=version,
+               AGNI_CLANG=str(llvm / "bin/clang"), AGNI_CXX=str(llvm / "bin/clang++"),
+               AGNI_LLVM_AR=str(llvm / "bin/llvm-ar"), AGNI_LLVM_NM=str(llvm / "bin/llvm-nm"))
     return env
 
 
@@ -136,10 +136,10 @@ def package_commands(root, cli):
 
 def configure(agni, build, llvm, env):
     return ["cmake", "-S", agni, "-B", build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
-            "-DBUILD_TESTING=OFF", f"-DCMAKE_CXX_COMPILER={env['CRUX_CXX']}",
-            *(f"-D{k}={env[k]}" for k in ("CRUX_CLANG", "CRUX_LLVM_VERSION", "CRUX_LLVM_AR", "CRUX_LLVM_NM")),
-            f"-DCRUX_LLD={llvm}/bin/ld.lld", f"-DCRUX_LLVM_SYMBOLIZER={llvm}/bin/llvm-symbolizer",
-            f"-DCRUX_LLVM_LIBRARY={llvm}/lib/libLLVM-23.so", f"-DCRUX_LIBCLANG_LIBRARY={llvm}/lib/libclang.so"]
+            "-DBUILD_TESTING=OFF", f"-DCMAKE_CXX_COMPILER={env['AGNI_CXX']}",
+            *(f"-D{k}={env[k]}" for k in ("AGNI_CLANG", "AGNI_LLVM_VERSION", "AGNI_LLVM_AR", "AGNI_LLVM_NM")),
+            f"-DAGNI_LLD={llvm}/bin/ld.lld", f"-DAGNI_LLVM_SYMBOLIZER={llvm}/bin/llvm-symbolizer",
+            f"-DAGNI_LLVM_LIBRARY={llvm}/lib/libLLVM-23.so", f"-DAGNI_LIBCLANG_LIBRARY={llvm}/lib/libclang.so"]
 
 
 def validate(args):
@@ -156,7 +156,7 @@ def validate(args):
             f"invalid Agni source root: {agni}")
     work.mkdir()
     build = work / "build"
-    cli, compiler = build / "agni", build / "agnic"
+    cli = build / "agni"
     env = environment(work, packages, llvm, args.llvm_version, args.jobs)
     for key in ("HOME", "TMPDIR", "XDG_RUNTIME_DIR", "AGNI_HOME"):
         Path(env[key]).mkdir(mode=0o700)
@@ -199,11 +199,11 @@ def validate(args):
     require(f"CRUX_SELECTED_LLD:INTERNAL={llvm}/bin/ld.lld" in cache_text.splitlines(),
             "configured linker differs from the selected LLVM release")
     config = (build / "generated/config.hpp").read_text(encoding="utf-8")
-    for macro, path in (("STDLIB_DIR", agni / "stdlib"), ("CLANG_PATH", env["CRUX_CLANG"]),
+    for macro, path in (("STDLIB_DIR", agni / "stdlib"), ("CLANG_PATH", env["AGNI_CLANG"]),
                         ("LLVM_LIBRARY", llvm / "lib/libLLVM-23.so")):
         require(f'#define CRUX_{macro} R"({path})"' in config, f"unexpected {macro} in generated config")
-    run(["cmake", "--build", build, "--parallel", args.jobs, "--target", "agni", "agnic"])
-    record["executables"] = files_identity(build, ["agni", "agnic"])
+    run(["cmake", "--build", build, "--parallel", args.jobs, "--target", "agni"])
+    record["executables"] = files_identity(build, ["agni"])
     cache = ["--cache", args.vendor_cache.resolve()] if args.vendor_cache else ["--fetch"]
     run([sys.executable, "-I", "-B", agni / "scripts/stage_vendors.py", build, *cache])
     for command in package_commands(packages, cli):
@@ -214,16 +214,16 @@ def validate(args):
     for target in ("windows-x64", "linux-x64", "macos-arm64"):
         for module in ("storage", "tasks"):
             src = packages / f"packages/seam/src/{module}.agni"
-            run([compiler, "check", src, "--target", target, "--test", "--no-daemon"])
+            run([cli, "check", src, "--target", target, "--test", "--no-daemon"])
     # std is compiled on demand. The version command exercises the real local driver
     # and vendored SQLite without starting a service or measuring a benchmark.
     source = agni / "benchmarks/sql/crux/main.agni"
     exe = work / "sql"
     source_plan = plan["benchmark_plan"](source, exe)
-    run([compiler, "build", source, "--source-plan", source_plan, "-o", exe,
+    run([cli, "build", source, "--source-plan", source_plan, "-o", exe,
          "--cache-root", work / "cache", "-j", args.jobs, "--no-daemon"])
     run([exe, "version"])
-    require(files_identity(build, ["agni", "agnic"]) == record["executables"], "compiler or CLI changed")
+    require(files_identity(build, ["agni"]) == record["executables"], "agni executable changed")
     require(inputs() == record["inputs"], "source, lock or LLVM identity changed")
     record["status"] = "passed"
     save()

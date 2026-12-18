@@ -8,6 +8,7 @@
 // bounds-checked, and any failure leaves the log as it was plus a warning. The pure parts
 // (scan_trace, rewrite_trace, executable_build_id) are what tests/fuzz/fuzz_symbolize.cpp fuzzes.
 #include "config.hpp"
+#include "native_tools.hpp"
 #include "crux.hpp"
 #include "project.hpp"
 
@@ -390,7 +391,7 @@ std::string symbolize_log(const fs::path& executable, const std::string& log,
     // failing) and AGNI_INTERNAL_SYMBOLIZER_TIMEOUT_MS can only lower the wall-time bound, so
     // the timeout and output bounds are testable without a 30 s wait. The override is clamped
     // to >= 1 ms: process() reads 0 as "no timeout", so a 0 override would remove the bound (D529).
-    std::string symbolizer = CRUX_LLVM_SYMBOLIZER_PATH;
+    std::string symbolizer = native_tools::symbolizer().string();
     if (auto fake = environment_value("AGNI_INTERNAL_SYMBOLIZER")) {
         symbolizer = *fake;
     }

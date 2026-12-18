@@ -119,7 +119,7 @@ jobs:
           & cmake -S . -B build -G Ninja `
             "-DCMAKE_BUILD_TYPE=Release" `
             "-DCMAKE_CXX_COMPILER=$clang" `
-            "-DCRUX_LLVM_VERSION=23.1.6"
+            "-DAGNI_LLVM_VERSION=23.1.6"
           if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
 
           & cmake --build build --parallel --target agni
@@ -176,21 +176,25 @@ jobs:
           popd >/dev/null
 
           export PATH="${bin}:${PATH}"
-          export CRUX_CLANG="${bin}/clang"
-          export CRUX_CXX="${bin}/clang++"
-          export CRUX_LLVM_VERSION="${llvm_ver}"
-          export CRUX_LLVM_AR="${bin}/llvm-ar"
-          export CRUX_LLVM_NM="${bin}/llvm-nm"
+          export AGNI_CLANG="${bin}/clang"
+          export AGNI_CXX="${bin}/clang++"
+          export AGNI_LLVM_VERSION="${llvm_ver}"
+          export AGNI_LLVM_AR="${bin}/llvm-ar"
+          export AGNI_LLVM_NM="${bin}/llvm-nm"
+          export AGNI_LLVM_LIBRARY="${lib}/libLLVM-23.so"
+          export AGNI_LIBCLANG="${lib}/libclang.so"
+          export AGNI_LLD="${bin}/ld.lld"
+          export AGNI_LLVM_SYMBOLIZER="${bin}/llvm-symbolizer"
 
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_CXX_COMPILER="${CRUX_CXX}" \
-            -DCRUX_CLANG="${CRUX_CLANG}" \
-            -DCRUX_LLVM_VERSION="${llvm_ver}" \
-            -DCRUX_LLVM_AR="${CRUX_LLVM_AR}" \
-            -DCRUX_LLVM_NM="${CRUX_LLVM_NM}" \
-            -DCRUX_LLD="${bin}/ld.lld" \
-            -DCRUX_LLVM_LIBRARY="${lib}/libLLVM-23.so" \
-            -DCRUX_LIBCLANG_LIBRARY="${lib}/libclang.so"
+            -DCMAKE_CXX_COMPILER="${AGNI_CXX}" \
+            -DAGNI_CLANG="${AGNI_CLANG}" \
+            -DAGNI_LLVM_VERSION="${llvm_ver}" \
+            -DAGNI_LLVM_AR="${AGNI_LLVM_AR}" \
+            -DAGNI_LLVM_NM="${AGNI_LLVM_NM}" \
+            -DAGNI_LLD="${bin}/ld.lld" \
+            -DAGNI_LLVM_LIBRARY="${lib}/libLLVM-23.so" \
+            -DAGNI_LIBCLANG_LIBRARY="${lib}/libclang.so"
 
           cmake --build build --parallel "$(nproc)" --target agni
           python3 -I scripts/stage_vendors.py build --fetch

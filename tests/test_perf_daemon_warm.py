@@ -13,25 +13,11 @@ import time
 import unittest
 
 
-def find_build_dir() -> Path:
-    if len(sys.argv) > 1 and Path(sys.argv[1]).is_dir():
-        return Path(sys.argv[1]).resolve()
-    repo_root = Path(__file__).resolve().parent.parent
-    for cand in (repo_root / "build-release", repo_root / "build"):
-        if (cand / "agnic.exe").is_file() or (cand / "agnic").is_file():
-            return cand.resolve()
-    raise RuntimeError("Could not locate build directory containing agnic/agni")
-
-
-BUILD_DIR = find_build_dir()
-EXE_SUFFIX = ".exe" if os.name == "nt" else ""
-AGNIC_BIN = (BUILD_DIR / f"agnic{EXE_SUFFIX}").resolve(strict=True)
-AGNI_BIN = (BUILD_DIR / f"agni{EXE_SUFFIX}").resolve(strict=True)
+AGNI_BIN = Path(sys.argv.pop(1)).resolve(strict=True)
 
 
 def make_daemon_env(std_cache: Path, tag: str, idle_secs: int = 30) -> dict:
     env = dict(os.environ)
-    env.pop("CRUX_DAEMON", None)
     env["AGNI_DAEMON"] = "1"
     env["AGNI_DAEMON_ID"] = f"t3-{tag}-{os.getpid()}-{time.monotonic_ns()}"
     env["AGNI_DAEMON_IDLE_SECS"] = str(idle_secs)
@@ -41,7 +27,7 @@ def make_daemon_env(std_cache: Path, tag: str, idle_secs: int = 30) -> dict:
 
 def daemon_status_json(env: dict) -> dict:
     res = subprocess.run(
-        [str(AGNIC_BIN), "--daemon-status", "--json"],
+        [str(AGNI_BIN), "--daemon-status", "--json"],
         env=env,
         capture_output=True,
         text=True,
@@ -198,7 +184,7 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
                 f"median={statistics.median(warm_ms):.2f}ms"
             )
         finally:
-            subprocess.run([str(AGNIC_BIN), "--daemon-stop"], env=env, capture_output=True)
+            subprocess.run([str(AGNI_BIN), "--daemon-stop"], env=env, capture_output=True)
             shutil.rmtree(work, ignore_errors=True)
 
     def test_std_snapshot_warm_mem_hit_and_invalidation(self):
@@ -221,7 +207,7 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
 
             # Cold build publishes `std.cxmod`.
             r0 = subprocess.run(
-                [str(AGNIC_BIN), "build", "--daemon", str(files[0]), "-o", str(work / "a0.exe")],
+                [str(AGNI_BIN), "build", "--daemon", str(files[0]), "-o", str(work / "a0.exe")],
                 cwd=work,
                 env=env,
                 capture_output=True,
@@ -240,7 +226,7 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
                 t0 = time.perf_counter()
                 r = subprocess.run(
                     [
-                        str(AGNIC_BIN),
+                        str(AGNI_BIN),
                         "build",
                         "--daemon",
                         str(files[i]),
@@ -280,7 +266,7 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
                 encoding="utf-8",
             )
             rh = subprocess.run(
-                [str(AGNIC_BIN), "build", "--daemon", str(p_heal), "-o", str(work / "heal.exe")],
+                [str(AGNI_BIN), "build", "--daemon", str(p_heal), "-o", str(work / "heal.exe")],
                 cwd=work,
                 env=trace_env,
                 capture_output=True,
@@ -297,7 +283,7 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
                 f"median_wall={statistics.median(wall_ms[1:]):.2f}ms"
             )
         finally:
-            subprocess.run([str(AGNIC_BIN), "--daemon-stop"], env=env, capture_output=True)
+            subprocess.run([str(AGNI_BIN), "--daemon-stop"], env=env, capture_output=True)
             shutil.rmtree(work, ignore_errors=True)
 
     def test_daemon_idle_timeout_and_no_directory_lock(self):
@@ -307,7 +293,7 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
         env = make_daemon_env(work / "std-cache", "hygiene", idle_secs=2)
         try:
             proc = subprocess.Popen(
-                [str(AGNIC_BIN), "--daemon-serve", "--idle-timeout=2"],
+                [str(AGNI_BIN), "--daemon-serve", "--idle-timeout=2"],
                 cwd=locked_dir,
                 env=env,
                 stdout=subprocess.PIPE,
@@ -319,7 +305,7 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
                 deadline = time.monotonic() + 10.0
                 while time.monotonic() < deadline:
                     st = subprocess.run(
-                        [str(AGNIC_BIN), "--daemon-status", "--json"],
+                        [str(AGNI_BIN), "--daemon-status", "--json"],
                         env=env,
                         capture_output=True,
                         text=True,
@@ -349,9 +335,9 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
                 if proc.stderr:
                     proc.stderr.close()
         finally:
-            subprocess.run([str(AGNIC_BIN), "--daemon-stop"], env=env, capture_output=True)
+            subprocess.run([str(AGNI_BIN), "--daemon-stop"], env=env, capture_output=True)
             shutil.rmtree(work, ignore_errors=True)
 
 
 if __name__ == "__main__":
-    unittest.main(argv=[sys.argv[0]])
+    unittest.main()

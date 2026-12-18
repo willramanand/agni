@@ -1,8 +1,8 @@
-"""ctest c-import (R6a.9e, history.md#r6a-os-interop Steps 9e, D-C236 / D985): `crux.toml`
-`[c-import.<name>]` drives bind-c at build time into `.crux/c-import/`, and the imported
+"""ctest c-import (R6a.9e, history.md#r6a-os-interop Steps 9e, D-C236 / D985): `agni.toml`
+`[c-import.<name>]` drives bind-c at build time into `.agni/c-import/`, and the imported
 module resolves for check / LSP from that cache only.
 
-Cases: cold `crux check` and cold LSP -> one PKG0002 "run crux build" (libclang never loaded); `crux run`
+Cases: cold `agni check` and cold LSP -> one PKG0002 "run agni build" (libclang never loaded); `agni run`
 generates + runs a program that reads the bound constants / struct; warm check passes with
 libclang unavailable; a header edit regenerates; the LSP sees the bindings (no diagnostic,
 hover + completion on imported names). Trust boundary (D985), one reject each: `..` path,
@@ -11,8 +11,8 @@ Windows device name, module paths equal ignoring case, module root `std`, one-se
 count, table count, total bytes, `[c-import]` in a dependency (D-C288), a header `#include` outside the roots (bind-c refusal, nothing
 written), a linked cache directory.
 
-Slice 3: crux.lock `[[c_import]]` rows + `--locked` drift (headers / output) + 8 hostile rows
-(D791), `crux bind-c --vendor` builds and checks without libclang (D792), `${NAME}/sub` include
+Slice 3: agni.lock `[[c_import]]` rows + `--locked` drift (headers / output) + 8 hostile rows
+(D791), `agni bind-c --vendor` builds and checks without libclang (D792), `${NAME}/sub` include
 roots + 5 env rejects (D793), `clang_builtins = true` (D795). CI.3: `dylib_table` adds the
 table type, 2 rejects, and adding it after vendoring is options drift.
 
@@ -21,11 +21,11 @@ PKG0007 (headers) under `build --locked`, `build --locked --no-incremental` and 
 a plain build warns (D-CI1-1); re-vendoring clears it. `check --locked` checks cache rows too.
 A `[c-import]` config edit after vendoring (define, header file, clang_builtins) is PKG0007
 (options) the same way (D-CI1-2); a copied vendored package still passes. Review fixes: a
-cache table's define edit not yet built is `check --locked` PKG0007 (options, "run crux build");
+cache table's define edit not yet built is `check --locked` PKG0007 (options, "run agni build");
 a vendored `${NAME}/sub` include switched to another sub is (options); a vendored manifest
 without an options digest warns on a plain build and still passes `--locked`.
 
-Usage: python -I tests/bind_c/test_c_import.py <crux> <work_dir>
+Usage: python -I tests/bind_c/test_c_import.py <agni> <work_dir>
 """
 import json
 import os
@@ -90,7 +90,7 @@ def project(work, name, manifest=MANIFEST, header=HEADER, main=MAIN):
     shutil.rmtree(root, ignore_errors=True)
     (root / "src").mkdir(parents=True)
     (root / "c" / "inc").mkdir(parents=True)
-    (root / "crux.toml").write_text(manifest, encoding="utf-8")
+    (root / "agni.toml").write_text(manifest, encoding="utf-8")
     # LF on every host: the CRLF cases below start from a known line end.
     (root / "c" / "demo.h").write_text(header, encoding="utf-8", newline="\n")
     (root / "c" / "inc" / "extra.h").write_text(EXTRA, encoding="utf-8", newline="\n")
@@ -98,14 +98,14 @@ def project(work, name, manifest=MANIFEST, header=HEADER, main=MAIN):
     return root
 
 
-def crux_run(crux, command, root, env=None):
-    return subprocess.run([str(crux), command, "--manifest-path", str(root / "crux.toml")],
+def agni_run(agni, command, root, env=None):
+    return subprocess.run([str(agni), command, "--manifest-path", str(root / "agni.toml")],
                           capture_output=True, text=True, timeout=300, env=env)
 
 
 def no_libclang(work):
     env = dict(os.environ)
-    env["CRUX_LIBCLANG"] = str(work / "no-such-libclang" / ("libclang.dll" if os.name == "nt"
+    env["AGNI_LIBCLANG"] = str(work / "no-such-libclang" / ("libclang.dll" if os.name == "nt"
                                                             else "libclang.so"))
     return env
 
@@ -123,48 +123,48 @@ def link_dir(link, target):
         return False
 
 
-def build_cases(crux, work):
+def build_cases(agni, work):
     root = project(work, "app")
-    output = root / ".crux" / "c-import" / "c" / "demo.agni"
-    cold = crux_run(crux, "check", root, no_libclang(work))
-    expect("cold check -> PKG0002 run crux build, libclang not loaded, nothing generated",
+    output = root / ".agni" / "c-import" / "c" / "demo.agni"
+    cold = agni_run(agni, "check", root, no_libclang(work))
+    expect("cold check -> PKG0002 run agni build, libclang not loaded, nothing generated",
            cold.returncode != 0 and "PKG0002" in cold.stdout + cold.stderr
-           and "run crux build" in cold.stdout + cold.stderr
+           and "run agni build" in cold.stdout + cold.stderr
            and "libclang" not in cold.stdout + cold.stderr and not output.exists(),
            cold.stdout + cold.stderr)
-    ran = crux_run(crux, "run", root)
-    expect("crux run generates the c-import and the program reads it (exit 0)",
+    ran = agni_run(agni, "run", root)
+    expect("agni run generates the c-import and the program reads it (exit 0)",
            ran.returncode == 0 and output.is_file(), ran.stdout + ran.stderr)
     text = output.read_text(encoding="utf-8") if output.is_file() else ""
     expect("generated module declares `module demo;` and binds the define-driven macro",
            "module demo;" in text and "DEMO_BONUS" in text, text[:2000])
-    warm = crux_run(crux, "check", root, no_libclang(work))
+    warm = agni_run(agni, "check", root, no_libclang(work))
     expect("warm check passes with libclang unavailable (cache only)", warm.returncode == 0,
            warm.stdout + warm.stderr)
-    again = crux_run(crux, "build", root)
+    again = agni_run(agni, "build", root)
     expect("unchanged build -> bind-c cache hit (up to date)",
            again.returncode == 0 and "is up to date" in again.stderr, again.stdout + again.stderr)
     (root / "c" / "inc" / "extra.h").write_text(EXTRA + "#define DEMO_MORE 9\n",
                                                 encoding="utf-8")
-    edited = crux_run(crux, "build", root)
+    edited = agni_run(agni, "build", root)
     expect("included header edit -> regenerated",
            edited.returncode == 0 and "is up to date" not in edited.stderr
            and "DEMO_MORE" in output.read_text(encoding="utf-8"), edited.stdout + edited.stderr)
     return root
 
 
-def module_case(crux, work):
+def module_case(agni, work):
     """D-C237: `module = "vk::raw"` picks the import path."""
     manifest = MANIFEST + 'module = "vk::raw"\n'
     main = MAIN.replace("import c::demo;", "import vk::raw;").replace("demo::", "raw::")
     root = project(work, "custom", manifest=manifest, main=main)
-    ran = crux_run(crux, "run", root)
+    ran = agni_run(agni, "run", root)
     expect("module = \"vk::raw\" -> import vk::raw resolves, program exit 0",
-           ran.returncode == 0 and (root / ".crux" / "c-import" / "vk" / "raw.agni").is_file(),
+           ran.returncode == 0 and (root / ".agni" / "c-import" / "vk" / "raw.agni").is_file(),
            ran.stdout + ran.stderr)
 
 
-def lsp_session(crux, root, requests=(), env=None):
+def lsp_session(agni, root, requests=(), env=None):
     """Runs one LSP session on `root/src/main.agni`; returns (replies by id, diagnostics)."""
     main = root / "src" / "main.agni"
     uri = main.resolve().as_uri()
@@ -174,7 +174,7 @@ def lsp_session(crux, root, requests=(), env=None):
          "params": {"processId": None, "rootUri": root.resolve().as_uri(), "capabilities": {}}},
         {"jsonrpc": "2.0", "method": "initialized", "params": {}},
         {"jsonrpc": "2.0", "method": "textDocument/didOpen",
-         "params": {"textDocument": {"uri": uri, "languageId": "crux", "version": 1,
+         "params": {"textDocument": {"uri": uri, "languageId": "agni", "version": 1,
                                      "text": text}}},
         *requests,
         {"jsonrpc": "2.0", "id": 99, "method": "shutdown", "params": None},
@@ -184,7 +184,7 @@ def lsp_session(crux, root, requests=(), env=None):
     for message in messages:
         body = json.dumps(message).encode("utf-8")
         payload += f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body
-    result = subprocess.run([str(crux), "lsp"], input=payload, capture_output=True, timeout=120,
+    result = subprocess.run([str(agni), "lsp"], input=payload, capture_output=True, timeout=120,
                             cwd=root, env=env)
     replies = {}
     diagnostics = []
@@ -202,12 +202,12 @@ def lsp_session(crux, root, requests=(), env=None):
     return replies, diagnostics
 
 
-def lsp_case(crux, root):
+def lsp_case(agni, root):
     """One LSP session on the generated project: diagnostics clean, hover + completion see the
     imported names."""
     uri = (root / "src" / "main.agni").resolve().as_uri()
     # `if (demo::DEMO_ANSWER` on line 5 (0-based): hover inside the name, complete after `::`.
-    replies, diagnostics = lsp_session(crux, root, [
+    replies, diagnostics = lsp_session(agni, root, [
         {"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover",
          "params": {"textDocument": {"uri": uri}, "position": {"line": 5, "character": 17}}},
         {"jsonrpc": "2.0", "id": 3, "method": "textDocument/completion",
@@ -223,7 +223,7 @@ def lsp_case(crux, root):
     expect("LSP: hover marks a C import from its header",
            "C import from `demo.h`" in hover, hover)
     definition = json.dumps(replies.get(4, {}).get("result"))
-    generated = (root / ".crux" / "c-import" / "c" / "demo.agni").resolve().as_uri()
+    generated = (root / ".agni" / "c-import" / "c" / "demo.agni").resolve().as_uri()
     expect("LSP: go-to-definition opens the generated module",
            generated.lower() in definition.lower(), definition)
     completion = json.dumps(replies.get(3, {}).get("result"))
@@ -231,23 +231,23 @@ def lsp_case(crux, root):
            "DEMO_BONUS" in completion and "demo_point" in completion, completion[:2000])
 
 
-def lsp_cold_case(crux, work):
-    """Spec Step 9e: a cold cache in the LSP is one PKG0002 "run crux build" project-context
+def lsp_cold_case(agni, work):
+    """Spec Step 9e: a cold cache in the LSP is one PKG0002 "run agni build" project-context
     note (the file is analyzed standalone) and libclang is never loaded or named."""
     root = project(work, "coldlsp")
     uri = (root / "src" / "main.agni").resolve().as_uri()
     # A request makes the server finish analyzing (and publishing diagnostics) before shutdown.
-    _, diagnostics = lsp_session(crux, root, [
+    _, diagnostics = lsp_session(agni, root, [
         {"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover",
          "params": {"textDocument": {"uri": uri}, "position": {"line": 5, "character": 17}}},
     ], env=no_libclang(work))
     notes = [d for d in diagnostics if d.get("code") == "project-context"]
-    expect("LSP cold cache: one PKG0002 'run crux build' project-context note",
+    expect("LSP cold cache: one PKG0002 'run agni build' project-context note",
            len(notes) == 1 and "PKG0002" in notes[0]["message"]
-           and "run crux build" in notes[0]["message"], str(diagnostics))
+           and "run agni build" in notes[0]["message"], str(diagnostics))
     expect("LSP cold cache: libclang never named, nothing generated",
            "libclang" not in json.dumps(diagnostics)
-           and not (root / ".crux" / "c-import" / "c" / "demo.agni").exists(), str(diagnostics))
+           and not (root / ".agni" / "c-import" / "c" / "demo.agni").exists(), str(diagnostics))
 
 
 REJECTS = [
@@ -298,11 +298,11 @@ REJECTS = [
 ]
 
 
-def reject_cases(crux, work):
+def reject_cases(agni, work):
     base = '[package]\nname = "cimp"\nversion = "0.1.0"\n\n'
     for name, table, message in REJECTS:
         root = project(work, "reject", manifest=base + table)
-        result = crux_run(crux, "check", root)
+        result = agni_run(agni, "check", root)
         output = result.stdout + result.stderr
         expect(f"reject {name}: PKG0001 '{message}'",
                result.returncode != 0 and "PKG0001" in output and message in output, output)
@@ -310,12 +310,12 @@ def reject_cases(crux, work):
     root = project(work, "depimport", manifest=base + '[dependencies]\nlib = { path = "lib" }\n')
     (root / "lib" / "src").mkdir(parents=True)
     (root / "lib" / "c").mkdir()
-    (root / "lib" / "crux.toml").write_text(
+    (root / "lib" / "agni.toml").write_text(
         '[package]\nname = "lib"\nversion = "0.1.0"\n\n[c-import.x]\nheader = "c/x.h"\n',
         encoding="utf-8")
     (root / "lib" / "c" / "x.h").write_text("#define X 1\n", encoding="utf-8")
     (root / "lib" / "src" / "lib.agni").write_text("module lib;\n", encoding="utf-8")
-    result = crux_run(crux, "check", root)
+    result = agni_run(agni, "check", root)
     output = result.stdout + result.stderr
     expect("reject [c-import] in a dependency: PKG0001 'only in the root package'",
            result.returncode != 0 and "PKG0001" in output
@@ -327,41 +327,41 @@ def reject_cases(crux, work):
     root = project(work, "linked", manifest=base + '[c-import.demo]\nheader = "c/demo.h"\n'
                    'include = ["c/out"]\n')
     if link_dir(root / "c" / "out", outside):
-        result = crux_run(crux, "check", root)
+        result = agni_run(agni, "check", root)
         output = result.stdout + result.stderr
         expect("reject link leaving the root: PKG0001 'resolves outside'",
                result.returncode != 0 and "resolves outside the package root" in output, output)
     else:
         print("skip link leaving the root (no junction / symlink support)")
-    # HX1.7 (L1604): `c/inc` passes the manifest check, then (CRUX_INTERNAL_C_IMPORT_RACE seam,
+    # HX1.7 (L1604): `c/inc` passes the manifest check, then (AGNI_INTERNAL_C_IMPORT_RACE seam,
     # just before bind-c) a link to a directory outside takes its name: bind-c's --confine
     # re-check refuses it and nothing is generated.
     root = project(work, "race")
     if link_dir(root / "c" / "swap", outside):
         env = dict(os.environ)
-        env["CRUX_INTERNAL_C_IMPORT_RACE"] = str(root / "c" / "inc") + "|" + str(root / "c" / "swap")
-        result = crux_run(crux, "build", root, env)
+        env["AGNI_INTERNAL_C_IMPORT_RACE"] = str(root / "c" / "inc") + "|" + str(root / "c" / "swap")
+        result = agni_run(agni, "build", root, env)
         output = result.stdout + result.stderr
         expect("include swapped for a link after the manifest check: bind-c --confine refusal",
                result.returncode != 0 and "resolves outside the --confine directories" in output
-               and not (root / ".crux" / "c-import" / "c" / "demo.agni").exists(), output)
+               and not (root / ".agni" / "c-import" / "c" / "demo.agni").exists(), output)
     else:
         print("skip include swap race (no junction / symlink support)")
     # bind-c's own inclusion-root check: the header includes a file outside every root.
     root = project(work, "escape", manifest=base + '[c-import.demo]\nheader = "c/demo.h"\n',
                    header='#include "../../outside-inc/extra.h"\n#define DEMO_ANSWER 42\n')
-    result = crux_run(crux, "build", root)
+    result = agni_run(agni, "build", root)
     output = result.stdout + result.stderr
     expect("header #include outside the roots: bind-c refusal, nothing generated",
            result.returncode != 0 and "outside the declared include roots" in output
-           and not (root / ".crux" / "c-import" / "c" / "demo.agni").exists(), output)
-    # A linked `.crux/c-import` cache directory is refused before anything is written there.
+           and not (root / ".agni" / "c-import" / "c" / "demo.agni").exists(), output)
+    # A linked `.agni/c-import` cache directory is refused before anything is written there.
     root = project(work, "cachelink")
-    (root / ".crux").mkdir()
+    (root / ".agni").mkdir()
     redirected = work / "redirected-cache"
     redirected.mkdir(exist_ok=True)
-    if link_dir(root / ".crux" / "c-import", redirected):
-        result = crux_run(crux, "build", root)
+    if link_dir(root / ".agni" / "c-import", redirected):
+        result = agni_run(agni, "build", root)
         output = result.stdout + result.stderr
         expect("linked c-import cache directory refused, nothing written through it",
                result.returncode != 0 and not any(redirected.iterdir()), output)
@@ -376,52 +376,52 @@ def crlf(path):
 
 
 def lock_text(root):
-    return (root / "crux.lock").read_text(encoding="utf-8")
+    return (root / "agni.lock").read_text(encoding="utf-8")
 
 
 def set_lock(root, text):
-    (root / "crux.lock").write_text(text, encoding="utf-8")
+    (root / "agni.lock").write_text(text, encoding="utf-8")
 
 
-def locked_build(crux, root, env=None):
-    return subprocess.run([str(crux), "build", "--locked", "--manifest-path",
-                           str(root / "crux.toml")], capture_output=True, text=True, timeout=300,
+def locked_build(agni, root, env=None):
+    return subprocess.run([str(agni), "build", "--locked", "--manifest-path",
+                           str(root / "agni.toml")], capture_output=True, text=True, timeout=300,
                           env=env)
 
 
-def lock_cases(crux, work):
-    """D791: crux.lock [[c_import]] rows + --locked drift; hostile rows refused (PKG0007)."""
+def lock_cases(agni, work):
+    """D791: agni.lock [[c_import]] rows + --locked drift; hostile rows refused (PKG0007)."""
     root = project(work, "locked")
-    built = crux_run(crux, "build", root)
-    text = lock_text(root) if (root / "crux.lock").is_file() else ""
+    built = agni_run(agni, "build", root)
+    text = lock_text(root) if (root / "agni.lock").is_file() else ""
     expect("build records a [[c_import]] row (name, target, generator, headers, output)",
            built.returncode == 0 and "[[c_import]]" in text and "name = 'demo'" in text
            and "headers = '" in text and "output = '" in text, built.stderr + text)
-    again = locked_build(crux, root)
+    again = locked_build(agni, root)
     expect("--locked build with an unchanged header passes", again.returncode == 0,
            again.stdout + again.stderr)
     crlf(root / "c" / "demo.h")
     crlf(root / "c" / "inc" / "extra.h")
-    folded = locked_build(crux, root)
+    folded = locked_build(agni, root)
     expect("--locked build with the headers checked out as CRLF passes (same row as LF)",
            folded.returncode == 0 and lock_text(root) == text, folded.stdout + folded.stderr)
     (root / "c" / "inc" / "extra.h").write_text(EXTRA + "#define DEMO_MORE 9\n", encoding="utf-8")
-    drift = locked_build(crux, root)
+    drift = locked_build(agni, root)
     output = drift.stdout + drift.stderr
     expect("--locked after a header edit -> PKG0007 drifted (headers), lock unchanged",
-           drift.returncode != 0 and "PKG0007" in output and "drifted from crux.lock (headers)"
+           drift.returncode != 0 and "PKG0007" in output and "drifted from agni.lock (headers)"
            in output and lock_text(root) == text, output)
-    updated = crux_run(crux, "build", root)
+    updated = agni_run(agni, "build", root)
     new_text = lock_text(root)
     expect("build without --locked updates the row; --locked passes again",
-           updated.returncode == 0 and new_text != text and locked_build(crux, root).returncode
+           updated.returncode == 0 and new_text != text and locked_build(agni, root).returncode
            == 0, updated.stdout + updated.stderr)
     rows = new_text[new_text.index("[[c_import]]"):new_text.index("[[packages]]")]
     without = new_text.replace(rows, "")
     set_lock(root, without)
-    missing = locked_build(crux, root)
-    expect("--locked with no row for the table -> PKG0007 'has no crux.lock row'",
-           missing.returncode != 0 and "has no crux.lock row" in missing.stdout + missing.stderr,
+    missing = locked_build(agni, root)
+    expect("--locked with no row for the table -> PKG0007 'has no agni.lock row'",
+           missing.returncode != 0 and "has no agni.lock row" in missing.stdout + missing.stderr,
            missing.stdout + missing.stderr)
     hostile = [
         ("bad digest", rows.replace("headers = '", "headers = 'ZZ", 1), "64 lower-case hex"),
@@ -441,7 +441,7 @@ def lock_cases(crux, work):
         else:
             text = without.replace("[[packages]]", body + "[[packages]]", 1)
         set_lock(root, text)
-        result = crux_run(crux, "build", root)
+        result = agni_run(agni, "build", root)
         output = result.stdout + result.stderr
         expect(f"hostile lock row ({name}) -> PKG0007 '{message}', not echoed",
                result.returncode != 0 and "PKG0007" in output and message in output
@@ -449,38 +449,38 @@ def lock_cases(crux, work):
     set_lock(root, new_text)
 
 
-def vendor_case(crux, work):
-    """D792: crux bind-c --vendor commits outputs; later builds / checks need no libclang."""
+def vendor_case(agni, work):
+    """D792: agni bind-c --vendor commits outputs; later builds / checks need no libclang."""
     root = project(work, "vendored")
-    vendored = subprocess.run([str(crux), "bind-c", "--vendor", "--manifest-path",
-                               str(root / "crux.toml")], capture_output=True, text=True,
+    vendored = subprocess.run([str(agni), "bind-c", "--vendor", "--manifest-path",
+                               str(root / "agni.toml")], capture_output=True, text=True,
                               timeout=300)
     target = root / "vendor" / "c-import" / "c" / "demo.agni"
-    expect("crux bind-c --vendor writes vendor/c-import/c/demo.agni + its manifest",
+    expect("agni bind-c --vendor writes vendor/c-import/c/demo.agni + its manifest",
            vendored.returncode == 0 and target.is_file()
            and (target.parent / "demo.bind-c.toml").is_file(),
            vendored.stdout + vendored.stderr)
-    shutil.rmtree(root / ".crux", ignore_errors=True)
-    ran = crux_run(crux, "run", root, no_libclang(work))
-    expect("vendored project runs with libclang unavailable, nothing generated in .crux",
-           ran.returncode == 0 and not (root / ".crux" / "c-import" / "c" / "demo.agni").exists(),
+    shutil.rmtree(root / ".agni", ignore_errors=True)
+    ran = agni_run(agni, "run", root, no_libclang(work))
+    expect("vendored project runs with libclang unavailable, nothing generated in .agni",
+           ran.returncode == 0 and not (root / ".agni" / "c-import" / "c" / "demo.agni").exists(),
            ran.stdout + ran.stderr)
-    checked = locked_build(crux, root, no_libclang(work))
+    checked = locked_build(agni, root, no_libclang(work))
     expect("vendored project: --locked build passes without libclang", checked.returncode == 0,
            checked.stdout + checked.stderr)
     crlf(target)
-    folded = locked_build(crux, root, no_libclang(work))
+    folded = locked_build(agni, root, no_libclang(work))
     expect("vendored output checked out as CRLF: --locked build still passes",
            folded.returncode == 0, folded.stdout + folded.stderr)
     target.write_text(target.read_text(encoding="utf-8") + "\n// edited\n", encoding="utf-8")
-    drift = locked_build(crux, root, no_libclang(work))
+    drift = locked_build(agni, root, no_libclang(work))
     expect("hand-edited vendored output -> --locked PKG0007 drifted (output)",
-           drift.returncode != 0 and "drifted from crux.lock (output)" in drift.stdout
+           drift.returncode != 0 and "drifted from agni.lock (output)" in drift.stdout
            + drift.stderr, drift.stdout + drift.stderr)
     target.unlink()
-    gone = crux_run(crux, "check", root, no_libclang(work))
-    expect("vendored root with a table file missing -> PKG0002 'run crux bind-c --vendor'",
-           gone.returncode != 0 and "run crux bind-c --vendor" in gone.stdout + gone.stderr,
+    gone = agni_run(agni, "check", root, no_libclang(work))
+    expect("vendored root with a table file missing -> PKG0002 'run agni bind-c --vendor'",
+           gone.returncode != 0 and "run agni bind-c --vendor" in gone.stdout + gone.stderr,
            gone.stdout + gone.stderr)
 
 
@@ -495,14 +495,14 @@ VENDOR_EDITS = [
 ]
 
 
-def vendor_drift_cases(crux, work):
-    """CI.1: a header edited after `crux bind-c --vendor` is drift: `--locked` build (incremental
+def vendor_drift_cases(agni, work):
+    """CI.1: a header edited after `agni bind-c --vendor` is drift: `--locked` build (incremental
     or not) and check fail PKG0007 (headers) naming bind-c --vendor, the lock untouched; a plain
     build warns and keeps the vendored output; re-vendoring clears it. Same rule as the
     non-vendored case: any byte change counts, a comment too."""
     root = project(work, "vdrift", header=VENDOR_HEADER)
-    vendored = subprocess.run([str(crux), "bind-c", "--vendor", "--manifest-path",
-                               str(root / "crux.toml")], capture_output=True, text=True,
+    vendored = subprocess.run([str(agni), "bind-c", "--vendor", "--manifest-path",
+                               str(root / "agni.toml")], capture_output=True, text=True,
                               timeout=300)
     expect("vendor drift: bind-c --vendor records the lock row", vendored.returncode == 0
            and "[[c_import]]" in lock_text(root), vendored.stdout + vendored.stderr)
@@ -515,28 +515,28 @@ def vendor_drift_cases(crux, work):
         original = path.read_text(encoding="utf-8")
         path.write_text(edit(original), encoding="utf-8", newline="\n")
         for command in commands:
-            result = subprocess.run([str(crux), *command, "--manifest-path",
-                                     str(root / "crux.toml")], capture_output=True, text=True,
+            result = subprocess.run([str(agni), *command, "--manifest-path",
+                                     str(root / "agni.toml")], capture_output=True, text=True,
                                     timeout=300, env=no_libclang(work))
             output = result.stdout + result.stderr
             expect(f"vendored + {label}: {' '.join(command)} -> PKG0007 drifted (headers), "
                    "re-vendor hint, lock unchanged",
                    result.returncode != 0 and "PKG0007" in output
-                   and "[c-import.demo] drifted from crux.lock (headers)" in output
+                   and "[c-import.demo] drifted from agni.lock (headers)" in output
                    and "bind-c --vendor" in output and lock_text(root) == text, output)
         path.write_text(original, encoding="utf-8", newline="\n")
-    clean = locked_build(crux, root, no_libclang(work))
+    clean = locked_build(agni, root, no_libclang(work))
     expect("vendored + header restored: --locked build passes", clean.returncode == 0,
            clean.stdout + clean.stderr)
     header = files["demo.h"]
     header.write_text(VENDOR_EDITS[0][1](VENDOR_HEADER), encoding="utf-8", newline="\n")
-    plain = crux_run(crux, "build", root, no_libclang(work))
+    plain = agni_run(agni, "build", root, no_libclang(work))
     expect("vendored + header edit, build without --locked: warns, keeps vendored output, "
            "lock unchanged",
            plain.returncode == 0 and "changed since it was vendored" in plain.stderr
            and lock_text(root) == text, plain.stdout + plain.stderr)
-    again = subprocess.run([str(crux), "bind-c", "--vendor", "--manifest-path",
-                            str(root / "crux.toml")], capture_output=True, text=True, timeout=300)
+    again = subprocess.run([str(agni), "bind-c", "--vendor", "--manifest-path",
+                            str(root / "agni.toml")], capture_output=True, text=True, timeout=300)
     expect("re-run bind-c --vendor after the edit: lock row updated", again.returncode == 0
            and lock_text(root) != text, again.stdout + again.stderr)
     # The re-vendored struct has the new field `z`: the program must now name it.
@@ -545,7 +545,7 @@ def vendor_drift_cases(crux, work):
                                                              "{ x: 1, y: 2, z: 0 }"),
                     encoding="utf-8")
     for command in commands:
-        result = subprocess.run([str(crux), *command, "--manifest-path", str(root / "crux.toml")],
+        result = subprocess.run([str(agni), *command, "--manifest-path", str(root / "agni.toml")],
                                 capture_output=True, text=True, timeout=300,
                                 env=no_libclang(work))
         expect(f"re-vendored: {' '.join(command)} passes", result.returncode == 0,
@@ -561,16 +561,16 @@ VENDOR_OPTION_EDITS = [
 ]
 
 
-def vendor_options_cases(crux, work):
-    """CI.1 (D-CI1-2): a `[c-import]` config edit after `crux bind-c --vendor` (a define, the
+def vendor_options_cases(agni, work):
+    """CI.1 (D-CI1-2): a `[c-import]` config edit after `agni bind-c --vendor` (a define, the
     header file, clang_builtins) changes what bind-c would bind without touching a header byte:
     `--locked` build and check fail PKG0007 (options) naming bind-c --vendor, the lock untouched;
     a plain build warns. The options digest spells paths relative to the package root: a copy of
     the vendored package elsewhere still passes `--locked`."""
     root = project(work, "vopts")
     shutil.copyfile(root / "c" / "demo.h", root / "c" / "same.h")
-    vendored = subprocess.run([str(crux), "bind-c", "--vendor", "--manifest-path",
-                               str(root / "crux.toml")], capture_output=True, text=True,
+    vendored = subprocess.run([str(agni), "bind-c", "--vendor", "--manifest-path",
+                               str(root / "agni.toml")], capture_output=True, text=True,
                               timeout=300)
     expect("vendor options: bind-c --vendor records the lock row and an options digest",
            vendored.returncode == 0 and "[[c_import]]" in lock_text(root)
@@ -579,48 +579,48 @@ def vendor_options_cases(crux, work):
                              encoding="utf-8"), re.M) is not None,
            vendored.stdout + vendored.stderr)
     text = lock_text(root)
-    manifest = root / "crux.toml"
+    manifest = root / "agni.toml"
     commands = [["build", "--locked"], ["check", "--locked"]]
     for label, edit in VENDOR_OPTION_EDITS:
         manifest.write_text(edit(MANIFEST), encoding="utf-8")
         for command in commands:
-            result = subprocess.run([str(crux), *command, "--manifest-path", str(manifest)],
+            result = subprocess.run([str(agni), *command, "--manifest-path", str(manifest)],
                                     capture_output=True, text=True, timeout=300,
                                     env=no_libclang(work))
             output = result.stdout + result.stderr
             expect(f"vendored + {label}: {' '.join(command)} -> PKG0007 drifted (options), "
                    "re-vendor hint, lock unchanged",
                    result.returncode != 0 and "PKG0007" in output
-                   and "[c-import.demo] drifted from crux.lock (options)" in output
+                   and "[c-import.demo] drifted from agni.lock (options)" in output
                    and "bind-c --vendor" in output and lock_text(root) == text, output)
     manifest.write_text(VENDOR_OPTION_EDITS[0][1](MANIFEST), encoding="utf-8")
-    plain = crux_run(crux, "build", root, no_libclang(work))
+    plain = agni_run(agni, "build", root, no_libclang(work))
     expect("vendored + define edit, build without --locked: warns, lock unchanged",
            plain.returncode == 0 and "options changed since it was vendored" in plain.stderr
            and lock_text(root) == text, plain.stdout + plain.stderr)
     manifest.write_text(MANIFEST, encoding="utf-8")
-    clean = locked_build(crux, root, no_libclang(work))
+    clean = locked_build(agni, root, no_libclang(work))
     expect("vendored + options restored: --locked build passes", clean.returncode == 0,
            clean.stdout + clean.stderr)
     moved = work / "vopts-moved"
     shutil.rmtree(moved, ignore_errors=True)
-    shutil.copytree(root, moved, ignore=shutil.ignore_patterns(".crux"))
+    shutil.copytree(root, moved, ignore=shutil.ignore_patterns(".agni"))
     for command in commands:
-        result = subprocess.run([str(crux), *command, "--manifest-path", str(moved / "crux.toml")],
+        result = subprocess.run([str(agni), *command, "--manifest-path", str(moved / "agni.toml")],
                                 capture_output=True, text=True, timeout=300,
                                 env=no_libclang(work))
         expect(f"vendored package copied elsewhere: {' '.join(command)} passes",
                result.returncode == 0, result.stdout + result.stderr)
 
 
-def vendor_duplicate_inputs_case(crux, work):
+def vendor_duplicate_inputs_case(agni, work):
     """CI.1: a committed vendored manifest is untrusted. One listing the same 1 MiB header
     100k times (~100 GiB of reads if each were re-read) is read once: `check --locked` finishes
     quickly and, the duplicates counted once, still matches the lock."""
     big = HEADER + "/*" + "x" * (1024 * 1024) + "*/\n"
     root = project(work, "vdup", header=big)
-    vendored = subprocess.run([str(crux), "bind-c", "--vendor", "--manifest-path",
-                               str(root / "crux.toml")], capture_output=True, text=True,
+    vendored = subprocess.run([str(agni), "bind-c", "--vendor", "--manifest-path",
+                               str(root / "agni.toml")], capture_output=True, text=True,
                               timeout=300)
     expect("duplicate inputs: bind-c --vendor", vendored.returncode == 0,
            vendored.stdout + vendored.stderr)
@@ -632,8 +632,8 @@ def vendor_duplicate_inputs_case(crux, work):
         return
     manifest.write_text(text + entry.group(0) * 100_000, encoding="utf-8", newline="\n")
     try:
-        result = subprocess.run([str(crux), "check", "--locked", "--manifest-path",
-                                 str(root / "crux.toml")], capture_output=True, text=True,
+        result = subprocess.run([str(agni), "check", "--locked", "--manifest-path",
+                                 str(root / "agni.toml")], capture_output=True, text=True,
                                 timeout=60, env=no_libclang(work))
         expect("duplicate inputs: check --locked reads each header once and passes",
                result.returncode == 0, result.stdout + result.stderr)
@@ -642,46 +642,46 @@ def vendor_duplicate_inputs_case(crux, work):
                "timed out after 60 s")
 
 
-def check_locked_case(crux, work):
-    """CI.1: `crux check --locked` checks the [[c_import]] rows against the cache too (no
+def check_locked_case(agni, work):
+    """CI.1: `agni check --locked` checks the [[c_import]] rows against the cache too (no
     generation): a header edit after the last build is PKG0007 (headers)."""
     root = project(work, "checklocked")
-    built = crux_run(crux, "build", root)
+    built = agni_run(agni, "build", root)
     expect("check --locked: build records the row", built.returncode == 0,
            built.stdout + built.stderr)
-    passed = subprocess.run([str(crux), "check", "--locked", "--manifest-path",
-                             str(root / "crux.toml")], capture_output=True, text=True,
+    passed = subprocess.run([str(agni), "check", "--locked", "--manifest-path",
+                             str(root / "agni.toml")], capture_output=True, text=True,
                             timeout=300, env=no_libclang(work))
     expect("check --locked with unchanged headers passes", passed.returncode == 0,
            passed.stdout + passed.stderr)
     (root / "c" / "demo.h").write_text(HEADER + "/* a note */\n", encoding="utf-8", newline="\n")
-    drift = subprocess.run([str(crux), "check", "--locked", "--manifest-path",
-                            str(root / "crux.toml")], capture_output=True, text=True,
+    drift = subprocess.run([str(agni), "check", "--locked", "--manifest-path",
+                            str(root / "agni.toml")], capture_output=True, text=True,
                            timeout=300, env=no_libclang(work))
     output = drift.stdout + drift.stderr
     expect("check --locked after a header edit -> PKG0007 drifted (headers), libclang unused",
-           drift.returncode != 0 and "drifted from crux.lock (headers)" in output
+           drift.returncode != 0 and "drifted from agni.lock (headers)" in output
            and "libclang" not in output, output)
     (root / "c" / "demo.h").write_text(HEADER, encoding="utf-8", newline="\n")
-    manifest = root / "crux.toml"
+    manifest = root / "agni.toml"
     manifest.write_text(VENDOR_OPTION_EDITS[0][1](MANIFEST), encoding="utf-8")
     text = lock_text(root)
-    stale = subprocess.run([str(crux), "check", "--locked", "--manifest-path", str(manifest)],
+    stale = subprocess.run([str(agni), "check", "--locked", "--manifest-path", str(manifest)],
                            capture_output=True, text=True, timeout=300, env=no_libclang(work))
     output = stale.stdout + stale.stderr
     expect("check --locked after a define edit not yet built -> PKG0007 drifted (options), "
-           "'run crux build', lock unchanged",
-           stale.returncode != 0 and "[c-import.demo] drifted from crux.lock (options)" in output
-           and "since the last build; run crux build" in output and lock_text(root) == text,
+           "'run agni build', lock unchanged",
+           stale.returncode != 0 and "[c-import.demo] drifted from agni.lock (options)" in output
+           and "since the last build; run agni build" in output and lock_text(root) == text,
            output)
-    rebuilt = crux_run(crux, "build", root)
-    after = subprocess.run([str(crux), "check", "--locked", "--manifest-path", str(manifest)],
+    rebuilt = agni_run(agni, "build", root)
+    after = subprocess.run([str(agni), "check", "--locked", "--manifest-path", str(manifest)],
                            capture_output=True, text=True, timeout=300, env=no_libclang(work))
     expect("define edit built: check --locked passes", rebuilt.returncode == 0
            and after.returncode == 0, rebuilt.stdout + rebuilt.stderr + after.stdout + after.stderr)
 
 
-def vendor_env_options_case(crux, work):
+def vendor_env_options_case(agni, work):
     """Review fix: an env-rooted include is digested by its sub path under the `${NAME}` root,
     so switching `${CIMP_VSDK}/inc` to `${CIMP_VSDK}/inc2` after vendoring is drift (options)."""
     sdk = work / "vendor-sdk"
@@ -692,31 +692,31 @@ def vendor_env_options_case(crux, work):
     root = project(work, "venvopts", manifest=manifest_text)
     (root / "c" / "inc" / "extra.h").unlink()
     env = dict(no_libclang(work), CIMP_VSDK=str(sdk))
-    vendored = subprocess.run([str(crux), "bind-c", "--vendor", "--manifest-path",
-                               str(root / "crux.toml")], capture_output=True, text=True,
+    vendored = subprocess.run([str(agni), "bind-c", "--vendor", "--manifest-path",
+                               str(root / "agni.toml")], capture_output=True, text=True,
                               timeout=300, env=dict(os.environ, CIMP_VSDK=str(sdk)))
-    passed = locked_build(crux, root, env)
+    passed = locked_build(agni, root, env)
     expect("vendored ${NAME}/sub include: bind-c --vendor, --locked build passes",
            vendored.returncode == 0 and passed.returncode == 0,
            vendored.stdout + vendored.stderr + passed.stdout + passed.stderr)
     text = lock_text(root)
-    (root / "crux.toml").write_text(manifest_text.replace("/inc\"", "/inc2\""), encoding="utf-8")
+    (root / "agni.toml").write_text(manifest_text.replace("/inc\"", "/inc2\""), encoding="utf-8")
     for command in (["build", "--locked"], ["check", "--locked"]):
-        result = subprocess.run([str(crux), *command, "--manifest-path", str(root / "crux.toml")],
+        result = subprocess.run([str(agni), *command, "--manifest-path", str(root / "agni.toml")],
                                 capture_output=True, text=True, timeout=300, env=env)
         output = result.stdout + result.stderr
         expect(f"vendored ${{NAME}}/sub switched to another sub: {' '.join(command)} -> PKG0007 "
                "drifted (options), lock unchanged",
-               result.returncode != 0 and "[c-import.demo] drifted from crux.lock (options)"
+               result.returncode != 0 and "[c-import.demo] drifted from agni.lock (options)"
                in output and lock_text(root) == text, output)
 
 
-def vendor_no_options_case(crux, work):
+def vendor_no_options_case(agni, work):
     """Review fix: a vendored manifest without an options digest (vendored before CI.1) warns
     on a plain build that its options are unchecked; `--locked` still passes on its headers."""
     root = project(work, "vnoopts")
-    vendored = subprocess.run([str(crux), "bind-c", "--vendor", "--manifest-path",
-                               str(root / "crux.toml")], capture_output=True, text=True,
+    vendored = subprocess.run([str(agni), "bind-c", "--vendor", "--manifest-path",
+                               str(root / "agni.toml")], capture_output=True, text=True,
                               timeout=300)
     manifest = root / "vendor" / "c-import" / "c" / "demo.bind-c.toml"
     text = manifest.read_text(encoding="utf-8") if manifest.is_file() else ""
@@ -724,17 +724,17 @@ def vendor_no_options_case(crux, work):
     expect("no options: vendored manifest had an options line", vendored.returncode == 0
            and stripped != text, vendored.stdout + vendored.stderr + text)
     manifest.write_text(stripped, encoding="utf-8", newline="\n")
-    plain = crux_run(crux, "build", root, no_libclang(work))
+    plain = agni_run(agni, "build", root, no_libclang(work))
     expect("no options: plain build warns once, re-vendor hint",
            plain.returncode == 0
            and plain.stderr.count("was vendored before the options check") == 1
            and "bind-c --vendor" in plain.stderr, plain.stdout + plain.stderr)
-    locked = locked_build(crux, root, no_libclang(work))
+    locked = locked_build(agni, root, no_libclang(work))
     expect("no options: --locked build passes (headers only)", locked.returncode == 0,
            locked.stdout + locked.stderr)
 
 
-def env_root_cases(crux, work):
+def env_root_cases(agni, work):
     """D793: `${NAME}/sub` include roots outside the package; D795 clang builtins."""
     sdk = work / "fake-sdk"
     (sdk / "inc").mkdir(parents=True, exist_ok=True)
@@ -743,12 +743,12 @@ def env_root_cases(crux, work):
     root = project(work, "envroot", manifest=manifest)
     (root / "c" / "inc" / "extra.h").unlink()
     env = dict(os.environ, CIMP_SDK=str(sdk))
-    ran = crux_run(crux, "run", root, env)
+    ran = agni_run(agni, "run", root, env)
     expect("include = [\"${CIMP_SDK}/inc\"] resolves outside the package, program exit 0",
            ran.returncode == 0, ran.stdout + ran.stderr)
     unset = dict(os.environ)
     unset.pop("CIMP_SDK", None)
-    missing = crux_run(crux, "check", root, unset)
+    missing = agni_run(agni, "check", root, unset)
     expect("unset environment root -> PKG0002 'is not set', no value echoed",
            missing.returncode != 0 and "PKG0002" in missing.stdout + missing.stderr
            and "CIMP_SDK is not set" in missing.stdout + missing.stderr,
@@ -758,7 +758,7 @@ def env_root_cases(crux, work):
     if link_dir(sdk / "escape", outside):
         manifest = MANIFEST.replace('include = ["c/inc"]', 'include = ["${CIMP_SDK}/escape"]')
         root = project(work, "envescape", manifest=manifest)
-        result = crux_run(crux, "check", root, env)
+        result = agni_run(agni, "check", root, env)
         expect("link under the env root leaving it -> PKG0001 'resolves outside CIMP_SDK'",
                result.returncode != 0 and "resolves outside CIMP_SDK" in result.stdout
                + result.stderr, result.stdout + result.stderr)
@@ -773,12 +773,12 @@ def env_root_cases(crux, work):
         root = project(work, "envrace", manifest=manifest)
         (root / "c" / "inc" / "extra.h").unlink()
         racing = dict(os.environ, CIMP_RACE_SDK=str(race_sdk),
-                      CRUX_INTERNAL_C_IMPORT_RACE=str(race_sdk / "inc") + "|" + str(race_sdk / "swap"))
-        result = crux_run(crux, "build", root, racing)
+                      AGNI_INTERNAL_C_IMPORT_RACE=str(race_sdk / "inc") + "|" + str(race_sdk / "swap"))
+        result = agni_run(agni, "build", root, racing)
         output = result.stdout + result.stderr
         expect("env-rooted include swapped for a link after the manifest check: --confine refusal",
                result.returncode != 0 and "resolves outside the --confine directories" in output
-               and not (root / ".crux" / "c-import" / "c" / "demo.agni").exists(), output)
+               and not (root / ".agni" / "c-import" / "c" / "demo.agni").exists(), output)
     else:
         print("skip env-rooted include swap race (no junction / symlink support)")
     builtins = MANIFEST + "clang_builtins = true\n"
@@ -786,20 +786,20 @@ def env_root_cases(crux, work):
     main = MAIN.replace("    return 0;\n}", "    let s = demo::demo_span { len: 3 };\n"
                         "    if (s.len != 3) {\n        return 4;\n    }\n    return 0;\n}")
     root = project(work, "builtins", manifest=builtins, header=header, main=main)
-    ran = crux_run(crux, "run", root)
+    ran = agni_run(agni, "run", root)
     expect("clang_builtins = true -> <stddef.h> resolves, size_t field bound, exit 0",
            ran.returncode == 0, ran.stdout + ran.stderr)
 
 
-def dylib_table_case(crux, work):
+def dylib_table_case(agni, work):
     # CI.3 (D-CI3-1): `dylib_table` passes --dylib-table: the module gains the table type.
     manifest = MANIFEST + 'dylib_table = "DemoApi"\n'
     header = HEADER + "int demo_twice(int x);\n"
     main = MAIN.replace("    return 0;\n}", "    let t: demo::DemoApi*? = null;\n"
                         "    if (t != null) {\n        return 5;\n    }\n    return 0;\n}")
     root = project(work, "dylibtable", manifest=manifest, header=header, main=main)
-    ran = crux_run(crux, "run", root)
-    output = root / ".crux" / "c-import" / "c" / "demo.agni"
+    ran = agni_run(agni, "run", root)
+    output = root / ".agni" / "c-import" / "c" / "demo.agni"
     text = output.read_text(encoding="utf-8") if output.is_file() else ""
     expect("dylib_table = \"DemoApi\" -> the module declares the table, exit 0",
            ran.returncode == 0 and "pub reflect c struct DemoApi {\n"
@@ -808,26 +808,26 @@ def dylib_table_case(crux, work):
 
 
 def main():
-    crux, work = (Path(arg).resolve() for arg in sys.argv[1:3])
+    agni, work = (Path(arg).resolve() for arg in sys.argv[1:3])
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     os.environ["CIMP_SDK"] = str(work)
     os.environ["CIMP_REL"] = "relative/dir"
-    root = build_cases(crux, work)
-    lock_cases(crux, work)
-    vendor_case(crux, work)
-    vendor_drift_cases(crux, work)
-    vendor_options_cases(crux, work)
-    vendor_duplicate_inputs_case(crux, work)
-    check_locked_case(crux, work)
-    vendor_env_options_case(crux, work)
-    vendor_no_options_case(crux, work)
-    env_root_cases(crux, work)
-    dylib_table_case(crux, work)
-    lsp_case(crux, root)
-    lsp_cold_case(crux, work)
-    module_case(crux, work)
-    reject_cases(crux, work)
+    root = build_cases(agni, work)
+    lock_cases(agni, work)
+    vendor_case(agni, work)
+    vendor_drift_cases(agni, work)
+    vendor_options_cases(agni, work)
+    vendor_duplicate_inputs_case(agni, work)
+    check_locked_case(agni, work)
+    vendor_env_options_case(agni, work)
+    vendor_no_options_case(agni, work)
+    env_root_cases(agni, work)
+    dylib_table_case(agni, work)
+    lsp_case(agni, root)
+    lsp_cold_case(agni, work)
+    module_case(agni, work)
+    reject_cases(agni, work)
     if failures:
         print(f"{len(failures)} failure(s)")
         return 1

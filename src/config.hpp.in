@@ -2,13 +2,13 @@
 #define CRUX_COMPILER_VERSION "@PROJECT_VERSION@-prototype"
 #define CRUX_LANGUAGE_VERSION "0.2-draft"
 #define CRUX_SYNTAX_ADDENDUM_VERSION "0.3-draft"
-#define CRUX_CLANG_PATH R"(@CRUX_CLANG@)"
-#define CRUX_HOST_INCLUDE R"(@CRUX_HOST_INCLUDE@)"
-#define CRUX_LLVM_VERSION "@CRUX_LLVM_VERSION@"
+#define CRUX_CLANG_PATH R"(@AGNI_CLANG@)"
+#define CRUX_HOST_INCLUDE R"(@AGNI_HOST_INCLUDE@)"
+#define CRUX_LLVM_VERSION "@AGNI_LLVM_VERSION@"
 // In-process LLVM (P1b D19): absolute path of the library cruxc loads at run time; "" if none.
-#define CRUX_LLVM_LIBRARY R"(@CRUX_LLVM_LIBRARY@)"
+#define CRUX_LLVM_LIBRARY R"(@AGNI_LLVM_LIBRARY@)"
 // R6a.9 (D984): absolute path of the libclang `crux bind-c` loads at run time; "" if none.
-#define CRUX_LIBCLANG_LIBRARY R"(@CRUX_LIBCLANG_LIBRARY@)"
+#define CRUX_LIBCLANG_LIBRARY R"(@AGNI_LIBCLANG_LIBRARY@)"
 // Native link (scripts/link_command.cmake): the linker the clang driver would run and its
 // arguments, captured at configure time with placeholder input and output names.
 #define CRUX_LINKER_PATH R"(@CRUX_LINKER@)"
@@ -31,7 +31,7 @@
 // H1.5 (D510): absolute path of the ASan runtime DLL copied beside a sanitized exe; "" if none.
 #define CRUX_ASAN_DLL R"(@CRUX_ASAN_DLL@)"
 // H1.6 (D85): absolute llvm-symbolizer for `crux symbolize`; "" or *-NOTFOUND if none.
-#define CRUX_LLVM_SYMBOLIZER_PATH R"(@CRUX_LLVM_SYMBOLIZER@)"
+#define CRUX_LLVM_SYMBOLIZER_PATH R"(@AGNI_LLVM_SYMBOLIZER@)"
 // Only executable directories produced by this build may use the checkout's stdlib.
 #define AGNI_DEVELOPMENT_BINARY_DIR R"(@CMAKE_CURRENT_BINARY_DIR@)"
 #define AGNI_DEVELOPMENT_CONFIGS R"(@CMAKE_CONFIGURATION_TYPES@)"

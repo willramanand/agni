@@ -1,7 +1,7 @@
 """Tests for G0.3 Phase 1: C header interop core engine (confinement, pkg-config, Tier 1 + clang fallback, request-keyed cache).
 
 Usage:
-  python -I tests/test_g0_3_c_import.py [agni.exe] [agnic.exe] [-v]
+  python -I tests/test_g0_3_c_import.py [agni.exe] [-v]
 """
 from __future__ import annotations
 
@@ -21,36 +21,19 @@ EXE = ".exe" if os.name == "nt" else ""
 HOST_TARGET = "windows-x64" if os.name == "nt" else "linux-x64"
 
 
-def pop_tool_args() -> tuple[Path, Path]:
-    agni = REPO / "build-release" / f"agni{EXE}"
-    agnic = REPO / "build-release" / f"agnic{EXE}"
-    rest: list[str] = []
-    pos: list[str] = []
-    for arg in sys.argv[1:]:
-        if not arg.startswith("-") and (arg.endswith(f"agni{EXE}") or arg.endswith(f"agnic{EXE}") or Path(arg).is_file()):
-            pos.append(arg)
-        else:
-            rest.append(arg)
-    if len(pos) >= 1:
-        agni = Path(pos[0])
-    if len(pos) >= 2:
-        agnic = Path(pos[1])
-    sys.argv = [sys.argv[0], *rest]
-    return agni.resolve(), agnic.resolve()
-
-
-AGNI_BIN, AGNIC_BIN = pop_tool_args()
+AGNI_BIN = (Path(sys.argv.pop(1)).resolve()
+            if len(sys.argv) > 1 and not sys.argv[1].startswith("-")
+            else REPO / "build-release" / f"agni{EXE}")
 
 
 def find_clang() -> str:
     for candidate in (
         os.environ.get("AGNI_CLANG", ""),
-        os.environ.get("CRUX_CLANG", ""),
         "C:/Program Files/LLVM/bin/clang.exe" if os.name == "nt" else "clang",
         "clang",
     ):
-        if candidate and (Path(candidate).is_file() or shutil.which(candidate)):
-            return candidate
+        if candidate and (found := shutil.which(candidate)):
+            return os.path.abspath(found)
     raise RuntimeError("clang compiler executable not found for test helper build")
 
 
@@ -338,7 +321,7 @@ class G03CImportTests(unittest.TestCase):
             self.assertIn("helper_inline: no external linkage (static / inline)", cx_text)
             self.assertIn("DEMO_MUL: function-like macros are not bound", cx_text)
 
-            # Verify emitted Agni code compiles cleanly with agnic.exe + caller unsafe call!
+            # Verify emitted Agni code compiles cleanly with agni.exe + caller unsafe call!
             mod_root = work / f"mod_{mode_name}"
             (mod_root / "c").mkdir(parents=True, exist_ok=True)
             (mod_root / "c" / "demo.agni").write_text(cx_text, encoding="utf-8")
@@ -356,12 +339,12 @@ class G03CImportTests(unittest.TestCase):
                 encoding="utf-8",
             )
             chk = subprocess.run(
-                [str(AGNIC_BIN), "check", "--module-root", str(mod_root), str(caller)],
+                [str(AGNI_BIN), "check", "--module-root", str(mod_root), str(caller)],
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            self.assertEqual(chk.returncode, 0, f"{mode_name} agnic check failed:\n{chk.stdout}\n{chk.stderr}")
+            self.assertEqual(chk.returncode, 0, f"{mode_name} agni check failed:\n{chk.stdout}\n{chk.stderr}")
 
             # Verify Linux target emits c_uint enum (LP64 default).
             out_lin = work / f"demo_{mode_name}_lin.agni"

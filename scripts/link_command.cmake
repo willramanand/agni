@@ -26,7 +26,7 @@ if(WIN32)
   # states that, so the line no longer depends on the implied default.
   set(crux_link_flags -fuse-ld=lld "-Wl,/OPT:REF" "-Wl,/OPT:ICF" "-Wl,/STACK:8388608"
       "-Wl,/Brepro")
-  foreach(path IN LISTS CRUX_HOST_LIB)
+  foreach(path IN LISTS AGNI_HOST_LIB)
     if(path)
       list(APPEND crux_link_flags "-L${path}")
       set(CRUX_HAS_HOST_LIB 1)
@@ -34,7 +34,7 @@ if(WIN32)
   endforeach()
   # LIB set: the driver adds no SDK paths of its own (lld-link would read LIB); the -L list
   # above names them explicitly, so a cruxc started outside a vcvars shell links the same.
-  set(crux_link_environment "LIB=${CRUX_HOST_LIB}")
+  set(crux_link_environment "LIB=${AGNI_HOST_LIB}")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(CRUX_RUNTIME_TRIPLE "x86_64-unknown-linux-gnu")
   set(crux_link_output "crux-link-output")
@@ -54,7 +54,7 @@ file(MAKE_DIRECTORY "${crux_capture_dir}")
 file(TOUCH "${crux_capture_dir}/${crux_link_input}")
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env "${crux_link_environment}"
-          "${CRUX_CLANG}" "-###" -target "${CRUX_RUNTIME_TRIPLE}" ${crux_link_flags}
+          "${AGNI_CLANG}" "-###" -target "${CRUX_RUNTIME_TRIPLE}" ${crux_link_flags}
           "${crux_link_input}" -o "${crux_link_output}"
   WORKING_DIRECTORY "${crux_capture_dir}"
   OUTPUT_VARIABLE crux_capture_out ERROR_VARIABLE crux_capture_err RESULT_VARIABLE crux_capture_result)
@@ -127,7 +127,7 @@ endif()
 function(crux_capture_sanitizer flag out_args)
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env "${crux_link_environment}"
-            "${CRUX_CLANG}" "-###" -target "${CRUX_RUNTIME_TRIPLE}" ${crux_link_flags}
+            "${AGNI_CLANG}" "-###" -target "${CRUX_RUNTIME_TRIPLE}" ${crux_link_flags}
             "-fsanitize=${flag}" "${crux_link_input}" -o "${crux_link_output}"
     WORKING_DIRECTORY "${crux_capture_dir}"
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE result)
@@ -228,7 +228,7 @@ endif()
 set(CRUX_LINK_SHARED_ARGUMENTS_CXX "")
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env "${crux_link_environment}"
-          "${CRUX_CLANG}" "-###" -target "${CRUX_RUNTIME_TRIPLE}" ${crux_link_flags} -shared
+          "${AGNI_CLANG}" "-###" -target "${CRUX_RUNTIME_TRIPLE}" ${crux_link_flags} -shared
           "${crux_link_input}" -o "${crux_link_output}"
   WORKING_DIRECTORY "${crux_capture_dir}"
   OUTPUT_VARIABLE crux_shared_out ERROR_VARIABLE crux_shared_err RESULT_VARIABLE crux_shared_result)
@@ -270,17 +270,17 @@ set(CRUX_ARCHIVER "")
 if(WIN32)
   set(CRUX_ARCHIVER "${CRUX_LINKER}")
 else()
-  get_filename_component(crux_clang_dir "${CRUX_CLANG}" DIRECTORY)
+  get_filename_component(crux_clang_dir "${AGNI_CLANG}" DIRECTORY)
   set(crux_archiver_hints "${crux_clang_dir}")
   if(CRUX_SELECTED_LLD)
     get_filename_component(crux_lld_dir "${CRUX_SELECTED_LLD}" DIRECTORY)
     list(APPEND crux_archiver_hints "${crux_lld_dir}")
   endif()
-  string(REGEX MATCH "^[0-9]+" crux_llvm_major "${CRUX_LLVM_VERSION}")
-  find_program(CRUX_LLVM_AR NAMES "llvm-ar-${crux_llvm_major}" llvm-ar HINTS ${crux_archiver_hints}
+  string(REGEX MATCH "^[0-9]+" crux_llvm_major "${AGNI_LLVM_VERSION}")
+  find_program(AGNI_LLVM_AR NAMES "llvm-ar-${crux_llvm_major}" llvm-ar HINTS ${crux_archiver_hints}
                NO_CACHE)
-  if(CRUX_LLVM_AR)
-    set(CRUX_ARCHIVER "${CRUX_LLVM_AR}")
+  if(AGNI_LLVM_AR)
+    set(CRUX_ARCHIVER "${AGNI_LLVM_AR}")
   else()
     message(STATUS "Link capture: no llvm-ar; --lib static off")
   endif()
@@ -291,8 +291,8 @@ endif()
 if(WIN32)
   execute_process(COMMAND "${CRUX_LINKER}" --version OUTPUT_VARIABLE crux_linker_version
                   RESULT_VARIABLE crux_linker_result)
-  if(NOT crux_linker_result EQUAL 0 OR NOT crux_linker_version MATCHES "LLD ${CRUX_LLVM_VERSION}")
-    message(FATAL_ERROR "Crux requires lld-link ${CRUX_LLVM_VERSION}: ${crux_linker_version}")
+  if(NOT crux_linker_result EQUAL 0 OR NOT crux_linker_version MATCHES "LLD ${AGNI_LLVM_VERSION}")
+    message(FATAL_ERROR "Crux requires lld-link ${AGNI_LLVM_VERSION}: ${crux_linker_version}")
   endif()
 endif()
 message(STATUS "Native link: ${CRUX_LINKER}")

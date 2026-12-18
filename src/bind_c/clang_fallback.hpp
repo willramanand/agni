@@ -3,6 +3,7 @@
 #include "bind_c/c_interop_config.hpp"
 #include "bind_c/manifest.hpp"
 #include "crux.hpp"
+#include "native_tools.hpp"
 #include "hash.hpp"
 #include "lsp_json.hpp"
 #include "target.hpp"
@@ -59,18 +60,9 @@ struct FallbackResult {
 };
 
 inline std::string find_clang_executable(std::string_view explicit_bin) {
-    if (!explicit_bin.empty()) {
-        return std::string(explicit_bin);
-    }
-    if (const auto env_clang = agni_env("CLANG"); env_clang && !env_clang->empty()) {
-        return *env_clang;
-    }
-#ifdef CRUX_CLANG_PATH
-    if (std::string_view(CRUX_CLANG_PATH).size() > 0) {
-        return std::string(CRUX_CLANG_PATH);
-    }
-#endif
-    return "clang";
+    return (explicit_bin.empty() ? native_tools::clang()
+                                 : native_tools::regular(fs::path(explicit_bin), true))
+        .string();
 }
 
 inline std::string digest_tool_file(const fs::path& tool) {
@@ -736,6 +728,10 @@ class FallbackTranslator {
 
     FallbackResult run() {
         const std::string clang_bin = find_clang_executable(opts_.explicit_clang_bin);
+        if (clang_bin.empty()) {
+            throw std::runtime_error("clang AST fallback needs an absolute Clang 23 path "
+                                     "(AGNI_CLANG)");
+        }
         const fs::path header_canon = canonical_confined_path(opts_.header);
 
         const bool strict_roots = !opts_.system_includes.empty() || opts_.sysroot.has_value() ||
@@ -751,7 +747,7 @@ class FallbackTranslator {
         }
 
         // 2. AST dump pass (-Xclang -ast-dump=json + -H for header inclusion confinement).
-        std::vector<std::string> base_args{clang_bin,  "-x",      "c",
+        std::vector<std::string> base_args{clang_bin, "--no-default-config", "-x", "c",
                                            "-std=c11", "-target", target_triple()};
         if (strict_roots) {
             base_args.push_back("-nostdinc");
@@ -931,7 +927,7 @@ class FallbackTranslator {
 
     std::vector<fs::path> probe_clang_system_roots(const std::string& clang_bin) const {
         std::vector<fs::path> res;
-        std::vector<std::string> args{clang_bin,       "-x", "c",      "-target",
+        std::vector<std::string> args{clang_bin, "--no-default-config", "-x", "c", "-target",
                                       target_triple(), "-E", "-Wp,-v", "-"};
         std::string empty_in;
         try {

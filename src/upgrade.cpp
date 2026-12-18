@@ -95,6 +95,7 @@ uint64_t next_nonce() {
     return (static_cast<uint64_t>(rd()) << 32U) | static_cast<uint64_t>(rd());
 }
 
+#ifdef _WIN32
 std::optional<fs::path> abs_env_path(const char* name) {
     const auto v = environment_value(name);
     if (!v || v->empty()) {
@@ -103,6 +104,7 @@ std::optional<fs::path> abs_env_path(const char* name) {
     fs::path p(*v);
     return p.is_absolute() ? std::optional<fs::path>(p) : std::nullopt;
 }
+#endif
 
 std::optional<fs::path> abs_agni_env_path(const char* suffix) {
     const auto v = agni_env(suffix);

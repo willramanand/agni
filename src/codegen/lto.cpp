@@ -2,6 +2,7 @@
 
 #include "codegen/pool.hpp"
 #include "config.hpp"
+#include "native_tools.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -20,7 +21,7 @@ std::string thin_lto_pipeline(int opt_level) {
 }
 
 bool thin_lto_linker_supported() {
-    const std::string name = fs::path(CRUX_LINKER_PATH).filename().string();
+    const std::string name = native_tools::linker().filename().string();
     return name.find("lld") != std::string::npos;
 }
 

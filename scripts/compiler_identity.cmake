@@ -1,4 +1,4 @@
-# Finalize the installed pair together, before adding any test executables. Collect
+# Finalize the public tool and its build-only bootstrap, before adding any test executables. Collect
 # the repository inputs of generated files, never a dependency on a consuming target.
 function(crux_identity_field key value)
   string(LENGTH "${key}" key_size)
@@ -11,9 +11,9 @@ function(crux_identity_inputs)
   foreach(setting IN ITEMS CMAKE_SYSTEM_NAME CMAKE_SYSTEM_PROCESSOR CMAKE_VERSION CMAKE_GENERATOR
           CMAKE_SYSROOT CMAKE_SYSROOT_COMPILE CMAKE_SYSROOT_LINK CMAKE_LINKER CMAKE_LINKER_TYPE
           CMAKE_AR CMAKE_RANLIB CMAKE_MSVC_RUNTIME_LIBRARY
-          CRUX_CLANG CRUX_LLVM_VERSION CRUX_LINKER CRUX_SELECTED_LLD CRUX_ARCHIVER CRUX_LLVM_AR
-          CRUX_RUNTIME_TRIPLE CRUX_RUNTIME_VARIANTS CRUX_RUNTIME_INCLUDES CRUX_HOST_INCLUDE
-          CRUX_HOST_LIB CRUX_SANITIZE CRUX_SANITIZE_THREAD CRUX_FUZZ)
+          AGNI_CLANG AGNI_LLVM_VERSION CRUX_LINKER CRUX_SELECTED_LLD CRUX_ARCHIVER AGNI_LLVM_AR
+          CRUX_RUNTIME_TRIPLE CRUX_RUNTIME_VARIANTS CRUX_RUNTIME_INCLUDES AGNI_HOST_INCLUDE
+          AGNI_HOST_LIB AGNI_SANITIZE AGNI_SANITIZE_THREAD AGNI_FUZZ)
     crux_identity_field("${setting}" "${${setting}}")
   endforeach()
   foreach(lang IN ITEMS C CXX)

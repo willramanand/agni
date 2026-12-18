@@ -1,4 +1,4 @@
-"""ctest bind-c-com-sdk (H9.3b/c, history.md#native-interop `### COM`, N10-N12 + N21): `crux bind-c --com`
+"""ctest bind-c-com-sdk (H9.3b/c, history.md#native-interop `### COM`, N10-N12 + N21): `agni bind-c --com`
 over the host's real Windows SDK headers (d3d12.h, dxgi1_4.h, wincodec.h; never fetched, never
 vendored), then a program through the generated wrappers, O0 and O2:
 
@@ -15,7 +15,7 @@ vendored), then a program through the generated wrappers, O0 and O2:
 
 A missing SDK or non-Windows host is a printed SKIP, not a failure.
 
-Usage: python -I tests/bind_c/test_bind_com_sdk.py <crux> <cruxc> <work_dir>
+Usage: python -I tests/bind_c/test_bind_com_sdk.py <agni> <work_dir>
 """
 import os
 import re
@@ -458,7 +458,7 @@ def expect(name, condition, detail=""):
 
 
 def main():
-    crux, cruxc, work = (Path(a).resolve() for a in sys.argv[1:4])
+    agni, work = (Path(a).resolve() for a in sys.argv[1:3])
     if os.name != "nt":
         print("SKIP bind-c-com-sdk: COM needs a Windows host")
         return 0
@@ -483,7 +483,7 @@ def main():
     for root in bound_roots + system_roots:
         args += ["--system-include", str(root)]
     out = work / "bound.agni"
-    ran = subprocess.run([str(crux), "bind-c", "--header", str(header), "--module", "bound",
+    ran = subprocess.run([str(agni), "bind-c", "--header", str(header), "--module", "bound",
                           "--target", "windows-x64", "--out", str(out), "--com",
                           "--com-implement", "IStream:ISequentialStream"] + args,
                          capture_output=True, text=True, timeout=600)
@@ -581,7 +581,7 @@ def main():
     libs = ["--link-lib=d3d12", "--link-lib=dxgi", "--link-lib=ole32"]
     for level, flags in (("O0", []), ("O2", ["--release"])):
         exe = work / f"com-sdk-{level}.exe"
-        built = subprocess.run([str(cruxc), "build", str(work / "main.agni"), "-o", str(exe),
+        built = subprocess.run([str(agni), "build", str(work / "main.agni"), "-o", str(exe),
                                 "--cache-root", str(work / f"cache-{level}")] + libs + flags,
                                capture_output=True, text=True, timeout=900, cwd=work)
         if not expect(f"{level} builds against the SDK binding", built.returncode == 0,

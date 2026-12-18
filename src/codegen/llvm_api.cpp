@@ -1,6 +1,7 @@
 #include "codegen/llvm_api.hpp"
 
 #include "config.hpp"
+#include "native_tools.hpp"
 #include "noop.hpp"
 
 #include <stdexcept>
@@ -63,7 +64,7 @@ struct Loaded {
 const Loaded& configured() {
     static const Loaded loaded = [] {
         Loaded result;
-        result.error = load_llvm_api(CRUX_LLVM_LIBRARY, result.api);
+        result.error = load_llvm_api(native_tools::library(false), result.api);
         if (result.error.empty()) {
             unsigned major = 0, minor = 0, patch = 0;
             result.api.LLVMGetVersion(&major, &minor, &patch);
@@ -83,12 +84,12 @@ std::string load_llvm_api(const std::filesystem::path& library, LlvmApi& api) {
     // working directory, which may be an untrusted checkout.
     if (!library.empty() && !library.is_absolute()) {
         return "cannot load LLVM library " + shown +
-               ": the path is not absolute (reconfigure CRUX_LLVM_LIBRARY)";
+               ": the path is not absolute (set AGNI_LLVM_LIBRARY)";
     }
     void* handle = library.empty() ? nullptr : open_library(library, os_error);
     if (!handle) {
         return "cannot load LLVM library " + shown + ": " +
-               (library.empty() ? "no LLVM library was configured (CRUX_LLVM_LIBRARY)" : os_error);
+               (library.empty() ? "no LLVM library was configured (AGNI_LLVM_LIBRARY)" : os_error);
     }
     LlvmApi loaded;
 #define CRUX_LLVM_FN(name)                                                                         \

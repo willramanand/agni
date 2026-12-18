@@ -1,7 +1,7 @@
 """Tests for G0.3 Phase 2A: [c-interop] manifest, source pre-scan, vendor-stage, .agni/cimport cache, linking, and --locked.
 
 Usage:
-  python -I tests/test_g0_3_c_import_project.py [agni.exe] [agnic.exe] [-v]
+  python -I tests/test_g0_3_c_import_project.py [agni.exe] [-v]
 """
 from __future__ import annotations
 
@@ -23,38 +23,19 @@ HOST_TARGET = "windows-x64" if os.name == "nt" else "linux-x64"
 INACTIVE_OS = "linux" if os.name == "nt" else "windows"
 
 
-def pop_tool_args() -> tuple[Path, Path]:
-    agni = REPO / "build-release" / f"agni{EXE}"
-    agnic = REPO / "build-release" / f"agnic{EXE}"
-    rest: list[str] = []
-    pos: list[str] = []
-    for arg in sys.argv[1:]:
-        if not arg.startswith("-") and (
-            arg.endswith(f"agni{EXE}") or arg.endswith(f"agnic{EXE}") or Path(arg).is_file()
-        ):
-            pos.append(arg)
-        else:
-            rest.append(arg)
-    if len(pos) >= 1:
-        agni = Path(pos[0])
-    if len(pos) >= 2:
-        agnic = Path(pos[1])
-    sys.argv = [sys.argv[0], *rest]
-    return agni.resolve(), agnic.resolve()
-
-
-AGNI_BIN, AGNIC_BIN = pop_tool_args()
+AGNI_BIN = (Path(sys.argv.pop(1)).resolve()
+            if len(sys.argv) > 1 and not sys.argv[1].startswith("-")
+            else REPO / "build-release" / f"agni{EXE}")
 
 
 def find_clang() -> str:
     for candidate in (
         os.environ.get("AGNI_CLANG", ""),
-        os.environ.get("CRUX_CLANG", ""),
         "C:/Program Files/LLVM/bin/clang.exe" if os.name == "nt" else "clang",
         "clang",
     ):
-        if candidate and (Path(candidate).is_file() or shutil.which(candidate)):
-            return candidate
+        if candidate and (found := shutil.which(candidate)):
+            return os.path.abspath(found)
     raise RuntimeError("clang executable not found")
 
 
@@ -128,7 +109,6 @@ class G03CImportProjectTests(unittest.TestCase):
         self, args: list[str], extra_env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
         env = vendor_c.msvc_environment()
-        env["AGNI_COMPILER"] = str(AGNIC_BIN)
         env["AGNI_DAEMON"] = "off"
         if extra_env:
             env.update(extra_env)

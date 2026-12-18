@@ -17,8 +17,8 @@ cd "$work"
 # check the digest of the local copy and never execute a downloaded installer.
 fetch() {
   local name=$1 url=$2 hash=$3
-  if [[ -n "${CRUX_CI_DOWNLOADS:-}" ]]; then
-    cp -- "$CRUX_CI_DOWNLOADS/$name" "$name"
+  if [[ -n "${AGNI_CI_DOWNLOADS:-}" ]]; then
+    cp -- "$AGNI_CI_DOWNLOADS/$name" "$name"
   else
     curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
       --retry 2 --max-time 600 --output "$name" "$url"
@@ -39,7 +39,7 @@ export PATH="$bin:$PATH"
 # The runtime benchmark also looks for Ubuntu's versioned tool beside clang.
 ln -s llvm-objdump "$bin/llvm-objdump-23"
 
-# The releases ship static LLVM components. Produce the shared library cruxc
+# The releases ship static LLVM components. Produce the shared library agni
 # opens by absolute path. Keep the C entry points, but omit standalone drivers
 # that would register duplicate command line options when the library loads.
 "$bin/llvm-config" --link-static --libnames > components
@@ -63,15 +63,15 @@ tar -xzf python.tar.gz -C python
 chmod +x "$work/lldb"
 "$work/lldb" -b -o "script import lldb,sys;print(sys.version)" -o quit
 
-export CRUX_CLANG="$bin/clang" CRUX_CXX="$bin/clang++" CRUX_LLVM_VERSION="$version"
-export CRUX_LLVM_AR="$bin/llvm-ar" CRUX_LLVM_NM="$bin/llvm-nm"
-export CRUX_BUILD_JOBS=2 CRUX_VENDOR_CACHE="$work/build/vendor-cache"
-cmake -S "$repo" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCRUX_PWSH="$pwsh" \
-  -DCMAKE_CXX_COMPILER="$CRUX_CXX" -DCRUX_CLANG="$CRUX_CLANG" -DCRUX_LLVM_VERSION="$version" \
-  -DCRUX_LLVM_AR="$CRUX_LLVM_AR" -DCRUX_LLVM_NM="$CRUX_LLVM_NM" \
-  -DCRUX_LLD="$bin/ld.lld" -DCRUX_LLDB="$work/lldb" -DCRUX_LLVM_SYMBOLIZER="$bin/llvm-symbolizer" \
-  -DCRUX_LLVM_LIBRARY="$lib/libLLVM-23.so" -DCRUX_LIBCLANG_LIBRARY="$lib/libclang.so"
-cmake --build build --parallel "$CRUX_BUILD_JOBS"
+export AGNI_CLANG="$bin/clang" AGNI_CXX="$bin/clang++" AGNI_LLVM_VERSION="$version"
+export AGNI_LLVM_AR="$bin/llvm-ar" AGNI_LLVM_NM="$bin/llvm-nm"
+export AGNI_BUILD_JOBS=2 AGNI_VENDOR_CACHE="$work/build/vendor-cache"
+cmake -S "$repo" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAGNI_PWSH="$pwsh" \
+  -DCMAKE_CXX_COMPILER="$AGNI_CXX" -DAGNI_CLANG="$AGNI_CLANG" -DAGNI_LLVM_VERSION="$version" \
+  -DAGNI_LLVM_AR="$AGNI_LLVM_AR" -DAGNI_LLVM_NM="$AGNI_LLVM_NM" \
+  -DAGNI_LLD="$bin/ld.lld" -DAGNI_LLDB="$work/lldb" -DAGNI_LLVM_SYMBOLIZER="$bin/llvm-symbolizer" \
+  -DAGNI_LLVM_LIBRARY="$lib/libLLVM-23.so" -DAGNI_LIBCLANG_LIBRARY="$lib/libclang.so"
+cmake --build build --parallel "$AGNI_BUILD_JOBS"
 python3 -I "$repo/scripts/stage_vendors.py" "$work/build" --fetch
 python3 -I "$repo/scripts/ci_linux_fast.py" "$work/build" "$shard"
 # Check the exact counters against the original upstream LLVM reference.

@@ -2,6 +2,7 @@
 
 #include "codegen/pool.hpp"
 #include "config.hpp"
+#include "native_tools.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -222,7 +223,7 @@ void Timings::adopt_driver_origin() {
 }
 
 bool llvm_library_mapped() {
-    const fs::path library = CRUX_LLVM_LIBRARY;
+    const fs::path library = native_tools::library(false);
     if (library.empty()) {
         return false;
     }
@@ -247,7 +248,7 @@ NoopToolchain noop_toolchain(const fs::path& compiler, std::string_view build_id
     // code generator. Its path, size and mtime identify it without loading it (a cache hit never
     // maps LLVM, D19), so the key names the configured version, not LLVMGetVersion; a loaded
     // library of another major version fails on first use.
-    const fs::path llvm_library = CRUX_LLVM_LIBRARY;
+    const fs::path llvm_library = native_tools::library(false);
     std::error_code unreadable;
     const auto llvm_size = fs::file_size(llvm_library, unreadable);
     const auto llvm_time =
@@ -265,12 +266,24 @@ NoopToolchain noop_toolchain(const fs::path& compiler, std::string_view build_id
         auto value = environment_value(name);
         environment += std::string(name) + '=' + (value ? fingerprint(*value) : "unset") + '\n';
     }
+    const auto linker = native_tools::linker();
+    const auto clang = native_tools::clang();
+    const auto archive = native_tools::archiver();
+    environment += "clang=" + native_tools::identity(clang) + "\n";
+    environment += "archive=" + native_tools::identity(archive) + "\n";
+    environment += native_tools::use_captured_sdk() ? "sdk=captured\n" : "sdk=host\n";
+#ifdef _WIN32
+    if (!native_tools::use_captured_sdk() && environment_value("LIB").value_or("").empty()) {
+        for (const auto& path : native_tools::installed_windows_sdk().libraries) {
+            environment += "host-lib=" + path.string() + "\n";
+        }
+    }
+#endif
     result.environment = fingerprint(environment);
-    const fs::path linker_path = CRUX_LINKER_PATH;
-    result.linker_missing = !fs::is_regular_file(linker_path) || missing == "linker";
+    result.linker_missing = linker.empty() || missing == "linker" ||
+                            (!native_tools::use_captured_sdk() && clang.empty());
     if (!result.linker_missing) {
-        result.linker = linker_path.string() + '\n' +
-                        std::to_string(fs::last_write_time(linker_path).time_since_epoch().count());
+        result.linker = native_tools::identity(linker);
     }
     // Keep the resolved executable metadata as well as its verified build ID.
     // The resolved file: a symlinked cruxc retargeted to another build must not keep the old
@@ -523,7 +536,7 @@ bool sanitizer_runtime_missing(const TargetDescription& target, const std::strin
     if (!sanitize_key_has_address(sanitize) || std::string_view(target.os) != "windows") {
         return false;
     }
-    const fs::path configured(CRUX_ASAN_DLL);
+    const auto configured = native_tools::runtime_file(CRUX_ASAN_DLL);
     std::error_code error;
     const auto copy = output.parent_path() / configured.filename();
     const auto size = fs::file_size(copy, error);
@@ -578,18 +591,18 @@ std::vector<std::string> buildable_sanitizers(const TargetDescription& target) {
     if (!native_target_available(target) || (os != "windows" && os != "linux")) {
         return sets;
     }
-    const bool dll = os != "windows" || !std::string_view(CRUX_ASAN_DLL).empty();
-    if (address[0] != nullptr && dll) {
+    const bool dll = os != "windows" || !native_tools::runtime_file(CRUX_ASAN_DLL).empty();
+    if (native_tools::sanitizer_available(address) && dll) {
         sets.emplace_back("address");
     }
-    if (fuzzer[0] != nullptr) {
+    if (native_tools::sanitizer_available(fuzzer)) {
         sets.emplace_back("fuzzer");
     }
-    if (both[0] != nullptr && dll) {
+    if (native_tools::sanitizer_available(both) && dll) {
         sets.emplace_back("address,fuzzer");
     }
     // R8.2 (D-R8.11): TSan only on Linux (static runtime archive, like ASan's D512).
-    if (thread[0] != nullptr && os == "linux") {
+    if (native_tools::sanitizer_available(thread) && os == "linux") {
         sets.emplace_back("thread");
     }
     return sets;

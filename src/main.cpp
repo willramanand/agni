@@ -20,6 +20,7 @@
 #include "codegen/sink_check.hpp"
 #include "compiler_identity.hpp"
 #include "config.hpp"
+#include "native_tools.hpp"
 #include "crash.hpp"
 #include "crux.hpp"
 #include "daemon.hpp"
@@ -3023,11 +3024,13 @@ static int run_compiler(int argc, char** argv) {
         if (llvm_missing) {
             source.fail("E9000",
                         "configured LLVM library is missing; reconfigure Agni with "
-                        "LLVM " CRUX_LLVM_VERSION,
+                        "LLVM " CRUX_LLVM_VERSION " or set AGNI_LLVM_LIBRARY to an absolute path",
                         {0, 0});
         }
         if (linker_missing && !emit_obj) {
-            source.fail("E9000", "configured linker is missing; reconfigure the compiler", {0, 0});
+            source.fail("E9000",
+                        "configured linker is missing; reconfigure the compiler or set "
+                        "AGNI_LLD and AGNI_CLANG to absolute paths", {0, 0});
         }
         if (fuzzer && !fuzz_target_function(program, fuzz_target)) {
             // D83: the shim passes libFuzzer's bytes as one shared view and ignores no result.
@@ -5781,6 +5784,7 @@ int run_daemon_serve_cli(int argc, char** argv) {
     }
     const std::string daemon_argv0 = argc > 0 && argv[0] ? std::string(argv[0]) : std::string();
     const ProcessPriority daemon_priority = resolve_process_priority("");
+    const auto native_identity = native_tools::loaded_identity();
     std::mutex req_mu;
 
     const auto handle_compile = [&](const DaemonCompileReq& req) -> DaemonCompileResp {
@@ -5795,6 +5799,11 @@ int run_daemon_serve_cli(int argc, char** argv) {
                 std::cerr << tool_name
                           << ": error: cannot change working directory to '" << req.cwd
                           << "': " << guard.cwd_error() << '\n';
+                resp.exit_code = 1;
+            } else if (native_tools::loaded_identity() != native_identity) {
+                // A user-provided socket bypasses the computed endpoint key.
+                std::cerr << tool_name << ": native libraries changed, restart the daemon "
+                          << "or set AGNI_DAEMON=off\n";
                 resp.exit_code = 1;
             } else {
                 std::vector<std::string> args_copy = req.argv;

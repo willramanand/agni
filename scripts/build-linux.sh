@@ -22,40 +22,39 @@ esac
 options=()
 case "$variant" in
   # ASan + UBSan over the compiler and its unit tests; ctest runs the whole suite under them.
-  asan) build_dir="$repo_dir/build-linux-asan"; options+=(-DCRUX_SANITIZE=ON) ;;
+  asan) build_dir="$repo_dir/build-linux-asan"; options+=(-DAGNI_SANITIZE=ON) ;;
   # ThreadSanitizer (P1c 13, G10): the whole suite, races in the parallel codegen pool fail it
   # (a report makes the process exit 66).
-  tsan) build_dir="$repo_dir/build-linux-tsan"; options+=(-DCRUX_SANITIZE_THREAD=ON) ;;
+  tsan) build_dir="$repo_dir/build-linux-tsan"; options+=(-DAGNI_SANITIZE_THREAD=ON) ;;
   # libFuzzer harnesses (bin: crux-fuzz-<stage>); no tests, fuzz runs are started by hand.
-  fuzz) build_dir="$repo_dir/build-linux-fuzz"; options+=(-DCRUX_FUZZ=ON -DBUILD_TESTING=OFF) ;;
+  fuzz) build_dir="$repo_dir/build-linux-fuzz"; options+=(-DAGNI_FUZZ=ON -DBUILD_TESTING=OFF) ;;
 esac
 if [[ -n "$variant" && "$configuration" == "Release" ]]; then
   build_dir="$build_dir-release"
 fi
-# Pre-rename environment names (the interim name's, then CAIRN_*) apply only when CRUX_* is unset.
-cxx="${CRUX_CXX:-${COVAL_CXX:-${CAIRN_CXX:-/usr/bin/clang++-23}}}" # rename-crux:keep
-clang="${CRUX_CLANG:-${COVAL_CLANG:-${CAIRN_CLANG:-/usr/bin/clang-23}}}" # rename-crux:keep
-llvm_version="${CRUX_LLVM_VERSION:-${COVAL_LLVM_VERSION:-${CAIRN_LLVM_VERSION:-23.1.6}}}" # rename-crux:keep
+cxx="${AGNI_CXX:-/usr/bin/clang++-23}"
+clang="${AGNI_CLANG:-/usr/bin/clang-23}"
+llvm_version="${AGNI_LLVM_VERSION:-23.1.6}"
 nproc_val="$(nproc 2>/dev/null || echo 4)"
 default_jobs=$(( nproc_val > 16 ? 16 : nproc_val ))
-jobs="${CRUX_BUILD_JOBS:-${COVAL_BUILD_JOBS:-${CAIRN_BUILD_JOBS:-$default_jobs}}}" # rename-crux:keep
+jobs="${AGNI_BUILD_JOBS:-$default_jobs}"
 cmake -S "$repo_dir" -B "$build_dir" -G Ninja \
   -DCMAKE_BUILD_TYPE="$configuration" \
   -DCMAKE_CXX_COMPILER="$cxx" \
-  -DCRUX_CLANG="$clang" \
-  -DCRUX_LLVM_VERSION="$llvm_version" \
+  -DAGNI_CLANG="$clang" \
+  -DAGNI_LLVM_VERSION="$llvm_version" \
   "${options[@]}"
 cmake --build "$build_dir" --parallel "$jobs"
 if [[ "$variant" != "fuzz" && "$run_tests" == 1 ]]; then
-  # The std examples and integration tests link the staged libraries beside cruxc.
-  export CRUX_BUILD_JOBS="$jobs"
-  CRUX_CLANG="$clang" python3 -I "$repo_dir/scripts/stage_vendors.py" "$build_dir" --fetch
+  # The std examples and integration tests link the staged libraries beside agni.
+  export AGNI_BUILD_JOBS="$jobs"
+  AGNI_CLANG="$clang" python3 -I "$repo_dir/scripts/stage_vendors.py" "$build_dir" --fetch
   # D292: gdb / cdb cases (label debugger-ext) run in their own gate (gates.ps1 G11), not here.
   # perf-target: a known-red perf goal (frontend-scaling until a2b), run on demand with `ctest -L perf-target`.
   if [[ "$variant" == "tsan" ]]; then
-    ctest_jobs="${CRUX_CTEST_JOBS:-1}"
+    ctest_jobs="${AGNI_CTEST_JOBS:-1}"
   else
-    ctest_jobs="${CRUX_CTEST_JOBS:-$default_jobs}"
+    ctest_jobs="${AGNI_CTEST_JOBS:-$default_jobs}"
   fi
   ctest --test-dir "$build_dir" -j "$ctest_jobs" -LE 'debugger-ext|perf-target' --output-on-failure
 fi

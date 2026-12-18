@@ -1,6 +1,7 @@
 #include "codegen/link.hpp"
 
 #include "config.hpp"
+#include "native_tools.hpp"
 #include "crux.hpp"
 
 #include <algorithm>
@@ -14,6 +15,7 @@
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <stdexcept>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -135,7 +137,11 @@ std::vector<std::string> sanitizer_link_arguments(std::string_view set) {
                                                             : nullptr;
     std::vector<std::string> arguments;
     for (const auto* const* at = captured; at && *at; ++at) {
-        arguments.emplace_back(*at);
+        auto resolved = native_tools::sanitizer_argument(*at);
+        if (!resolved) {
+            throw std::runtime_error("missing compiler-rt for selected AGNI_CLANG");
+        }
+        arguments.push_back(std::move(*resolved));
     }
     // R8.2 slice 2 (D884): the sanitizer runtime archives carry SHT_LLVM_ADDRSIG sections lld
     // cannot use (sh_link 0), and `--icf=safe` warns once per such section (~126 lines per
@@ -275,7 +281,7 @@ std::vector<std::string> linker_thread_arguments(std::string_view os, std::size_
     if (threads == 0) {
         return {};
     }
-    const std::string linker_name = fs::path(CRUX_LINKER_PATH).filename().string();
+    const std::string linker_name = native_tools::linker().filename().string();
     if (!ascii_icontains(linker_name, "lld")) {
         return {};
     }
@@ -335,7 +341,7 @@ std::vector<std::string> thinlto_cache_arguments(std::string_view os, const fs::
     if (!incremental || cache_dir.empty() || link_incremental_disabled_by_env()) {
         return {};
     }
-    const std::string linker_name = fs::path(CRUX_LINKER_PATH).filename().string();
+    const std::string linker_name = native_tools::linker().filename().string();
     if (!ascii_icontains(linker_name, "lld")) {
         return {};
     }
@@ -349,7 +355,7 @@ std::vector<std::string> thinlto_cache_arguments(std::string_view os, const fs::
 }
 
 fs::path asan_runtime_dll() {
-    return fs::path(CRUX_ASAN_DLL);
+    return native_tools::runtime_file(CRUX_ASAN_DLL);
 }
 
 namespace {
@@ -370,7 +376,7 @@ std::vector<std::string> with_response_file(std::vector<std::string> arguments,
     write_file(response_file, response_file_bytes(listed));
     return {arguments[0], "@" + response_file.string()};
 }
-std::vector<std::string> expand_link_line(const char* const* captured,
+std::vector<std::string> expand_link_line(const char* const* captured, bool shared,
                                           const std::vector<std::string>& objects,
                                           const fs::path& output, const fs::path& response_file,
                                           const std::vector<std::string>& extra);
@@ -380,7 +386,7 @@ std::vector<std::string> link_command(const std::vector<std::string>& objects,
                                       const fs::path& output, const fs::path& response_file,
                                       const std::vector<std::string>& extra) {
     static const char* const captured[] = {CRUX_LINK_ARGUMENTS nullptr};
-    return expand_link_line(captured, objects, output, response_file, extra);
+    return expand_link_line(captured, false, objects, output, response_file, extra);
 }
 
 bool shared_link_available() {
@@ -392,16 +398,20 @@ std::vector<std::string> shared_link_command(const std::vector<std::string>& obj
                                              const fs::path& output, const fs::path& response_file,
                                              const std::vector<std::string>& extra) {
     static const char* const captured[] = {CRUX_LINK_SHARED_ARGUMENTS nullptr};
-    return expand_link_line(captured, objects, output, response_file, extra);
+    return expand_link_line(captured, true, objects, output, response_file, extra);
 }
 
 bool archive_available() {
-    return !std::string_view(CRUX_ARCHIVER_PATH).empty();
+    return !native_tools::archiver().empty();
 }
 
 std::vector<std::string> archive_command(const std::vector<std::string>& members,
                                          const fs::path& output, const fs::path& response_file) {
-    std::vector<std::string> arguments{fs::path(CRUX_ARCHIVER_PATH).string()};
+    const auto archiver = native_tools::archiver();
+    if (archiver.empty()) {
+        throw std::runtime_error("missing native archiver (lld-link / llvm-ar)");
+    }
+    std::vector<std::string> arguments{archiver.string()};
 #ifdef _WIN32
     // lld-link's llvm-lib mode (deterministic, no timestamps): archive inputs are flattened
     // into the output's members.
@@ -415,15 +425,44 @@ std::vector<std::string> archive_command(const std::vector<std::string>& members
 }
 
 namespace {
-std::vector<std::string> expand_link_line(const char* const* captured,
+std::vector<std::string> expand_link_line(const char* const* captured, bool shared,
                                           const std::vector<std::string>& objects,
                                           const fs::path& output, const fs::path& response_file,
                                           const std::vector<std::string>& extra) {
     const std::string_view input = CRUX_LINK_INPUT_PLACEHOLDER,
                            placeholder = CRUX_LINK_OUTPUT_PLACEHOLDER;
-    std::vector<std::string> arguments{fs::path(CRUX_LINKER_PATH).string()};
+    const auto linker = native_tools::linker();
+    if (linker.empty()) {
+        throw std::runtime_error("missing linker (set AGNI_LLD to an absolute path)");
+    }
+    const bool portable = !native_tools::use_captured_sdk();
+    std::vector<std::string> arguments{linker.string()};
+#ifdef __linux__
+    if (portable) {
+        // The builder's captured ELF line contains its CRT objects, dynamic loader,
+        // GCC versions and search paths. Let the host driver supply those instead.
+        // Keep low-level arguments in order, including --whole-archive boundaries.
+        arguments.insert(arguments.end(), objects.begin(), objects.end());
+        arguments.emplace_back("--gc-sections");
+    }
+#else
+    (void)shared;
+#endif
     for (const auto* const* at = captured; *at; ++at) {
         const std::string_view argument = *at;
+#ifdef __linux__
+        if (portable) {
+            if (argument == "--icf=safe") {
+                arguments.emplace_back(argument);
+            }
+            continue;
+        }
+#elif defined(_WIN32)
+        if (portable && (ascii_istarts_with(argument, "-libpath:") ||
+                         ascii_istarts_with(argument, "/libpath:"))) {
+            continue;
+        }
+#endif
         if (argument == input) {
             arguments.insert(arguments.end(), objects.begin(), objects.end());
         } else if (!placeholder.empty() && argument.ends_with(placeholder)) {
@@ -435,6 +474,54 @@ std::vector<std::string> expand_link_line(const char* const* captured,
         }
     }
 #ifdef _WIN32
+    if (portable) {
+        // LIB directories are trusted only when absolute. Ignore the ambient
+        // search list after passing those directories individually to lld-link.
+        // With no complete SDK leave its normal VS/Windows discovery enabled.
+        arguments.emplace_back("/lldignoreenv");
+        const auto libs = environment_value("LIB").value_or("");
+        std::string_view remaining(libs);
+        bool crt = false, ucrt = false, sdk = false;
+        while (!remaining.empty()) {
+            const auto next = remaining.find(';');
+            const fs::path dir(remaining.substr(0, next));
+            std::error_code ec;
+            if (dir.is_absolute() && fs::is_directory(dir, ec)) {
+                const auto path = fs::canonical(dir, ec);
+                if (!ec) {
+                    arguments.push_back("/libpath:" + path.string());
+                    crt |= fs::is_regular_file(path / "libcmt.lib", ec);
+                    ucrt |= fs::is_regular_file(path / "libucrt.lib", ec);
+                    sdk |= fs::is_regular_file(path / "kernel32.lib", ec);
+                }
+            }
+            if (next == std::string_view::npos) {
+                break;
+            }
+            remaining.remove_prefix(next + 1);
+        }
+        if (!(crt && ucrt && sdk)) {
+            for (const auto& path : native_tools::installed_windows_sdk().libraries) {
+                arguments.push_back("/libpath:" + path.string());
+            }
+        }
+        if (crt && ucrt && sdk &&
+            std::none_of(extra.begin(), extra.end(), [](const auto& arg) {
+                return ascii_istarts_with(arg, "/winsysroot:") ||
+                       ascii_istarts_with(arg, "-winsysroot:");
+            })) {
+            arguments.emplace_back("/winsysroot:NUL");
+        }
+        const auto root = native_tools::resource_root();
+        if (!root.empty()) {
+            for (const auto* subdir : {"x86_64-pc-windows-msvc", "windows"}) {
+                std::error_code ec;
+                if (fs::is_directory(root / subdir, ec)) {
+                    arguments.push_back("/libpath:" + (root / subdir).string());
+                }
+            }
+        }
+    }
     // Phase 4B: lld-link's `addLibSearchPaths()` probes Visual Studio via COM/Registry (~10-15 ms
     // per link) whenever `/winsysroot:` is absent, even though link_command.cmake already captured
     // every explicit MSVC/SDK `-libpath:` from CRUX_HOST_LIB. Pass `/lldignoreenv` and
@@ -442,8 +529,8 @@ std::vector<std::string> expand_link_line(const char* const* captured,
     // captured non-empty host MSVC/SDK libpaths (CRUX_HAS_HOST_LIB) and the captured line carries
     // a `-libpath:` outside Clang's own resource dir.
 #if CRUX_HAS_HOST_LIB
-    const std::string linker_name = fs::path(CRUX_LINKER_PATH).filename().string();
-    if (ascii_icontains(linker_name, "lld")) {
+    const std::string linker_name = native_tools::linker().filename().string();
+    if (!portable && ascii_icontains(linker_name, "lld")) {
         bool has_host_libpath = false;
         bool has_ignoreenv = false;
         bool has_winsysroot = false;
@@ -533,6 +620,30 @@ std::vector<std::string> expand_link_line(const char* const* captured,
             }
         }
     }
+#ifdef __linux__
+    if (portable) {
+        const auto clang = native_tools::clang();
+        if (clang.empty()) {
+            throw std::runtime_error("missing driver (set AGNI_CLANG to an absolute path)");
+        }
+        std::vector<std::string> driver{
+            clang.string(), "--no-default-config", "--target=x86_64-unknown-linux-gnu",
+            "-fuse-ld=lld", "--ld-path=" + linker.string(), "-o", output.string()};
+        if (shared) {
+            driver.emplace_back("-shared");
+        }
+        // Pass linker flags verbatim. In particular, -Wl, would split embedded commas.
+        for (std::size_t i = 1; i < arguments.size(); ++i) {
+            auto& arg = arguments[i];
+            if (i > objects.size() || arg.starts_with('-') ||
+                !(arg.ends_with(".o") || arg.ends_with(".a") || arg.ends_with(".bc"))) {
+                driver.emplace_back("-Xlinker");
+            }
+            driver.push_back(std::move(arg));
+        }
+        return with_response_file(std::move(driver), response_file);
+    }
+#endif
     return with_response_file(std::move(arguments), response_file);
 }
 } // namespace

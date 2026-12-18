@@ -1,6 +1,7 @@
 #include "bind_c/libclang.hpp"
 
 #include "config.hpp"
+#include "native_tools.hpp"
 #include "crux.hpp"
 
 #include <system_error>
@@ -68,10 +69,7 @@ Loaded& state() {
     return loaded;
 }
 std::filesystem::path configured_path() {
-    if (const auto chosen = agni_env("LIBCLANG"); chosen && !chosen->empty()) {
-        return std::filesystem::path(*chosen);
-    }
-    return std::filesystem::path(CRUX_LIBCLANG_LIBRARY);
+    return native_tools::library(true);
 }
 } // namespace
 
@@ -80,12 +78,14 @@ const LibClang* libclang(std::string& error) {
         Loaded& s = state();
         const std::filesystem::path library = configured_path();
         if (library.empty()) {
+            if (const auto chosen = environment_value("AGNI_LIBCLANG")) {
+                s.error = std::filesystem::path(*chosen).is_absolute()
+                              ? "cannot load libclang " + *chosen + ": file not found"
+                              : "AGNI_LIBCLANG must be an absolute path";
+                return true;
+            }
             s.error = "libclang is not configured (no libclang found at build time; set "
                       "AGNI_LIBCLANG to its absolute path)";
-            return true;
-        }
-        if (!library.is_absolute()) {
-            s.error = "AGNI_LIBCLANG must be an absolute path";
             return true;
         }
         std::string os_error;

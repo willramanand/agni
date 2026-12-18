@@ -6,7 +6,6 @@
 
 #include <array>
 #include <cstdio>
-#include <cstdlib>
 #include <map>
 #include <memory>
 #include <optional>
@@ -402,8 +401,7 @@ int run_formatter(int argc, char** argv) {
         }
         // D-C261: the C++ engine owns JSON and no-operand package discovery.
         // An explicit differential oracle never changes the default route.
-        const char* selected = std::getenv("AGNI_FMT_ENGINE");
-        const std::string_view engine = selected ? selected : "";
+        const auto engine = agni_env("FMT_ENGINE").value_or("");
         if (!engine.empty() && engine != "agni" && engine != "cxx") {
             throw FormatError("FMT0001", "AGNI_FMT_ENGINE must be agni or cxx");
         }

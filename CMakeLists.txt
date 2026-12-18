@@ -4,42 +4,27 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-# Preserve an explicitly configured pre-rename toolchain: canonical AGNI_* settings map to the
-# internal CRUX_* build variables, followed by interim COVAL_* / CAIRN_* fallbacks.
-foreach(setting LLVM_VERSION CLANG HOST_INCLUDE HOST_LIB LLD VENDOR_STAGE SANITIZE SANITIZE_THREAD FUZZ)
-  if(DEFINED AGNI_${setting} AND NOT DEFINED CRUX_${setting})
-    set(CRUX_${setting} "${AGNI_${setting}}" CACHE STRING "Agni toolchain setting")
-  endif()
-endforeach()
-foreach(legacy COVAL CAIRN) # rename-crux:keep
-  foreach(setting LLVM_VERSION CLANG HOST_INCLUDE HOST_LIB LLD)
-    if(DEFINED ${legacy}_${setting} AND NOT DEFINED CRUX_${setting})
-      set(CRUX_${setting} "${${legacy}_${setting}}" CACHE STRING "Migrated pre-rename toolchain setting")
-      message(STATUS "Migrated ${legacy}_${setting} to CRUX_${setting}")
-    endif()
-  endforeach()
-endforeach()
-set(CRUX_LLVM_VERSION "23.1.1" CACHE STRING "Tested LLVM release")
-find_program(CRUX_CLANG NAMES clang clang.exe HINTS "C:/Program Files/LLVM/bin" REQUIRED)
-execute_process(COMMAND "${CRUX_CLANG}" --version OUTPUT_VARIABLE CLANG_VERSION RESULT_VARIABLE CLANG_RESULT)
+set(AGNI_LLVM_VERSION "23.1.1" CACHE STRING "Tested LLVM release")
+find_program(AGNI_CLANG NAMES clang clang.exe HINTS "C:/Program Files/LLVM/bin" REQUIRED)
+execute_process(COMMAND "${AGNI_CLANG}" --version OUTPUT_VARIABLE CLANG_VERSION RESULT_VARIABLE CLANG_RESULT)
 string(REGEX MATCH "clang version ([0-9]+\\.[0-9]+\\.[0-9]+)([ \r\n]|$)" CLANG_VERSION_MATCH "${CLANG_VERSION}")
-if(NOT CLANG_RESULT EQUAL 0 OR NOT CMAKE_MATCH_1 STREQUAL CRUX_LLVM_VERSION)
-  message(FATAL_ERROR "Crux requires LLVM/Clang ${CRUX_LLVM_VERSION}: ${CLANG_VERSION}")
+if(NOT CLANG_RESULT EQUAL 0 OR NOT CMAKE_MATCH_1 STREQUAL AGNI_LLVM_VERSION)
+  message(FATAL_ERROR "Agni requires LLVM/Clang ${AGNI_LLVM_VERSION}: ${CLANG_VERSION}")
 endif()
 if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   message(FATAL_ERROR "Bootstrap compiler currently requires Clang (128-bit constant checking)")
 endif()
-set(CRUX_HOST_INCLUDE "$ENV{INCLUDE}" CACHE STRING "Configured Windows SDK include paths")
-set(CRUX_HOST_LIB "$ENV{LIB}" CACHE STRING "Configured Windows SDK library paths")
+set(AGNI_HOST_INCLUDE "$ENV{INCLUDE}" CACHE STRING "Configured Windows SDK include paths")
+set(AGNI_HOST_LIB "$ENV{LIB}" CACHE STRING "Configured Windows SDK library paths")
 set(CRUX_SELECTED_LLD "" CACHE INTERNAL "Matching optional Linux LLD linker" FORCE)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  get_filename_component(CRUX_LLVM_BIN "${CRUX_CLANG}" DIRECTORY)
-  find_program(CRUX_LLD NAMES ld.lld-23 ld.lld HINTS "${CRUX_LLVM_BIN}")
-  if(CRUX_LLD)
-    execute_process(COMMAND "${CRUX_LLD}" --version OUTPUT_VARIABLE LLD_VERSION RESULT_VARIABLE LLD_RESULT)
+  get_filename_component(CRUX_LLVM_BIN "${AGNI_CLANG}" DIRECTORY)
+  find_program(AGNI_LLD NAMES ld.lld-23 ld.lld HINTS "${CRUX_LLVM_BIN}")
+  if(AGNI_LLD)
+    execute_process(COMMAND "${AGNI_LLD}" --version OUTPUT_VARIABLE LLD_VERSION RESULT_VARIABLE LLD_RESULT)
     string(REGEX MATCH "LLD ([0-9]+\\.[0-9]+\\.[0-9]+)" LLD_VERSION_MATCH "${LLD_VERSION}")
-    if(LLD_RESULT EQUAL 0 AND CMAKE_MATCH_1 STREQUAL CRUX_LLVM_VERSION)
-      set(CRUX_SELECTED_LLD "${CRUX_LLD}" CACHE INTERNAL "Matching optional Linux LLD linker" FORCE)
+    if(LLD_RESULT EQUAL 0 AND CMAKE_MATCH_1 STREQUAL AGNI_LLVM_VERSION)
+      set(CRUX_SELECTED_LLD "${AGNI_LLD}" CACHE INTERNAL "Matching optional Linux LLD linker" FORCE)
     else()
       message(STATUS "Matching LLD unavailable; retaining the system linker: ${LLD_VERSION}")
     endif()
@@ -47,52 +32,52 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 # The LLVM shared library agni loads at run time (fast-builds P1b D19); never linked. Not found:
 # "" and the first use reports "cannot load LLVM library".
-get_filename_component(CRUX_LLVM_CLANG_DIR "${CRUX_CLANG}" DIRECTORY)
+get_filename_component(CRUX_LLVM_CLANG_DIR "${AGNI_CLANG}" DIRECTORY)
 # find_* caches its result: drop a library found for another clang before searching again. A
-# fresh configure has no record yet, so a user -DCRUX_LLVM_LIBRARY value is kept.
-if(DEFINED CRUX_LLVM_LIBRARY_FOR_CLANG AND NOT "${CRUX_CLANG}" STREQUAL "${CRUX_LLVM_LIBRARY_FOR_CLANG}")
-  unset(CRUX_LLVM_LIBRARY CACHE)
+# fresh configure has no record yet, so a user -DAGNI_LLVM_LIBRARY value is kept.
+if(DEFINED CRUX_LLVM_LIBRARY_FOR_CLANG AND NOT "${AGNI_CLANG}" STREQUAL "${CRUX_LLVM_LIBRARY_FOR_CLANG}")
+  unset(AGNI_LLVM_LIBRARY CACHE)
 endif()
 if(WIN32)
-  find_file(CRUX_LLVM_LIBRARY NAMES LLVM-C.dll HINTS "${CRUX_LLVM_CLANG_DIR}" NO_DEFAULT_PATH)
+  find_file(AGNI_LLVM_LIBRARY NAMES LLVM-C.dll HINTS "${CRUX_LLVM_CLANG_DIR}" NO_DEFAULT_PATH)
 else()
-  find_library(CRUX_LLVM_LIBRARY NAMES LLVM-23 HINTS /usr/lib/llvm-23/lib "${CRUX_LLVM_CLANG_DIR}/../lib" NO_DEFAULT_PATH)
+  find_library(AGNI_LLVM_LIBRARY NAMES LLVM-23 HINTS /usr/lib/llvm-23/lib "${CRUX_LLVM_CLANG_DIR}/../lib" NO_DEFAULT_PATH)
 endif()
-if(NOT CRUX_LLVM_LIBRARY)
-  set(CRUX_LLVM_LIBRARY "")
+if(NOT AGNI_LLVM_LIBRARY)
+  set(AGNI_LLVM_LIBRARY "")
   message(STATUS "No LLVM shared library found; in-process LLVM is unavailable")
 endif()
-set(CRUX_LLVM_LIBRARY_FOR_CLANG "${CRUX_CLANG}" CACHE INTERNAL "clang the CRUX_LLVM_LIBRARY search ran for")
+set(CRUX_LLVM_LIBRARY_FOR_CLANG "${AGNI_CLANG}" CACHE INTERNAL "clang the AGNI_LLVM_LIBRARY search ran for")
 # R6a.9 (D984): libclang, loaded at run time by `agni bind-c` only; never linked. Not found: ""
 # and bind-c reports "cannot load libclang".
-if(DEFINED CRUX_LIBCLANG_LIBRARY_FOR_CLANG AND NOT "${CRUX_CLANG}" STREQUAL "${CRUX_LIBCLANG_LIBRARY_FOR_CLANG}")
-  unset(CRUX_LIBCLANG_LIBRARY CACHE)
+if(DEFINED CRUX_LIBCLANG_LIBRARY_FOR_CLANG AND NOT "${AGNI_CLANG}" STREQUAL "${CRUX_LIBCLANG_LIBRARY_FOR_CLANG}")
+  unset(AGNI_LIBCLANG_LIBRARY CACHE)
 endif()
 if(WIN32)
-  find_file(CRUX_LIBCLANG_LIBRARY NAMES libclang.dll HINTS "${CRUX_LLVM_CLANG_DIR}" NO_DEFAULT_PATH)
+  find_file(AGNI_LIBCLANG_LIBRARY NAMES libclang.dll HINTS "${CRUX_LLVM_CLANG_DIR}" NO_DEFAULT_PATH)
 else()
-  find_library(CRUX_LIBCLANG_LIBRARY NAMES clang-23 clang HINTS /usr/lib/llvm-23/lib "${CRUX_LLVM_CLANG_DIR}/../lib" NO_DEFAULT_PATH)
-  if(NOT CRUX_LIBCLANG_LIBRARY)
+  find_library(AGNI_LIBCLANG_LIBRARY NAMES clang-23 clang HINTS /usr/lib/llvm-23/lib "${CRUX_LLVM_CLANG_DIR}/../lib" NO_DEFAULT_PATH)
+  if(NOT AGNI_LIBCLANG_LIBRARY)
     # RF1.h (F-003): no unversioned -dev symlink -> the versioned soname (libclang-23.so.23).
     include(scripts/find_libclang.cmake)
     crux_find_versioned_libclang(crux_versioned_libclang /usr/lib/llvm-23/lib "${CRUX_LLVM_CLANG_DIR}/../lib")
     if(crux_versioned_libclang)
-      set(CRUX_LIBCLANG_LIBRARY "${crux_versioned_libclang}" CACHE FILEPATH "libclang agni bind-c loads" FORCE)
+      set(AGNI_LIBCLANG_LIBRARY "${crux_versioned_libclang}" CACHE FILEPATH "libclang agni bind-c loads" FORCE)
     endif()
   endif()
 endif()
-if(NOT CRUX_LIBCLANG_LIBRARY)
-  set(CRUX_LIBCLANG_LIBRARY "")
+if(NOT AGNI_LIBCLANG_LIBRARY)
+  set(AGNI_LIBCLANG_LIBRARY "")
   message(STATUS "No libclang found; agni bind-c is unavailable")
 endif()
-set(CRUX_LIBCLANG_LIBRARY_FOR_CLANG "${CRUX_CLANG}" CACHE INTERNAL "clang the CRUX_LIBCLANG_LIBRARY search ran for")
+set(CRUX_LIBCLANG_LIBRARY_FOR_CLANG "${AGNI_CLANG}" CACHE INTERNAL "clang the AGNI_LIBCLANG_LIBRARY search ran for")
 include(scripts/link_command.cmake)
-option(CRUX_SANITIZE "Instrument everything with ASan + UBSan (Linux Clang)" OFF)
-option(CRUX_FUZZ "Build libFuzzer frontend harnesses (Linux Clang; implies CRUX_SANITIZE)" OFF)
+option(AGNI_SANITIZE "Instrument everything with ASan + UBSan (Linux Clang)" OFF)
+option(AGNI_FUZZ "Build libFuzzer frontend harnesses (Linux Clang; implies AGNI_SANITIZE)" OFF)
 set(CRUX_SANITIZERS_ENABLED OFF)
-if(CRUX_SANITIZE OR CRUX_FUZZ)
+if(AGNI_SANITIZE OR AGNI_FUZZ)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    message(FATAL_ERROR "CRUX_SANITIZE/CRUX_FUZZ are supported on Linux only")
+    message(FATAL_ERROR "AGNI_SANITIZE/AGNI_FUZZ are supported on Linux only")
   endif()
   set(CRUX_SANITIZERS_ENABLED ON)
   # Any UB report aborts, so ctest and libFuzzer see it as a failure.
@@ -102,27 +87,27 @@ endif()
 # P1c 13 (G10): data races in the parallel lowering + codegen pool. TSan cannot share a process
 # with ASan, so it is its own build (scripts/build-linux.sh --tsan). LLVM-C is loaded uninstrumented:
 # its own accesses are invisible to TSan, its pthread locks are intercepted.
-option(CRUX_SANITIZE_THREAD "Instrument everything with TSan (Linux Clang; excludes CRUX_SANITIZE / CRUX_FUZZ)" OFF)
-if(CRUX_SANITIZE_THREAD)
+option(AGNI_SANITIZE_THREAD "Instrument everything with TSan (Linux Clang; excludes AGNI_SANITIZE / AGNI_FUZZ)" OFF)
+if(AGNI_SANITIZE_THREAD)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    message(FATAL_ERROR "CRUX_SANITIZE_THREAD is supported on Linux only")
+    message(FATAL_ERROR "AGNI_SANITIZE_THREAD is supported on Linux only")
   endif()
   if(CRUX_SANITIZERS_ENABLED)
-    message(FATAL_ERROR "CRUX_SANITIZE_THREAD excludes CRUX_SANITIZE and CRUX_FUZZ")
+    message(FATAL_ERROR "AGNI_SANITIZE_THREAD excludes AGNI_SANITIZE and AGNI_FUZZ")
   endif()
   set(CRUX_SANITIZERS_ENABLED thread)
   add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
   add_link_options(-fsanitize=thread)
 endif()
-if(CRUX_FUZZ)
+if(AGNI_FUZZ)
   add_compile_options(-fsanitize=fuzzer-no-link)
   # toml++ internal asserts abort (not _Exit) so libFuzzer writes the crash-* reproducer.
   add_compile_definitions(CRUX_TOML_ASSERT_ABORT)
 endif()
 # H1.6 (D85, D514): llvm-symbolizer beside the configured clang; `agni symbolize` spawns it by
 # argv and the ASan variants bake it (below).
-get_filename_component(CRUX_SYMBOLIZER_HINT "${CRUX_CLANG}" DIRECTORY)
-find_program(CRUX_LLVM_SYMBOLIZER NAMES llvm-symbolizer-23 llvm-symbolizer HINTS "${CRUX_SYMBOLIZER_HINT}")
+get_filename_component(CRUX_SYMBOLIZER_HINT "${AGNI_CLANG}" DIRECTORY)
+find_program(AGNI_LLVM_SYMBOLIZER NAMES llvm-symbolizer-23 llvm-symbolizer HINTS "${CRUX_SYMBOLIZER_HINT}")
 # R2 step 4 (D549): the compiler-shipped Crux std package (stdlib/std/...).
 set(CRUX_STDLIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
 configure_file(src/config.hpp.in generated/config.hpp @ONLY)
@@ -136,7 +121,7 @@ set(CRUX_RUNTIME_INPUTS "")
 if(CRUX_RUNTIME_TRIPLE)
   set(CRUX_RUNTIME_INCLUDES "")
   if(WIN32)
-    foreach(path IN LISTS CRUX_HOST_INCLUDE)
+    foreach(path IN LISTS AGNI_HOST_INCLUDE)
       if(path)
         list(APPEND CRUX_RUNTIME_INCLUDES -isystem "${path}")
       endif()
@@ -151,9 +136,9 @@ if(CRUX_RUNTIME_TRIPLE)
   set(CRUX_ASAN_OPTIONS_H "${CRUX_RUNTIME_DIR}/crux_asan_options.h")
   set(CRUX_ASAN_OPTIONS_TEXT "// Generated by CMakeLists.txt (H1.5 slice 5c, D514).\n")
   set(CRUX_BAKED_SYMBOLIZER "")
-  if(NOT WIN32 AND CRUX_LLVM_SYMBOLIZER AND IS_ABSOLUTE "${CRUX_LLVM_SYMBOLIZER}"
-     AND NOT CRUX_LLVM_SYMBOLIZER MATCHES "[\"'\\\\]")
-    set(CRUX_BAKED_SYMBOLIZER "${CRUX_LLVM_SYMBOLIZER}")
+  if(NOT WIN32 AND AGNI_LLVM_SYMBOLIZER AND IS_ABSOLUTE "${AGNI_LLVM_SYMBOLIZER}"
+     AND NOT AGNI_LLVM_SYMBOLIZER MATCHES "[\"'\\\\]")
+    set(CRUX_BAKED_SYMBOLIZER "${AGNI_LLVM_SYMBOLIZER}")
     string(APPEND CRUX_ASAN_OPTIONS_TEXT "#define CRUX_ASAN_SYMBOLIZER \"${CRUX_BAKED_SYMBOLIZER}\"\n")
   endif()
   file(WRITE "${CRUX_ASAN_OPTIONS_H}.tmp" "${CRUX_ASAN_OPTIONS_TEXT}")
@@ -183,7 +168,7 @@ if(CRUX_RUNTIME_TRIPLE)
     set(object "${CRUX_RUNTIME_DIR}/panic-${variant}.o")
     add_custom_command(
       OUTPUT "${object}"
-      COMMAND "${CRUX_CLANG}" -target "${CRUX_RUNTIME_TRIPLE}" "-${level}" -ffunction-sections
+      COMMAND "${AGNI_CLANG}" -target "${CRUX_RUNTIME_TRIPLE}" "-${level}" -ffunction-sections
               -fdata-sections -c "${CMAKE_CURRENT_SOURCE_DIR}/runtime/panic.c" ${CRUX_RUNTIME_INCLUDES}
               "-DCRUX_TRACE_RESOURCES=${trace}" ${sanitize} -MD -MF "${object}.d" -o "${object}"
       DEPENDS ${panic_inputs} "${CRUX_ASAN_OPTIONS_H}"
@@ -201,7 +186,7 @@ if(CRUX_RUNTIME_TRIPLE)
   # division or float conversion link nothing extra. Built from the in-tree copy only; nothing
   # is fetched at build time. H7.2 adds the f16 / bf16 conversions (built with _Float16 / __bf16,
   # passed in XMM: the ABI LLVM calls them with) and names the archive builtins.a.
-  find_program(CRUX_LLVM_AR NAMES llvm-ar-23 llvm-ar HINTS "${CRUX_LLVM_CLANG_DIR}" REQUIRED)
+  find_program(AGNI_LLVM_AR NAMES llvm-ar-23 llvm-ar HINTS "${CRUX_LLVM_CLANG_DIR}" REQUIRED)
   set(CRUX_BUILTINS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/compiler-rt/builtins")
   set(CRUX_INT128_SOURCES udivmodti4 clzti2 divti3 modti3 udivti3 umodti3 fixdfti fixsfti fixunsdfti
                           fixunssfti floattidf floattisf floatuntidf floatuntisf
@@ -214,7 +199,7 @@ if(CRUX_RUNTIME_TRIPLE)
     add_custom_command(
       OUTPUT "${member}"
       COMMAND "${CMAKE_COMMAND}" -E make_directory "${CRUX_RUNTIME_DIR}/int128"
-      COMMAND "${CRUX_CLANG}" -target "${CRUX_RUNTIME_TRIPLE}" -O2 -ffreestanding -fno-builtin
+      COMMAND "${AGNI_CLANG}" -target "${CRUX_RUNTIME_TRIPLE}" -O2 -ffreestanding -fno-builtin
               -DCOMPILER_RT_HAS_FLOAT16 -DCOMPILER_RT_HAS_BFLOAT16
               -ffunction-sections -fdata-sections -c "${builtin}"
               ${CRUX_RUNTIME_INCLUDES} -MD -MF "${member}.d" -o "${member}"
@@ -261,7 +246,7 @@ if(CRUX_RUNTIME_TRIPLE)
     add_custom_command(
       OUTPUT "${member}"
       COMMAND "${CMAKE_COMMAND}" -E make_directory "${CRUX_RUNTIME_DIR}/math"
-      COMMAND "${CRUX_CLANG}" -x c++ -target "${CRUX_RUNTIME_TRIPLE}" -std=c++17 -O2 -ffreestanding
+      COMMAND "${AGNI_CLANG}" -x c++ -target "${CRUX_RUNTIME_TRIPLE}" -std=c++17 -O2 -ffreestanding
               -nostdinc++ -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-math-errno -ffp-contract=off -U__linux__
               -U__APPLE__ -U__MACH__ -DLIBC_FULL_BUILD -DLIBC_ERRNO_MODE=LIBC_ERRNO_MODE_UNDEFINED
               -DLIBC_COPT_USE_C_ASSERT "-DLIBC_ASSERT(x)=" -DLIBC_NAMESPACE=__crux_libc -DLIBC_MATH=0x2C
@@ -281,7 +266,7 @@ if(CRUX_RUNTIME_TRIPLE)
   list(APPEND CRUX_RUNTIME_INPUTS "${random_input}")
   add_custom_command(
     OUTPUT "${member}"
-    COMMAND "${CRUX_CLANG}" -target "${CRUX_RUNTIME_TRIPLE}" -O2 -ffreestanding -fno-builtin
+    COMMAND "${AGNI_CLANG}" -target "${CRUX_RUNTIME_TRIPLE}" -O2 -ffreestanding -fno-builtin
             -ffunction-sections -fdata-sections -c "${random_input}"
             ${CRUX_RUNTIME_INCLUDES} -MD -MF "${member}.d" -o "${member}"
     DEPENDS "${random_input}"
@@ -293,13 +278,13 @@ if(CRUX_RUNTIME_TRIPLE)
   add_custom_command(
     OUTPUT "${CRUX_INT128_ARCHIVE}"
     COMMAND "${CMAKE_COMMAND}" -E rm -f "${CRUX_INT128_ARCHIVE}"
-    COMMAND "${CRUX_LLVM_AR}" rcsD "${CRUX_INT128_ARCHIVE}" ${CRUX_INT128_MEMBERS}
+    COMMAND "${AGNI_LLVM_AR}" rcsD "${CRUX_INT128_ARCHIVE}" ${CRUX_INT128_MEMBERS}
     DEPENDS ${CRUX_INT128_MEMBERS}
     COMMENT "Archiving the int128 helpers and math functions"
     VERBATIM)
   list(APPEND CRUX_RUNTIME_OBJECTS "-DINT128=${CRUX_INT128_ARCHIVE}")
   list(APPEND CRUX_RUNTIME_OBJECT_FILES "${CRUX_INT128_ARCHIVE}")
-  find_program(CRUX_LLVM_NM NAMES llvm-nm-23 llvm-nm HINTS "${CRUX_LLVM_CLANG_DIR}")
+  find_program(AGNI_LLVM_NM NAMES llvm-nm-23 llvm-nm HINTS "${CRUX_LLVM_CLANG_DIR}")
   add_custom_command(
     OUTPUT "${CRUX_RUNTIME_INC}"
     COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${CRUX_RUNTIME_INC}" "-DTRIPLE=${CRUX_RUNTIME_TRIPLE}"
@@ -328,7 +313,7 @@ target_compile_options(crux_runtime PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # per-file ISA flags exactly as upstream c/CMakeLists.txt (x86-intrinsics); the runtime dispatcher
 # picks the widest one the CPU supports. Other architectures build the portable code only.
 if(NOT DEFINED CMAKE_C_COMPILER AND NOT DEFINED ENV{CC})
-  set(CMAKE_C_COMPILER "${CRUX_CLANG}")
+  set(CMAKE_C_COMPILER "${AGNI_CLANG}")
 endif()
 enable_language(C)
 add_library(crux_blake3 STATIC third_party/blake3/blake3.c third_party/blake3/blake3_dispatch.c
@@ -363,6 +348,9 @@ add_library(crux_frontend STATIC src/interner.cpp src/arena.cpp src/source.cpp s
 find_package(Threads REQUIRED)
 target_sources(crux_frontend PRIVATE src/capability_graph.cpp)
 target_link_libraries(crux_frontend PUBLIC Threads::Threads crux_blake3)
+if(WIN32)
+  target_sources(crux_frontend PRIVATE src/windows_sdk.cpp)
+endif()
 target_include_directories(crux_frontend PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(crux_frontend SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(crux_frontend PRIVATE -Wall -Wextra -Wconversion -Wshadow)
@@ -387,7 +375,6 @@ target_link_libraries(agni_bootstrap PRIVATE agni_compiler)
 
 set(AGNI_FMT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/tools/fmt-cx")
 file(GLOB AGNI_FORMATTER_SOURCES CONFIGURE_DEPENDS "${AGNI_FMT_ROOT}/*.agni")
-file(GLOB_RECURSE AGNI_FORMATTER_STD CONFIGURE_DEPENDS "${CRUX_STDLIB_DIR}/*.agni")
 set(AGNI_FMT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/formatter/$<CONFIG>")
 set(AGNI_FMT_ARCHIVE "${CMAKE_STATIC_LIBRARY_PREFIX}agni_fmt${CMAKE_STATIC_LIBRARY_SUFFIX}")
 add_custom_command(
@@ -396,8 +383,10 @@ add_custom_command(
   COMMAND agni_bootstrap build "${AGNI_FMT_ROOT}/lib.agni" --lib static --no-daemon
           --cache-root "${AGNI_FMT_DIR}/cache"
           "$<$<NOT:$<CONFIG:Debug>>:--release>" --emit-header "${AGNI_FMT_DIR}/agni_fmt.h"
+          --emit-deps "${AGNI_FMT_DIR}/agni_fmt.d"
           -o "${AGNI_FMT_DIR}/${AGNI_FMT_ARCHIVE}"
-  DEPENDS agni_bootstrap ${AGNI_FORMATTER_SOURCES} ${AGNI_FORMATTER_STD}
+  DEPENDS agni_bootstrap ${AGNI_FORMATTER_SOURCES}
+  DEPFILE "${AGNI_FMT_DIR}/agni_fmt.d"
   COMMENT "Compiling the embedded Agni formatter" VERBATIM COMMAND_EXPAND_LISTS)
 add_custom_target(agni_formatter_objects DEPENDS "${AGNI_FMT_DIR}/${AGNI_FMT_ARCHIVE}" "${AGNI_FMT_DIR}/agni_fmt.h")
 add_library(agni_formatter STATIC IMPORTED)
@@ -449,8 +438,8 @@ install(FILES third_party/blake3/LICENSE_A2 DESTINATION share/licenses/agni RENA
 # Vendored C (history.md#vendored-c step 6, D-C32): `scripts/vendor_c.py stage <lib> --into` this dir lays
 # out <lib>/{archives, ARCHIVES, DEPS, NOTICE.txt}; installed as lib/agni/vendor/<lib>/ (agni
 # looks there, link.cpp vendor_root_for). Empty / absent stage = no vendored libs shipped.
-set(CRUX_VENDOR_STAGE "${CMAKE_CURRENT_BINARY_DIR}/vendor-stage" CACHE PATH "Staged vendored C libraries")
-cmake_path(CONVERT "${CRUX_VENDOR_STAGE}" TO_CMAKE_PATH_LIST AGNI_INSTALL_VENDOR_STAGE NORMALIZE)
+set(AGNI_VENDOR_STAGE "${CMAKE_CURRENT_BINARY_DIR}/vendor-stage" CACHE PATH "Staged vendored C libraries")
+cmake_path(CONVERT "${AGNI_VENDOR_STAGE}" TO_CMAKE_PATH_LIST AGNI_INSTALL_VENDOR_STAGE NORMALIZE)
 install(DIRECTORY "${AGNI_INSTALL_VENDOR_STAGE}/" DESTINATION lib/agni/vendor OPTIONAL)
 if(WIN32)
   # Every executable that runs frontend code reserves main_thread_stack_size (src/stack.hpp,
@@ -463,14 +452,14 @@ if(WIN32)
       "LINKER:/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/src/cruxc.manifest")
     set_property(TARGET ${tool} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/cruxc.manifest")
   endforeach()
-  execute_process(COMMAND "${CRUX_CLANG}" --print-runtime-dir OUTPUT_VARIABLE CLANG_RUNTIME_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
+  execute_process(COMMAND "${AGNI_CLANG}" --print-runtime-dir OUTPUT_VARIABLE CLANG_RUNTIME_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
   find_library(CRUX_BUILTINS NAMES clang_rt.builtins-x86_64 HINTS "${CLANG_RUNTIME_DIR}" "${CLANG_RUNTIME_DIR}/../windows" REQUIRED NO_DEFAULT_PATH)
   target_link_libraries(crux_frontend PUBLIC "${CRUX_BUILTINS}")
 endif()
 include(scripts/compiler_identity.cmake)
 include(CTest)
-if(BUILD_TESTING OR CRUX_FUZZ)
-  # One harness per frontend stage. With CRUX_FUZZ these are libFuzzer binaries; otherwise a
+if(BUILD_TESTING OR AGNI_FUZZ)
+  # One harness per frontend stage. With AGNI_FUZZ these are libFuzzer binaries; otherwise a
   # replay main runs them over examples/ as a portable crash regression (fuzz-replay-*).
   set(CRUX_FUZZ_STAGES lexer parser checker borrow formatter borrowdiff)
   set(CRUX_FUZZ_STAGE_INDEX 0)
@@ -479,7 +468,7 @@ if(BUILD_TESTING OR CRUX_FUZZ)
     target_link_libraries(crux-fuzz-${stage} PRIVATE crux_frontend)
     target_compile_definitions(crux-fuzz-${stage} PRIVATE CRUX_FUZZ_STAGE=${CRUX_FUZZ_STAGE_INDEX})
     target_compile_options(crux-fuzz-${stage} PRIVATE -Wall -Wextra -Wconversion -Wshadow)
-    if(CRUX_FUZZ)
+    if(AGNI_FUZZ)
       target_compile_definitions(crux-fuzz-${stage} PRIVATE CRUX_LIBFUZZER)
       target_link_options(crux-fuzz-${stage} PRIVATE -fsanitize=fuzzer)
     elseif(BUILD_TESTING)
@@ -491,7 +480,7 @@ if(BUILD_TESTING OR CRUX_FUZZ)
     endif()
     math(EXPR CRUX_FUZZ_STAGE_INDEX "${CRUX_FUZZ_STAGE_INDEX} + 1")
   endforeach()
-  if(BUILD_TESTING AND NOT CRUX_FUZZ)
+  if(BUILD_TESTING AND NOT AGNI_FUZZ)
     # sp6j (D424): the borrow differential sees a sparse-only fault (E9000 on every accepted body).
     add_test(NAME fuzz-borrowdiff-fault COMMAND crux-fuzz-borrowdiff "${CMAKE_CURRENT_SOURCE_DIR}/examples")
     set_tests_properties(fuzz-borrowdiff-fault PROPERTIES LABELS fast
@@ -502,7 +491,7 @@ if(BUILD_TESTING OR CRUX_FUZZ)
   add_executable(crux-fuzz-manifest tests/fuzz/fuzz_manifest.cpp)
   target_link_libraries(crux-fuzz-manifest PRIVATE crux_frontend)
   target_compile_options(crux-fuzz-manifest PRIVATE -Wall -Wextra -Wconversion -Wshadow)
-  if(CRUX_FUZZ)
+  if(AGNI_FUZZ)
     target_compile_definitions(crux-fuzz-manifest PRIVATE CRUX_LIBFUZZER)
     target_link_options(crux-fuzz-manifest PRIVATE -fsanitize=fuzzer)
   elseif(BUILD_TESTING)
@@ -514,7 +503,7 @@ if(BUILD_TESTING OR CRUX_FUZZ)
   add_executable(crux-fuzz-summary tests/fuzz/fuzz_summary.cpp)
   target_link_libraries(crux-fuzz-summary PRIVATE crux_frontend)
   target_compile_options(crux-fuzz-summary PRIVATE -Wall -Wextra -Wconversion -Wshadow)
-  if(CRUX_FUZZ)
+  if(AGNI_FUZZ)
     target_compile_definitions(crux-fuzz-summary PRIVATE CRUX_LIBFUZZER)
     target_link_options(crux-fuzz-summary PRIVATE -fsanitize=fuzzer)
   elseif(BUILD_TESTING)
@@ -527,7 +516,7 @@ if(BUILD_TESTING OR CRUX_FUZZ)
   add_executable(crux-fuzz-utf8 tests/fuzz/fuzz_utf8.cpp)
   target_link_libraries(crux-fuzz-utf8 PRIVATE crux_frontend)
   target_compile_options(crux-fuzz-utf8 PRIVATE -Wall -Wextra -Wconversion -Wshadow)
-  if(CRUX_FUZZ)
+  if(AGNI_FUZZ)
     target_compile_definitions(crux-fuzz-utf8 PRIVATE CRUX_LIBFUZZER)
     target_link_options(crux-fuzz-utf8 PRIVATE -fsanitize=fuzzer)
   elseif(BUILD_TESTING)
@@ -539,7 +528,7 @@ if(BUILD_TESTING OR CRUX_FUZZ)
   add_executable(crux-fuzz-symbolize tests/fuzz/fuzz_symbolize.cpp src/project_symbolize.cpp)
   target_link_libraries(crux-fuzz-symbolize PRIVATE crux_tool)
   target_compile_options(crux-fuzz-symbolize PRIVATE -Wall -Wextra -Wconversion -Wshadow)
-  if(CRUX_FUZZ)
+  if(AGNI_FUZZ)
     target_compile_definitions(crux-fuzz-symbolize PRIVATE CRUX_LIBFUZZER)
     target_link_options(crux-fuzz-symbolize PRIVATE -fsanitize=fuzzer)
   elseif(BUILD_TESTING)
@@ -551,7 +540,7 @@ if(BUILD_TESTING OR CRUX_FUZZ)
   add_executable(crux-fuzz-config tests/fuzz/fuzz_config.cpp)
   target_link_libraries(crux-fuzz-config PRIVATE crux_tool)
   target_compile_options(crux-fuzz-config PRIVATE -Wall -Wextra -Wconversion -Wshadow)
-  if(CRUX_FUZZ)
+  if(AGNI_FUZZ)
     target_compile_definitions(crux-fuzz-config PRIVATE CRUX_LIBFUZZER)
     target_link_options(crux-fuzz-config PRIVATE -fsanitize=fuzzer)
   elseif(BUILD_TESTING)
@@ -565,14 +554,14 @@ if(BUILD_TESTING OR CRUX_FUZZ)
   add_executable(crux-fuzz-lsp tests/fuzz/fuzz_lsp.cpp)
   target_link_libraries(crux-fuzz-lsp PRIVATE crux_tool)
   target_compile_options(crux-fuzz-lsp PRIVATE -Wall -Wextra -Wconversion -Wshadow)
-  if(CRUX_FUZZ)
+  if(AGNI_FUZZ)
     target_compile_definitions(crux-fuzz-lsp PRIVATE CRUX_LIBFUZZER)
     target_link_options(crux-fuzz-lsp PRIVATE -fsanitize=fuzzer)
   else()
     add_test(NAME fuzz-replay-lsp COMMAND crux-fuzz-lsp "${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/lsp")
     set_tests_properties(fuzz-replay-lsp PROPERTIES LABELS fast TIMEOUT 300)
   endif()
-  if(BUILD_TESTING AND NOT CRUX_FUZZ)
+  if(BUILD_TESTING AND NOT AGNI_FUZZ)
     # Harness self-test: a formatter self-check failure (F0001) must fail the replay.
     add_executable(crux-fuzz-formatter-inject tests/fuzz/fuzz_frontend.cpp)
     target_link_libraries(crux-fuzz-formatter-inject PRIVATE crux_frontend)
@@ -658,8 +647,24 @@ if(BUILD_TESTING)
   add_test(NAME fmt-cx-fuzz COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fmt_cx.py" --fuzz "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-fmt-cx-fuzz-work")
   set_tests_properties(fmt-cx-fuzz PROPERTIES LABELS fast PROCESSORS 4)
   # D-C263: run the integrated formatter from the staged single-tool installation.
-  add_test(NAME stage-install COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_install.py" "${CMAKE_COMMAND}" "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/test-stage-install" --config "$<CONFIG>")
+  set(agni_stage_args)
+  if(AGNI_LLVM_LIBRARY AND AGNI_LIBCLANG_LIBRARY AND (WIN32 OR CRUX_SELECTED_LLD))
+    list(APPEND agni_stage_args --native)
+  endif()
+  add_test(NAME stage-install COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_install.py" "${CMAKE_COMMAND}" "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/test-stage-install" --config "$<CONFIG>" ${agni_stage_args})
   set_tests_properties(stage-install PROPERTIES LABELS fast)
+  if(agni_stage_args)
+    set_property(TEST stage-install PROPERTY ENVIRONMENT
+      "AGNI_LLVM_LIBRARY=${AGNI_LLVM_LIBRARY}" "AGNI_LIBCLANG=${AGNI_LIBCLANG_LIBRARY}" "AGNI_CLANG=${AGNI_CLANG}")
+    if(CRUX_SELECTED_LLD)
+      set_property(TEST stage-install APPEND PROPERTY ENVIRONMENT "AGNI_LLD=${CRUX_SELECTED_LLD}")
+    endif()
+    foreach(tool IN ITEMS AGNI_LLVM_AR AGNI_LLVM_SYMBOLIZER)
+      if(${tool})
+        set_property(TEST stage-install APPEND PROPERTY ENVIRONMENT "${tool}=${${tool}}")
+      endif()
+    endforeach()
+  endif()
   # L4: @build::embed accepts, package-escape refusals, cache invalidation (history.md#core-ergonomics section 4).
   add_test(NAME embed COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_embed.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-embed-work")
   set_tests_properties(embed PROPERTIES LABELS fast)
@@ -697,11 +702,11 @@ if(BUILD_TESTING)
   target_link_libraries(crux-layout-probe PRIVATE crux_frontend)
   target_compile_options(crux-layout-probe PRIVATE -Wall -Wextra -Wconversion -Wshadow)
   add_test(NAME layout-vs-llvm COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_layout.py"
-    "$<TARGET_FILE:crux-layout-probe>" "${CRUX_CLANG}" "${CMAKE_CURRENT_BINARY_DIR}/test-layout-work")
+    "$<TARGET_FILE:crux-layout-probe>" "${AGNI_CLANG}" "${CMAKE_CURRENT_BINARY_DIR}/test-layout-work")
   # GE.0 game-dev ergonomics corpus (docs/history.md#game-ergonomics): Agni fixtures build + run,
   # natural.cx still fails with its recorded code, C twins syntax-checked.
   add_test(NAME ergonomics-corpus COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ergonomics.py"
-    "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-ergonomics-work" "${CRUX_CLANG}")
+    "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-ergonomics-work" "${AGNI_CLANG}")
   set_tests_properties(ergonomics-corpus PROPERTIES LABELS fast)
   # L-DX.10 checks the language review scenarios without executing their programs.
   add_test(NAME ergonomics-scenarios COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_scenarios.py"
@@ -717,11 +722,11 @@ if(BUILD_TESTING)
   set_tests_properties(r4-paper PROPERTIES LABELS fast)
   # H1.1 debug info (tests/test_debugger.py): code equal none vs lines, remap, lldb in fast;
   # gdb / cdb under label debugger-ext (D292: gates.ps1 G11, excluded from G3 / G4; missing = FAIL).
-  get_filename_component(CRUX_DEBUG_LLVM_BIN "${CRUX_CLANG}" DIRECTORY)
-  find_program(CRUX_LLDB NAMES lldb-23 lldb HINTS "${CRUX_DEBUG_LLVM_BIN}")
+  get_filename_component(CRUX_DEBUG_LLVM_BIN "${AGNI_CLANG}" DIRECTORY)
+  find_program(AGNI_LLDB NAMES lldb-23 lldb HINTS "${CRUX_DEBUG_LLVM_BIN}")
   foreach(mode code remap corpus names lldb lldb-vars lldb-enums lldb-arrays lldb-async lldb-formatters natvis)
     add_test(NAME debug-info-${mode} COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_debugger.py"
-      "$<TARGET_FILE:agni>" "${CRUX_DEBUG_LLVM_BIN}" "${CMAKE_CURRENT_BINARY_DIR}/test-debug-${mode}" ${mode} "${CRUX_LLDB}")
+      "$<TARGET_FILE:agni>" "${CRUX_DEBUG_LLVM_BIN}" "${CMAKE_CURRENT_BINARY_DIR}/test-debug-${mode}" ${mode} "${AGNI_LLDB}")
     set_tests_properties(debug-info-${mode} PROPERTIES LABELS fast TIMEOUT 300)
   endforeach()
   if(WIN32)
@@ -778,7 +783,7 @@ if(BUILD_TESTING)
   target_link_libraries(crux-capture-tests PRIVATE crux_frontend)
   target_compile_options(crux-capture-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
   add_test(NAME process-capture COMMAND crux-capture-tests)
-  if(WIN32 AND NOT CRUX_FUZZ)
+  if(WIN32 AND NOT AGNI_FUZZ)
     # Each executable running frontend code reserves the 8 MiB main stack (src/stack.hpp).
     set(CRUX_STACK_CHECKED agni_bootstrap agni crux-fuzz-formatter-inject crux-type-tests crux-target-tests
         crux-ast-codec-tests crux-ir-failure-tests crux-ir-builder-tests crux-llvm-smoke crux-llvm-sink-tests crux-layout-probe)
@@ -808,9 +813,9 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_core_math.py")
   set_tests_properties(core-math-vendor-check PROPERTIES LABELS fast)
   # H7.7 stop rule: every crux_math_* archive member links without libc (errno / TLS / libm).
-  if(CRUX_INT128_ARCHIVE AND CRUX_LLVM_NM)
+  if(CRUX_INT128_ARCHIVE AND AGNI_LLVM_NM)
     add_test(NAME math-archive COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_math_archive.py"
-      "${CRUX_LLVM_NM}" "${CRUX_INT128_ARCHIVE}")
+      "${AGNI_LLVM_NM}" "${CRUX_INT128_ARCHIVE}")
     set_tests_properties(math-archive PROPERTIES LABELS fast)
   endif()
   # Vendored C pipeline (history.md#vendored-c step 1): fast = MANIFEST + license check; vendor-zlib-ng =
@@ -824,17 +829,17 @@ if(BUILD_TESTING)
   add_test(NAME vendor-zlib-ng COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_c.py"
     "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-zlib-ng")
   set_tests_properties(vendor-zlib-ng PROPERTIES LABELS "vendor;network" TIMEOUT 600
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # Clash gate (history.md#vendored-c step 3): host's own unprefixed zlib-ng + vendored archive + two Crux units.
   add_test(NAME vendor-clash COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_clash.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-clash" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
   set_tests_properties(vendor-clash PROPERTIES LABELS "vendor;network" TIMEOUT 600
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # Reproducibility (history.md#vendored-c step 7, D-C41): two cold zlib-ng builds + agni links -> same bytes.
   add_test(NAME vendor-repro COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_repro.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-repro" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
   set_tests_properties(vendor-repro PROPERTIES LABELS "vendor;network" TIMEOUT 900
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # Same, archives only, for aws-lc (NASM asm path) + the net libs: ~2 min of cold builds -> slow.
   # The curl recipe still depends on the Windows configuration.
   set(crux_vendor_net_libs nghttp2)
@@ -849,7 +854,7 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-repro-net" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache"
     ${CRUX_VENDOR_REPRO_NET})
   set_tests_properties(vendor-repro-net PROPERTIES LABELS "vendor;network;slow" TIMEOUT 1200
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # AWS-LC (history.md#vendored-c step 4): libcrypto build + symbol check + C smoke + OpenSSL-named host stub clash.
   add_test(NAME vendor-aws-lc-check COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scripts/vendor_c.py"
     --check aws-lc --cache "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
@@ -858,17 +863,17 @@ if(BUILD_TESTING)
   add_test(NAME vendor-cxx-check COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_cxx_check.py"
     "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-cxx-check")
   set_tests_properties(vendor-cxx-check PROPERTIES LABELS "fast;vendor"
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   add_test(NAME vendor-aws-lc COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_aws_lc.py"
     "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-aws-lc" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
   set_tests_properties(vendor-aws-lc PROPERTIES LABELS "vendor;network" TIMEOUT 900
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # Step 4 slice 2: upstream crypto_test + ssl_test (C++ + googletest, test-only) against the archives.
   add_test(NAME vendor-aws-lc-upstream COMMAND "${Python3_EXECUTABLE}" -I
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_aws_lc_upstream.py"
     "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-aws-lc-upstream" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
   set_tests_properties(vendor-aws-lc-upstream PROPERTIES LABELS "vendor;network" TIMEOUT 1800
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # Step 5: nghttp2 + c-ares + curl (build, --check-symbols, offline smoke, clash with plain API names).
   foreach(lib nghttp2 c-ares curl lz4 zstd blake3 argon2 ngtcp2 sqlite llhttp)
     add_test(NAME vendor-${lib}-check COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scripts/vendor_c.py"
@@ -878,40 +883,40 @@ if(BUILD_TESTING)
   add_test(NAME vendor-lz4 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_lz4.py"
     "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-lz4" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
   set_tests_properties(vendor-lz4 PROPERTIES LABELS "vendor;network" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   add_test(NAME vendor-zstd COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_zstd.py"
     "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-zstd" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
   set_tests_properties(vendor-zstd PROPERTIES LABELS "vendor;network" TIMEOUT 600
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   add_test(NAME vendor-blake3 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_blake3.py"
     "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-blake3" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
   set_tests_properties(vendor-blake3 PROPERTIES LABELS "vendor;network" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   add_test(NAME vendor-argon2 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_argon2.py"
     "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-argon2" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
   set_tests_properties(vendor-argon2 PROPERTIES LABELS "vendor;network" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   add_test(NAME vendor-ngtcp2 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_ngtcp2.py"
     "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-ngtcp2" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
   set_tests_properties(vendor-ngtcp2 PROPERTIES LABELS "vendor;network" TIMEOUT 600
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   add_test(NAME vendor-sqlite COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_sqlite.py"
     "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-sqlite" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
   set_tests_properties(vendor-sqlite PROPERTIES LABELS "vendor;network" TIMEOUT 600
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   add_test(NAME vendor-llhttp COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_llhttp.py"
     "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-llhttp" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
   set_tests_properties(vendor-llhttp PROPERTIES LABELS "vendor;network" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   add_test(NAME vendor-bindings COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_bindings.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-bindings" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
   set_tests_properties(vendor-bindings PROPERTIES LABELS "vendor;network" TIMEOUT 900
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   foreach(lib IN LISTS crux_vendor_net_libs)
     add_test(NAME vendor-${lib} COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_net.py"
       ${lib} "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-${lib}" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
     set_tests_properties(vendor-${lib} PROPERTIES LABELS "vendor;network" TIMEOUT 600
-      ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+      ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   endforeach()
   # Vendored C step 6 slice 1 (D-C32): link inputs (closure, order, each once) + notices.
   add_executable(crux-vendor-link-tests tests/vendor_link.cpp)
@@ -923,97 +928,97 @@ if(BUILD_TESTING)
   add_test(NAME vendor-cruxc-link COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_cruxc_link.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-cruxc-link")
   set_tests_properties(vendor-cruxc-link PROPERTIES LABELS "fast;vendor" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # R6a.1: every C scalar both directions vs clang C, O0 + O2, ext attrs vs clang IR.
   add_test(NAME c-scalar-twins COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_scalars.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-scalar-twins")
   set_tests_properties(c-scalar-twins PROPERTIES LABELS "fast;interop" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # R6a.6: c struct / c union / i128 by value, generated shape matrix both directions vs clang C,
   # O0 + O2, signature shapes vs clang IR (the probe: every x86_64 target); AArch64 E0609 refusals.
   add_test(NAME c-struct-twins COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_structs.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-struct-twins" "$<TARGET_FILE:crux-c-abi-probe>")
   set_tests_properties(c-struct-twins PROPERTIES LABELS "fast;interop" TIMEOUT 600
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # R6a.7: `extern C fn(T): R` pointers both ways vs clang C (C calls Crux exports with a void*
   # context, Crux calls C through returned pointers; records by value), O0 + O2.
   add_test(NAME c-callback-twins COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_callbacks.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-callback-twins")
   set_tests_properties(c-callback-twins PROPERTIES LABELS "fast;interop" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # H6.1: `extern sysv64 / win64 / efiapi / vectorcall fn` both ways vs clang C (scalars, small-int
   # extension, records, body-form callbacks), O0 with the sink check + O2.
   add_test(NAME c-abi-twins COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_abis.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-abi-twins")
   set_tests_properties(c-abi-twins PROPERTIES LABELS "fast;interop" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # Rhift H2-4 / H2-5 (D572, D573, D578): mapped-memory views + proc-address casts vs clang C.
   add_test(NAME c-foreign-twins COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_foreign.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-foreign-twins")
   set_tests_properties(c-foreign-twins PROPERTIES LABELS "fast;interop" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # H9.1b (D-C67): C variadic calls (printf / snprintf, va_list callees, N7 / N8) vs clang C,
   # O0 + O2, stdout byte-compared.
   add_test(NAME c-variadic-twins COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_variadics.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-variadic-twins")
   set_tests_properties(c-variadic-twins PROPERTIES LABELS "fast;interop" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # RF2.a1 (history.md#library-output): --lib shared / static vs clang C hosts, exports exact, O0 + O2.
   add_test(NAME library-output COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_library_output.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-library-output")
   set_tests_properties(library-output PROPERTIES LABELS "fast;interop" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG}")
   # RF2.b1: --emit-header vs strict C11 / C++17 clang hosts, layout asserts, E0614 refusals.
   add_test(NAME c-header COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_header.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-header")
   set_tests_properties(c-header PROPERTIES LABELS "fast;interop" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG}")
   # H9.2a: std::dylib load / call / close of a ctest-built DLL / .so + search-path mitigations.
   add_test(NAME std-dylib COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_dylib.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-std-dylib")
   set_tests_properties(std-dylib PROPERTIES LABELS "fast;interop" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG}")
   # H9.3c (D-C72, D-C75): std::os::windows::com Com<T> / HResult vs a clang C counter object (N21-N24),
   # O0 + O2; Windows: std::os::windows::ole CoCreateInstance of the WIC factory.
   add_test(NAME std-com COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_com.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-std-com")
   set_tests_properties(std-com PROPERTIES LABELS "fast;interop" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # R6a.2b: std::io::write_all over an always-short write (+ EINTR on Linux) via a C fault shim.
   add_test(NAME std-os-fault COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/std_os/test_fault_shim.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-std-os-fault")
   set_tests_properties(std-os-fault PROPERTIES LABELS "fast;interop" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # R6a.7 slice 4: `extern C let / var` vs clang C globals (static object; Windows: a test DLL's
   # data through `@link::dllimport`), O0 + O2.
   add_test(NAME c-data-twins COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_data.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-data-twins")
   set_tests_properties(c-data-twins PROPERTIES LABELS "fast;interop" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # H4.2b: one Atomic<u32> hammered by Crux fetch_add + a C `_Atomic` CAS thread.
   add_test(NAME c-atomic-twins COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_atomics.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-atomic-twins")
   set_tests_properties(c-atomic-twins PROPERTIES LABELS "fast;interop" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # H4.4 + R8.2 slice 2: litmus MP / SB / LB / CoRR / IRIW + SB rel/acq control on a C-twin
   # thread driver and on Crux threads (+ TSan on Linux); <= 10 s per test, stop file.
   add_test(NAME litmus COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_litmus.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-litmus")
   set_tests_properties(litmus PROPERTIES LABELS "fast;interop;threads" TIMEOUT 600
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # R6a.9a: `agni bind-c` fixture -> golden, golden runs against C, D985 refusals, libclang
   # absent. Only where configure found libclang.
-  if(CRUX_LIBCLANG_LIBRARY)
+  if(AGNI_LIBCLANG_LIBRARY)
     add_test(NAME bind-c COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/bind_c/test_bind_c.py"
       "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-bind-c")
     set_tests_properties(bind-c PROPERTIES LABELS "fast;interop" TIMEOUT 300
-      ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR};CRUX_TEST_LIBCLANG=${CRUX_LIBCLANG_LIBRARY}")
+      ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR};CRUX_TEST_LIBCLANG=${AGNI_LIBCLANG_LIBRARY}")
     # RF2.b2: the `--emit-header` header read back by bind-c = the source declarations + layouts;
     # `_Static_assert` guard on a drifted header / `-fpack-struct` host.
     add_test(NAME c-header-roundtrip COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_header_roundtrip.py"
       "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-header-roundtrip")
     set_tests_properties(c-header-roundtrip PROPERTIES LABELS "fast;interop" TIMEOUT 300
-      ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+      ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
     # R6a.9e: `agni.toml` `[c-import.*]` -> build-time bind-c into `.agni/c-import`, check / LSP
     # from the cache only, and one reject per D985 manifest mitigation.
     add_test(NAME c-import COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/bind_c/test_c_import.py"
@@ -1029,20 +1034,20 @@ if(BUILD_TESTING)
     add_test(NAME bind-c-com COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/bind_c/test_bind_com.py"
       "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-bind-c-com")
     set_tests_properties(bind-c-com PROPERTIES LABELS "fast;interop" TIMEOUT 300
-      ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+      ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
     # R6a.9d: real SDK headers found on the host (Vulkan via $VULKAN_SDK, Win32, xcb on
     # Linux), check + layout parity + Win32 / vkCreateInstance run; a missing SDK is a SKIP.
     add_test(NAME bind-c-sdk COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/bind_c/test_bind_c_sdk.py"
       "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-bind-c-sdk")
     set_tests_properties(bind-c-sdk PROPERTIES LABELS "interop" TIMEOUT 900
-      ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+      ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
     # H9.3b/c (N10-N12, N21): `bind-c --com` over the host's d3d12.h / dxgi1_4.h / wincodec.h,
     # then D3D12 on WARP (GetAdapterLuid, 56 B GetDesc) + WIC PNG decode, O0 + O2; SKIP without
     # a Windows SDK.
     add_test(NAME bind-c-com-sdk COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/bind_c/test_bind_com_sdk.py"
       "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-bind-c-com-sdk")
     set_tests_properties(bind-c-com-sdk PROPERTIES LABELS "interop" TIMEOUT 900
-      ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+      ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   endif()
   # R6a.1 fix: the C ABI extension attributes of all six targets vs clang's IR (no linking, so
   # the targets this host cannot build are covered too).
@@ -1052,25 +1057,25 @@ if(BUILD_TESTING)
   add_test(NAME c-abi-ir COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_scalars.py"
     --ir-only "$<TARGET_FILE:crux-c-abi-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-abi-ir")
   set_tests_properties(c-abi-ir PROPERTIES LABELS "fast;interop" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # H9.1b (D-C67): variadic call shapes of all six targets vs clang IR (N9).
   add_test(NAME c-variadic-ir COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_variadics.py"
     --ir-only "$<TARGET_FILE:crux-c-abi-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-variadic-ir")
   set_tests_properties(c-variadic-ir PROPERTIES LABELS "fast;interop" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # Step 6c slice 1 (D-C39): hello world links only `main` from Crux, size <= its C twin on the
   # same link line, unused vendored functions dropped (with and without debug info).
   add_test(NAME link-size COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_link_size.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-link-size")
   set_tests_properties(link-size PROPERTIES LABELS "fast;vendor" TIMEOUT 300
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   # Install tree: stage zlib-ng (built from the cache) + cmake --install a scratch prefix.
   add_test(NAME vendor-install COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_install.py"
-    "${CMAKE_COMMAND}" "${CMAKE_CURRENT_BINARY_DIR}" "${CRUX_VENDOR_STAGE}" "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-install"
+    "${CMAKE_COMMAND}" "${CMAKE_CURRENT_BINARY_DIR}" "${AGNI_VENDOR_STAGE}" "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-install"
     "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
   # This test replaces the shared zlib-ng stage. No other test may link during the replacement.
   set_tests_properties(vendor-install PROPERTIES LABELS "vendor;network" TIMEOUT 600 RUN_SERIAL ON
-    ENVIRONMENT "CRUX_CLANG=${CRUX_CLANG};CRUX_LLVM_AR=${CRUX_LLVM_AR}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
   add_executable(crux-runtime-embed-tests tests/runtime_embed.cpp)
   target_link_libraries(crux-runtime-embed-tests PRIVATE crux_runtime crux_frontend)
   target_compile_options(crux-runtime-embed-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
@@ -1224,10 +1229,10 @@ if(BUILD_TESTING)
     add_test(NAME project-tool-${shard} COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_project.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-project-work-${shard}")
     # TIMEOUT = fixed outer bound for a true hang; inner waits scale with host load (tests/host_timing.py).
     # CRUX_TEST_SANITIZERS: the sets the link capture configured (capabilities must match).
-    # CRUX_CLANG: vendor_c.find_tool finds llvm-nm next to it (Linux ships only llvm-nm-23 on PATH).
+    # AGNI_CLANG: vendor_c.find_tool finds llvm-nm next to it (Linux ships only llvm-nm-23 on PATH).
     list(JOIN CRUX_HOST_SANITIZERS " " crux_test_sanitizers)
     set_tests_properties(project-tool-${shard} PROPERTIES TIMEOUT 600
-      ENVIRONMENT "CRUX_TEST_SHARD=${shard}/3;CRUX_TEST_SANITIZERS=${crux_test_sanitizers};CRUX_CLANG=${CRUX_CLANG}")
+      ENVIRONMENT "CRUX_TEST_SHARD=${shard}/3;CRUX_TEST_SANITIZERS=${crux_test_sanitizers};AGNI_CLANG=${AGNI_CLANG}")
     list(APPEND CRUX_FAST_SHARDS project-tool-${shard})
   endforeach()
   add_test(NAME formatter COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_formatter.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-formatter-work")
@@ -1570,8 +1575,8 @@ if(BUILD_TESTING)
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and
   # passes without a vcvars shell.
-  string(REPLACE ";" "|" CRUX_GEN_TEST_INCLUDE "${CRUX_HOST_INCLUDE}")
-  string(REPLACE ";" "|" CRUX_GEN_TEST_LIB "${CRUX_HOST_LIB}")
+  string(REPLACE ";" "|" CRUX_GEN_TEST_INCLUDE "${AGNI_HOST_INCLUDE}")
+  string(REPLACE ";" "|" CRUX_GEN_TEST_LIB "${AGNI_HOST_LIB}")
   # Reference twins (step 2): optional toolchains; a missing one is reported and skipped.
   find_program(CRUX_BENCH_CARGO cargo)
   find_program(CRUX_BENCH_GO go)
@@ -1582,7 +1587,7 @@ if(BUILD_TESTING)
   endif()
   set(CRUX_BENCH_TOOLS "ninja=${CRUX_BENCH_NINJA}" "cargo=$<$<BOOL:${CRUX_BENCH_CARGO}>:${CRUX_BENCH_CARGO}>"
     "go=$<$<BOOL:${CRUX_BENCH_GO}>:${CRUX_BENCH_GO}>" "c3c=$<$<BOOL:${CRUX_BENCH_C3C}>:${CRUX_BENCH_C3C}>")
-  add_test(NAME gen-project COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_gen_project.py" "$<TARGET_FILE:agni>" "${CRUX_CLANG}" "${CMAKE_CURRENT_BINARY_DIR}/test-gen-work" "include=${CRUX_GEN_TEST_INCLUDE}" "lib=${CRUX_GEN_TEST_LIB}" ${CRUX_BENCH_TOOLS})
+  add_test(NAME gen-project COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_gen_project.py" "$<TARGET_FILE:agni>" "${AGNI_CLANG}" "${CMAKE_CURRENT_BINARY_DIR}/test-gen-work" "include=${CRUX_GEN_TEST_INCLUDE}" "lib=${CRUX_GEN_TEST_LIB}" ${CRUX_BENCH_TOOLS})
   add_test(NAME host-lease COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_host_lease.py"
     "${CMAKE_CURRENT_BINARY_DIR}/test-host-lease-work")
   # P2 a2: harness children (agni fmt) die with the harness (orphans from a killed G2).
@@ -1602,19 +1607,19 @@ if(BUILD_TESTING)
   add_test(NAME features-inventory COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_features.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-features-work")
   set_tests_properties(features-inventory PROPERTIES LABELS fast TIMEOUT 600)
-  if(NOT CRUX_LIBCLANG_LIBRARY)
+  if(NOT AGNI_LIBCLANG_LIBRARY)
     set_tests_properties(features-inventory PROPERTIES ENVIRONMENT "CRUX_TEST_NO_LIBCLANG=1")
   endif()
   add_test(NAME work-dirs COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_work_dirs.py")
   set_tests_properties(work-dirs PROPERTIES LABELS fast TIMEOUT 300)
   # gates.ps1 Get-TimeoutScale + host_timing.py scale_for_busy (G2 load flake, D337); only where pwsh is.
-  find_program(CRUX_PWSH NAMES pwsh)
-  if(CRUX_PWSH)
-    add_test(NAME gates-timeout-scale COMMAND "${CRUX_PWSH}" -NoProfile -File
+  find_program(AGNI_PWSH NAMES pwsh)
+  if(AGNI_PWSH)
+    add_test(NAME gates-timeout-scale COMMAND "${AGNI_PWSH}" -NoProfile -File
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_gates_timeout_scale.ps1" "${Python3_EXECUTABLE}")
     set_tests_properties(gates-timeout-scale PROPERTIES LABELS fast TIMEOUT 60)
     # T2 (D-T2.5): heavy-gate slots serialize two holders, a bounded wait ends CONTENDED, a killed holder frees.
-    add_test(NAME heavy-gate-lock COMMAND "${CRUX_PWSH}" -NoProfile -File
+    add_test(NAME heavy-gate-lock COMMAND "${AGNI_PWSH}" -NoProfile -File
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_heavy_gate_lock.ps1" "${CMAKE_CURRENT_BINARY_DIR}/test-heavy-gate-lock-work")
     set_tests_properties(heavy-gate-lock PROPERTIES LABELS fast TIMEOUT 180)
   endif()
@@ -1627,7 +1632,7 @@ if(BUILD_TESTING)
   add_test(NAME bench-builds COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scripts/benchmark_builds.py"
     --agni "$<TARGET_FILE:agni>" --baseline-agni "$<TARGET_FILE:agni>" --work "${CMAKE_CURRENT_BINARY_DIR}/test-bench-work"
     --out "${CMAKE_CURRENT_BINARY_DIR}/test-bench-work/result.json" --label test --sizes 10k --opts O0 --samples 1
-    --clang "${CRUX_CLANG}" "--ninja=${CRUX_BENCH_NINJA}" "--cargo=$<$<BOOL:${CRUX_BENCH_CARGO}>:${CRUX_BENCH_CARGO}>"
+    --clang "${AGNI_CLANG}" "--ninja=${CRUX_BENCH_NINJA}" "--cargo=$<$<BOOL:${CRUX_BENCH_CARGO}>:${CRUX_BENCH_CARGO}>"
     "--go=$<$<BOOL:${CRUX_BENCH_GO}>:${CRUX_BENCH_GO}>" "--c3c=$<$<BOOL:${CRUX_BENCH_C3C}>:${CRUX_BENCH_C3C}>"
     "--include=${CRUX_GEN_TEST_INCLUDE}" "--lib=${CRUX_GEN_TEST_LIB}" --check
     --lease "${CMAKE_CURRENT_BINARY_DIR}/test-bench-work/host-lease.json" --lease-owner ctest)
@@ -1671,7 +1676,7 @@ if(BUILD_TESTING)
   set_tests_properties(perf-fast-x64 PROPERTIES LABELS fast)
   add_test(NAME perf-daemon-warm COMMAND "${Python3_EXECUTABLE}" -I
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_perf_daemon_warm.py"
-    "${CMAKE_CURRENT_BINARY_DIR}")
+    "$<TARGET_FILE:agni>")
   set_tests_properties(perf-daemon-warm PROPERTIES LABELS fast)
   add_test(NAME perf-incremental-sig COMMAND "${Python3_EXECUTABLE}" -I
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_perf_incremental_sig.py")
@@ -1739,7 +1744,7 @@ if(BUILD_TESTING)
   # D152: TSan runs every compile ~3-10x slower and unevenly by phase, so tests scale their absolute CPU-time
   # bounds by this factor and gate scaling by work units instead of CPU ratios. Unset (= 1) in every other
   # build: no bound moves outside the sanitizer build. APPEND keeps each test's own ENVIRONMENT.
-  if(CRUX_SANITIZE_THREAD)
+  if(AGNI_SANITIZE_THREAD)
     set_property(TEST ${crux_all_tests} APPEND PROPERTY ENVIRONMENT CRUX_SANITIZER_CPU_FACTOR=3)
   endif()
   # T2 (D-T2.7): ctest -j starts tests in descending COST. Its measured history (Testing/Temporary/

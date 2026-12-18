@@ -2,6 +2,7 @@
 
 #include "codegen/pool.hpp"
 #include "config.hpp"
+#include "native_tools.hpp"
 #include "git_source.hpp"
 
 #include <algorithm>
@@ -76,7 +77,7 @@ std::vector<fs::path> split_include_env(std::string_view value) {
         }
         const auto part = value.substr(start, end - start);
         start = end + 1;
-        if (!part.empty()) {
+        if (!part.empty() && fs::path(part).is_absolute()) {
             std::error_code ec;
             auto canon = fs::weakly_canonical(fs::path(part), ec);
             if (!ec && !canon.empty() && fs::is_directory(canon, ec)) {
@@ -90,11 +91,11 @@ std::vector<fs::path> split_include_env(std::string_view value) {
 // Clang's own builtin resource include directory (`<clang>/../lib/clang/<ver>/include` or
 // `<clang>/clang/<ver>/include`) holding `stddef.h`; the highest numeric version wins.
 std::optional<fs::path> clang_builtin_include() {
-    if (std::string_view(CRUX_CLANG_PATH).empty()) {
+    if (native_tools::clang().empty()) {
         return std::nullopt;
     }
     std::error_code ec;
-    const fs::path clang_exe = fs::weakly_canonical(fs::path(CRUX_CLANG_PATH), ec);
+    const fs::path clang_exe = fs::weakly_canonical(native_tools::clang(), ec);
     if (ec || clang_exe.empty() || !clang_exe.is_absolute()) {
         return std::nullopt;
     }
@@ -143,17 +144,22 @@ std::vector<fs::path> host_system_include_roots() {
             }
         }
     };
-    const std::string configured = CRUX_HOST_INCLUDE;
+    const std::string configured = native_tools::use_captured_sdk() ? CRUX_HOST_INCLUDE : "";
     if (!configured.empty()) {
         append_all(split_include_env(configured));
     }
     if (const auto env_inc = environment_value("INCLUDE"); env_inc && !env_inc->empty()) {
         append_all(split_include_env(*env_inc));
     }
+#ifdef _WIN32
+    if (roots.empty() && !native_tools::use_captured_sdk()) {
+        append_all(native_tools::installed_windows_sdk().includes);
+    }
+#endif
     // Clang's own builtin resource include directory (`<clang>/../lib/clang/<ver>/include`).
-    if (!std::string_view(CRUX_CLANG_PATH).empty()) {
+    if (!native_tools::clang().empty()) {
         std::error_code ec;
-        const auto clang_dir = fs::path(CRUX_CLANG_PATH).parent_path();
+        const auto clang_dir = native_tools::clang().parent_path();
         const auto clang_lib = fs::weakly_canonical(clang_dir.parent_path() / "lib" / "clang", ec);
         if (!ec && fs::is_directory(clang_lib, ec)) {
             roots.push_back(clang_lib);
@@ -234,13 +240,13 @@ std::string spec_identity(const CSource& cs, const fs::path& base, const std::st
 
 void write_archive(const std::vector<fs::path>& objects, const fs::path& archive_path,
                    const std::string& where) {
-    if (std::string_view(CRUX_ARCHIVER_PATH).empty()) {
+    if (native_tools::archiver().empty()) {
         fail_cs("PKG0002", where + ": no archiver (lld-link / llvm-ar) configured");
     }
     const auto staged = archive_path.parent_path() / (archive_path.filename().string() + ".staged");
     std::error_code ec;
     fs::remove(staged, ec);
-    std::vector<std::string> args{fs::path(CRUX_ARCHIVER_PATH).string()};
+    std::vector<std::string> args{native_tools::archiver().string()};
 #ifdef _WIN32
     args.push_back("/lib");
     args.push_back("/nologo");
@@ -278,7 +284,7 @@ bool depfile_meta_matches(const fs::path& meta_path, const fs::path& obj_path,
     }
     std::istringstream in(meta.text);
     std::string line;
-    if (!std::getline(in, line) || line != "crux-cobj-1") {
+    if (!std::getline(in, line) || line != "crux-cobj-2") {
         return false;
     }
     if (!std::getline(in, line) || line != expected_key) {
@@ -595,13 +601,13 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                 continue; // `crux fetch` only fetched checkouts & validated paths
             }
 
-            if (std::string_view(CRUX_CLANG_PATH).empty()) {
+            if (native_tools::clang().empty()) {
                 fail_cs("PKG0002", where + ": no clang binary configured for C compilation");
             }
             require_no_links(cache_root, cs_name, "c-source cache directory");
             fs::create_directories(cs_cache);
 
-            // Compile each translation unit with object cache (`crux-cobj-1`) & bounded depfile.
+            // Compile each translation unit with object cache (`crux-cobj-2`) & bounded depfile.
             std::vector<fs::path> objects(src_files.size());
             struct PendingTu {
                 size_t idx = 0;
@@ -617,16 +623,25 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
             const std::string std_flag = "-std=" + effective_std(cs);
             const std::string lang_flag = cs.lang == "c++" ? "c++" : "c";
             const auto builtin_inc = clang_builtin_include();
+            std::string compiler_key = native_tools::identity(native_tools::clang()) + "\n" +
+                                       native_tools::identity(native_tools::archiver());
+            for (const auto& dir : sys_roots) {
+                compiler_key += "\n" + dir.generic_string();
+            }
+            const auto tools = fingerprint(compiler_key);
+            std::string archive_inputs;
 
             for (size_t idx = 0; idx < src_files.size(); ++idx) {
                 const auto& src = src_files[idx];
                 const auto src_digest = file_fingerprint(src);
                 std::ostringstream key_buf;
-                key_buf << "crux-cobj-1|" << profile << "|" << target.llvm_triple << "|" << opt_flag
+                key_buf << "crux-cobj-2|" << tools << "|" << profile << "|" << target.llvm_triple
+                        << "|" << opt_flag
                         << "|" << debug_level << "|" << cs.lang << "|" << effective_std(cs) << "|"
                         << (builtin_inc ? builtin_inc->generic_string() : "") << "|" << hash << "|"
                         << idx << "|" << src_digest;
                 const auto compile_key = fingerprint(key_buf.str());
+                archive_inputs += compile_key + "\n";
                 const auto stem = "obj_" + std::to_string(idx) + "_" + compile_key.substr(0, 12);
                 const auto obj_path = cs_cache / (stem + ".o");
                 const auto dep_path = cs_cache / (stem + ".d");
@@ -643,7 +658,8 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
             const bool any_recompiled = !pending.empty();
             if (any_recompiled) {
                 std::vector<std::string> base_argv{
-                    fs::path(CRUX_CLANG_PATH).string(),
+                    native_tools::clang().string(),
+                    "--no-default-config",
                     "-x",
                     lang_flag,
                     "-c",
@@ -674,7 +690,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                         base_argv.emplace_back("-isystem");
                         base_argv.push_back(builtin_inc->string());
                     }
-                    const std::string host_inc = CRUX_HOST_INCLUDE;
+                    const std::string host_inc = native_tools::use_captured_sdk() ? CRUX_HOST_INCLUDE : "";
                     for (const auto& sys_inc : split_include_env(host_inc)) {
                         base_argv.emplace_back("-isystem");
                         base_argv.push_back(sys_inc.string());
@@ -686,6 +702,13 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                                 base_argv.emplace_back("-isystem");
                                 base_argv.push_back(sys_inc.string());
                             }
+#ifdef _WIN32
+                        } else if (!native_tools::use_captured_sdk()) {
+                            for (const auto& dir : native_tools::installed_windows_sdk().includes) {
+                                base_argv.emplace_back("-isystem");
+                                base_argv.push_back(dir.string());
+                            }
+#endif
                         }
                     }
                 }
@@ -737,7 +760,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                         }
                         const auto deps = parse_c_source_depfile(dep_read.text, base, sys_roots);
                         std::ostringstream meta_out;
-                        meta_out << "crux-cobj-1\n" << item.compile_key << "\n";
+                        meta_out << "crux-cobj-2\n" << item.compile_key << "\n";
                         meta_out << item.src_digest << "\t" << item.src.string() << "\n";
                         for (const auto& d : deps) {
                             std::error_code dep_ec;
@@ -778,10 +801,25 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
 
             const fs::path archive_path = cs_cache / ("lib" + cs_name + ".a");
             std::error_code ec;
-            if (any_recompiled || !fs::is_regular_file(archive_path, ec)) {
+            // Objects are keyed by toolchain, but the public archive name is stable.
+            // A -> B -> A must re-archive the original cached objects on the third build.
+            const auto inputs = cs_cache / ("lib" + cs_name + ".a.inputs");
+            require_no_links(cache_root, fs::path(cs_name) / inputs.filename(),
+                             "c-source archive inputs");
+            const auto expected_inputs = fingerprint(archive_inputs);
+            std::string previous_inputs;
+            if (fs::is_regular_file(inputs, ec) &&
+                fs::file_size(inputs, ec) == expected_inputs.size()) {
+                std::ifstream in(inputs, std::ios::binary);
+                std::getline(in, previous_inputs);
+            }
+            if (any_recompiled || previous_inputs != expected_inputs ||
+                !fs::is_regular_file(archive_path, ec)) {
                 require_no_links(cache_root, fs::path(cs_name) / ("lib" + cs_name + ".a"),
                                  "c-source archive");
+                write_file(inputs, "");
                 write_archive(objects, archive_path, where);
+                write_file(inputs, expected_inputs);
             }
             const auto archive_abs = fs::canonical(archive_path);
             out.input_digests.push_back(archive_abs.string() + "=" + file_fingerprint(archive_abs));

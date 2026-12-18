@@ -2,6 +2,7 @@
 
 #include "compiler_identity.hpp"
 #include "crux.hpp"
+#include "native_tools.hpp"
 #include "daemon_cache.hpp"
 #include "hash.hpp"
 #include "process_tuning.hpp"
@@ -1247,7 +1248,11 @@ std::string daemon_endpoint_key_for_identity(std::string_view build_id,
     const std::string sock_override = agni_env("DAEMON_SOCKET").value_or("");
 
     Hasher h;
-    h.update("agni-daemon-endpoint-2\n");
+    // These libraries are loaded once per process. Keep a request for a different
+    // native toolchain out of a running worker with an older in-process LLVM.
+    h.update("agni-daemon-endpoint-3\n");
+    const auto native = native_tools::loaded_identity();
+    h.update(std::to_string(native.size())).update(":").update(native).update("\n");
     h.update(std::to_string(build_id.size())).update(":").update(build_id).update("\n");
     h.update(std::to_string(exe_str.size())).update(":").update(exe_str).update("\n");
     h.update(std::to_string(user_identity.size())).update(":").update(user_identity).update("\n");

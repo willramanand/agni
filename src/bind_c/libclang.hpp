@@ -1,6 +1,6 @@
 // Run-time binding of the libclang C API for `crux bind-c` (R6a.9, D984). crux never links
-// libclang: bind-c loads the configured absolute CRUX_LIBCLANG_LIBRARY (or the absolute path in
-// CRUX_LIBCLANG) on first use. No other subcommand reaches this file, so they never load it.
+// libclang: bind-c loads the configured absolute libclang path (or the absolute path in
+// AGNI_LIBCLANG) on first use. No other subcommand reaches this file, so they never load it.
 // The declarations mirror the stable clang-c/Index.h ABI (struct layouts + enum values), so the
 // build needs no libclang headers.
 #pragma once
@@ -123,11 +123,11 @@ struct LibClang {
 #undef CRUX_CLANG_FN
 };
 
-// The table for CRUX_LIBCLANG (absolute path) or the configured CRUX_LIBCLANG_LIBRARY, loaded
+// The table for AGNI_LIBCLANG (absolute path) or the configured libclang path, loaded
 // once. Returns null and sets `error` ("cannot load libclang <p>: <os error>", "libclang <p>
 // lacks <sym>", "libclang is not configured ...") on failure.
 const LibClang* libclang(std::string& error);
-// The library path libclang() loads (CRUX_LIBCLANG, else the configured one; may be empty).
+// The library path libclang() loads (AGNI_LIBCLANG, else the configured one; may be empty).
 // R6a.9c: its identity is part of the bind-c cache key, checked without loading it.
 std::filesystem::path libclang_path();
 } // namespace crux::bind_c
