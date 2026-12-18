@@ -1,0 +1,108 @@
+module main;
+
+import std::context::Context;
+import std::env;
+import std::http;
+import std::string::StringView;
+import std::task;
+import std::task::reactor::OsReactor;
+import std::time::Duration;
+
+fn request(url: StringView): http::ClientRequest fails http::HttpError {
+    var req = try http::ClientRequest.post(url).bearer_auth("fixture-marker");
+    try req.headers.set("pRoXy-AuThOrIzAtIoN", "fixture-proxy");
+    try req.headers.set("CoOkIe", "fixture=1");
+    try req.headers.set("Content-Type", "text/plain");
+    return ok((move req).body_text("marker-body"));
+}
+
+fn failure(e: http::HttpError): i32 {
+    return match e.kind {
+        .protocol => 10,
+        .invalid_uri => 11,
+        .timeout => 12,
+        .cancelled => 13,
+        _ => 14,
+    };
+}
+
+fn success(resp: &http::ClientResponse): i32 {
+    if (resp.status.code != 200) {
+        return 15;
+    }
+    return match resp.text() {
+        ok(text) => if (text == "ok") { 0 } else { 16 },
+        err(_) => 17,
+    };
+}
+
+@task::local
+async fn send_async(
+    cfg: http::ClientConfig,
+    req: http::ClientRequest,
+    explicit: bool
+): i32 {
+    let client = match http::AsyncClient.with_config(cfg) {
+        ok(c) => move c,
+        err(_) => {
+            return 21;
+        },
+    };
+    if (explicit) {
+        let ctx = Context.none();
+        return match await client.send_ctx(&ctx, move req) {
+            ok(r) => success(&r),
+            err(e) => failure(move e),
+        };
+    }
+    return match await client.send(move req) {
+        ok(r) => success(&r),
+        err(e) => failure(move e),
+    };
+}
+
+fn main(): i32 {
+    let args = env::args();
+    if (args.len() != 4) {
+        return 18;
+    }
+    var cfg = http::ClientConfig.default();
+    if (args[3].to_string_lossy().view() == "same") {
+        cfg.redirect = .follow_same_origin { max_hops: 3 };
+    } else {
+        cfg.redirect = .follow_strip_auth { max_hops: 3 };
+    }
+    if (args[3].to_string_lossy().view() == "deadline") {
+        cfg.total_timeout = Duration.from_millis(450);
+    }
+    let req = match request(args[2].to_string_lossy().view()) {
+        ok(r) => move r,
+        err(_) => {
+            return 19;
+        },
+    };
+    if (args[1].to_string_lossy().view() == "sync") {
+        let client = match http::Client.with_config(cfg) {
+            ok(c) => move c,
+            err(_) => {
+                return 20;
+            },
+        };
+        return match client.send(&Context.none(), move req) {
+            ok(r) => success(&r),
+            err(e) => failure(move e),
+        };
+    }
+    var reactor = match OsReactor.new() {
+        ok(r) => move r,
+        err(_) => {
+            return 22;
+        },
+    };
+    return match reactor.block_on(
+        send_async(cfg, move req, args[1].to_string_lossy().view() == "ctx")
+    ) {
+        ok(rc) => rc,
+        err(_) => 23,
+    };
+}

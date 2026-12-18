@@ -25,9 +25,9 @@ import std::memory::core as memory;
 import std::net::addr as net_addr;
 import std::net::tcp::TcpStream;
 import std::net::tls;
+import std::net::url::Url;
 import std::string::String;
 import std::string::StringView;
-import std::string::ascii;
 import std::string::utf8;
 import std::sync::mutex::Mutex;
 import std::sys::vendor::llhttp;
@@ -224,32 +224,201 @@ pub fn ClientResponse.json<T: json_typed::Decode>(self: &Self): T fails json_err
 
 // ---------- URL parsing & redirect resolution ----------
 
-struct ParsedUrl {
-    scheme: String;
-    host: String;
-    port: u16;
-    is_ipv6: bool;
-    authority: String;
-    path_and_query: String;
+// Both transports use this adapter. The resolved URL owns the reference
+// base. Only the request target drops the fragment, including on retries.
+pub(pkg) struct ParsedUrl {
+    pub base: Url;
+    pub host: String;
+    pub port: u16;
+    pub authority: String;
+    pub path_and_query: String;
 }
 
-fn clone_parsed_url(u: &ParsedUrl): ParsedUrl {
-    return ParsedUrl {
-        scheme: String.from(u.scheme.view()),
-        host: String.from(u.host.view()),
-        port: u.port,
-        is_ipv6: u.is_ipv6,
-        authority: String.from(u.authority.view()),
-        path_and_query: String.from(u.path_and_query.view()),
+// Url accepts an empty port and distinguishes an empty userinfo delimiter
+// from a username. Reject both in the original authority, before resolution.
+fn check_http_authority(text: StringView) fails HttpError {
+    var start: usize = 0;
+    if (text.starts_with("//")) {
+        start = 2;
+    } else if (text.starts_with_ignore_ascii_case("http://")) {
+        start = 7;
+    } else if (text.starts_with_ignore_ascii_case("https://")) {
+        start = 8;
+    } else {
+        return ok();
+    }
+    let b = text.bytes();
+    var end = start;
+    while (end < b.len() && b[end] != b'/' && b[end] != b'?' && b[end] != b'#') {
+        if (b[end] == b'@') {
+            return err(
+                HttpError.with_detail(.invalid_uri, "userinfo not permitted in HTTP URL")
+            );
+        }
+        end += 1;
+    }
+    if (end > start && b[end - 1] == b':') {
+        return err(HttpError.with_detail(.invalid_uri, "empty port in URL"));
+    }
+    return ok();
+}
+
+fn http_target(url: Url): ParsedUrl fails HttpError {
+    if (url.scheme() != "http" && url.scheme() != "https") {
+        return err(
+            HttpError.with_detail(.invalid_uri, "URL scheme must be http:// or https://")
+        );
+    }
+    if (url.username() != null || url.password() != null) {
+        return err(
+            HttpError.with_detail(.invalid_uri, "userinfo not permitted in HTTP URL")
+        );
+    }
+    let port = url.port_or_known_default() ?? 0;
+    if (port == 0) {
+        return err(HttpError.with_detail(.invalid_uri, "invalid port in URL"));
+    }
+    let name = url.host() ?? "";
+    if (name.is_empty()) {
+        return err(HttpError.with_detail(.invalid_uri, "missing host in URL"));
+    }
+    let literal = name.starts_with("[");
+    var host = String.new();
+    if (literal) {
+        match net_addr::Ipv6Addr.parse(name.slice(1, name.byte_len() - 1)) {
+            ok(ip) => {
+                host = ip.to_string();
+            },
+            err(_) => {
+                return err(
+                    HttpError.with_detail(.invalid_uri, "invalid IPv6 address in URL")
+                );
+            },
+        }
+    } else {
+        host = String.from(name);
+    }
+    var authority = String.with_capacity(host.len() + 8);
+    if (literal) {
+        authority.push_byte(b'[');
+    }
+    authority.push_str(host.view());
+    if (literal) {
+        authority.push_byte(b']');
+    }
+    let default_port: u16 = if (url.scheme() == "https") { 443 } else { 80 };
+    if (port != default_port) {
+        authority.push_byte(b':');
+        authority.write($"{port}");
+    }
+
+    let path = url.path();
+    let query = url.query();
+    var target = String.with_capacity(path.byte_len() + (query ?? "").byte_len() + 2);
+    if (path.is_empty()) {
+        target.push_byte(b'/');
+    } else {
+        target.push_str(path);
+    }
+    if let q = query {
+        target.push_byte(b'?');
+        target.push_str(q);
+    }
+    return ok(
+        ParsedUrl {
+            base: move url,
+            host: move host,
+            port: port,
+            authority: move authority,
+            path_and_query: move target,
+        }
+    );
+}
+
+pub(pkg) fn parse_url(raw: StringView): ParsedUrl fails HttpError {
+    try check_http_authority(raw);
+    return match Url.parse(raw) {
+        ok(url) => http_target(move url),
+        err(e) => err(HttpError.with_detail(.invalid_uri, e.description())),
     };
 }
 
-fn ascii_lower_string(s: StringView): String {
-    return s.to_ascii_lowercase();
+fn resolve_location(base: &ParsedUrl, location: StringView): ParsedUrl fails HttpError {
+    if (location.is_empty()) {
+        return err(HttpError.with_detail(.invalid_uri, "empty redirect Location header"));
+    }
+    try check_http_authority(location);
+    return match base.base.join(location) {
+        ok(url) => http_target(move url),
+        err(e) => err(HttpError.with_detail(.invalid_uri, e.description())),
+    };
 }
 
-fn slice_ascii_icase(raw: Slice<u8>, lit: StringView): bool {
-    return ascii::bytes_eq_ignore_ascii_case(raw, lit.bytes());
+pub(pkg) fn follow_redirect(
+    req: &mut ClientRequest,
+    parsed: &mut ParsedUrl,
+    resp: &ClientResponse,
+    policy: RedirectPolicy,
+    hops: usize
+): bool fails HttpError {
+    let code = resp.status.code;
+    if (code != 301 && code != 302 && code != 303 && code != 307 && code != 308) {
+        return ok(false);
+    }
+    let location = resp.headers.get("location");
+    if (location == null) {
+        return ok(false);
+    }
+
+    var same_only = false;
+    var limit: usize = 0;
+    match policy {
+        .none => {
+            return ok(false);
+        },
+        .follow_same_origin { max_hops } => {
+            same_only = true;
+            limit = max_hops;
+        },
+        .follow_strip_auth { max_hops } => {
+            limit = max_hops;
+        },
+    }
+    if (hops >= limit) {
+        return err(HttpError.with_detail(.protocol, "exceeded maximum redirect hops"));
+    }
+    let next = try resolve_location(&*parsed, location ?? "");
+    let same = parsed.base.scheme() == next.base.scheme() && parsed.port == next.port &&
+        parsed.host.view() == next.host.view();
+    if (same_only && !same) {
+        return err(
+            HttpError.with_detail(
+                .protocol,
+                "cross-origin redirect disallowed by RedirectPolicy.follow_same_origin"
+            )
+        );
+    }
+
+    // Mutate the request carried to the next hop. Returning to an earlier
+    // origin must never reconstruct its sensitive headers.
+    req.headers.remove("host");
+    if (!same) {
+        req.headers.remove("authorization");
+        req.headers.remove("proxy-authorization");
+        req.headers.remove("cookie");
+    }
+    if (
+        (code == 303 && req.method != Method.get && req.method != Method.head) ||
+            ((code == 301 || code == 302) && req.method == Method.post)
+    ) {
+        req.method = Method.get;
+        req.body.clear();
+        req.headers.remove("content-length");
+        req.headers.remove("content-type");
+        req.headers.remove("transfer-encoding");
+    }
+    *parsed = move next;
+    return ok(true);
 }
 
 fn push_u64_dec(dst: &mut ArrayList<u8>, value: u64) {
@@ -269,463 +438,6 @@ fn push_u64_dec(dst: &mut ArrayList<u8>, value: u64) {
         count -= 1;
         dst.push(digits[count]);
     }
-}
-
-fn parse_port_slice(raw: Slice<u8>): u16 fails HttpError {
-    if (raw.len() == 0 || raw.len() > 5) {
-        return err(HttpError.with_detail(.invalid_uri, "invalid URL port"));
-    }
-    var acc: u32 = 0;
-    var i: usize = 0;
-    while (i < raw.len()) {
-        let b = raw[i];
-        if (b < 48 || b > 57) {
-            return err(HttpError.with_detail(.invalid_uri, "non-digit in URL port"));
-        }
-        acc = acc * 10 + ((b - 48) as u32);
-        i += 1;
-    }
-    if (acc == 0 || acc > 65535) {
-        return err(HttpError.with_detail(.invalid_uri, "URL port out of range 1..=65535"));
-    }
-    return ok(acc as u16); // bounded: 1..=65535 checked above
-}
-
-fn is_valid_host_byte(b: u8): bool {
-    if (b <= 32 || b == 127) {
-        return false;
-    }
-    // Disallow delimiters that could smuggle authority/path/userinfo.
-    return b != 47 && b != 63 && b != 35 && b != 64 && b != 91 && b != 93 && b != 92;
-}
-
-fn parse_url(raw: StringView): ParsedUrl fails HttpError {
-    let bytes = raw.bytes();
-    if (bytes.len() == 0) {
-        return err(HttpError.with_detail(.invalid_uri, "empty URL"));
-    }
-    var i: usize = 0;
-    while (i < bytes.len()) {
-        let b = bytes[i];
-        if (b <= 32 || b == 127) {
-            return err(
-                HttpError.with_detail(.invalid_uri, "control byte or whitespace in URL")
-            );
-        }
-        i += 1;
-    }
-
-    var scheme = String.new();
-    var default_port: u16 = 80;
-    var auth_start: usize = 0;
-    if (bytes.len() >= 7 && slice_ascii_icase(bytes[0..7], "http://")) {
-        scheme = String.from("http");
-        default_port = 80;
-        auth_start = 7;
-    } else if (bytes.len() >= 8 && slice_ascii_icase(bytes[0..8], "https://")) {
-        scheme = String.from("https");
-        default_port = 443;
-        auth_start = 8;
-    } else {
-        return err(
-            HttpError.with_detail(.invalid_uri, "URL scheme must be http:// or https://")
-        );
-    }
-
-    var auth_end = bytes.len();
-    i = auth_start;
-    while (i < bytes.len()) {
-        let b = bytes[i];
-        if (b == 47 || b == 63 || b == 35) {
-            auth_end = i;
-            break;
-        }
-        i += 1;
-    }
-
-    let auth_slice = bytes[auth_start..auth_end];
-    if (auth_slice.len() == 0) {
-        return err(HttpError.with_detail(.invalid_uri, "missing host in URL"));
-    }
-    i = 0;
-    while (i < auth_slice.len()) {
-        if (auth_slice[i] == 64) {
-            return err(
-                HttpError.with_detail(.invalid_uri, "userinfo '@' not permitted in URL")
-            );
-        }
-        i += 1;
-    }
-
-    var host_bytes = ArrayList<u8>.new();
-    var port = default_port;
-    var is_ipv6 = false;
-
-    if (auth_slice[0] == 91) {
-        // Bracketed IPv6 literal: [::1] or [::1]:8443
-        var close_idx: usize = 0;
-        var found_close = false;
-        i = 1;
-        while (i < auth_slice.len()) {
-            if (auth_slice[i] == 93) {
-                close_idx = i;
-                found_close = true;
-                break;
-            }
-            i += 1;
-        }
-        if (!found_close || close_idx <= 1) {
-            return err(HttpError.with_detail(.invalid_uri, "malformed IPv6 host in URL"));
-        }
-        let v6_slice = auth_slice[1..close_idx];
-        var v6_str = String.new();
-        match String.from_utf8(bytes_to_list(v6_slice)) {
-            ok(s) => {
-                v6_str = move s;
-            },
-            err(_) => {
-                return err(HttpError.with_detail(.invalid_uri, "non-UTF-8 IPv6 host"));
-            },
-        }
-        match net_addr::Ipv6Addr.parse(v6_str.view()) {
-            ok(ip6) => {
-                let canon = ip6.to_string();
-                host_bytes.extend_from_slice(canon.view().bytes());
-            },
-            err(_) => {
-                return err(
-                    HttpError.with_detail(.invalid_uri, "invalid IPv6 address in URL")
-                );
-            },
-        }
-        is_ipv6 = true;
-        if (close_idx + 1 < auth_slice.len()) {
-            if (auth_slice[close_idx + 1] != 58) {
-                return err(
-                    HttpError.with_detail(.invalid_uri, "unexpected characters after IPv6 host")
-                );
-            }
-            port = try parse_port_slice(auth_slice[(close_idx + 2)..auth_slice.len()]);
-        }
-    } else {
-        var colon_idx: usize? = null;
-        i = 0;
-        while (i < auth_slice.len()) {
-            if (auth_slice[i] == 58) {
-                if (colon_idx != null) {
-                    return err(
-                        HttpError.with_detail(
-                            .invalid_uri,
-                            "unbracketed IPv6 host or extra ':' in URL"
-                        )
-                    );
-                }
-                colon_idx = i;
-            }
-            i += 1;
-        }
-        var host_end = auth_slice.len();
-        if let ci = colon_idx {
-            host_end = ci;
-            port = try parse_port_slice(auth_slice[(ci + 1)..auth_slice.len()]);
-        }
-        let h_slice = auth_slice[0..host_end];
-        if (h_slice.len() == 0) {
-            return err(HttpError.with_detail(.invalid_uri, "empty host in URL"));
-        }
-        i = 0;
-        while (i < h_slice.len()) {
-            var ch = h_slice[i];
-            if (!is_valid_host_byte(ch)) {
-                return err(
-                    HttpError.with_detail(.invalid_uri, "invalid character in URL host")
-                );
-            }
-            if (ch >= 65 && ch <= 90) {
-                ch = ch + 32;
-            }
-            host_bytes.push(ch);
-            i += 1;
-        }
-    }
-
-    var host_str = String.new();
-    match String.from_utf8(move host_bytes) {
-        ok(s) => {
-            host_str = move s;
-        },
-        err(_) => {
-            return err(HttpError.with_detail(.invalid_uri, "non-UTF-8 host in URL"));
-        },
-    }
-
-    var auth_out = ArrayList<u8>.new();
-    if (is_ipv6) {
-        auth_out.push(91);
-        auth_out.extend_from_slice(host_str.view().bytes());
-        auth_out.push(93);
-    } else {
-        auth_out.extend_from_slice(host_str.view().bytes());
-    }
-    if (port != default_port) {
-        auth_out.push(58);
-        push_u64_dec(&mut auth_out, port as u64);
-    }
-    let authority = String.from_utf8_lossy(auth_out.as_slice());
-
-    // Strip fragment (#...) from request target; ensure path begins with '/'.
-    var frag_end = bytes.len();
-    i = auth_end;
-    while (i < bytes.len()) {
-        if (bytes[i] == 35) {
-            frag_end = i;
-            break;
-        }
-        i += 1;
-    }
-    let tail = bytes[auth_end..frag_end];
-    var pq_bytes = ArrayList<u8>.new();
-    if (tail.len() == 0) {
-        pq_bytes.push(47);
-    } else if (tail[0] == 63) {
-        pq_bytes.push(47);
-        pq_bytes.extend_from_slice(tail);
-    } else if (tail[0] == 47) {
-        pq_bytes.extend_from_slice(tail);
-    } else {
-        return err(HttpError.with_detail(.invalid_uri, "URL path must start with '/'"));
-    }
-
-    var path_and_query = String.new();
-    match String.from_utf8(move pq_bytes) {
-        ok(s) => {
-            path_and_query = move s;
-        },
-        err(_) => {
-            return err(
-                HttpError.with_detail(.invalid_uri, "non-UTF-8 path or query in URL")
-            );
-        },
-    }
-
-    return ok(
-        ParsedUrl {
-            scheme: move scheme,
-            host: move host_str,
-            port: port,
-            is_ipv6: is_ipv6,
-            authority: move authority,
-            path_and_query: move path_and_query,
-        }
-    );
-}
-
-fn bytes_to_list(raw: Slice<u8>): ArrayList<u8> {
-    var out = ArrayList<u8>.new();
-    out.extend_from_slice(raw);
-    return move out;
-}
-
-fn same_origin(a: &ParsedUrl, b: &ParsedUrl): bool {
-    return (*a).port == (*b).port && (*a).scheme.view() == (*b).scheme.view() && (*a).host.view() == (*b).host.view();
-}
-
-fn path_part(pq: StringView): StringView {
-    let b = pq.bytes();
-    var i: usize = 0;
-    while (i < b.len()) {
-        if (b[i] == 63) {
-            /// SAFETY(pun): `b` is a `StringView` UTF-8 slice split at ASCII `?` (`63`).
-            unsafe {
-                return StringView.from_utf8_unchecked(b[0..i]);
-            }
-        }
-        i += 1;
-    }
-    return pq;
-}
-
-fn normalize_dot_segments(raw_path: StringView): String {
-    let b = raw_path.bytes();
-    var segs = ArrayList<ArrayList<u8>>.new();
-    var trailing = false;
-    var start: usize = 0;
-    var i: usize = 0;
-    while (i <= b.len()) {
-        if (i == b.len() || b[i] == 47) {
-            let seg = b[start..i];
-            let is_last = i == b.len();
-            if (seg.len() == 2 && seg[0] == 46 && seg[1] == 46) {
-                if (!segs.is_empty()) {
-                    discard segs.pop();
-                }
-                trailing = is_last;
-            } else if (seg.len() == 0 || (seg.len() == 1 && seg[0] == 46)) {
-                trailing = is_last;
-            } else {
-                segs.push(bytes_to_list(seg));
-                trailing = false;
-            }
-            start = i + 1;
-        }
-        i += 1;
-    }
-    var out = ArrayList<u8>.new();
-    var k: usize = 0;
-    while (k < segs.len()) {
-        out.push(47);
-        out.extend_from_slice(segs[k].as_slice());
-        k += 1;
-    }
-    if (out.is_empty() || trailing) {
-        out.push(47);
-    }
-    return String.from_utf8_lossy(out.as_slice());
-}
-
-fn has_scheme_prefix(lb: Slice<u8>): usize? {
-    if (lb.len() == 0) {
-        return null;
-    }
-    let b0 = lb[0];
-    let is_alpha0 = (b0 >= 65 && b0 <= 90) || (b0 >= 97 && b0 <= 122);
-    if (!is_alpha0) {
-        return null;
-    }
-    var i: usize = 1;
-    while (i < lb.len()) {
-        let b = lb[i];
-        if (b == 58) {
-            return i;
-        }
-        if (b == 47 || b == 63 || b == 35) {
-            return null;
-        }
-        let ok_s = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 43 || b == 45 || b == 46;
-        if (!ok_s) {
-            return null;
-        }
-        i += 1;
-    }
-    return null;
-}
-
-fn append_normalized_path_and_query(
-    out: &mut String,
-    base_prefix: Slice<u8>,
-    tail: Slice<u8>
-) {
-    var rel_path_end = tail.len();
-    var has_q_or_frag = false;
-    var i: usize = 0;
-    while (i < tail.len()) {
-        if (tail[i] == 63 || tail[i] == 35) {
-            rel_path_end = i;
-            has_q_or_frag = true;
-            break;
-        }
-        i += 1;
-    }
-    var combined = ArrayList<u8>.new();
-    combined.extend_from_slice(base_prefix);
-    combined.extend_from_slice(tail[0..rel_path_end]);
-    let combined_sv = String.from_utf8_lossy(combined.as_slice());
-    let norm = normalize_dot_segments(combined_sv.view());
-    out.push_str(norm.view());
-    if (has_q_or_frag) {
-        var frag_at = tail.len();
-        i = rel_path_end;
-        while (i < tail.len()) {
-            if (tail[i] == 35) {
-                frag_at = i;
-                break;
-            }
-            i += 1;
-        }
-        if (frag_at > rel_path_end) {
-            let q_sv = String.from_utf8_lossy(tail[rel_path_end..frag_at]);
-            out.push_str(q_sv.view());
-        }
-    }
-}
-
-fn resolve_location(base: &ParsedUrl, location: StringView): String fails HttpError {
-    let lb = location.bytes();
-    if (lb.len() == 0) {
-        return err(HttpError.with_detail(.invalid_uri, "empty redirect Location header"));
-    }
-    var i: usize = 0;
-    while (i < lb.len()) {
-        let b = lb[i];
-        if (b <= 32 || b == 127) {
-            return err(
-                HttpError.with_detail(
-                    .invalid_uri,
-                    "control byte or whitespace in Location header"
-                )
-            );
-        }
-        i += 1;
-    }
-    if let colon_at = has_scheme_prefix(lb) {
-        if ((colon_at == 4 && lb.len() >= 7 && slice_ascii_icase(lb[0..7], "http://")) || (colon_at == 5 && lb.len() >= 8 && slice_ascii_icase(
-            lb[0..8],
-            "https://"
-        ))) {
-            return ok(String.from(location));
-        }
-        return err(
-            HttpError.with_detail(
-                .invalid_uri,
-                "redirect Location must use http:// or https:// scheme"
-            )
-        );
-    }
-    if (lb.len() >= 2 && lb[0] == 47 && lb[1] == 47) {
-        var out = String.from((*base).scheme.view());
-        out.push_str(":");
-        out.push_str(location);
-        return ok(move out);
-    }
-    var out = String.from((*base).scheme.view());
-    out.push_str("://");
-    out.push_str((*base).authority.view());
-    if (lb[0] == 47) {
-        var empty_prefix: u8[0] = [];
-        append_normalized_path_and_query(&mut out, &empty_prefix[..], lb);
-        return ok(move out);
-    }
-    if (lb[0] == 63) {
-        out.push_str(path_part((*base).path_and_query.view()));
-        var frag_at = lb.len();
-        i = 0;
-        while (i < lb.len()) {
-            if (lb[i] == 35) {
-                frag_at = i;
-                break;
-            }
-            i += 1;
-        }
-        out.push_str(String.from_utf8_lossy(lb[0..frag_at]).view());
-        return ok(move out);
-    }
-    if (lb[0] == 35) {
-        out.push_str((*base).path_and_query.view());
-        return ok(move out);
-    }
-    // Relative path against base directory.
-    let base_p = path_part((*base).path_and_query.view());
-    let pb = base_p.bytes();
-    var last_slash: usize = 0;
-    i = 0;
-    while (i < pb.len()) {
-        if (pb[i] == 47) {
-            last_slash = i;
-        }
-        i += 1;
-    }
-    append_normalized_path_and_query(&mut out, pb[0..(last_slash + 1)], lb);
-    return ok(move out);
 }
 
 // ---------- Timeout & error helpers ----------
@@ -2011,7 +1723,7 @@ fn H2Conn.send_request(
     owned_names.push(String.from(":method"));
     owned_vals.push(String.from((*req).method.as_str()));
     owned_names.push(String.from(":scheme"));
-    owned_vals.push(String.from((*parsed).scheme.view()));
+    owned_vals.push(String.from((*parsed).base.scheme()));
     owned_names.push(String.from(":authority"));
     owned_vals.push(move authority);
     owned_names.push(String.from(":path"));
@@ -2026,7 +1738,7 @@ fn H2Conn.send_request(
             return err(HttpError.with_detail(.invalid_header, "invalid request header"));
         }
         if (!is_forbidden_h2_req_header(nm)) {
-            owned_names.push(ascii_lower_string(nm));
+            owned_names.push(nm.to_ascii_lowercase());
             owned_vals.push(String.from(vl));
         }
         i += 1;
@@ -2226,7 +1938,7 @@ fn pool_key_eq(a: &PoolKey, b: &PoolKey): bool {
 
 fn make_pool_key(u: &ParsedUrl): PoolKey {
     return PoolKey {
-        scheme: String.from((*u).scheme.view()),
+        scheme: String.from((*u).base.scheme()),
         host: String.from((*u).host.view()),
         port: (*u).port,
     };
@@ -2463,7 +2175,7 @@ fn Client.open_transport(self: &Self, ctx: &Context, parsed: &ParsedUrl): Pooled
     discard tcp.set_nodelay(true);
     try apply_socket_timeouts(&tcp, self.config.read_timeout, ctx);
 
-    if ((*parsed).scheme.view() == "http") {
+    if ((*parsed).base.scheme() == "http") {
         return ok(PooledTransport.h1_tcp { stream: move tcp });
     }
 
@@ -2622,7 +2334,7 @@ fn Client.send_single_attempt(
 
 fn Client.send_once(self: &Self, ctx: &Context, req: &ClientRequest, parsed: &ParsedUrl): ClientResponse fails HttpError {
     let key = make_pool_key(parsed);
-    let is_https = (*parsed).scheme.view() == "https";
+    let is_https = (*parsed).base.scheme() == "https";
 
     if let pooled = self.checkout_transport(&key, is_https) {
         var saw_resp = false;
@@ -2647,10 +2359,6 @@ fn Client.send_once(self: &Self, ctx: &Context, req: &ClientRequest, parsed: &Pa
     return self.send_single_attempt(ctx, req, parsed, move fresh, &mut saw_resp_fresh);
 }
 
-fn is_redirect_status(code: u16): bool {
-    return code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
-}
-
 /// Sends `req` under `ctx`, following redirects per `ClientConfig.redirect` and enforcing
 /// `min(ctx.deadline, total_timeout)` and limits.
 ///
@@ -2659,79 +2367,23 @@ pub fn Client.send(self: &Self, ctx: &Context, req: ClientRequest): ClientRespon
     try check_http_ctx(ctx);
     let req_ctx = (*ctx).with_timeout(self.config.total_timeout);
     var cur_req = move req;
+    var parsed = try parse_url(cur_req.url.view());
     var hops: usize = 0;
 
     while (true) {
         try check_http_ctx(&req_ctx);
-        let parsed = try parse_url(cur_req.url.view());
         let resp = try self.send_once(&req_ctx, &cur_req, &parsed);
 
-        if (!is_redirect_status(resp.status.code)) {
+        if (!(try follow_redirect(
+            &mut cur_req,
+            &mut parsed,
+            &resp,
+            self.config.redirect,
+            hops
+        ))) {
             return ok(move resp);
-        }
-
-        let loc_opt = resp.headers.get("location");
-        if (loc_opt == null) {
-            return ok(move resp);
-        }
-        var loc_str = String.new();
-        if let loc = loc_opt {
-            loc_str = String.from(loc);
-        }
-
-        var max_hops: usize = 0;
-        var strip_cross_origin = false;
-        var same_origin_only = false;
-        match self.config.redirect {
-            .none => {
-                return ok(move resp);
-            },
-            .follow_strip_auth { max_hops: mh } => {
-                max_hops = mh;
-                strip_cross_origin = true;
-            },
-            .follow_same_origin { max_hops: mh } => {
-                max_hops = mh;
-                same_origin_only = true;
-            },
-        }
-
-        if (hops >= max_hops) {
-            return err(HttpError.with_detail(.protocol, "exceeded maximum redirect hops"));
         }
         hops += 1;
-
-        let next_url_str = try resolve_location(&parsed, loc_str.view());
-        let next_parsed = try parse_url(next_url_str.view());
-        let is_same = same_origin(&parsed, &next_parsed);
-
-        if (same_origin_only && !is_same) {
-            return err(
-                HttpError.with_detail(
-                    .protocol,
-                    "cross-origin redirect disallowed by RedirectPolicy.follow_same_origin"
-                )
-            );
-        }
-
-        let code = resp.status.code;
-        cur_req.url = move next_url_str;
-        cur_req.headers.remove("host");
-        if (strip_cross_origin && !is_same) {
-            cur_req.headers.remove("authorization");
-            cur_req.headers.remove("proxy-authorization");
-            cur_req.headers.remove("cookie");
-        }
-
-        // Rewrite POST -> GET on 301/302, and non-GET/HEAD -> GET on 303.
-        let rewrite_get = (code == 303 && cur_req.method != Method.get && cur_req.method != Method.head) || ((code == 301 || code == 302) && cur_req.method == Method.post);
-        if (rewrite_get) {
-            cur_req.method = Method.get;
-            cur_req.body.clear();
-            cur_req.headers.remove("content-length");
-            cur_req.headers.remove("content-type");
-            cur_req.headers.remove("transfer-encoding");
-        }
     }
 }
 

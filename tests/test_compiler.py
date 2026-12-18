@@ -70622,6 +70622,15 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             notices = exe.parent / (exe.name + ".THIRD_PARTY_NOTICES.txt")
             self.assertFalse(notices.exists(), f"standalone validate must not emit vendor notices: {notices}")
 
+    def test_http_redirect_parity(self):
+        import http_redirect_peer
+
+        fixture = ROOT / "tests/std_os/http/redirect.agni"
+        exe = RUN / ("redirect.exe" if os.name == "nt" else "redirect")
+        build = self.invoke("build", fixture, "--release", "-o", exe, "--format", "json")
+        self.assertEqual(build.returncode, 0, self.envelope(build))
+        self.assertEqual(http_redirect_peer.exercise(exe), 72)
+
     def test_std_http_client_h1_and_h2(self):
         code = (
             "module test_std_http_client_h1_and_h2;\n"

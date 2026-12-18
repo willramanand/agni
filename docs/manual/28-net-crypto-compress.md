@@ -460,6 +460,19 @@ during reference resolution, including when the reference has its own scheme.
 For example, joining `https://other.test/a/../b` now yields `https://other.test/b`.
 Percent-encoded segments, queries and fragments keep their original bytes.
 
+The blocking and asynchronous HTTP clients use the same redirect policy.
+They accept HTTP and HTTPS authorities without userinfo and require an explicit
+port to be nonempty and nonzero. The request target excludes the fragment.
+An absolute redirect with dot segments now reaches the resolved path. For
+example, a redirect to `https://other.test/a/../b#part` requests `/b`.
+
+An origin consists of the scheme, normalized host and effective port.
+`follow_same_origin` rejects a change of origin. `follow_strip_auth` removes
+Authorization, Proxy-Authorization and Cookie when crossing origins. They stay
+removed even on a hop back to the first origin. The total timeout includes
+all hops. A 301 or 302 changes POST to GET. A 303 changes methods other than
+GET and HEAD to GET. A 307 or 308 preserves the method and body.
+
 Blocking TCP sockets use `TcpListener.bind` and `TcpStream.connect(&ctx, addr)` (passing
 `&Context.none()` when no timeout or cancellation scope is needed), and implement `std::io::{Read,
 Write, Flush}`:
