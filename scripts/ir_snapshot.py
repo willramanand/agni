@@ -28,7 +28,7 @@ MODES = {"plain": [], "trace": ["--trace-resources"]}
 
 
 def fixtures(corpus):
-    return sorted(path.parent for path in corpus.rglob("main.agni") if ".crux" not in path.parent.parts)
+    return sorted(path.parent for path in corpus.rglob("main.agni") if ".agni" not in path.parent.parts)
 
 
 def freeze(args):
@@ -37,9 +37,9 @@ def freeze(args):
         sys.exit(f"{corpus} exists; choose a new corpus directory")
     # Fixture dirs may nest modules (and further main.agni files); copy each top-level dir whole.
     for folder in sorted(source.iterdir()):
-        if folder.is_dir() and folder.name != ".crux":
+        if folder.is_dir() and folder.name != ".agni":
             shutil.copytree(folder, corpus / folder.name,
-                            ignore=shutil.ignore_patterns(".crux", "*.exe", "*.o", "*.obj", "*.pdb", "*.ilk"))
+                            ignore=shutil.ignore_patterns(".agni", "*.exe", "*.o", "*.obj", "*.pdb", "*.ilk"))
     print(f"froze {len(fixtures(corpus))} fixtures into {corpus}")
 
 
@@ -219,7 +219,7 @@ def verify(args):
         # A snapshot file is the CGU texts concatenated (P1c D35); each CGU is its own module,
         # starting at the lowering header line.
         text = path.read_text(encoding="utf-8")
-        parts = re.split(r"(?m)^(?=; Crux typed value lowering)", text)
+        parts = re.split(r"(?m)^(?=; Agni typed value lowering)", text)
         for part in (part for part in parts if part.strip()):
             run = subprocess.run([args.llvm_as, "-", "-o", os.devnull], input=part, capture_output=True,
                                  text=True, encoding="utf-8", errors="replace")

@@ -31,7 +31,7 @@ CASE_FILES = ["conformance_cases.json", "syntax_adjustment_cases.json", "c_inter
 def corpus_fixtures(corpus):
     found = []
     for main in sorted(corpus.rglob("main.agni")):
-        if ".crux" in main.parent.parts:
+        if ".agni" in main.parent.parts:
             continue
         found.append(main)
     return found
