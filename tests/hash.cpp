@@ -2973,7 +2973,7 @@ int daemon_tests(const fs::path& scratch) {
         req_in.stdout_tty = false;
         req_in.stderr_tty = true;
         req_in.cwd = "C:/work/proj";
-        req_in.argv = {"cruxc", "build", "main.agni", "-o", "app.exe"};
+        req_in.argv = {"agni", "build", "main.agni", "-o", "app.exe"};
         req_in.env = {{"PATH", "/usr/bin"}, {"AGNI_STD_CACHE", "1"}};
 
         const auto payload = encode_compile_req(req_in);
@@ -3148,7 +3148,7 @@ int daemon_tests(const fs::path& scratch) {
 
     // 4. Endpoint key isolation & safe address (never in %TEMP% / $TMPDIR).
     {
-        const fs::path fake_exe = fs::current_path() / "cruxc";
+        const fs::path fake_exe = fs::current_path() / "agni";
         const std::string k1 = daemon_endpoint_key("build-id-1", fake_exe);
         const std::string k2 = daemon_endpoint_key("build-id-2", fake_exe);
         require(k1.size() == 32 && k2.size() == 32 && k1 != k2,
@@ -3180,27 +3180,27 @@ int daemon_tests(const fs::path& scratch) {
             std::vector<const char*> vec(args);
             return daemon_should_bypass(static_cast<int>(vec.size()), vec.data());
         };
-        require(!bypassed({"cruxc", "build", "main.agni", "-o", "app.exe"}),
+        require(!bypassed({"agni", "build", "main.agni", "-o", "app.exe"}),
                 "daemon: normal build must not bypass");
-        require(!bypassed({"cruxc", "check", "main.agni"}), "daemon: normal check must not bypass");
-        require(bypassed({"cruxc", "build", "main.agni", "--no-daemon"}),
+        require(!bypassed({"agni", "check", "main.agni"}), "daemon: normal check must not bypass");
+        require(bypassed({"agni", "build", "main.agni", "--no-daemon"}),
                 "daemon: --no-daemon must bypass");
-        require(bypassed({"cruxc", "build", "main.agni", "--no-incremental"}),
+        require(bypassed({"agni", "build", "main.agni", "--no-incremental"}),
                 "daemon: --no-incremental must bypass");
-        require(bypassed({"cruxc", "build", "main.agni", "--verify-incremental"}),
+        require(bypassed({"agni", "build", "main.agni", "--verify-incremental"}),
                 "daemon: --verify-incremental must bypass");
-        require(bypassed({"cruxc", "build", "main.agni", "--emit-llvm"}),
+        require(bypassed({"agni", "build", "main.agni", "--emit-llvm"}),
                 "daemon: --emit-llvm must bypass");
-        require(bypassed({"cruxc", "build", "main.agni", "--dump-ast"}),
+        require(bypassed({"agni", "build", "main.agni", "--dump-ast"}),
                 "daemon: --dump-* must bypass");
-        require(bypassed({"cruxc", "--daemon-serve"}), "daemon: --daemon-serve must bypass");
-        require(bypassed({"cruxc", "--daemon-status"}), "daemon: --daemon-status must bypass");
-        require(bypassed({"cruxc", "--daemon-stop"}), "daemon: --daemon-stop must bypass");
-        require(bypassed({"cruxc", "--help"}), "daemon: --help must bypass");
-        require(bypassed({"cruxc", "--version"}), "daemon: --version must bypass");
-        require(bypassed({"cruxc", "--lsp"}), "daemon: --lsp must bypass");
-        require(bypassed({"cruxc", "run", "main.agni"}), "daemon: run must bypass");
-        require(bypassed({"cruxc", "check", "-"}), "daemon: stdin - must bypass");
+        require(bypassed({"agni", "--daemon-serve"}), "daemon: --daemon-serve must bypass");
+        require(bypassed({"agni", "--daemon-status"}), "daemon: --daemon-status must bypass");
+        require(bypassed({"agni", "--daemon-stop"}), "daemon: --daemon-stop must bypass");
+        require(bypassed({"agni", "--help"}), "daemon: --help must bypass");
+        require(bypassed({"agni", "--version"}), "daemon: --version must bypass");
+        require(bypassed({"agni", "--lsp"}), "daemon: --lsp must bypass");
+        require(bypassed({"agni", "run", "main.agni"}), "daemon: run must bypass");
+        require(bypassed({"agni", "check", "-"}), "daemon: stdin - must bypass");
     }
 
     // 6. DaemonLru entry-count & byte-budget eviction + MRU promotion.
@@ -3332,7 +3332,7 @@ int daemon_tests(const fs::path& scratch) {
     // 8. Phase 6B: Pool slot isolation, env-override request building, and non-blocking STATUS
     //    while a CompileReq is actively blocked inside daemon_serve.
     {
-        const fs::path fake_exe = fs::current_path() / "cruxc";
+        const fs::path fake_exe = fs::current_path() / "agni";
         const std::string k0_default = daemon_endpoint_key("build-id-p6b", fake_exe);
         const std::string k0 = daemon_endpoint_key("build-id-p6b", fake_exe, 0);
         const std::string k1 = daemon_endpoint_key("build-id-p6b", fake_exe, 1);
@@ -3343,7 +3343,7 @@ int daemon_tests(const fs::path& scratch) {
                 "daemon-p6b: pool slots 0..3 must have distinct endpoint keys");
 
         const auto req_merged = build_daemon_compile_req(
-            {"cruxc", "build", "main.agni", "--daemon", "-o", "app.exe"},
+            {"agni", "build", "main.agni", "--daemon", "-o", "app.exe"},
             {{"AGNI_INTERNAL_NOOP_CHECKED", "miss"}, {"AGNI_COLOR", "never"}, {"AGNI_DAEMON", "1"}},
             true);
         require(!req_merged.stdin_tty && !req_merged.stdout_tty && !req_merged.stderr_tty,
@@ -3414,7 +3414,7 @@ int daemon_tests(const fs::path& scratch) {
         std::atomic<bool> compile_ok{false};
         std::thread client_thread([&]() {
             DaemonCompileReq creq;
-            creq.argv = {"cruxc", "check", "main.agni"};
+            creq.argv = {"agni", "check", "main.agni"};
             compile_ok.store(
                 daemon_try_compile(unique_bid, fake_exe, creq, compile_resp, false, 0));
         });

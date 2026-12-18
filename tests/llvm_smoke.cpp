@@ -115,7 +115,7 @@ void emit_each_object_format(const crux::LlvmApi& api) {
         {"x86_64-pc-windows-msvc", std::string_view("\x64\x86", 2), ""},
         {"x86_64-unknown-linux-gnu", std::string_view("\177ELF", 4), ".text.smoke_fn"},
         {"x86_64-apple-darwin", std::string_view("\xcf\xfa\xed\xfe", 4), ""},
-        // H7.0b: COFF machine 0xAA64, ELF (e_machine checked by the cruxc ctest), Mach-O arm64.
+        // H7.0b: COFF machine 0xAA64, ELF (e_machine checked by the agni ctest), Mach-O arm64.
         {"aarch64-pc-windows-msvc", std::string_view("\x64\xaa", 2), ""},
         {"aarch64-unknown-linux-gnu", std::string_view("\177ELF", 4), ".text.smoke_fn"},
         {"arm64-apple-darwin", std::string_view("\xcf\xfa\xed\xfe", 4), ""},

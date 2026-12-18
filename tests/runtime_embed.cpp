@@ -1,4 +1,4 @@
-// The panic runtime objects embedded in cruxc (src/runtime_embed.cpp): present for every
+// The panic runtime objects embedded in agni (src/runtime_embed.cpp): present for every
 // native target profile, absent for the analysis-only ones, well-formed host objects that
 // define the runtime entry points, and built per optimization level x resource tracing.
 #include "runtime_embed.hpp"
@@ -77,7 +77,7 @@ void run() {
         }
         if (!native_target_available(target)) {
             // Analysis-only profiles (check) never reach a link: nothing is embedded for them,
-            // and cruxc refuses to build them before looking (E0901).
+            // and agni refuses to build them before looking (E0901).
             for (auto variant : variants) {
                 require(variant.empty(), name + ": analysis-only profile has an embedded runtime");
             }

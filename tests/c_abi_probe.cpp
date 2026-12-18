@@ -1,5 +1,5 @@
 // Prints the IR signature lines (`define` / `declare`) lowering emits for one source file under
-// every target of the table, `target <name> <llvm triple>` before each group. cruxc refuses a
+// every target of the table, `target <name> <llvm triple>` before each group. agni refuses a
 // native build for a target the host cannot link (E0901), so test_c_scalars.py reads the C ABI
 // extension attributes (`signext` / `zeroext`, R6a.1 c_abi.cpp) of all six targets here and
 // compares them with `clang --target=<triple> -S -emit-llvm` of the same C prototypes.

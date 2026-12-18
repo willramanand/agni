@@ -139,7 +139,7 @@ int run(int argc, char** argv) {
            notices);
     // A rebuild without vendored code retires our notices, never a file someone else wrote.
     expect("no libs again -> ok", crux::write_third_party_notices(out, {}, root, error), error);
-    expect("stale cruxc notices removed", !fs::exists(notices_file));
+    expect("stale agni notices removed", !fs::exists(notices_file));
     write(notices_file, "my own notes\n");
     expect("foreign file -> ok", crux::write_third_party_notices(out, {}, root, error), error);
     expect("foreign file kept", fs::exists(notices_file));
@@ -150,8 +150,8 @@ int run(int argc, char** argv) {
     link = crux::vendor_link_inputs({"deep0"}, root);
     expect("depth limit refused", link.error.find("deeper than 64") != std::string::npos,
            link.error);
-    expect("vendor root beside bin", crux::vendor_root_for(fs::path("C:/t/bin/cruxc.exe")) ==
-                                         fs::path("C:/t/lib/crux/vendor"));
+    expect("vendor root beside bin", crux::vendor_root_for(fs::path("C:/t/bin/agni.exe")) ==
+                                         fs::path("C:/t/lib/agni/vendor"));
 
     if (failures) {
         std::printf("vendor_link: %d failed\n", failures);
