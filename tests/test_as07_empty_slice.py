@@ -14,7 +14,7 @@ Covers:
   - illegal returned loan / nested loan -> E0204 / E0902
 
 Usage:
-  python -I tests/test_as07_empty_slice.py [<agnic>] [<work_dir>]
+  python -I tests/test_as07_empty_slice.py [<agni>] [<work_dir>]
 """
 import json
 import os
@@ -24,6 +24,9 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agni_tool import find_agni
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
@@ -32,27 +35,14 @@ ALLOC_CALL_RE = re.compile(
 )
 
 
-def find_agnic(explicit=None):
-    if explicit:
-        return Path(explicit).resolve()
-    for cand in (
-        REPO / "build-release" / f"agnic{EXE}",
-        REPO / "build" / f"agnic{EXE}",
-        REPO / "build" / "Release" / f"agnic{EXE}",
-    ):
-        if cand.is_file():
-            return cand
-    raise RuntimeError("agnic binary not found")
-
-
-def run_agnic(agnic, args, env=None):
+def run_agni(agni, args, env=None):
     run_env = os.environ.copy()
     if env:
         run_env.update(env)
     else:
         run_env.setdefault("AGNI_STD_CACHE", "off")
     return subprocess.run(
-        [str(agnic), *args],
+        [str(agni), *args],
         env=run_env,
         capture_output=True,
         text=True,
@@ -75,7 +65,7 @@ def extract_llvm_define(ir_text, symbol_fragment):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    agnic = find_agnic(argv[0] if len(argv) >= 1 else None)
+    agni = find_agni(argv[0] if len(argv) >= 1 else None)
     work = Path(argv[1]).resolve() if len(argv) >= 2 else (REPO / "build-release" / "test-as07-work")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True, exist_ok=True)
@@ -156,8 +146,8 @@ def main(argv=None):
         warm_env["AGNI_DAEMON"] = "off"
 
         # Clean build + --emit-llvm check.
-        r_clean = run_agnic(
-            agnic,
+        r_clean = run_agni(
+            agni,
             [
                 "build",
                 str(pos_src),
@@ -185,8 +175,8 @@ def main(argv=None):
         assert ALLOC_CALL_RE.search(ctrl_ir), f"positive alloc control failed to detect alloc:\n{ctrl_ir}"
 
         # Cached rebuild (warm std snapshot + build cache).
-        r_warm = run_agnic(
-            agnic,
+        r_warm = run_agni(
+            agni,
             [
                 "build",
                 str(pos_src),
@@ -285,7 +275,7 @@ def main(argv=None):
         for name, code, expected_codes in neg_cases:
             p = work / f"{name}.agni"
             p.write_text(code, encoding="utf-8")
-            r = run_agnic(agnic, ["check", str(p), "--format", "json"])
+            r = run_agni(agni, ["check", str(p), "--format", "json"])
             assert r.returncode != 0, f"{name}: expected failure ({expected_codes}), got 0"
             diags = json.loads(r.stdout)["diagnostics"]
             assert any(d["code"] in expected_codes for d in diags), (name, expected_codes, diags)

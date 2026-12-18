@@ -19,33 +19,20 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agni_tool import unittest_agni
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_agnic() -> Path:
-    if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
-        cand = Path(sys.argv[1])
-        if cand.is_file():
-            sys.argv.pop(1)
-            return cand.resolve()
-    env_val = os.environ.get("CRUX_BIN", "").strip()
-    if env_val and Path(env_val).is_file():
-        return Path(env_val).resolve()
-    for d in ("build-release", "build", "build-debug"):
-        cand = REPO / d / f"agnic{EXE}"
-        if cand.is_file():
-            return cand.resolve()
-    raise RuntimeError("agnic binary not found")
-
-
-AGNIC = find_agnic()
+AGNI = unittest_agni()
 
 
 def find_vendor_stage() -> Path | None:
     cands = [
-        AGNIC.parent / "vendor-stage",
+        AGNI.parent / "vendor-stage",
         REPO / "build-release" / "vendor-stage",
     ]
     if len(REPO.parents) > 1:
@@ -1264,14 +1251,14 @@ class G51AsyncServerTests(unittest.TestCase):
             env["AGNI_DAEMON"] = "off"
             env["AGNI_COLOR"] = "never"
             if vs := find_vendor_stage():
-                env.setdefault("CRUX_INTERNAL_VENDOR_ROOT", str(vs))
+                env.setdefault("AGNI_INTERNAL_VENDOR_ROOT", str(vs))
 
             for mode_name, extra_flags in (("debug", []), ("release", ["--release"])):
                 with self.subTest(mode=mode_name):
                     exe = root / f"main_{mode_name}{EXE}"
                     cache = root / f"cache_{mode_name}"
                     cmd = [
-                        str(AGNIC),
+                        str(AGNI),
                         "build",
                         str(src),
                         "-o",

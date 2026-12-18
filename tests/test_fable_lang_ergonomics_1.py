@@ -1,7 +1,7 @@
 """Regression tests for Fable Language Ergonomics Compiler Batch 1 (P0-4, P1-1, P1-2, P1-7, P2-10).
 
 Usage:
-  python -I tests/test_fable_lang_ergonomics_1.py [<agnic>] [-v]
+  python -I tests/test_fable_lang_ergonomics_1.py [<agni>] [-v]
 """
 
 from __future__ import annotations
@@ -14,47 +14,34 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agni_tool import unittest_agni
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_agnic() -> Path:
-    if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
-        cand = Path(sys.argv[1])
-        if cand.is_file():
-            sys.argv.pop(1)
-            return cand.resolve()
-    env_val = os.environ.get("CRUX_BIN", "").strip()
-    if env_val and Path(env_val).is_file():
-        return Path(env_val).resolve()
-    for d in ("build-release", "build", "build-debug"):
-        cand = REPO / d / f"agnic{EXE}"
-        if cand.is_file():
-            return cand.resolve()
-    raise RuntimeError("agnic binary not found")
-
-
-AGNIC = find_agnic()
+AGNI = unittest_agni()
 
 
 def base_env() -> dict[str, str]:
     env = os.environ.copy()
     env.setdefault("CRUX_STDLIB_DIR", str(REPO / "stdlib"))
-    if "CRUX_INTERNAL_VENDOR_ROOT" not in env:
+    if "AGNI_INTERNAL_VENDOR_ROOT" not in env:
         for cand in (
             REPO / "build-release" / "vendor-stage",
             REPO.parent / "cairn" / "build-release" / "vendor-stage",
         ):
             if cand.is_dir():
-                env["CRUX_INTERNAL_VENDOR_ROOT"] = str(cand)
+                env["AGNI_INTERNAL_VENDOR_ROOT"] = str(cand)
                 break
     return env
 
 
-def run_agnic(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def run_agni(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [str(AGNIC), *args],
+        [str(AGNI), *args],
         cwd=cwd,
         env=base_env(),
         capture_output=True,
@@ -77,7 +64,7 @@ class FableLangErgonomicsBatch1Tests(unittest.TestCase):
         src.write_text(src_text, encoding="utf-8")
         for opt_flags, tag in (([], "dbg"), (["--release"], "rel")):
             out = self.tmp / f"{name}_{tag}{EXE}"
-            res = run_agnic(["build", *opt_flags, str(src), "-o", str(out)], self.tmp)
+            res = run_agni(["build", *opt_flags, str(src), "-o", str(out)], self.tmp)
             self.assertEqual(res.returncode, 0, f"{name} ({tag}) failed:\n{res.stdout}\n{res.stderr}")
             run_r = subprocess.run([str(out)], capture_output=True, text=True, timeout=30)
             self.assertEqual(
@@ -95,7 +82,7 @@ class FableLangErgonomicsBatch1Tests(unittest.TestCase):
     ) -> list[dict]:
         src = self.tmp / f"{name}.agni"
         src.write_text(src_text, encoding="utf-8")
-        res = run_agnic(["check", *(extra_args or []), "--format", "json", str(src)], self.tmp)
+        res = run_agni(["check", *(extra_args or []), "--format", "json", str(src)], self.tmp)
         self.assertNotEqual(res.returncode, 0, f"{name} unexpectedly succeeded:\n{res.stdout}\n{res.stderr}")
         diags = json.loads(res.stdout)["diagnostics"]
         self.assertTrue(diags, f"{name} produced no diagnostics")
@@ -110,7 +97,7 @@ class FableLangErgonomicsBatch1Tests(unittest.TestCase):
         src = self.tmp / f"{name}.agni"
         src.write_text(src_text, encoding="utf-8")
         out = self.tmp / f"{name}{EXE}"
-        res = run_agnic(["build", "--format", "json", str(src), "-o", str(out)], self.tmp)
+        res = run_agni(["build", "--format", "json", str(src), "-o", str(out)], self.tmp)
         self.assertNotEqual(res.returncode, 0, f"{name} build unexpectedly succeeded:\n{res.stdout}\n{res.stderr}")
         combined = res.stdout + "\n" + res.stderr
         if code is not None:
@@ -703,7 +690,7 @@ fn main(): i32 {
 ''',
             encoding="utf-8",
         )
-        res = run_agnic(["check", "--lint", "--deny-warnings", "--format", "json", str(clean_src)], self.tmp)
+        res = run_agni(["check", "--lint", "--deny-warnings", "--format", "json", str(clean_src)], self.tmp)
         self.assertEqual(res.returncode, 0, f"unexpected lint/warning:\n{res.stdout}\n{res.stderr}")
         diags = json.loads(res.stdout)["diagnostics"]
         w928 = [d for d in diags if d["code"] == "W0928"]
@@ -722,7 +709,7 @@ fn main(): i32 {
 ''',
             encoding="utf-8",
         )
-        res_bad = run_agnic(["check", "--lint", "--format", "json", str(swallow_src)], self.tmp)
+        res_bad = run_agni(["check", "--lint", "--format", "json", str(swallow_src)], self.tmp)
         self.assertEqual(res_bad.returncode, 0, res_bad.stdout + res_bad.stderr)
         diags_bad = json.loads(res_bad.stdout)["diagnostics"]
         self.assertTrue(any(d["code"] == "W0928" for d in diags_bad), f"expected W0928 in {diags_bad}")

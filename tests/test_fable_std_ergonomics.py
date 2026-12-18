@@ -9,28 +9,15 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agni_tool import unittest_agni
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_agnic() -> Path:
-    if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
-        cand = Path(sys.argv[1])
-        if cand.is_file():
-            sys.argv.pop(1)
-            return cand.resolve()
-    env_val = os.environ.get("CRUX_BIN", "").strip()
-    if env_val and Path(env_val).is_file():
-        return Path(env_val).resolve()
-    for d in ("build-release", "build", "build-debug"):
-        cand = REPO / d / f"agnic{EXE}"
-        if cand.is_file():
-            return cand.resolve()
-    raise RuntimeError("agnic binary not found")
-
-
-AGNIC = find_agnic()
+AGNI = unittest_agni()
 
 
 def base_env() -> dict[str, str]:
@@ -50,9 +37,9 @@ def base_env() -> dict[str, str]:
     return env
 
 
-def run_agnic(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def run_agni(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [str(AGNIC), *args],
+        [str(AGNI), *args],
         cwd=cwd,
         env=base_env(),
         capture_output=True,
@@ -70,9 +57,9 @@ def build_and_run_cx(code: str, tmp: Path, name: str, mode: str) -> int:
     flags = ["build", str(src), "-o", str(exe)]
     if mode == "release":
         flags.append("--release")
-    res = run_agnic(flags, tmp)
+    res = run_agni(flags, tmp)
     if res.returncode != 0:
-        raise AssertionError(f"agnic {mode} build failed for {name}:\n{res.stdout}\n{res.stderr}")
+        raise AssertionError(f"agni {mode} build failed for {name}:\n{res.stdout}\n{res.stderr}")
     run = subprocess.run(
         [str(exe)],
         cwd=tmp,
@@ -238,7 +225,7 @@ fn main(): i32 {
                 with self.subTest(neg=fname):
                     p = tdir / fname
                     p.write_text(bad, encoding="utf-8")
-                    res = run_agnic(["check", str(p)], tdir)
+                    res = run_agni(["check", str(p)], tdir)
                     self.assertNotEqual(res.returncode, 0, f"{fname} unexpectedly compiled")
 
     def test_03_p1_11_option_result_combinators(self) -> None:

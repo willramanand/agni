@@ -2,7 +2,7 @@
 with compiled `Iterator` replacement (`type Item = ...;`) and preserved `async fn` / `await`.
 
 Usage:
-  python -I tests/test_as03_dead_surface.py [<agnic>] [<work_dir>]
+  python -I tests/test_as03_dead_surface.py [<agni>] [<work_dir>]
 """
 import json
 import os
@@ -11,29 +11,19 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agni_tool import find_agni
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_agnic(explicit=None):
-    if explicit:
-        return Path(explicit).resolve()
-    for cand in (
-        REPO / "build-release" / f"agnic{EXE}",
-        REPO / "build" / f"agnic{EXE}",
-        REPO / "build" / "Release" / f"agnic{EXE}",
-    ):
-        if cand.is_file():
-            return cand
-    raise RuntimeError("agnic binary not found")
-
-
-def run_agnic(agnic, args):
+def run_agni(agni, args):
     env = os.environ.copy()
     env.setdefault("AGNI_STD_CACHE", "off")
     return subprocess.run(
-        [str(agnic), *args],
+        [str(agni), *args],
         env=env,
         capture_output=True,
         text=True,
@@ -44,7 +34,7 @@ def run_agnic(agnic, args):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    agnic = find_agnic(argv[0] if len(argv) >= 1 else None)
+    agni = find_agni(argv[0] if len(argv) >= 1 else None)
     work = Path(argv[1]).resolve() if len(argv) >= 2 else (REPO / "build-release" / "test-as03-work")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True, exist_ok=True)
@@ -58,7 +48,7 @@ def main(argv=None):
             "fn main(): i32 { return 0; }\n",
             encoding="utf-8",
         )
-        r_cb = run_agnic(agnic, ["check", str(cb_src), "--format", "json"])
+        r_cb = run_agni(agni, ["check", str(cb_src), "--format", "json"])
         assert r_cb.returncode != 0, "expected @layout::cb_element to fail"
         d_cb = json.loads(r_cb.stdout)["diagnostics"]
         assert any(d["code"] == "E0801" and "cb_element" in d["message"] for d in d_cb), d_cb
@@ -76,7 +66,7 @@ def main(argv=None):
         ):
             neg_src = work / f"{name}.agni"
             neg_src.write_text(code, encoding="utf-8")
-            r_neg = run_agnic(agnic, ["check", str(neg_src), "--format", "json"])
+            r_neg = run_agni(agni, ["check", str(neg_src), "--format", "json"])
             assert r_neg.returncode != 0, f"expected {name} to fail"
             d_neg = json.loads(r_neg.stdout)["diagnostics"]
             assert any(d["code"] == "E0901" and needle in d["message"] for d in d_neg), (name, d_neg)
@@ -152,7 +142,7 @@ def main(argv=None):
             encoding="utf-8",
         )
         exe = work / f"iterator_and_async{EXE}"
-        r_build = run_agnic(agnic, ["build", str(iter_src), "-o", str(exe), "--format", "json"])
+        r_build = run_agni(agni, ["build", str(iter_src), "-o", str(exe), "--format", "json"])
         assert r_build.returncode == 0, f"build failed:\n{r_build.stdout}\n{r_build.stderr}"
         r_run = subprocess.run([str(exe)], capture_output=True, text=True)
         assert r_run.returncode == 0, f"run failed: rc={r_run.returncode}\n{r_run.stdout}\n{r_run.stderr}"

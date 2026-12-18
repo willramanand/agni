@@ -10,28 +10,15 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agni_tool import unittest_agni
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_agnic() -> Path:
-    if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
-        cand = Path(sys.argv[1])
-        if cand.is_file():
-            sys.argv.pop(1)
-            return cand.resolve()
-    env_val = os.environ.get("CRUX_BIN", "").strip()
-    if env_val and Path(env_val).is_file():
-        return Path(env_val).resolve()
-    for d in ("build-release", "build", "build-debug"):
-        cand = REPO / d / f"agnic{EXE}"
-        if cand.is_file():
-            return cand.resolve()
-    raise RuntimeError("agnic binary not found")
-
-
-AGNIC = find_agnic()
+AGNI = unittest_agni()
 
 
 def base_env() -> dict[str, str]:
@@ -51,9 +38,9 @@ def base_env() -> dict[str, str]:
     return env
 
 
-def run_agnic(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def run_agni(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [str(AGNIC), *args],
+        [str(AGNI), *args],
         cwd=cwd,
         env=base_env(),
         capture_output=True,
@@ -68,9 +55,9 @@ def build_and_run_cx(code: str, tmp: Path, name: str = "prog") -> int:
     src = tmp / f"{name}.agni"
     exe = tmp / f"{name}{EXE}"
     src.write_text(code, encoding="utf-8")
-    res = run_agnic(["build", str(src), "-o", str(exe)], tmp)
+    res = run_agni(["build", str(src), "-o", str(exe)], tmp)
     if res.returncode != 0:
-        raise AssertionError(f"agnic build failed for {name}:\n{res.stdout}\n{res.stderr}")
+        raise AssertionError(f"agni build failed for {name}:\n{res.stdout}\n{res.stderr}")
     run = subprocess.run(
         [str(exe)],
         cwd=tmp,
@@ -583,7 +570,7 @@ fn main(): i32 {
                 with self.subTest(case=fname):
                     p = tdir / fname
                     p.write_text(code, encoding="utf-8")
-                    res = run_agnic(["check", str(p), "--format", "json"], tdir)
+                    res = run_agni(["check", str(p), "--format", "json"], tdir)
                     self.assertNotEqual(res.returncode, 0, f"{fname} unexpectedly compiled")
                     data = json.loads(res.stdout)
                     diags = data.get("diagnostics", [])
@@ -606,10 +593,10 @@ fn main(): i32 {
             for target in fuzz_targets:
                 with self.subTest(fuzz=target.parent.name):
                     exe = tdir / f"fuzz_{target.parent.name}{EXE}"
-                    res = run_agnic(["build", str(target), "-o", str(exe)], tdir)
+                    res = run_agni(["build", str(target), "-o", str(exe)], tdir)
                     self.assertEqual(res.returncode, 0, f"{target} failed:\n{res.stdout}\n{res.stderr}")
             s15 = REPO / "tests" / "ergonomics" / "scenarios" / "s15_network_request" / "main.agni"
-            res_s15 = run_agnic(["check", str(s15)], tdir)
+            res_s15 = run_agni(["check", str(s15)], tdir)
             self.assertEqual(res_s15.returncode, 0, f"s15 failed:\n{res_s15.stdout}\n{res_s15.stderr}")
 
     def test_06_p0_4_declared_field_defaults(self) -> None:

@@ -10,28 +10,15 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agni_tool import unittest_agni
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_agnic() -> Path:
-    if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
-        cand = Path(sys.argv[1])
-        if cand.is_file():
-            sys.argv.pop(1)
-            return cand.resolve()
-    env_val = os.environ.get("CRUX_BIN", "").strip()
-    if env_val and Path(env_val).is_file():
-        return Path(env_val).resolve()
-    for d in ("build-release", "build", "build-debug"):
-        cand = REPO / d / f"agnic{EXE}"
-        if cand.is_file():
-            return cand.resolve()
-    raise RuntimeError("agnic binary not found")
-
-
-AGNIC = find_agnic()
+AGNI = unittest_agni()
 
 HELPER_CX = r'''module helper;
 
@@ -69,13 +56,13 @@ pub interface Codec {
 def base_env() -> dict[str, str]:
     env = os.environ.copy()
     env.setdefault("CRUX_STDLIB_DIR", str(REPO / "stdlib"))
-    if "CRUX_INTERNAL_VENDOR_ROOT" not in env:
+    if "AGNI_INTERNAL_VENDOR_ROOT" not in env:
         for cand in (
             REPO / "build-release" / "vendor-stage",
             REPO.parent / "cairn" / "build-release" / "vendor-stage",
         ):
             if cand.is_dir():
-                env["CRUX_INTERNAL_VENDOR_ROOT"] = str(cand)
+                env["AGNI_INTERNAL_VENDOR_ROOT"] = str(cand)
                 break
     env["AGNI_STD_CACHE"] = "off"
     env["AGNI_DAEMON"] = "off"
@@ -83,9 +70,9 @@ def base_env() -> dict[str, str]:
     return env
 
 
-def run_agnic(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def run_agni(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [str(AGNIC), *args],
+        [str(AGNI), *args],
         cwd=cwd,
         env=base_env(),
         capture_output=True,
@@ -114,11 +101,11 @@ class DeferredStaticAssertTests(unittest.TestCase):
             main_cx = root / "main.agni"
             cache_dir = root / "cache"
             if check_only:
-                res = run_agnic(["check", str(main_cx), "--cache-root", str(cache_dir), "--format", "json"], root)
+                res = run_agni(["check", str(main_cx), "--cache-root", str(cache_dir), "--format", "json"], root)
                 return parse_json_envelope(res)
 
             exe = root / f"app{EXE}"
-            res = run_agnic(
+            res = run_agni(
                 ["build", str(main_cx), "-o", str(exe), "--cache-root", str(cache_dir), "--format", "json"],
                 root,
             )
@@ -276,7 +263,7 @@ fn main(): i32 {
             main_cx = root / "main.agni"
             main_cx.write_text(conformance_fail_cx, encoding="utf-8")
             exe = root / f"app{EXE}"
-            res = run_agnic(
+            res = run_agni(
                 ["build", str(main_cx), "-o", str(exe), "--cache-root", str(root / "cache"), "--format", "json"],
                 root,
             )

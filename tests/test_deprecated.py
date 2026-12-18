@@ -11,43 +11,15 @@ import threading
 import unittest
 from urllib.parse import quote
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agni_tool import unittest_agni
+
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def _resolve_tools():
-    agnic = None
-    agni = None
-    for idx in range(len(sys.argv) - 1, 0, -1):
-        arg = sys.argv[idx]
-        if arg.startswith("-"):
-            continue
-        p = Path(arg)
-        if p.name.startswith("agnic") and p.is_file():
-            agnic = p.resolve()
-            sys.argv.pop(idx)
-        elif p.name.startswith("agni") and p.is_file():
-            agni = p.resolve()
-            sys.argv.pop(idx)
-        elif p.is_dir():
-            sys.argv.pop(idx)
-    if agnic is None:
-        for rel in (f"build-release/agnic{EXE}", f"build/agnic{EXE}"):
-            p = ROOT / rel
-            if p.is_file():
-                agnic = p
-                break
-    if agni is None and agnic is not None:
-        sib = agnic.parent / f"agni{EXE}"
-        if sib.is_file():
-            agni = sib
-    if agnic is None or agni is None:
-        raise RuntimeError("agnic/agni executables not found")
-    return agnic, agni
-
-
-COMPILER, TOOL = _resolve_tools()
+AGNI = unittest_agni()
 
 
 def _file_uri(path: Path) -> str:
@@ -64,7 +36,7 @@ def _env(tmp: Path) -> dict:
 
 def _check_json(src: Path, tmp: Path, extra_args=()):
     proc = subprocess.run(
-        [str(COMPILER), "check", str(src), "--format", "json", *extra_args],
+        [str(AGNI), "check", str(src), "--format", "json", *extra_args],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -79,7 +51,7 @@ def _check_json(src: Path, tmp: Path, extra_args=()):
 class _LspClient:
     def __init__(self, cwd: Path, env: dict):
         self.proc = subprocess.Popen(
-            [str(TOOL), "lsp", "--stdio"],
+            [str(AGNI), "lsp", "--stdio"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -215,10 +187,10 @@ class DeprecatedTests(unittest.TestCase):
             proc_deny, _ = _check_json(src, tmp, ["--deny-warnings"])
             self.assertNotEqual(proc_deny.returncode, 0)
 
-            # Verify `agnic build` emits W0937 warnings during normal build.
+            # Verify `agni build` emits W0937 warnings during normal build.
             exe_out = tmp / f"forms{EXE}"
             build_proc = subprocess.run(
-                [str(COMPILER), "build", str(src), "-o", str(exe_out)],
+                [str(AGNI), "build", str(src), "-o", str(exe_out)],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -419,7 +391,7 @@ class DeprecatedTests(unittest.TestCase):
                 encoding="utf-8",
             )
             proc = subprocess.run(
-                [str(COMPILER), "check", str(main), "--module-root", str(tmp), "--format", "json"],
+                [str(AGNI), "check", str(main), "--module-root", str(tmp), "--format", "json"],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",

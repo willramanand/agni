@@ -7,42 +7,24 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agni_tool import unittest_agni
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def _resolve_compiler() -> Path:
-    if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
-        arg = Path(sys.argv[1])
-        if arg.is_file():
-            sys.argv.pop(1)
-            return arg.resolve()
-    for key in ("AGNI_COMPILER", "CRUX_BIN"):
-        if raw := os.environ.get(key, "").strip():
-            cand = Path(raw).expanduser().resolve()
-            if cand.is_file():
-                return cand
-    for rel in (
-        REPO / "build-release" / f"agnic{EXE}",
-        REPO / "build" / f"agnic{EXE}",
-        REPO / "build-debug" / f"agnic{EXE}",
-    ):
-        if rel.is_file():
-            return rel.resolve()
-    raise RuntimeError("agnic binary not found")
+AGNI = unittest_agni()
 
 
-AGNIC = _resolve_compiler()
-
-
-def run_agnic(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def run_agni(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
     env["AGNI_STDLIB_DIR"] = str(REPO / "stdlib")
     env["AGNI_STD_CACHE"] = "off"
     env.pop("AGNI_DAEMON", None)
     return subprocess.run(
-        [str(AGNIC), *args],
+        [str(AGNI), *args],
         cwd=cwd,
         env=env,
         capture_output=True,
@@ -59,9 +41,9 @@ def build_and_run_cx(source: str, tmpdir: Path, name: str, mode: str) -> int:
     args = ["build", str(src), "-o", str(exe), "--cache-root", str(tmpdir / "cache")]
     if mode == "release":
         args.append("--release")
-    res = run_agnic(args, tmpdir)
+    res = run_agni(args, tmpdir)
     if res.returncode != 0:
-        raise AssertionError(f"agnic {mode} build failed for {name}:\n{res.stdout}\n{res.stderr}")
+        raise AssertionError(f"agni {mode} build failed for {name}:\n{res.stdout}\n{res.stderr}")
     run = subprocess.run(
         [str(exe)],
         cwd=tmpdir,
@@ -269,7 +251,7 @@ fn main() {
                 with self.subTest(neg=fname):
                     p = tdir / fname
                     p.write_text(bad, encoding="utf-8")
-                    res = run_agnic(["check", str(p)], tdir)
+                    res = run_agni(["check", str(p)], tdir)
                     self.assertNotEqual(res.returncode, 0, f"{fname} unexpectedly compiled")
 
 

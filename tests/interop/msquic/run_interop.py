@@ -10,20 +10,11 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from agni_tool import find_agni
+
 ROOT = Path(__file__).resolve().parents[3]
 INTEROP_DIR = Path(__file__).resolve().parent
-
-
-def find_cruxc() -> Path:
-    exe = "cruxc.exe" if os.name == "nt" else "cruxc"
-    for cand in (
-        ROOT / "build" / exe,
-        ROOT / "build" / "Release" / exe,
-        ROOT / "build" / "Debug" / exe,
-    ):
-        if cand.is_file():
-            return cand
-    raise FileNotFoundError(f"cruxc binary not found under {ROOT / 'build'}")
 
 
 def check_msquic_support() -> tuple[bool, str]:
@@ -47,7 +38,7 @@ def check_msquic_support() -> tuple[bool, str]:
 
 
 def main() -> int:
-    cruxc = find_cruxc()
+    agni = find_agni()
     ok_msquic, pwsh_or_reason = check_msquic_support()
 
     with tempfile.TemporaryDirectory(prefix="crux_msquic_interop_", ignore_cleanup_errors=True) as tmp:
@@ -55,7 +46,7 @@ def main() -> int:
         ext = ".exe" if os.name == "nt" else ""
         peer_exe = tmp_path / f"crux_peer{ext}"
         build_res = subprocess.run(
-            [str(cruxc), "build", str(INTEROP_DIR / "crux_peer.agni"), "--release", "-o", str(peer_exe)],
+            [str(agni), "build", str(INTEROP_DIR / "crux_peer.agni"), "--release", "-o", str(peer_exe)],
             cwd=str(ROOT),
             capture_output=True,
             text=True,

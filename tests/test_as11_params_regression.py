@@ -12,7 +12,7 @@ Covers:
   6. Incremental rebuild across `params` signature change.
 
 Usage:
-  python -I tests/test_as11_params_regression.py [<agnic>] [<work_dir>]
+  python -I tests/test_as11_params_regression.py [<agni>] [<work_dir>]
 """
 import json
 import os
@@ -25,25 +25,15 @@ import sys
 import threading
 from urllib.parse import quote
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agni_tool import find_agni
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 ALLOC_CALL_RE = re.compile(
     r"\bcall\b[^\n]*@(?:crux_allocate|crux_alloc|crux_realloc|malloc|calloc|realloc|aligned_alloc|_aligned_malloc|HeapAlloc)\b"
 )
-
-
-def find_agnic(explicit=None):
-    if explicit:
-        return Path(explicit).resolve()
-    for cand in (
-        REPO / "build-release" / f"agnic{EXE}",
-        REPO / "build" / f"agnic{EXE}",
-        REPO / "build" / "Release" / f"agnic{EXE}",
-    ):
-        if cand.is_file():
-            return cand
-    raise RuntimeError("agnic binary not found")
 
 
 def run_tool(exe, args, cwd=None, env=None):
@@ -258,8 +248,7 @@ def test_incremental_signature_change(agni, work):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    agnic = find_agnic(argv[0] if len(argv) >= 1 else None)
-    agni = agnic.with_name(f"agni{EXE}")
+    agni = find_agni(argv[0] if len(argv) >= 1 else None)
     work = Path(argv[1]).resolve() if len(argv) >= 2 else (REPO / "build-release" / "test-as11-work")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True, exist_ok=True)
@@ -426,7 +415,7 @@ def main(argv=None):
             encoding="utf-8",
         )
         exe = work / f"params_runtime{EXE}"
-        r_build = run_tool(agnic, ["build", str(run_src), "-o", str(exe), "--format", "json"])
+        r_build = run_tool(agni, ["build", str(run_src), "-o", str(exe), "--format", "json"])
         assert r_build.returncode == 0, f"build failed:\n{r_build.stdout}\n{r_build.stderr}"
         r_run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=15)
         assert r_run.returncode == 0, f"runtime failed rc={r_run.returncode}\n{r_run.stdout}\n{r_run.stderr}"
@@ -468,7 +457,7 @@ def main(argv=None):
         for name, code_text, expected_code in neg_cases:
             p = work / f"{name}.agni"
             p.write_text(code_text, encoding="utf-8")
-            r = run_tool(agnic, ["check", str(p), "--format", "json"])
+            r = run_tool(agni, ["check", str(p), "--format", "json"])
             assert r.returncode != 0, f"expected {name} to fail with {expected_code}"
             diags = json.loads(r.stdout)["diagnostics"]
             assert any(d["code"] == expected_code for d in diags), f"{name}: expected {expected_code}, got {diags}"
@@ -497,7 +486,7 @@ def main(argv=None):
         ir_cache = work / "ir-cache"
         ir_exe = work / f"params_no_alloc{EXE}"
         r_ir = run_tool(
-            agnic,
+            agni,
             [
                 "build",
                 str(ir_src),
