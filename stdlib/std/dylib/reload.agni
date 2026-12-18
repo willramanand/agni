@@ -352,14 +352,14 @@ fn prune_sessions(hot_root: &Path, own_pid: u64) {
     }
 }
 
-// Creates this host's unique owner-only staging directory `<base>/.crux/hot/<pid>-<nonce>/`
+// Creates this host's unique owner-only staging directory `<base>/.agni/hot/<pid>-<nonce>/`
 // (RO review 11): a second host, or a run that overlaps the last one, never writes over an
 // image another live host has mapped. Sessions of ended hosts are pruned first.
 fn make_session_dir(src: &Path, base: PathView): Path fails DylibError {
-    let crux_dir = base.join(PathView.from_bytes(".crux".bytes()));
-    let hot_root = crux_dir.view().join(PathView.from_bytes("hot".bytes()));
-    if (!make_private_dir(&crux_dir, true) || !make_private_dir(&hot_root, true)) {
-        return err(dylib_missing(src.as_bytes(), "failed to create .crux/hot directory"));
+    let agni_dir = base.join(PathView.from_bytes(".agni".bytes()));
+    let hot_root = agni_dir.view().join(PathView.from_bytes("hot".bytes()));
+    if (!make_private_dir(&agni_dir, true) || !make_private_dir(&hot_root, true)) {
+        return err(dylib_missing(src.as_bytes(), "failed to create .agni/hot directory"));
     }
     let pid = current_pid();
     prune_sessions(&hot_root, pid);
@@ -445,7 +445,7 @@ unsafe fn load_candidate<Api>(staged_dll: &Path): (Loaded<Api>, ReloadInfo) fail
 }
 
 /// Opens a reloadable library built with `--lib reloadable`, copying each generation into this
-/// host's own owner-only `.crux/hot/<pid>-<nonce>/` directory next to it (so rebuilds are never
+/// host's own owner-only `.agni/hot/<pid>-<nonce>/` directory next to it (so rebuilds are never
 /// blocked by Windows file locking and no other host's mapped image is overwritten), binding
 /// host runtime hooks, and loading the `Api` symbol table.
 pub unsafe fn Reloadable.open<ref P: PathLike>(dll: P): Self fails DylibError {

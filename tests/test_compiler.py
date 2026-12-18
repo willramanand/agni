@@ -52271,7 +52271,7 @@ fn main(): i32 {
 
     def test_ro11_hot_reload_unique_sessions(self):
         # RO review 11: each Reloadable stages its images in its own owner-only
-        # `.crux/hot/<pid>-<nonce>/`, so a second host (here a second Reloadable in one process)
+        # `.agni/hot/<pid>-<nonce>/`, so a second host (here a second Reloadable in one process)
         # never overwrites an image another one has mapped (Windows: the copy failed on the
         # locked `.hot/hot_1.dll`; Linux: it truncated a live mapping). Sessions of ended hosts are
         # pruned; a live or foreign entry is kept.
@@ -52290,7 +52290,13 @@ fn main(): i32 {
             )
             r = self.invoke("build", guest_src, "--lib", "reloadable", "-o", dll_out, "--format", "json")
             self.assertEqual(r.returncode, 0, self.envelope(r))
-            hot_root = work_dir / ".crux" / "hot"
+            hot_root = work_dir / ".agni" / "hot"
+            # Upgrading must leave staging trees from older hosts untouched.
+            legacy_root = work_dir / ".crux" / "hot"
+            legacy_session = legacy_root / "2147483632-00000000000000bb"
+            legacy_session.mkdir(parents=True)
+            old_image = legacy_session / "hot_1.bin"
+            old_image.write_bytes(b"previous host")
             stale = hot_root / "2147483632-00000000000000aa"
             stale.mkdir(parents=True)
             (stale / "hot_1.bin").write_bytes(b"old")
@@ -52336,6 +52342,8 @@ fn main(): i32 {
             left = sorted(p.name for p in hot_root.iterdir() if p.name != "not-a-session")
             self.assertEqual(len(left), 2, left)
             self.assertTrue(all(s.name not in left for s in sessions), left)
+            self.assertEqual(list(legacy_root.iterdir()), [legacy_session])
+            self.assertEqual(old_image.read_bytes(), b"previous host")
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
 
