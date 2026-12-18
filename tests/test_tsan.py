@@ -1,6 +1,6 @@
 """R8.2 `--sanitize=thread` checks (docs/history.md#concurrency section 8, Steps R8.2).
 
-  test_tsan.py CRUXC WORK
+  test_tsan.py AGNI WORK
 
 Where `capabilities` lists `thread` (Linux hosts with the TSan runtime archive, D-R8.11):
   - a deliberate data race (two threads write one local through raw pointers, no ordering) makes
@@ -18,7 +18,7 @@ Where `capabilities` lists `thread` (Linux hosts with the TSan runtime archive, 
   - a time-limited stress loop (<= STRESS_SECONDS, stops early when WORK/STOP exists) reruns the
     clean program; every run stays clean.
 Elsewhere (Windows, macOS, a host without the archive): `--sanitize=thread` is E0816.
-The programs run with TSAN_OPTIONS pinned, never the caller's (G10 sets its own for cruxc).
+The programs run with TSAN_OPTIONS pinned, never the caller's (G10 sets its own for agni).
 """
 import json
 import os

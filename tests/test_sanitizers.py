@@ -1,9 +1,9 @@
 """H1.5 sanitizer checks (docs/history.md#debug-sanitizers step 5, Notes `### H1.5 slices`).
 
-  test_sanitizers.py CRUXC WORK [LLVM_SYMBOLIZER]
+  test_sanitizers.py AGNI WORK [LLVM_SYMBOLIZER]
 
 Slices 5a (Windows) + 5b (Linux), `--sanitize=address`:
-  - D84 / D511: CRUX_INTERNAL_RUNTIME_FAULT=heap-overflow makes ASan report heap-buffer-overflow
+  - D84 / D511: AGNI_INTERNAL_RUNTIME_FAULT=heap-overflow makes ASan report heap-buffer-overflow
     naming the Crux allocation site file:line (`--debug=lines`); without it the program runs clean.
     Also under `--trace-resources` (the traced runtime's allocate path).
   - D81: the Crux CGU objects of the sanitized build call the ASan checks (their own loads are
@@ -401,7 +401,7 @@ def main() -> int:
         # binutils addr2line found there (absent on a stock Ubuntu with only llvm-symbolizer-23).
         run_env["PATH"] = ""
     f = Failures()
-    f.check(symbolizer_argument("CRUX_LLVM_SYMBOLIZER-NOTFOUND") == "", "NOTFOUND taken as a symbolizer path")
+    f.check(symbolizer_argument("AGNI_LLVM_SYMBOLIZER-NOTFOUND") == "", "NOTFOUND taken as a symbolizer path")
 
     def build(*flags: str, output: Path = exe) -> bool:
         result = cruxc_run(cruxc, "build", str(source), "-o", str(output), "--cache-root", str(cache),
@@ -416,7 +416,7 @@ def main() -> int:
     def reports_line(program: Path, what: str) -> None:
         clean = run(program=program)
         f.check(clean.returncode == 0, f"{what}: exit {clean.returncode}: {clean.stderr[-2000:]}")
-        fault = run({"CRUX_INTERNAL_RUNTIME_FAULT": "heap-overflow"}, program=program)
+        fault = run({"AGNI_INTERNAL_RUNTIME_FAULT": "heap-overflow"}, program=program)
         f.check(fault.returncode != 0, f"{what}: heap-overflow fault did not fail the program")
         f.check("AddressSanitizer: heap-buffer-overflow" in fault.stderr,
                 f"{what}: no ASan report: {fault.stderr[-2000:]}")
@@ -451,7 +451,7 @@ def main() -> int:
     reports_line(exe, "sanitized program")
     if not WINDOWS:
         # D514: an empty ASAN_SYMBOLIZER_PATH counts as unset, so the baked path still symbolizes.
-        empty = run({"CRUX_INTERNAL_RUNTIME_FAULT": "heap-overflow", "ASAN_SYMBOLIZER_PATH": ""})
+        empty = run({"AGNI_INTERNAL_RUNTIME_FAULT": "heap-overflow", "ASAN_SYMBOLIZER_PATH": ""})
         f.check(f"overflow.agni:{ALLOC_LINE}" in empty.stderr,
                 f"empty ASAN_SYMBOLIZER_PATH: report names no Crux file:line: {empty.stderr[-2000:]}")
     build(*asan, "--trace-resources", output=traced)
@@ -469,7 +469,7 @@ def main() -> int:
         path_env = {"PATH": str(planted) + os.pathsep + os.environ.get("PATH", "")}
         hostile = run(path_env)
         f.check(hostile.returncode == 0, f"planted PATH DLL broke the program (loaded?): exit {hostile.returncode}")
-        hostile_fault = run(path_env | {"CRUX_INTERNAL_RUNTIME_FAULT": "heap-overflow"})
+        hostile_fault = run(path_env | {"AGNI_INTERNAL_RUNTIME_FAULT": "heap-overflow"})
         f.check("AddressSanitizer: heap-buffer-overflow" in hostile_fault.stderr,
                 "with a planted PATH DLL the real ASan runtime did not report")
         # A deleted copy is restored by the next build (a miss), never looked up elsewhere.

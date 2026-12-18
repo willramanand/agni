@@ -1,9 +1,9 @@
 """H1.5 slice 5d: fuzzer passes + D83 shim (docs/history.md#debug-sanitizers Notes
 `### H1.5 slices`).
 
-  test_fuzzer.py CRUXC WORK
+  test_fuzzer.py AGNI WORK
 
-For each fuzzer set this compiler builds (`cruxc capabilities` `sanitizers`; Windows: only
+For each fuzzer set this compiler builds (`agni capabilities` `sanitizers`; Windows: only
 `address,fuzzer`, D516):
   - D83: `--fuzz-target=parse` defines `LLVMFuzzerTestOneInput` in the entry CGU object (no Crux
     `main` entry; libFuzzer brings `main`); the program runs libFuzzer for `-runs=N` and exits 0.
