@@ -236,7 +236,7 @@ Inside the package directory:
 |---|---|
 | `agni check` | check the package and its dependencies |
 | `agni build [--release]` | build to `.agni/build/dev/` (or `.agni/build/release/`); a library (`src/lib.agni`) is checked, no executable |
-| `agni run [--release]` | build, then run the entry program |
+| `agni run [--release] [-- ARGS...]` | build and run the entry program |
 | `agni test [FILTER] [--fail-fast] [--release]` | run the package's `test` declarations, then every `tests/*.agni` program. Programs can import the package by name when it makes a valid alias. Use `import my_lib;` for `my-lib`. Reserved names such as `std` get no alias. Use `--fail-fast` to stop at the first failure |
 | `agni add ALIAS --path DIR` | add a local path dependency, imported as `ALIAS` |
 | `agni add ALIAS --git URL --rev HASH` | add a git dependency pinned to a full commit hash |
@@ -248,6 +248,11 @@ Inside the package directory:
 | `agni symbolize EXE [LOG]` | resolve panic stack addresses to `function` at `file:line` |
 | `agni clean` | remove generated project outputs |
 | `agni upgrade` | update an installed Agni toolchain |
+
+In a project, `agni run --release -- --json "two words"` builds in release mode
+and gives the program two arguments, `--json` and `two words`. Put Agni options
+before `--`. The program starts in the directory where you invoked Agni, even
+when `--manifest-path` points elsewhere.
 
 Use `agni add NAME@VERSION` for a registry package. A local path or Git URL selects
 a different source. Review changes to `agni.toml` and `agni.lock` together. After

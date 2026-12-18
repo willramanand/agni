@@ -3835,6 +3835,9 @@ int run_project(int argc, char** argv) {
     Report report;
     report.command = argc > 1 ? argv[1] : "help";
     for (int i = 2; i < argc; ++i) {
+        if (report.command == "run" && std::string_view(argv[i]) == "--") {
+            break; // The program's output flags do not select the driver's report format.
+        }
         if ((i + 1 < argc && std::string_view(argv[i]) == "--format" &&
              std::string_view(argv[i + 1]) == "json") ||
             std::string_view(argv[i]) == "--json") {
@@ -3846,7 +3849,7 @@ int run_project(int argc, char** argv) {
     const bool is_upgrade_command = report.command == "upgrade";
     try {
         fs::path manifest = fs::current_path(), output, path, timings, doc_out;
-        std::vector<std::string> positional, fuzz_arguments;
+        std::vector<std::string> positional, program_arguments;
         bool release = false, library = false, open_site = false, passthrough = false;
         bool lint_check = is_lint_command, doc_check = false, check_conventions = false,
              check_tests = false, deny_warnings = false, dry_run = false, apply_flag = false,
@@ -3909,14 +3912,11 @@ int run_project(int argc, char** argv) {
         bool bench_dev = false;
         for (int i = 2; i < argc; ++i) {
             const std::string arg = argv[i];
-            if (passthrough) {
-                fuzz_arguments.push_back(arg);
-                continue;
-            }
             if (arg == "--") {
-                // Slice 5e: the rest goes to the libFuzzer binary (`agni fuzz` only).
+                // Preserve each remaining argument verbatim for the program or libFuzzer.
                 passthrough = true;
-                continue;
+                program_arguments.assign(argv + i + 1, argv + argc);
+                break;
             }
             auto value = [&]() -> std::string {
                 if (i + 1 == argc) {
@@ -4392,7 +4392,8 @@ int run_project(int argc, char** argv) {
               !executable_command && report.command != "test" && !bench_cmd && !fuzz)) ||
             ((bench_dev || !bench_save.empty() || !bench_ab.empty() || bench_max_ratio) &&
              !bench_cmd) ||
-            (bench_max_ratio && bench_ab.empty()) || (passthrough && !fuzz) ||
+            (bench_max_ratio && bench_ab.empty()) ||
+            (passthrough && !fuzz && report.command != "run") ||
             ((!doc_out.empty() || open_site) && report.command != "doc") ||
             (!cache_dir.empty() && !executable_command && !check_or_lint &&
              report.command != "fix" && report.command != "test" && !bench_cmd && !fuzz &&
@@ -5671,9 +5672,10 @@ int run_project(int argc, char** argv) {
             }
             if (report.command == "run" || report.command == "test") {
                 phase_start = std::chrono::steady_clock::now();
-                out.program =
-                    crux::capture_process({destination.string()}, program_output_limit, false, 0,
-                                          nullptr, nullptr, nullptr, nullptr, false, true);
+                std::vector<std::string> run{destination.string()};
+                run.insert(run.end(), program_arguments.begin(), program_arguments.end());
+                out.program = crux::capture_process(run, program_output_limit, false, 0, nullptr,
+                                                    nullptr, nullptr, nullptr, false, true);
                 out.phases.push_back({"execution", elapsed(phase_start), std::nullopt});
                 // H1.6 (D85): a panic trace in stderr is symbolized against the exe just run.
                 if (out.program->err.find("crux-frame ") != std::string::npos) {
@@ -5706,7 +5708,7 @@ int run_project(int argc, char** argv) {
                 std::vector<std::string> run{destination.string(),
                                              "-artifact_prefix=" +
                                                  ((base / "artifacts").string() + "/")};
-                run.insert(run.end(), fuzz_arguments.begin(), fuzz_arguments.end());
+                run.insert(run.end(), program_arguments.begin(), program_arguments.end());
                 run.push_back((base / "corpus").string());
                 phase_start = std::chrono::steady_clock::now();
                 if (report.json) {

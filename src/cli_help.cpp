@@ -40,9 +40,10 @@ constexpr Topic topics[] = {
     {"run", "Build and launch a program using the current terminal.",
      "run [FILE.agni] [--release] [-o PATH] [-j N]",
      "Give a source file to run it directly. Omit it to run the package entry.\n"
+     "For a project, use agni run [options] [-- ARGS...] to pass program arguments.\n"
      "A completed program returns its own exit status.\n"
      "See agni help codegen for build options and agni help cache for reuse.",
-     "agni run hello.agni\nagni run --release"},
+     "agni run hello.agni\nagni run --release -- input.txt"},
     {"test", "Run unit tests and standalone test programs in a package.",
      "test [FILTER] [--release] [-j N] [--test-jobs N]",
      "FILTER matches part of a module::name or the file stem of a program.\n"

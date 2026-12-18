@@ -101,6 +101,53 @@ class ProjectTests(unittest.TestCase):
         self.assertTrue(list((app/'.agni/compiler/cache').glob('*/metadata.json')))
         self.assertNotIn(str(self.root).replace('\\','/'),locked.decode())
 
+    def test_run_project_arguments(self):
+        app=self.new('args-app')
+        (app/'src/main.agni').write_text('''module main;
+import std::env;
+import std::io;
+
+fn main(): i32 {
+    let args = env::args();
+    for (var i: usize = 1; i < args.len(); i += 1) {
+        let s = args[i].to_string_lossy();
+        discard io::println($"<{s.view()}>");
+    }
+    return 37;
+}
+''')
+        # invoke() appends --format json, which belongs to the child after the separator.
+        options=['--manifest-path',str(app/'agni.toml'),'--offline','--locked']
+        def launch(*args):
+            run=subprocess.run([str(TOOL),'run',*options,*args],cwd=self.root,
+                               capture_output=True,text=True,timeout=45*SLOW)
+            self.assertEqual(run.returncode,37,run.stdout+run.stderr)
+            return run.stdout
+
+        child=['input.agni','','two words','a"b','slash\\','a\\"b','--json','--format','json',
+               '--help','--release','--manifest-path','--','']
+        self.assertEqual(launch('--',*child).splitlines(),[f'<{s}>' for s in child])
+        report=json.loads(launch('--format','json','--','--format','human','other'))
+        self.assertEqual(report['program_stdout'].splitlines(),['<--format>','<human>','<other>'])
+        self.assertEqual(report['exit_code'],37)
+        self.assertTrue(any(p['name']=='input_manifest' and p['cache_hit'] for p in report['phases']),
+                        report['phases'])
+        self.assertEqual(launch('--'),'')
+        self.assertEqual(launch(),'')
+
+        # Even an early option error must ignore the child's reporting options.
+        invalid=subprocess.run([str(TOOL),'run','--bogus','--','--format','json'],cwd=app,
+                               capture_output=True,text=True,timeout=45*SLOW)
+        self.assertEqual(invalid.returncode,1)
+        self.assertEqual(invalid.stdout,'')
+        self.assertIn('PKG0001',invalid.stderr)
+
+        for command in ('build','test'):
+            run=subprocess.run([str(TOOL),command,*options,'--json','--','extra'],cwd=self.root,
+                               capture_output=True,text=True,timeout=45*SLOW)
+            self.assertEqual(run.returncode,1,run.stdout+run.stderr)
+            self.assertEqual(json.loads(run.stdout)['diagnostics'][0]['code'],'PKG0001')
+
     def test_private_type_argument_layout_edit_rebuilds_its_instances(self):
         # PF1.a (Ptah P-008): `ArrayList<NodeCache>` drop glue sits (linkonce_odr) in every CGU;
         # a field added to the private struct must rebuild them, not link a stale 2-field stride
