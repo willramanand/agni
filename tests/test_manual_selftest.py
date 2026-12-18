@@ -329,7 +329,7 @@ class RunnerTests(unittest.TestCase):
 
 
 class DocJsonTests(unittest.TestCase):
-    """history.md#agni-doc "`@example` doc-tests": `agni doc --format json` examples[] run by --doc-json."""
+    """history.md#crux-doc "`@example` doc-tests": `agni doc --format json` examples[] run by --doc-json."""
 
     def doc_json(self, source: Path, out: Path) -> Path:
         out.parent.mkdir(parents=True, exist_ok=True)

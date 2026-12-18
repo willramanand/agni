@@ -40,7 +40,7 @@ class ExplainTests(unittest.TestCase):
         result = explain("f0001")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("F0001: formatter", result.stdout)
-        self.assertIn("02-toolchain.md#crux-fmt", result.stdout)
+        self.assertIn("02-toolchain.md#agni-fmt", result.stdout)
 
     def test_code_without_a_chapter_points_at_the_index(self):
         result = explain("E0001")

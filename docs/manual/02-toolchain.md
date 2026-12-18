@@ -391,7 +391,9 @@ atomic per file, so a later write error can leave earlier replacements in place.
 The executable includes both formatters. Human output with named operands or
 stdin uses the Agni implementation by default. Package discovery without
 operands and JSON output use the C++ implementation. For comparisons, set
-`AGNI_FMT_ENGINE` to `agni` or `cxx` for named inputs. A refusal stops the operation.
+`AGNI_FMT_ENGINE` to `agni` or `cxx` for named inputs. If the formatter cannot verify a
+rewrite, it reports `F0001` and leaves the source unchanged. Check the reported
+location and keep the original file when reporting a formatter issue.
 The Agni lexer accepts at most 32 nested interpolated strings. Exceeding that
 depth produces `E0002`. For formatting values in a running program, see
 [Formatting text](29-formatting.md).

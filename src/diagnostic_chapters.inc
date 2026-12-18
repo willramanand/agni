@@ -403,7 +403,7 @@ static constexpr DiagnosticChapter links_E0923[] = {
     {"26-async.md", "Async: `std::task`, `async fn`, `await`", "Why this design", "why-this-design"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_F0001[] = {
-    {"02-toolchain.md", "The toolchain", "Why this design", "why-this-design"},
+    {"02-toolchain.md", "The toolchain", "`agni fmt`", "agni-fmt"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0920[] = {
     {"11-arrays-views.md", "Arrays and views", "Loops over ranges and views", "loops-over-ranges-and-views"},
