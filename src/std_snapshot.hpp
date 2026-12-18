@@ -16,7 +16,7 @@
 //   - Every hydrated `shipped_std` file is freshness-verified against disk (`FileStatMeta` outside
 //     the 2s racily-clean window, or full BLAKE3 byte comparison inside the 2s window). Any edit,
 //     corruption, truncation, oversize file, symlink, or pointer/bounds mismatch falls back
-//     silently to normal `.cx` loading and self-heals on publish.
+//     silently to normal `.agni` loading and self-heals on publish.
 
 #include "build_cache.hpp"
 #include "crux.hpp"

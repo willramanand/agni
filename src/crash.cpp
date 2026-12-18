@@ -134,7 +134,7 @@ LONG WINAPI on_unhandled_exception(EXCEPTION_POINTERS* /*exception*/) {
     write_crash();
     end_process(crash_exit_code);
 }
-// abort() in cruxc's own CRT (std::terminate, a CRT check, a failed assert) raises SIGABRT before
+// abort() in Agni's own CRT (std::terminate, a CRT check, a failed assert) raises SIGABRT before
 // it fast-fails; the fast fail itself bypasses every exception filter. Outside the guard the
 // handler returns and abort() goes on to end the process (status 3).
 void on_abort(int /*signal*/) {

@@ -77,7 +77,7 @@ constexpr const char* executable_suffix = "";
 // (Compiler output is captured whole; see capture_process.)
 constexpr size_t program_output_limit = size_t{4} * 1024 * 1024;
 // Writes captured child output to one of our streams. On Windows the stream is text mode (it
-// turns '\n' into CRLF) while cruxc already wrote CRLF through its own text-mode streams, so a
+// turns '\n' into CRLF) while the compiler already wrote CRLF through its own text-mode streams, so a
 // CR before '\n' is dropped here: each relayed line ends in exactly one CRLF, not `\r\r\n`.
 void relay(std::ostream& stream, const std::string& text) {
 #ifdef _WIN32
@@ -94,10 +94,10 @@ void relay(std::ostream& stream, const std::string& text) {
 #endif
 }
 const char* const host = crux::host_target().name;
-// R6a.9e slice 3 (D791): the crux.lock row of one generated (or vendored) output: its bind-c
+// R6a.9e slice 3 (D791): the agni.lock row of one generated (or vendored) output: its bind-c
 // manifest (untrusted, bounded reader) names every header opened; only inputs under the package
 // root count toward `headers` (SDK / system roots differ per machine), `output` = BLAKE3 of the
-// `.cx` bytes as read now.
+// `.agni` bytes as read now.
 // CI.1: each package-local input is also re-read now (bounded, CRLF folded like bind-c): a
 // vendored output is never regenerated, so its manifest digests alone would hide a header edited
 // since `bind-c --vendor`. `vendored`: the row keeps the manifest digests (what the output was
@@ -244,8 +244,8 @@ cp::CImportLock c_import_lock_row(const cp::Package& package, const std::string&
     }
     return row;
 }
-// R6a.9e (D-C236): runs `crux bind-c` in process for each `[c-import.*]` of the entry package
-// into the project build cache (`.crux/c-import/..`, links refused, cp::c_import_output). The
+// R6a.9e (D-C236): runs `agni bind-c` in process for each `[c-import.*]` of the entry package
+// into the project build cache (`.agni/c-import/..`, links refused, cp::c_import_output). The
 // paths come validated from cp::package_at (inside the package root or under an env root,
 // D793); bind-c re-checks every file the header opens against the roots (D985). Its stdout
 // notes go to stderr, so a JSON report stays clean; a refusal stops the build naming the table.
@@ -344,7 +344,7 @@ void generate_c_imports(const cp::Package& package, const crux::TargetDescriptio
     cp::record_c_import_lock(package.root, package, target.name, rows, locked, extra_known_names);
 }
 // CI.1: `check --locked` (and the other commands that never run bind-c) still holds each
-// declared table to its crux.lock row: the row is built from what they read (vendor/c-import, or
+// declared table to its agni.lock row: the row is built from what they read (vendor/c-import, or
 // the build cache, as attach_c_imports picks) plus the headers on disk now. A table not
 // generated yet is left to attach_c_imports (PKG0002 "run build").
 void check_c_import_lock(const cp::Package& package, const crux::TargetDescription& target,
@@ -423,7 +423,7 @@ bool valid_cx_ident_char(char c, bool first) {
            (!first && c >= '0' && c <= '9');
 }
 
-// G0.3 Phase 2B: scan `.agni` / `.cx` sources via compiler lexer + decl-only parser +
+// G0.3 Phase 2B: scan `.agni` sources via compiler lexer + decl-only parser +
 // `select_target` so comments, escapes, multiline syntax, reserved-keyword checks, and
 // `@target`/`@build` conditions match `agnic` identically without staging/rewriting files on disk.
 void scan_cx_c_imports(const fs::path& cx_file, std::string_view text,
@@ -1103,7 +1103,7 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
             resolve_links_for_cfg(eff, base_lib_dirs);
         }
 
-        // Scan `.cx` sources of this package (plus pkg.entry if outside source_root and
+        // Scan `.agni` sources of this package (plus pkg.entry if outside source_root and
         // tests/*.agni on root) using compiler lex+parse+select_target.
         crux::BuildConfig pkg_build_cfg;
         pkg_build_cfg.target = &target;
@@ -1538,7 +1538,7 @@ class InterruptGuard {
 #endif
     }
 };
-// `crux doc --open`: hands `target` to the desktop opener and returns at once. The opener is
+// `agni doc --open`: hands `target` to the desktop opener and returns at once. The opener is
 // never waited on (xdg-open may block until the browser exits); POSIX double-forks so no zombie
 // is left, Windows spawns detached. False = Windows could not spawn it, or the POSIX fork failed;
 // an `execlp` failure in the POSIX grandchild is not seen (true), since nothing waits on it.
@@ -1942,7 +1942,7 @@ std::vector<std::string> test_module_names(const cp::Package& package) {
     std::sort(names.begin(), names.end());
     return names;
 }
-// The `crux test` progress summary (stderr, progress on only): counts, wall time, and the
+// The `agni test` progress summary (stderr, progress on only): counts, wall time, and the
 // slowest tests by begin-to-end time as the watch saw it.
 void print_test_summary(
     size_t passed, size_t failed, size_t skips, std::chrono::steady_clock::duration wall,
@@ -1973,7 +1973,7 @@ void print_test_summary(
     }
     crux::progress::print_line(line);
 }
-// L3 (D639): builds the `cruxc --test` binary of the entry package, lists its tests, filters
+// L3 (D639): builds the unit test binary of the entry package, lists its tests, filters
 // by `UnitTestOptions`, and runs parallelizable tests across worker threads (default: host core
 // count) followed by `@test::serial` tests on one worker; a panic ends that child process, which
 // continues with the remaining indices of its batch. Nonzero = build failure (emitted;
@@ -3561,9 +3561,9 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
     report.emit(0);
     return 0;
 }
-// D70: the no-op check of `cruxc build` (src/noop.hpp, the same code cruxc runs first), run in
-// this process with the request crux would pass: a hit spawns no compiler and reports what cruxc
-// would have. Anything this cannot decide is a miss; cruxc then decides. Test-only:
+// D70: run the compiler cache check in the project driver (src/noop.hpp).
+// A hit returns the same report without starting a compiler request.
+// The compiler handles misses and undecided cases. Test-only:
 // AGNI_INTERNAL_NOOP=spawn always spawns (the parity tests compare both decisions).
 struct InProcessHit {
     crux::ProcessOutput output;
@@ -3586,7 +3586,7 @@ std::optional<InProcessHit> noop_in_process(
         }
         crux::NoopRequest request;
         request.toolchain = crux::noop_toolchain(compiler, CRUX_BUILD_ID);
-        // As cruxc derives them from `build <entry> --source-plan P --cache-root C -o D`.
+        // As the compiler derives them from `build <entry> --source-plan P --cache-root C -o D`.
         request.source_path = fs::absolute(entry_source).lexically_normal().string();
         request.module_root = fs::path(request.source_path).parent_path();
         request.requested_output = fs::absolute(destination).lexically_normal();
@@ -3635,7 +3635,7 @@ std::optional<InProcessHit> noop_in_process(
             err += explain_text;
         }
 #ifdef _WIN32
-        // cruxc writes its report through text-mode stdout / stderr: captured, lines end CRLF.
+        // The compiler writes its report through text-mode stdout / stderr: captured, lines end CRLF.
         for (auto* text : {&out, &err}) {
             std::string translated;
             for (char c : *text) {
@@ -3769,7 +3769,7 @@ int run_project(int argc, char** argv) {
                 relay(std::cerr, res.err);
                 return res.exit_code;
             }
-            // `crux daemon start [--idle-timeout=N] [--max-rss-mib=M]`
+            // `agni daemon start [--idle-timeout=N] [--max-rss-mib=M]`
             std::optional<uint64_t> idle_secs;
             std::optional<uint64_t> max_rss_mib;
             for (int i = 3; i < argc; ++i) {
@@ -3860,25 +3860,25 @@ int run_project(int argc, char** argv) {
         fs::path diagnostics_json_path;
         std::string color_flag, diagnostic_style_flag;
         std::optional<crux::DiagnosticVersion> diagnostics;
-        // R6a.9e slice 3 (D792): `crux bind-c --vendor` generates every [c-import.*] of the
+        // R6a.9e slice 3 (D792): `agni bind-c --vendor` generates every [c-import.*] of the
         // root package and commits the outputs under vendor/c-import.
         bool vendor = false;
         // H5.3a slice 1: build profile + root package feature selection.
         std::string profile;
         std::vector<std::string> requested_features;
         bool no_default_features = false, all_features = false;
-        // P2 b8 (history.md#toolchain "Incremental builds"): passed to cruxc; either skips the
-        // driver's own input-manifest no-op (CRUX_NO_INCREMENTAL is inherited and read by both).
+        // P2 b8 (history.md#toolchain "Incremental builds"): passed to the compiler; either skips the
+        // driver's own input-manifest no-op (AGNI_NO_INCREMENTAL is inherited and read by both).
         bool no_incremental = false;
         bool explain_cache = false;
-        // `crux test --fail-fast`: stop at the first failing unit-test run or tests/*.agni program
+        // `agni test --fail-fast`: stop at the first failing unit-test run or tests/*.agni program
         // (default: run them all, then summarize every failure).
         bool fail_fast = false;
         // `agni test --separate-test-bins` / `AGNI_SEPARATE_TEST_BINS=1`: opt out of bundling
         // compatible `tests/*.agni` / `tests/*.agni` programs into a single linked executable.
         bool separate_test_bins_flag = false;
         std::optional<bool> daemon_flag;
-        // CRUX_VERIFY_INCREMENTAL is the flag's alias: it must also skip the in-process no-op, or
+        // AGNI_VERIFY_INCREMENTAL is the flag's alias: it must also skip the in-process no-op, or
         // the stale no-op hit it exists to catch is never compared.
         const auto verify_environment = crux::agni_env("VERIFY_INCREMENTAL").value_or("");
         bool verify_incremental = !verify_environment.empty() && verify_environment != "0";
@@ -3899,12 +3899,12 @@ int run_project(int argc, char** argv) {
         std::string upgrade_repo, upgrade_api_url;
         bool upgrade_check = false, upgrade_force = false, has_upgrade_repo = false,
              has_upgrade_api_url = false;
-        // RF2.d.5 (F-040): forwarded to cruxc; the flags win over `[lib]` deny-panic-from /
+        // RF2.d.5 (F-040): forwarded to the compiler; the flags win over `[lib]` deny-panic-from /
         // panic-allowlist.
         std::vector<std::string> deny_panic_from;
         fs::path panic_allowlist;
-        // `--progress=auto|always|never` (progress.hpp): this driver's own line (`crux test`)
-        // and, through CRUX_PROGRESS, cruxc's stages.
+        // `--progress=auto|always|never` (progress.hpp): this driver's own line (`agni test`)
+        // and, through AGNI_PROGRESS, the compiler's stages.
         std::string progress_flag;
         std::string priority_flag;
         fs::path bench_save, bench_ab;
@@ -4019,8 +4019,8 @@ int run_project(int argc, char** argv) {
                     throw cp::Error("PKG0001", "--backend takes auto, fast or llvm");
                 }
             } else if (arg.starts_with("--sanitize=")) {
-                // H1.5 slice 5c (D515): a cruxc set name or `none` (off); wins over the
-                // manifest profile. Which sets build is cruxc's call (E0816); value never echoed.
+                // H1.5 slice 5c (D515): a compiler sanitizer set name or `none` (off); wins over the
+                // manifest profile. The compiler validates the selected sets (E0816); value never echoed.
                 const auto set = crux::sanitizer_set(std::string_view(arg).substr(11));
                 if (!set && arg.substr(11) != "none") {
                     throw cp::Error("PKG0001",
@@ -4384,8 +4384,8 @@ int run_project(int argc, char** argv) {
               !error_limit.empty() || !borrow_scale.empty() || !jobs.empty() || no_incremental ||
               verify_incremental || !cache_dir.empty())) ||
             (report.command == "fix" && (no_incremental || verify_incremental || !jobs.empty())) ||
-            // RF2.d.6 (F-043): `crux check --release` / `--profile release` checks as the
-            // release build does (cruxc check --release; the panic gate sees release lowering).
+            // RF2.d.6 (F-043): `agni check --release` / `--profile release` checks as the
+            // release build does (agni check --release; the panic gate sees release lowering).
             ((release && !check_or_lint && report.command != "fix" && !executable_command &&
               report.command != "test" && !bench_cmd && !fuzz) ||
              ((!profile.empty() || !requested_features.empty() || no_default_features ||
@@ -4777,7 +4777,7 @@ int run_project(int argc, char** argv) {
                              report.command == "run" || report.command == "test" || bench_cmd ||
                              fuzz || vendor;
         // D-B20: a workspace root without [package] only fetches (the lock of every member);
-        // refused before resolve, which would write crux.lock first.
+        // refused before resolve, which would write agni.lock first.
         if (report.command != "fetch" && cp::virtual_workspace_root(root)) {
             throw cp::Error(
                 "PKG0001",
@@ -4790,7 +4790,7 @@ int run_project(int argc, char** argv) {
         report.graph = cp::resolve(root, report.locked, prepare, report.offline, logical_root);
         // H5.3a: the root package's profile chain (custom profiles inherit dev / release,
         // D-H5.7) and every package's feature set (slice 2: dependents' requests + the CLI's
-        // root choice, closed over [features] entries); both reach cruxc in plan v2.
+        // root choice, closed over [features] entries); both reach the compiler in plan v2.
         std::vector<std::string> profile_chain;
         cp::FeatureSets feature_sets;
         {
@@ -4942,7 +4942,7 @@ int run_project(int argc, char** argv) {
         }
         // CI.2 (project-link-inputs.md): every package's `[target.<selected>] libraries`, split
         // into system names and project library files found in its own confined
-        // `library-dirs`; resolved once, before any cruxc starts (PKG0001 spawns none), and
+        // `library-dirs`; resolved once, before any compiler process starts (PKG0001 spawns none), and
         // the files' digests recorded in / checked against the lock. Commands that link only:
         // check / fetch / a library package's check never read link inputs.
         cp::LinkInputs project_links;
@@ -5014,12 +5014,12 @@ int run_project(int argc, char** argv) {
             };
             fs::path report_path;
             // Parallel `tests/*.agni` runs share `compile_into`; never pass a shared timings path
-            // across `crux test` workers.
+            // across `agni test` workers.
             if (!timings.empty() && report.command != "test") {
                 report_path = fs::absolute(timings);
                 guard_metadata(report_path, "timings report");
             }
-            // RF2.a2: the root's `[lib]` kind on `crux build` (never the test/bench runners).
+            // RF2.a2: the root's `[lib]` kind on `agni build` (never the test/bench runners).
             const std::string library_kind =
                 report.command == "build" && !is_unit_tests && !is_bench_build ? entry.lib_kind
                                                                                : std::string();
@@ -5078,7 +5078,7 @@ int run_project(int argc, char** argv) {
                                                                        : "full";
             // P2 a6 (D-P2.35): the same order for the optimization level: flag, else the
             // profile's opt-level, else dev 0 / release 2. The default forwards nothing (the
-            // cruxc command line stays as before a6); `check` never forwards it.
+            // compiler command line stays as before a6); `check` never forwards it.
             const int manifest_opt = release ? profiles.opt_level_release : profiles.opt_level_dev;
             const int default_opt = release ? 2 : 0;
             const int opt = !opt_level.empty()  ? opt_level[0] - '0'
@@ -5097,7 +5097,7 @@ int run_project(int argc, char** argv) {
             const std::string effective_lto =
                 ((lto_mode == "full" || lto_mode == "thin") && opt >= 1) ? "full" : std::string();
             // H1.5 slice 5c: the same order for the sanitizer set; default off. `check` never
-            // forwards it (cruxc check: E0005), like a manifest debug level (D505).
+            // forwards it (agni check: E0005), like a manifest debug level (D505).
             const auto& manifest_sanitize =
                 release ? profiles.sanitize_release : profiles.sanitize_dev;
             std::string sanitize_set = !sanitize.empty() ? sanitize : manifest_sanitize;
@@ -5114,14 +5114,14 @@ int run_project(int argc, char** argv) {
                                                std::string(crux::tool_name) +
                                                " fuzz MODULE::FN`");
             }
-            // The key cruxc derives for a fuzzer build (D516), for the in-process no-op check.
+            // The key the compiler derives for a fuzzer build (D516), for the in-process no-op check.
             std::string sanitize_key =
                 fuzz ? sanitize_set + " target=" + fuzz_target : sanitize_set;
             std::vector<std::string> test_modules;
             if (is_unit_tests || is_bench_build) {
                 const std::string tag = is_bench_build ? "bench" : "test";
                 sanitize_key += sanitize_key.empty() ? tag : " " + tag;
-                // Modules nothing imports still run their tests/benches: cruxc loads each as well.
+                // Modules nothing imports still run their tests/benches: the compiler loads each as well.
                 test_modules = test_module_names(entry);
                 if (!test_modules.empty()) {
                     std::string joined;
@@ -5132,9 +5132,9 @@ int run_project(int argc, char** argv) {
                 }
             }
             // R6a.8 (D988): every package's `[target.<selected>] libraries`, each name once, go
-            // to cruxc as `--link-lib=`; the list keys objects, no-op manifest and link (as cruxc
+            // to the compiler as `--link-lib=`; the list keys objects, no-op manifest and link (as the compiler
             // keys it), so editing it rebuilds. `check` links nothing.
-            // CI.2: project_links (resolved once below the graph, before any cruxc) splits them
+            // CI.2: project_links (resolved once below the graph, before any compiler process) splits them
             // into system names and confined project library files.
             std::vector<std::string> link_libraries;
             if (!checking) {
@@ -5166,7 +5166,7 @@ int run_project(int argc, char** argv) {
                     link_archives.push_back(archive.string());
                 }
                 // CI.2 (D-CI2-1): a project library goes on the link line as its canonical
-                // path, the file resolve_link_inputs confined and digested; cruxc keys its
+                // path, the file resolve_link_inputs confined and digested; the compiler keys its
                 // bytes (link identity + no-op manifest), so a rebuilt library relinks.
                 for (const auto& library : project_links.files) {
                     link_archives.push_back(library.file.string());
@@ -5206,20 +5206,20 @@ int run_project(int argc, char** argv) {
                     target_features = found->second;
                 }
             }
-            // H5.2: the CPU / feature changes are keyed as cruxc keys them (H5.3a slice 2:
+            // H5.2: the driver and compiler share CPU and feature keys (H5.3a slice 2:
             // profiles + features travel in the plan, keyed per unit by condition_inputs).
             if (const auto key = crux::target_config_key(crux::build_config(
                     *selected, {}, release, {}, {}, false, cpu, target_features));
                 !key.empty()) {
                 sanitize_key += (sanitize_key.empty() ? "" : " ") + key;
             }
-            // RF2.a2: keyed as cruxc --lib keys it (its side products: library_products_missing).
+            // RF2.a2: use the standalone `--lib` cache key (its side products: library_products_missing).
             if (!library_kind.empty()) {
                 sanitize_key +=
                     (sanitize_key.empty() ? "" : " ") + crux::library_key(library_kind, header);
             }
-            // D70: the no-op check cruxc would run first, run here: a hit spawns no compiler.
-            // RF2.d.5: a gated build never takes the fast path (cruxc refuses it too): the
+            // D70: the no-op check the compiler would run first, run here: a hit spawns no compiler.
+            // RF2.d.5: a gated build never takes the fast path (the compiler refuses it too): the
             // previous, ungated build never ran the gate.
             const bool panic_gated =
                 !is_unit_tests && !is_bench_build && !fuzz &&
@@ -5325,13 +5325,13 @@ int run_project(int argc, char** argv) {
                 for (const auto& change : target_features) {
                     command.push_back("--target-feature=" + change);
                 }
-                // Debug off forwards nothing: the cruxc command line stays as before H1.3.
+                // Debug off forwards nothing: the compiler command line stays as before H1.3.
                 // The option gate rejects `check --debug`, but a manifest `[profile.dev] debug`
-                // still reaches here on `crux check`: cruxc check takes no --debug (E0005).
+                // still reaches this branch on `agni check`, which rejects --debug (E0005).
                 if (debug_level != "none" && !checking) {
                     command.push_back("--debug=" + debug_level);
                 }
-                // Sanitize off forwards nothing (the cruxc command line stays as before 5c).
+                // Sanitize off forwards nothing (the compiler command line stays as before 5c).
                 if (!sanitize_set.empty()) {
                     command.push_back("--sanitize=" + sanitize_set);
                 }
@@ -5419,14 +5419,14 @@ int run_project(int argc, char** argv) {
                     command.insert(command.end(), {"-o", destination.string()});
                 }
                 phase_start = std::chrono::steady_clock::now();
-                // P2 a0: the timings report's clock starts at this driver's start; cruxc records
+                // P2 a0: the timings report's clock starts at this driver's start; the compiler records
                 // the driver's work so far as stage `driver` (the spawn lands in untimed_ms).
                 std::vector<std::pair<std::string, std::string>> origin;
                 if (!report_path.empty()) {
                     origin.emplace_back("AGNI_INTERNAL_TIMINGS_ORIGIN",
                                         crux::Timings::driver_origin(driver_start));
                 }
-                // P2 b1: the no-op check above ran to a miss on these inputs; cruxc skips its
+                // P2 b1: the no-op check above ran to a miss on these inputs; the compiler skips its
                 // own copy of it (a wrong hint only costs a rebuild, never a stale hit).
                 if (noop_missed) {
                     origin.emplace_back("AGNI_INTERNAL_NOOP_CHECKED", "miss");
@@ -5437,7 +5437,7 @@ int run_project(int argc, char** argv) {
                 origin.insert(origin.end(), diag_environment.begin(), diag_environment.end());
                 std::optional<crux::progress::Hold> compiler_draws;
                 if (!suppress_tty_progress) {
-                    compiler_draws.emplace(); // cruxc owns the line meanwhile
+                    compiler_draws.emplace(); // the compiler owns the progress line meanwhile
                 }
                 if (verbose && !report.json) {
                     const std::lock_guard<std::mutex> lock(verbose_mu);
@@ -5448,7 +5448,7 @@ int run_project(int argc, char** argv) {
                     }
                     std::cerr << '\n';
                 }
-                // Phase 6B: direct `crux -> daemon` IPC eliminates the middle `cruxc.exe` spawn.
+                // Phase 6B: the project driver can send requests directly to the daemon.
                 const bool want_daemon =
                     daemon_flag.value_or(crux::daemon_env_enabled().value_or(false));
                 const bool try_direct_daemon = want_daemon && compiler_matches_toolchain &&
@@ -5482,7 +5482,7 @@ int run_project(int argc, char** argv) {
                     std::vector<std::string> fallback_command = command;
                     if (try_direct_daemon) {
                         // Direct IPC failed or timed out: pass `--no-daemon` so the fallback
-                        // `cruxc` executes directly instead of double-attempting the daemon.
+                        // the compiler handles the request without retrying the daemon.
                         fallback_command.erase(std::remove(fallback_command.begin() + 1,
                                                            fallback_command.end(), "--daemon"),
                                                fallback_command.end());
@@ -5921,7 +5921,7 @@ int run_project(int argc, char** argv) {
                                   [](const auto& test) { return test.status == "fail"; }));
             }
             std::vector<fs::path> files = collect_tests_cx();
-            // A program's test name is its file stem (`tests/smoke.cx` -> `smoke`): FILTER and
+            // A program's test name is its file stem (`tests/smoke.agni` -> `smoke`): FILTER and
             // `--exclude` match it by substring like a unit test's `module::name`, and as it has
             // no tags, `--tag` leaves it out. Filtered programs are not built.
             const size_t programs_filtered =
@@ -6478,7 +6478,7 @@ int main(int argc, char** argv) {
         }
         driver_start = std::chrono::steady_clock::now();
         crux::tune_process();
-        // `crux fmt` parses in process: run every command on the frontend stack (stack.hpp).
+        // `agni fmt` parses in process: run every command on the frontend stack (stack.hpp).
         return crux::run_on_frontend_stack([&] { return run_project(argc, argv); });
     } catch (const std::exception& error) {
         const std::string_view brand = crux::tool_name;

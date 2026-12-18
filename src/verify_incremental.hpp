@@ -1,6 +1,6 @@
 #pragma once
-// P2 b8 (history.md#fast-builds-p2 b8, history.md#toolchain "Incremental builds"): `cruxc build
-// --verify-incremental ...` (or CRUX_VERIFY_INCREMENTAL=1 on a build) runs the build as asked
+// P2 b8 (history.md#fast-builds-p2 b8, history.md#toolchain "Incremental builds"): `agni build
+// --verify-incremental ...` (or AGNI_VERIFY_INCREMENTAL=1 on a build) runs the build as asked
 // (incremental: no-op, summaries, CGU reuse), then a clean shadow of it (`--no-incremental`, a
 // fresh cache root and output in a temp directory), and compares the two builds' exit codes, CGU
 // objects (in CGU order, by keyed digest) and executables (bytes; not for a Windows debug build,
@@ -9,7 +9,7 @@
 // objects) kept for the bug report; a match removes the temp directory.
 //
 // Each build reports what it linked through AGNI_INTERNAL_BUILD_RECORD=<file> (written by
-// cruxc's build path; a no-op hit records only its output).
+// Agni's build path; a no-op hit records only its output).
 
 #include <cstddef>
 #include <filesystem>
@@ -25,7 +25,7 @@ std::string build_record_cgu(size_t index, const std::string& name, const std::s
                              const std::string& digest, bool reused,
                              const std::filesystem::path& object);
 // The arguments after argv[0] without `--verify-incremental` when this invocation is a build to
-// verify (the flag, or CRUX_VERIFY_INCREMENTAL set to anything but "" / "0"); nothing otherwise
+// verify (the flag, or AGNI_VERIFY_INCREMENTAL set to anything but "" / "0"); nothing otherwise
 // (the flag on another command is then refused by the compiler's own option parser).
 std::optional<std::vector<std::string>> verify_incremental_arguments(int argc, char** argv);
 // Runs both builds and compares them; returns the incremental build's exit code, or 1 on a

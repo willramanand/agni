@@ -498,7 +498,7 @@ void Backend::declare_constants(const Unit& unit) {
 Addr Backend::static_storage(const GlobalDeclaration& g, bool define) {
     ThreadLocal tls = ThreadLocal::none;
     if (g.per_thread) {
-        // R8.5: an ELF / Mach-O executable (entry `main`, `crux test`, a fuzz target) takes
+        // R8.5: an ELF / Mach-O executable (entry `main`, `agni test`, a fuzz target) takes
         // local-exec. Windows keeps the default: its access reads `_tls_index`, the reference
         // that links the CRT's TLS directory (`_tls_used`, libcmt tlssup); local-exec skips it
         // and the image gets no TLS directory at all (garbage per-thread data).

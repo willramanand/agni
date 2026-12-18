@@ -1,13 +1,13 @@
 // Phase 2: whole-program conservative reachability analysis before CGU partitioning & codegen.
 //
-// Demand-driven monomorphization contract (`crux check` vs `crux build`):
-// - `crux check` type-checks and borrow-checks generic definitions parametrically (and direct
+// Demand-driven monomorphization contract (`agni check` vs `agni build`):
+// - `agni check` type-checks and borrow-checks generic definitions parametrically (and direct
 //   concrete calls such as `resolve_table<T>`) without instantiating generic function bodies.
-// - `crux build` instantiates and checks only generic function instances, `const for` expansions,
+// - `agni build` instantiates and checks only generic function instances, `const for` expansions,
 //   and generic destructors reachable from the live program roots (and retained live summary-
 //   eligible units). Dead/unreachable generic wrapper calls or polymorphic generic-function
-//   recursions are therefore accepted consistently by both `crux check` and `crux build`, while
-//   live invalid instantiations (`E0872`, `E0002`, D115 recheck) fail `crux build`.
+//   recursions are therefore accepted consistently by both `agni check` and `agni build`, while
+//   live invalid instantiations (`E0872`, `E0002`, D115 recheck) fail `agni build`.
 #pragma once
 
 #include "crux.hpp"

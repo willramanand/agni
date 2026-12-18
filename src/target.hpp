@@ -54,7 +54,7 @@ struct BuildConfig {
     // and IR unchanged).
     std::string cpu = {};
     std::vector<std::string> target_feature_changes = {};
-    // R10: when `cpu == "native"`, cruxc resolves host CPU/features via LLVM after the no-op check
+    // R10: when `cpu == "native"`, Agni resolves host CPU/features via LLVM after the no-op check
     // so IR lowering and `@target::feature` see the host capabilities while `target_config_key`
     // keeps `cpu:native` for LLVM-free parity with the `crux` driver.
     std::string resolved_cpu = {};
@@ -62,7 +62,7 @@ struct BuildConfig {
     bool features_declared = false;
     bool test_build = false;
     // H5.3a slice 2 (plan v2): per package id its enabled + declared feature sets, sorted by id;
-    // empty = one set for every module (`features` / `declared_features`, single-file cruxc).
+    // empty = one set for every module (`features` / `declared_features`, single-file Agni).
     // A sorted vector, not a map: MSVC's debug map allocates in its default constructor.
     struct PackageFeatures {
         std::string id;
@@ -111,9 +111,9 @@ std::string llvm_target_features(const BuildConfig& build);
 std::string llvm_function_features(const BuildConfig& build, const std::vector<std::string>& added);
 // The CPU LLVM targets: `build.cpu` or the architecture's default.
 std::string llvm_target_cpu(const BuildConfig& build);
-// Bounds of a feature list (cruxc `--feature`, manifest `[features]`; D-H5.5).
+// Bounds of a feature list (Agni `--feature`, manifest `[features]`; D-H5.5).
 inline constexpr size_t max_build_features = 1024;
-// cruxc's configuration: `profile` empty = `release` / `dev` by `release`; a custom profile
+// Agni's configuration: `profile` empty = `release` / `dev` by `release`; a custom profile
 // inherits that one (D-C302). `features` are enabled (single-file, D-H5.12); a non-empty
 // `declared` (plus `features`) is the whole declared set, checked by E0804 (D-C303).
 // H5.2: `cpu` / `target_feature_changes` are checked by the caller (target_config_error); a CPU
@@ -125,7 +125,7 @@ BuildConfig build_config(const TargetDescription& target, const std::string& pro
 // H5.2: the cache-key part of the CPU / target features: empty for the default (keys
 // unchanged), else `build=cpu:c;target-features:+a,-b` (every CGU, slot and no-op record).
 std::string target_config_key(const BuildConfig& build);
-// H5.3a slice 2: the no-op key part of a single-file cruxc's profile / feature flags: empty for
+// H5.3a slice 2: the no-op key part of the standalone profile and feature flags: empty for
 // the optimization level's default, else `profile:a>b;features:x,y[;declared:..]`. Not in CGU
 // keys: those hash each unit's condition_inputs instead (a toggle rebuilds only what it gates).
 std::string build_conditions_key(const BuildConfig& build);
@@ -168,11 +168,11 @@ bool c_extends_small_integers(const TargetDescription& target, Abi abi);
 // target's C convention (D-H6.1: no attribute then, as clang), else x86_64_sysvcc 78 / win64cc
 // 79 / x86_vectorcallcc 80.
 unsigned abi_call_conv(const TargetDescription& target, Abi abi);
-// R6a.8 (D988): a system library named by `crux.toml [target.<alias>] libraries` or cruxc
+// R6a.8 (D988): a system library named by `agni.toml [target.<alias>] libraries` or Agni
 // `--link-lib=`: `[A-Za-z0-9_.+-]+`, at most `max_link_library_name` bytes, no leading `-` or
 // `.` (never a linker flag, a path or `..`). The list holds at most `max_link_libraries`.
 inline constexpr size_t max_link_library_name = 128, max_link_libraries = 256;
-// VG G3a / CI.2: cruxc `--link-archive=PATH` entries ([c-source] archives + project libraries).
+// VG G3a / CI.2: Agni `--link-archive=PATH` entries ([c-source] archives + project libraries).
 inline constexpr size_t max_link_archives = 64;
 bool valid_link_library(std::string_view name);
 // The linker argument for library `name` on `target`: `name.lib` (COFF) or `-lname`.

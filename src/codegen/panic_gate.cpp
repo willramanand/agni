@@ -316,7 +316,7 @@ void check_panic_reachability(const Program& program, Source& report,
     // The build's own lowering: the same partition and checks give the same calls.
     LoweringOptions lowering;
     // RF2.d.6 (F-043, D1094): the gate leaves out the P0008 unsafe-precondition checks: they
-    // are a dev-build debugging aid (off in release, `--unsafe-checks`), so a dev `crux check`
+    // are a dev-build debugging aid (off in release, `--unsafe-checks`), so a dev `agni check`
     // judges the same panics as the release library ships with. The dev binary keeps them.
     lowering.unsafe_checks = false;
     const auto cgus = partition(program, options.release);

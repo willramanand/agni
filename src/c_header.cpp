@@ -460,7 +460,7 @@ class Writer {
     }
 
     // The `///` lines directly above the declaration starting at byte `start` of `unit`, as `//`
-    // lines (the checker does not attach doc comments; only `crux doc` does).
+    // lines (the checker does not attach doc comments; only `agni doc` does).
     static std::string doc_lines(const Unit* unit, size_t start) {
         if (!unit || start > unit->source->text.size()) {
             return {};

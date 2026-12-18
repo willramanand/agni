@@ -1,6 +1,6 @@
 // In-process containment of LLVM failures during code generation (fast-builds P1b D24). An LLVM
 // fatal error (report_fatal_error) or a hardware fault while lowering or emitting the object
-// would otherwise kill cruxc with no diagnostic (or a host crash dialog / signal exit). Inside a
+// would otherwise kill Agni with no diagnostic (or a host crash dialog / signal exit). Inside a
 // CrashGuard both end the process with an E9001 report written from a buffer formatted before the
 // guarded region started, so the handlers do no formatting, allocation or locking of their own.
 #pragma once
@@ -32,7 +32,7 @@ constexpr int crash_exit_code = 70;
 constexpr int fatal_exit_code = 1;
 
 // RAII: from construction to destruction a hardware fault or abort() (Windows: an unhandled SEH
-// exception or SIGABRT from cruxc's CRT, with the abort message / fault report switched off; POSIX:
+// exception or SIGABRT from Agni's CRT, with the abort message / fault report switched off; POSIX:
 // SIGSEGV / SIGBUS / SIGILL / SIGFPE / SIGABRT, handled on an alternate signal stack) writes
 // `envelope.crash` and exits with crash_exit_code. crash_fatal_error writes the fatal envelope.
 // Flushes stdout / stderr on entry; restores the previous handlers (and alternate stack) on exit.
@@ -79,7 +79,7 @@ class CrashGuard {
 };
 // LLVMFatalErrorHandler (installed by LlvmFatalScope, codegen/emit.hpp): writes the active
 // guard's fatal envelope around `reason` and exits with fatal_exit_code. Without a guard it
-// writes "cruxc: LLVM fatal error: <reason>" to stderr. Never returns: LLVM would abort() after
+// writes "agni: LLVM fatal error: <reason>" to stderr. Never returns: LLVM would abort() after
 // a returning handler. Allocation-free: the reason is escaped through a fixed buffer.
 [[noreturn]] void crash_fatal_error(const char* reason) noexcept;
 // Writes `reason` (null = empty) as the body of a JSON string (`json`: quote, backslash and

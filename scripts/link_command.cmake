@@ -1,7 +1,7 @@
 # Configure-time native link command (docs/history.md#fast-builds "Runtime + link").
-# cruxc spawns the linker directly instead of the clang driver: the driver's own `-###` line
+# Agni spawns the linker directly instead of the clang driver: the driver's own `-###` line
 # for a placeholder link is captured once here, so the library list, CRT objects and search
-# paths are exactly what the driver would pass. At build time cruxc replaces the placeholder
+# paths are exactly what the driver would pass. At build time Agni replaces the placeholder
 # input with its objects and the placeholder output with the staged executable.
 #
 # Sets CRUX_RUNTIME_TRIPLE (empty: no native backend on this host), CRUX_LINKER and
@@ -33,7 +33,7 @@ if(WIN32)
     endif()
   endforeach()
   # LIB set: the driver adds no SDK paths of its own (lld-link would read LIB); the -L list
-  # above names them explicitly, so a cruxc started outside a vcvars shell links the same.
+  # above names them explicitly, so Agni started outside a vcvars shell links the same.
   set(crux_link_environment "LIB=${AGNI_HOST_LIB}")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(CRUX_RUNTIME_TRIPLE "x86_64-unknown-linux-gnu")
@@ -115,9 +115,9 @@ if(NOT crux_inputs EQUAL 1 OR NOT crux_outputs EQUAL 1)
   message(FATAL_ERROR "link capture: expected one input and one output placeholder:\n${crux_link_line}")
 endif()
 # H1.5 (D82, D510): each sanitizer set's driver line (`-fsanitize=<set>`), kept as the arguments
-# it adds to the plain line, in the driver's order, appended by cruxc for `--sanitize=<set>`.
-# Windows: runtime import libs + thunks; `-debug` / `-incremental:no` are dropped (cruxc's --debug
-# level owns /DEBUG); the ASan DLL path is the import lib's directory, absolute: cruxc copies it
+# it adds to the plain line, in the driver's order, appended by Agni for `--sanitize=<set>`.
+# Windows: runtime import libs + thunks; `-debug` / `-incremental:no` are dropped (Agni's --debug
+# level owns /DEBUG); the ASan DLL path is the import lib's directory, absolute: Agni copies it
 # beside the output. Linux (slice 5b, D512): the static runtime archives (--whole-archive), the
 # --dynamic-list and the runtime's libraries, all absolute, nothing copied. A token the plain
 # line already holds is dropped (`--no-as-needed`: the plain line ends in that state, so the
@@ -223,7 +223,7 @@ else()
   crux_capture_sanitizer(thread CRUX_LINK_TSAN_ARGUMENTS_CXX)
 endif()
 # RF2.a1 (history.md#library-output): the driver's `-shared` line, whole (same linker), for `--lib shared`.
-# Windows: `-dll` + the DLL CRT entry; the driver's own `-implib:` is dropped (cruxc names the
+# Windows: `-dll` + the DLL CRT entry; the driver's own `-implib:` is dropped (Agni names the
 # import library). Linux: `-shared`, PIC crt objects. Empty = shared libraries unavailable.
 set(CRUX_LINK_SHARED_ARGUMENTS_CXX "")
 execute_process(

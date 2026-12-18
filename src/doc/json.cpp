@@ -1,4 +1,4 @@
-// `cruxc doc --format json` (docs/history.md#crux-doc "Model + JSON", schema 1.1).
+// `agni doc --format json` (docs/history.md#crux-doc "Model + JSON", schema 1.1).
 
 #include "doc/doc_comment.hpp"
 #include "doc/model.hpp"
@@ -229,7 +229,7 @@ std::string doc_json(const Program& program, const SourcePlan* plan) {
             }
         }
     }
-    // Versioned only from a crux source plan (crux.toml), else null (D319).
+    // Versioned only from a project source plan (agni.toml), else null (D319).
     // 1.1 (additive): `examples[]` on every block.
     out << "{\"schema_version\":\"1.1\",\"package\":{\"name\":" << json_string(name)
         << ",\"version\":" << (version ? json_string(*version) : std::string("null"))

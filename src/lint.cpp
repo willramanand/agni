@@ -1,4 +1,4 @@
-// Lints (warnings that never change the exit code): `cruxc check --lint` and the editor.
+// Lints (warnings that never change the exit code): `agni check --lint` and the editor.
 // W0920 (D-C219): counting C-style `for` that `for (i in a..b)` says the same way.
 // W0921 (D935): redundant `x as T` cast.
 // W0922 (D1105): unused explicit `import`.

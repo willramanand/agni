@@ -1,4 +1,4 @@
-// libclang entry points `crux bind-c` resolves (R6a.9a). CRUX_CLANG_FN(result, name, (params)).
+// libclang entry points `agni bind-c` resolves (R6a.9a). CRUX_CLANG_FN(result, name, (params)).
 // NOLINTBEGIN
 CRUX_CLANG_FN(CXIndex, clang_createIndex, (int, int))
 CRUX_CLANG_FN(void, clang_disposeIndex, (CXIndex))

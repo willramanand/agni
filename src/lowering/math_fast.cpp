@@ -5,7 +5,7 @@
 // scalar-or-vector Value. No FMA, no contraction, no table lookups, no libm: the same bits on
 // every target, and a lane of a Simd result equals the scalar result on that lane. Polynomials
 // are the Cephes single-precision ones (Moshier, public domain via netlib), with Cody-Waite
-// reductions; the documented error bounds live in stdlib/std/math/fast.cx.
+// reductions; the documented error bounds live in stdlib/std/math/fast.agni.
 #include "lowering/backend.hpp"
 
 #include <cstdint>

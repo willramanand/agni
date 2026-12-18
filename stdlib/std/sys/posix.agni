@@ -57,7 +57,7 @@ const ENOENT: i32 = 2; // Linux and macOS
 
 // H5.4: one body per function; condition blocks pick the errno slot. std::io never imports
 // this module on Windows; there the functions stay checkable (std sources are checked as
-// roots, `cruxc doc`) and do nothing.
+// roots, `agni doc`) and do nothing.
 fn errno(): i32 {
     var code: c_int = 0;
     @target::os("linux") {
@@ -1790,7 +1790,7 @@ pub unsafe fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
 }
 
 // Windows stubs: std::thread / std::sync import std::sys::windows there; these keep this module
-// checkable as a root on every host (`cruxc doc`).
+// checkable as a root on every host (`agni doc`).
 /// Windows stub of `futex_wait` (never called).
 @target::os("windows")
 pub unsafe fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {

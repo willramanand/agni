@@ -56,7 +56,7 @@ struct Options {
     // last system root, found beside the configured libclang without loading it.
     bool clang_builtins = false;
     fs::path out;
-    // HX1.7 (L1604): `crux build` passes the package root (+ env-rooted include dirs): the
+    // HX1.7 (L1604): `agni build` passes the package root (+ env-rooted include dirs): the
     // manifest checked its paths at parse; a link swapped in since then resolves outside here.
     std::vector<fs::path> confine;
     // R6a.9e slice 3 (D794): wall-clock budget for the libclang work (parse + collect).
@@ -3460,7 +3460,7 @@ class Generator {
         std::string c_name;
         std::string type;
     };
-    std::vector<ConstantNote> constant_notes_; // after the items, like the `.cx`
+    std::vector<ConstantNote> constant_notes_; // after the items, like the `.agni`
     std::vector<std::string> collisions_;
     std::map<std::string, std::string> names_;
     std::map<std::string, std::string> enum_constant_values_; // bound anonymous-enum constants
@@ -3715,7 +3715,7 @@ std::string hash_libclang(const fs::path& library) {
 }
 
 // Review fix (perf): the digest streams the whole library (84 MB for libclang.dll), and a
-// no-op `crux build` over a c-import pays it on every run. Memoized per library path by
+// no-op `agni build` over a c-import pays it on every run. Memoized per library path by
 // (size, mtime) in a one-line file beside the per-user cache secret: "<size> <mtime> <digest>".
 // A hint only (any read problem, mismatch or unwritable directory -> hash again); the stat is
 // taken before the read so a change during the hash can only cause a later miss.

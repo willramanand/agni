@@ -1,4 +1,4 @@
-"""vk.xml -> `crux bind-c --overlay` TOML (H9.3a, docs/manual/25-native-interop.md#binding-overlays, D-C74).
+"""vk.xml -> `agni bind-c --overlay` TOML (H9.3a, docs/manual/25-native-interop.md#binding-overlays, D-C74).
 
 Reads the Vulkan registry's `<command>` parameters and writes one `[[param]]` contract per pointer
 parameter: `len="n"` -> reads (const pointee) / writes, `len="null-terminated"` -> cstring,

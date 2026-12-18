@@ -1,7 +1,7 @@
 #pragma once
 // toml++ through one include. A reached toml++ internal assert (Debug only: toml++ drops them
 // under NDEBUG) prints one line and exits at once with status 70. The default CRT assert opens a
-// modal dialog on Windows and the process hangs, which an untrusted crux.toml / crux.lock must
+// modal dialog on Windows and the process hangs, which an untrusted agni.toml / agni.lock must
 // never be able to cause; a fail-fast exit keeps such a parser bug visible in tests instead.
 
 #include <cstdio>

@@ -1,6 +1,6 @@
 // No-op build check (fast-builds P1c 15, D42 / D64-D70): the one implementation of the
-// input-manifest hit check, shared by cruxc's fast path and `crux build` / `run` / `test`, which
-// runs it in process and spawns cruxc only on a miss (D70). No LLVM: crux links this library.
+// input-manifest hit check shared by the compiler and the project driver. A project cache hit
+// avoids a compiler request (D70). The check does not depend on LLVM.
 #pragma once
 
 #include "build_cache.hpp"
@@ -93,9 +93,9 @@ struct Timings {
     Counters counters;
     std::string summary_json; // per-origin histograms when the summary pass ran
     bool hit = false;
-    // Where `total_ms` starts: construction, or the crux driver's start (adopt_driver_origin).
+    // Where `total_ms` starts: construction, or the project driver's start (adopt_driver_origin).
     std::chrono::steady_clock::time_point origin = std::chrono::steady_clock::now();
-    // cruxc under the crux driver: AGNI_INTERNAL_TIMINGS_ORIGIN=<steady ns>:<driver ms> (set
+    // Project compiler request: AGNI_INTERNAL_TIMINGS_ORIGIN=<steady ns>:<driver ms> (set
     // by the driver with --timings only) moves `origin` to the driver's start and records the
     // driver's work before the spawn as stage `driver`; the spawn itself lands in untimed_ms.
     void adopt_driver_origin();
@@ -125,15 +125,15 @@ struct Timings {
 // Whether the configured LLVM library is mapped into this process (never loads it).
 bool llvm_library_mapped();
 
-// The build environment cruxc would compile with, read without running it: the configured LLVM
-// library and linker (path, size / mtime), the toolchain environment variables, and the cruxc
+// The build environment Agni would compile with, read without running it: the configured LLVM
+// library and linker (path, size / mtime), the toolchain environment variables, and the compiler
 // executable itself (build ID, resolved path, size and modification time).
 // AGNI_INTERNAL_MISSING_TOOL=llvm|linker (test-only) reports that tool missing.
 struct NoopToolchain {
     std::string llvm;        // LLVM version, library path, size, mtime (D19 / D41)
     std::string environment; // fingerprint of the toolchain environment variables
     std::string linker;      // linker path + mtime; empty when missing
-    std::string compiler;    // cruxc path, size, mtime; empty when unreadable
+    std::string compiler;    // Agni executable path, size, mtime; empty when unreadable
     std::string build_id;    // compiler's own ID or the driver's verified matching ID
     bool llvm_missing = false, linker_missing = false;
     // The toolchain part of the input-manifest context (D66 / D71).
@@ -161,15 +161,15 @@ std::filesystem::path cache_slot(const std::string& source_path,
 // with remove_all and artifacts are renamed into the slot).
 void check_cache_links(const std::filesystem::path& cache_root, const std::filesystem::path& slot);
 
-// One cruxc build request, as cruxc would see it.
-// Phase 5A: codegen backend from AGNI_BACKEND / CRUX_BACKEND, else `auto`.
+// Compiler options shared by standalone and project builds.
+// Phase 5A: codegen backend from AGNI_BACKEND, else `auto`.
 std::string backend_from_environment();
-// Phase 8B: `--dev-shared-deps` default from AGNI_DEV_SHARED_DEPS / CRUX_DEV_SHARED_DEPS (default
+// Phase 8B: `--dev-shared-deps` default from AGNI_DEV_SHARED_DEPS (default
 // false / opt-in).
 bool dev_shared_deps_from_environment();
 // Whether the toolchain captured a `-shared` link line at configure time.
 bool shared_link_configured();
-// Unified eligibility resolver shared by `cruxc` and `crux` so `NoopRequest::dev_shared_deps`
+// The compiler and project driver share this eligibility check so `NoopRequest::dev_shared_deps`
 // and link execution never diverge.
 bool resolve_dev_shared_deps(std::optional<bool> cli_flag, int opt_level,
                              std::string_view library_kind, std::string_view sanitize,
@@ -192,13 +192,13 @@ std::string resolve_backend_key(std::string_view backend, const std::string& opt
                                 const TargetDescription& target, bool emit_llvm = false);
 struct NoopRequest {
     std::string source_path;                 // absolute, lexically normal
-    std::filesystem::path module_root;       // as resolved by cruxc
+    std::filesystem::path module_root;       // as resolved by Agni
     std::filesystem::path requested_output;  // absolute, lexically normal; empty = default
     std::filesystem::path cache_root;        // as passed
     std::filesystem::path timings_path;      // empty = none
     std::filesystem::path emit_deps_path;    // L1.4: empty = none
     std::filesystem::path source_plan_path;  // empty = none
-    const SourcePlan* source_plan = nullptr; // the plan as cruxc resolves it
+    const SourcePlan* source_plan = nullptr; // the plan as Agni resolves it
     const TargetDescription* target = nullptr;
     NoopToolchain toolchain;
     // P2 a6: opt_option() of the optimization level.
@@ -230,7 +230,7 @@ struct NoopRequest {
     // Phase 8B: `--dev-shared-deps` (pre-linked cached dynamic dev dependencies).
     bool dev_shared_deps = false;
 };
-// RF2.a2 / RF2.b1: the sanitize-key part of a library build, the same in cruxc and the driver's
+// RF2.a2 / RF2.b1: the sanitize-key part of a library build, the same in the compiler and the driver's
 // in-process check: `library=<kind>`, then ` header=<path>` when a header is emitted.
 std::string library_key(const std::string& kind, const std::string& header);
 // The context fields hashed into InputManifest::context (D66).
@@ -257,7 +257,7 @@ bool sanitizer_runtime_missing(const TargetDescription& target, const std::strin
 // HX1.7 (L312): whether the sanitize key's own set (its first part) holds `address`; library
 // names, fuzz targets and other key parts never count.
 bool sanitize_key_has_address(std::string_view sanitize);
-// H1.5 (D508): a `--sanitize=` set spelling as cruxc takes it, normalized (`fuzzer,address` ->
+// H1.5 (D508): a `--sanitize=` set spelling as Agni takes it, normalized (`fuzzer,address` ->
 // `address,fuzzer`); nullopt = not a set name. Which sets build is per target (below).
 std::optional<std::string> sanitizer_set(std::string_view spelling);
 // The canonical set names sanitizer_set accepts (`fuzzer,address` is an alias of the third).
@@ -271,7 +271,7 @@ std::string sanitizer_choices(bool with_none, bool quote);
 std::vector<std::string> buildable_sanitizers(const TargetDescription& target);
 // The capabilities `sanitizers` value: a JSON array of buildable_sanitizers(target).
 std::string sanitizers_json(const TargetDescription& target);
-// P2 b8 kill switch (history.md#toolchain "Incremental builds"): CRUX_NO_INCREMENTAL set to
+// P2 b8 kill switch (history.md#toolchain "Incremental builds"): AGNI_NO_INCREMENTAL set to
 // anything but
 // "" or "0" makes every build clean-equivalent, like `--no-incremental`: no input-manifest no-op,
 // no module-summary or CGU-manifest reads (records are still written, as a clean build would).
@@ -297,7 +297,7 @@ std::optional<NoopHit> check_noop(const NoopRequest& request, Timings& timings,
                                   std::optional<Digest>& secret,
                                   std::optional<BoundedRead>& entry_read,
                                   std::string* explain = nullptr);
-// What cruxc prints for a hit (stdout, stderr): the build report and, in human mode, "Built".
+// What Agni prints for a hit (stdout, stderr): the build report and, in human mode, "Built".
 std::pair<std::string, std::string> noop_hit_report(const NoopRequest& request, bool json,
                                                     const std::string& target,
                                                     const std::filesystem::path& output,

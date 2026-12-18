@@ -68,7 +68,7 @@ bool valid_library_dir(std::string_view text) {
 }
 // RF2.c PK.1: whether resolve may fetch a git dependency missing from the cache (set per resolve).
 GitFetch git_fetch = GitFetch::unprepared;
-// H5.3a slice 2: crux.lock format 2 adds per-package `features`. VG G3a (PK.2): format 3 adds
+// H5.3a slice 2: agni.lock format 2 adds per-package `features`. VG G3a (PK.2): format 3 adds
 // `[[c_source]]` pins & license metadata. G0.2: format 4 adds registry packages.
 constexpr int64_t lock_format_version = 3;
 constexpr int64_t lock_registry_format_version = 4;
@@ -1382,7 +1382,7 @@ Package package_at(const fs::path& root, const fs::path& workspace,
             }
             for (const auto& [field, value] : *profile) {
                 if (field.str() == "sanitize") {
-                    // H1.5 slice 5c (D515): a cruxc set name or `none`; value never echoed.
+                    // H1.5 slice 5c (D515): a compiler sanitizer set name or `none`; value never echoed.
                     const auto* text = value.as_string();
                     const auto set = text ? sanitizer_set(text->get()) : std::nullopt;
                     if (!text || (!set && text->get() != "none")) {
@@ -2011,7 +2011,7 @@ Package package_at(const fs::path& root, const fs::path& workspace,
         }
         resolution.insert("c-interop", std::move(ci));
     }
-    // Persisted in crux.lock: keep the legacy spelling so existing locks stay valid.
+    // Persisted in agni.lock: keep the legacy spelling so existing locks stay valid.
     package.declaration = lock_fingerprint(text(resolution));
     // RF2.c PK.1: a git package's identity is its (url, rev) plus, for a package nested in the
     // checkout, its path inside it; never the cache location.
@@ -3390,7 +3390,7 @@ Graph fresh_graph(
     }
     fail("PKG0001", "git dependency constraint resolution did not converge");
 }
-// One `[[packages]]` row of crux.lock, checked without touching the package it names.
+// One `[[packages]]` row of agni.lock, checked without touching the package it names.
 struct LockedEntry {
     std::string id, name, version, declaration, path;
     std::string git, rev, checksum, subdir; // RF2.c PK.1 & G0.1
@@ -4134,7 +4134,7 @@ const std::set<std::string>& unowned_directories() {
         "third_party", "vendor", "build", "build-release", "build-linux", "build-linux-release"};
     return names;
 }
-// Regular .cx files under `directory`, in sorted order. Links are neither followed nor
+// Regular .agni files under `directory`, in sorted order. Links are neither followed nor
 // formatted (a rename would replace the link), and `package_root`, when given, keeps the walk
 // inside that package: a nested directory with its own manifest is another package.
 void collect_sources(const fs::path& directory, const fs::path* package_root,
@@ -4197,15 +4197,15 @@ std::vector<fs::path> directory_sources(const fs::path& directory) {
 }
 namespace {
 // D-B20 workspaces: `[workspace] members = ["dir", ..]` in a root manifest (with or without its
-// own `[package]`) shares one crux.lock at the workspace root across the members.
+// own `[package]`) shares one agni.lock at the workspace root across the members.
 struct Workspace {
-    fs::path root;                 // canonical; holds crux.lock
+    fs::path root;                 // canonical; holds agni.lock
     std::vector<fs::path> members; // canonical member roots, the root package (if any) first
     bool virtual_root = false;     // no `[package]` at the root
 };
 // The `[workspace]` of the manifest in `directory`, checked: only `members`, each a relative
 // directory inside the root (`contained`: no absolute path, no escape through `..` or links)
-// holding a crux.toml without its own `[workspace]`, no repeats. Values are never echoed.
+// holding a agni.toml without its own `[workspace]`, no repeats. Values are never echoed.
 std::optional<Workspace> workspace_at(const fs::path& directory) {
     const auto manifest = manifest_in(directory);
     if (!manifest) {
@@ -4719,7 +4719,7 @@ bool lower_hex64(std::string_view text) {
                return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
            });
 }
-// D791 trust boundary: crux.lock is checked in and may be hand edited or hostile.
+// D791 trust boundary: agni.lock is checked in and may be hand edited or hostile.
 std::vector<CImportLock> c_import_rows(const toml::table& data) {
     std::vector<CImportLock> rows;
     const auto* node = data.get(c_import_lock_key);
@@ -6105,7 +6105,7 @@ LinkInputs resolve_link_inputs(const Graph& graph, const TargetDescription& targ
     const std::string target_name(target.name);
     // CI.2 review (no-op cost): with a cache root, an unchanged library's digest comes from a
     // MAC'd stat index (device, file id, size, mtime, ctime; 2 s racily-clean guard; bypassed
-    // by --verify-incremental / AGNI_INTERNAL_NO_STAT_CACHE, like cruxc's own) and its CRT scan
+    // by --verify-incremental / AGNI_INTERNAL_NO_STAT_CACHE, like Agni's own) and its CRT scan
     // from link-libraries-crt.v2 keyed by that digest: a no-op build reads no library bytes.
     std::optional<StatIndex> index;
     std::vector<std::pair<std::string, bool>> crt_rows;
@@ -7119,7 +7119,7 @@ std::string source_plan(const Graph& graph, const FeatureSets& features,
         for (const auto& [alias, target] : package.dependencies) {
             dependencies.insert(alias, target);
         }
-        // H5.3a slice 2: each package's conditions see its own feature set (cruxc E0804 checks
+        // H5.3a slice 2: each package's conditions see its own feature set (Agni E0804 checks
         // names against `declared_features`).
         toml::array declared, enabled;
         for (const auto& [name, unused] : package.features) {
@@ -7150,7 +7150,7 @@ std::string source_plan(const Graph& graph, const FeatureSets& features,
         data.insert("profiles", std::move(chain));
     }
     auto plan = text(data);
-    // cruxc reads the plan under the same bound: refuse here rather than hand it an unreadable one.
+    // Agni reads the plan under the same bound: refuse here rather than hand it an unreadable one.
     if (plan.size() > metadata_size_limit()) {
         fail("PKG0001", "compiler source plan (" + std::to_string(plan.size()) +
                             " bytes) exceeds " + metadata_size_limit_text());

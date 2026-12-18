@@ -10,7 +10,7 @@
 
 namespace crux {
 using StageMap = std::map<std::string, double>;
-// The stage map of the build running on this thread; set by cruxc for the frontend only (the
+// The stage map of the build running on this thread; set by Agni for the frontend only (the
 // codegen pool reports through its own outcome fields).
 inline thread_local StageMap* active_stages = nullptr;
 // Adds the time from construction to stop() (or destruction) to `name` in the active map.

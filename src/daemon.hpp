@@ -1,6 +1,6 @@
 #pragma once
 
-// Phase 4A: Resident Compiler Daemon (`cruxc --daemon-serve` + transparent client path).
+// Phase 4A: Resident Compiler Daemon (`agni --daemon-serve` + transparent client path).
 //
 // Transport & Security (strictly local, current-user only):
 //   - Windows: Named Pipe `\\.\pipe\agni-daemon-<endpoint_key>` created with
@@ -133,7 +133,7 @@ bool daemon_should_bypass(const std::vector<std::string>& argv);
 // Builds a `DaemonCompileReq` for the current client process, stripping `--daemon`.
 DaemonCompileReq build_daemon_compile_req(int argc, const char* const* argv);
 // Builds a `DaemonCompileReq` from an explicit argv vector plus environment overrides (e.g. from
-// `crux` calling the daemon directly without spawning `cruxc`).
+// the project driver calling the daemon directly).
 DaemonCompileReq
 build_daemon_compile_req(const std::vector<std::string>& argv,
                          const std::vector<std::pair<std::string, std::string>>& env_overrides,
@@ -151,7 +151,7 @@ std::vector<std::pair<std::string, std::string>> collect_daemon_client_env();
 // Returns current process resident set size in MiB (best-effort, 0 if unavailable).
 uint64_t daemon_current_rss_mib();
 
-// Global flag indicating we are inside `cruxc --daemon-serve` (disables `std::_Exit`, routes
+// Global flag indicating we are inside `agni --daemon-serve` (disables `std::_Exit`, routes
 // linker output capture cleanly through `std::cerr`).
 bool daemon_is_server_process() noexcept;
 void daemon_set_server_process(bool value) noexcept;
@@ -179,12 +179,12 @@ bool daemon_try_compile(std::string_view build_id, const std::filesystem::path& 
                         DaemonCompileReq req, DaemonCompileResp& resp, bool auto_spawn,
                         uint32_t pool_slot = 0);
 
-// Formats status reports consistently across `crux daemon status` and `cruxc --daemon-status`.
+// Formats status reports consistently across `agni daemon status` and `agni --daemon-status`.
 std::string format_daemon_status_json(const std::vector<DaemonWorkerStatus>& workers,
                                       std::string_view build_id, std::string_view primary_endpoint);
 std::string format_daemon_status_human(const std::vector<DaemonWorkerStatus>& workers);
 
-// Server entry point (`cruxc --daemon-serve`).
+// Server entry point (`agni --daemon-serve`).
 struct DaemonServeOptions {
     uint64_t idle_timeout_secs = daemon_default_idle_secs;
     uint64_t max_rss_mib = daemon_default_max_rss_mib;

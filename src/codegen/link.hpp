@@ -1,4 +1,4 @@
-// Native link line (fast-builds P1b 8c): moved from main.cpp so cruxc and llvm-smoke share it.
+// Native link line (fast-builds P1b 8c): moved from main.cpp so Agni and llvm-smoke share it.
 #pragma once
 
 #include "build_cache.hpp"
@@ -19,7 +19,7 @@ namespace crux {
 // A line longer than `link_response_threshold()` characters once joined (fast-builds P1c 12a:
 // Windows refuses command lines over 32767, reached by ~300 objects under a deep cache path)
 // is written to `response_file` instead, one quoted argument per line, and the command becomes
-// linker + `@response_file`. The caller owns `response_file`'s directory: cruxc passes its
+// linker + `@response_file`. The caller owns `response_file`'s directory: Agni passes its
 // private, link-checked staging directory, written under the output lock.
 // `extra` is appended after the captured arguments (H1.1: the debug link options).
 std::vector<std::string> link_command(const std::vector<std::string>& objects,
@@ -198,7 +198,7 @@ std::vector<std::string> linker_thread_arguments(std::string_view os, std::size_
 // Perf Track 4: persistent ThinLTO cache arguments (`/lldltocache:<dir>` on Windows `lld-link`,
 // `--thinlto-cache-dir=<dir>` on ELF `ld.lld`, `-cache_path_lto <dir>` on macOS `ld64.lld`).
 // Returns empty when `!incremental`, `cache_dir` is empty, `AGNI_NO_INCREMENTAL` /
-// `CRUX_NO_INCREMENTAL` is set, or the configured linker is not lld.
+// `AGNI_NO_INCREMENTAL` is set, or the configured linker is not lld.
 std::vector<std::string> thinlto_cache_arguments(std::string_view os,
                                                  const std::filesystem::path& cache_dir,
                                                  bool incremental = true);
@@ -271,7 +271,7 @@ std::vector<std::filesystem::path> vendor_noop_inputs(const VendorLink& link,
                                                       const std::filesystem::path& vendor_root,
                                                       const std::filesystem::path& output);
 // D-C8: writes the notices file (each lib's NOTICE.txt under a header) when `libs` is
-// non-empty. Empty `libs`: removes a notices file only if cruxc wrote it (first-line marker), so a
+// non-empty. Empty `libs`: removes a notices file only if Agni wrote it (first-line marker), so a
 // rebuild that drops its vendored code leaves no stale notices and never deletes a user's file.
 // Returns false + `error` on I/O failure.
 bool write_third_party_notices(const std::filesystem::path& output,

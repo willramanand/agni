@@ -1,6 +1,6 @@
 """Writes src/doc/nonprintable.inc: the code points >= 0x80 Python's str.isprintable() rejects.
 
-src/doc/markdown.cpp repr() escapes them like Python's repr() (D349), so `crux doc` error
+src/doc/markdown.cpp repr() escapes them like Python's repr() (D349), so `agni doc` error
 messages match scripts/build_manual.py byte for byte. The table follows the Unicode version of the
 Python that ran this script (recorded in the file); tests/doc_markdown_diff.py checks the boundaries
 against the running Python and says so when its Unicode version differs.

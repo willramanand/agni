@@ -1,4 +1,4 @@
-// `crux bind-c` manifest (R6a.9c): `<stem>.bind-c.toml`, written beside the generated `.cx`.
+// `agni bind-c` manifest (R6a.9c): `<stem>.bind-c.toml`, written beside the generated `.agni`.
 // It records what was bound (origin, linkage, convention, size / align / offsets, nullability,
 // ownership unknown), every skipped declaration with its reason, and the cache key inputs. Read
 // back as untrusted input (checked in, copied, tampered): size, counts and strings are bounded,
@@ -56,7 +56,7 @@ struct Manifest {
     std::vector<ManifestSkip> skipped;
 };
 
-// `dir/stem.bind-c.toml` for output `dir/stem.cx`.
+// `dir/stem.bind-c.toml` for output `dir/stem.agni`.
 std::filesystem::path manifest_path(const std::filesystem::path& out);
 // nullopt with `error` naming the first problem (never echoes file bytes).
 std::optional<Manifest> read_manifest(const std::filesystem::path& path, std::string& error);

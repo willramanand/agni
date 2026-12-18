@@ -188,7 +188,7 @@ void Timings::adopt_driver_origin() {
     if (!value) {
         return;
     }
-    // The origin is for this cruxc only: drop it so linkers / tools it spawns never inherit it.
+    // The origin is for this compiler request only: drop it so linkers / tools it spawns never inherit it.
 #ifdef _WIN32
     _putenv_s("AGNI_INTERNAL_TIMINGS_ORIGIN", ""); // an empty value removes it
 #else
@@ -286,7 +286,7 @@ NoopToolchain noop_toolchain(const fs::path& compiler, std::string_view build_id
         result.linker = native_tools::identity(linker);
     }
     // Keep the resolved executable metadata as well as its verified build ID.
-    // The resolved file: a symlinked cruxc retargeted to another build must not keep the old
+    // The resolved file: a symlinked Agni executable retargeted to another build must not keep the old
     // identity just because the link path stayed.
     std::error_code compiler_error;
     auto path = fs::canonical(compiler, compiler_error);

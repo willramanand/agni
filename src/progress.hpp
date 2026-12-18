@@ -1,4 +1,4 @@
-// Live build / test progress (`--progress=auto|always|never`, CRUX_PROGRESS): one updating
+// Live build / test progress (`--progress=auto|always|never`, AGNI_PROGRESS): one updating
 // stderr line on a terminal (`[ 37/412] checking std.hash`), one plain line per finished stage
 // otherwise (`progress: check 412/412 31 ms`). Off (the default off a terminal) = every hook is
 // one relaxed atomic load; no thread, no clock, no output. Workers only bump atomics; one ticker
@@ -98,16 +98,16 @@ class Scope {
 // Re-sets the current stage's total and done count (a serial rerun after a parallel attempt).
 void reset_counts(uint64_t total, uint64_t done = 0);
 
-// `flag` (--progress=VALUE, empty = not given) else CRUX_PROGRESS else auto. auto = a terminal
+// `flag` (--progress=VALUE, empty = not given) else AGNI_PROGRESS else auto. auto = a terminal
 // stderr, no CI, TERM not dumb, not JSON output. always = a terminal line on a terminal, plain
 // lines elsewhere. nullopt = a value that is none of auto / always / never.
 std::optional<Mode> resolve(std::string_view flag, bool json);
-// Whether VALUE is a --progress / CRUX_PROGRESS spelling.
+// Whether VALUE is a --progress / AGNI_PROGRESS spelling.
 bool valid_value(std::string_view value);
 // Whether this process's stderr is an interactive terminal (a Windows console, a POSIX tty).
 bool stderr_terminal();
 // Turns progress on. `console` (tty mode only): draw on the process's terminal device
-// (CONOUT$ / /dev/tty) instead of stderr: cruxc under `crux`, whose stderr is captured. False
+// (CONOUT$ / /dev/tty) instead of stderr: used when the driver captures stderr. False
 // when that device cannot be opened (progress stays off).
 bool start(Mode mode, bool console = false);
 // Clears the line, ends the stage, stops the ticker; progress is off afterwards. Idempotent.

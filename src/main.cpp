@@ -293,7 +293,7 @@ struct RemoveOnExit {
 // D507: where `output` is linked before publication. The PDB of a Windows debug link records the
 // staged executable and PDB paths, and /Brepro derives the exe's PDB GUID and timestamps from the
 // PDB, so a per-process name made every debug rebuild differ. The caller holds the output lock
-// (keyed by the output's file name, which this name embeds), so a fixed name has no other cruxc
+// (keyed by the output's file name, which this name embeds), so a fixed name has no other compiler
 // writer: a regular file there is our own leftover and is removed. Anything else there (a
 // directory, a link, a file that cannot be removed) falls back to a name unique to this process.
 // The PDB name is appended to the staged prefix, never derived with replace_extension: for an
@@ -536,7 +536,7 @@ static int run_compiler(int argc, char** argv) {
     std::map<std::string, std::string> checks = {
         {"syntax", "not_run"}, {"types", "not_run"}, {"ownership", "not_run"}};
     Timings timings;
-    // P2 a0: under the crux driver the report's clock starts at the driver's start; the
+    // P2 a0: under the project driver the report's clock starts at the driver's start; the
     // frontend's nested timers (loader, checker phases) add to this build's stages.
     timings.adopt_driver_origin();
     active_stages = &timings.stages;
@@ -570,7 +570,7 @@ static int run_compiler(int argc, char** argv) {
     bool test_build = false;
     // VG (G1b): `--bench` builds the bench runner executable (LoweringOptions::bench).
     bool bench_build = false;
-    // P2 b8 kill switch: `--no-incremental` / CRUX_NO_INCREMENTAL=1 reads no cache (input-manifest
+    // P2 b8 kill switch: `--no-incremental` / AGNI_NO_INCREMENTAL=1 reads no cache (input-manifest
     // no-op, module summaries, CGU manifest), so every CGU is built and linked as a clean build
     // would; the records are still written.
     bool no_incremental = incremental_disabled_by_environment();
@@ -600,7 +600,7 @@ static int run_compiler(int argc, char** argv) {
     std::string cpu;
     std::vector<std::string> target_feature_changes;
     std::vector<std::pair<std::string, std::string>> remap;
-    // `--progress=auto|always|never` (progress.hpp); empty = CRUX_PROGRESS, else auto.
+    // `--progress=auto|always|never` (progress.hpp); empty = AGNI_PROGRESS, else auto.
     std::string progress_flag;
     std::string color_flag;
     std::string diagnostic_style_flag;
@@ -1101,7 +1101,7 @@ static int run_compiler(int argc, char** argv) {
         if (fs::path(input).extension() == ".cx") {
             source.fail("E0005", "rename the source to use the .agni extension", {0, 0});
         }
-        // Under the project driver (stderr captured) the driver decides: CRUX_PROGRESS=always plus
+        // Under the project driver (stderr captured) the driver decides: AGNI_PROGRESS=always plus
         // AGNI_INTERNAL_PROGRESS_CONSOLE=1 = draw on the terminal itself. Test-only: =stderr =
         // draw the terminal line on stderr anyway, at every stage start.
         if (const auto mode = progress::resolve(progress_flag, json)) {
@@ -1426,8 +1426,8 @@ static int run_compiler(int argc, char** argv) {
         request.dev_shared_deps = dev_shared_deps_active;
         const auto request_slot = slot_for(request.requested_output);
         const auto input_manifest_file = noop_manifest_file(request);
-        // P2 b1: `crux build` ran this same check in its own process to a miss just before
-        // spawning cruxc: not repeated here. Removed, so nothing cruxc spawns inherits it.
+        // P2 b1: `agni build` ran this same check in its own process to a miss just before
+        // starting the compiler. Clear the flag so children do not inherit it.
         const bool noop_checked =
             environment_value("AGNI_INTERNAL_NOOP_CHECKED") == std::optional<std::string>("miss");
         if (noop_checked) {
@@ -1769,7 +1769,7 @@ static int run_compiler(int argc, char** argv) {
                         // next request.
                         try_return_warm_candidate(candidate, false);
                     } else if (!diff.root_dirty && diff.dirty_non_root.empty()) {
-                        // Zero units changed (e.g. repeated `crux check` or `touch` on non-root).
+                        // Zero units changed (e.g. repeated `agni check` or `touch` on non-root).
                         candidate->program->units[0]->source = &source;
                         checks["syntax"] = "passed";
                         checks["types"] = "passed";
@@ -5653,7 +5653,7 @@ std::string canonical_env_key(std::string_view key) {
 
 using BaselineEnvMap = std::unordered_map<std::string, std::pair<std::string, std::string>>;
 
-// Strict per-request RAII isolation guard inside `cruxc --daemon-serve`.
+// Strict per-request RAII isolation guard inside `agni --daemon-serve`.
 // Captures stdout/stderr, applies & restores cwd and forwarded env vars, and resets all
 // per-invocation globals even on exceptions.
 class DaemonRequestGuard {
@@ -5933,7 +5933,7 @@ int run_compiler_cli(int argc, char** argv) {
             // Seamless fallback to direct in-process execution on connect/IPC failure or timeout.
         }
 
-        // P2 b8: `build --verify-incremental` (or CRUX_VERIFY_INCREMENTAL=1) runs this build and
+        // P2 b8: `build --verify-incremental` (or AGNI_VERIFY_INCREMENTAL=1) runs this build and
         // a clean shadow of it as child processes and compares them (verify_incremental.hpp).
         if (auto verified = verify_incremental_arguments(argc, argv)) {
             return verify_incremental(*verified);

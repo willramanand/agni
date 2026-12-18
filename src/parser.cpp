@@ -5067,7 +5067,7 @@ class Parser {
                     auto name = identifier();
                     // R5c.1 slice 3 (as `fn Owner<T>.m`): the formatter keeps written owner args
                     // (E0419 in the checker), so their tokens go through the layout as type args;
-                    // skip_owner_args alone moves past them unrecorded and `crux fmt` dropped them.
+                    // skip_owner_args alone moves past them unrecorded and `agni fmt` dropped them.
                     auto owner_args_at = [&]() {
                         const size_t owner_start = pos;
                         auto args = skip_owner_args();

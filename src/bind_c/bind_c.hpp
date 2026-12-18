@@ -1,4 +1,4 @@
-// `crux bind-c` (R6a.9, D984 / D985): C header -> Crux binding module through libclang.
+// `agni bind-c` (R6a.9, D984 / D985): C header -> Agni binding module through libclang.
 #pragma once
 
 #include "bind_c/c_import_cache.hpp"

@@ -5,9 +5,9 @@
 #define CRUX_CLANG_PATH R"(@AGNI_CLANG@)"
 #define CRUX_HOST_INCLUDE R"(@AGNI_HOST_INCLUDE@)"
 #define CRUX_LLVM_VERSION "@AGNI_LLVM_VERSION@"
-// In-process LLVM (P1b D19): absolute path of the library cruxc loads at run time; "" if none.
+// In-process LLVM (P1b D19): absolute path of the library Agni loads at run time; "" if none.
 #define CRUX_LLVM_LIBRARY R"(@AGNI_LLVM_LIBRARY@)"
-// R6a.9 (D984): absolute path of the libclang `crux bind-c` loads at run time; "" if none.
+// R6a.9 (D984): absolute path of the libclang `agni bind-c` loads at run time; "" if none.
 #define CRUX_LIBCLANG_LIBRARY R"(@AGNI_LIBCLANG_LIBRARY@)"
 // Native link (scripts/link_command.cmake): the linker the clang driver would run and its
 // arguments, captured at configure time with placeholder input and output names.

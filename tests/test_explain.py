@@ -1,5 +1,5 @@
-"""`crux explain` (D263) + the generated diagnostic index in sync with manual chapter 13.
-Usage: test_explain.py CRUX [unittest args]"""
+"""`agni explain` (D263) + the generated diagnostic index in sync with manual chapter 13.
+Usage: test_explain.py AGNI [unittest args]"""
 from pathlib import Path
 import importlib.util
 import re

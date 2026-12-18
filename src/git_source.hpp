@@ -4,14 +4,14 @@
 
 // RF2.c PK.1 (docs/history.md#packages `## PK.1 Git dependencies`): git + rev
 // dependencies. A checkout lives in a content-addressed cache keyed by (url, rev), without its
-// `.git` directory; its tree checksum is what crux.lock pins. Fetched content is untrusted: no
+// `.git` directory; its tree checksum is what agni.lock pins. Fetched content is untrusted: no
 // hooks, filters or submodules run, links and special files are refused, and the checksum is
 // checked before any manifest in the tree is read.
 namespace crux::project {
 struct GitSource {
     std::string url, rev, checksum; // checksum: BLAKE3 tree digest, 64 lower-case hex
 };
-// Whether a missing checkout may be fetched now: `crux fetch` / build without `--offline`.
+// Whether a missing checkout may be fetched now: `agni fetch` / build without `--offline`.
 enum class GitFetch { allowed, offline, unprepared };
 // https://, ssh://, file://, or SCP-style user@host:path URLs only, at most 2048 bytes of
 // printable ASCII without spaces, backslash, brackets, or leading '-' (never read as a git option).
@@ -77,14 +77,14 @@ bool tag_matches_semver_reqs(std::string_view tag, const std::vector<std::string
                              std::string_view package = {}, bool has_pkg_prefixed_tags = false);
 bool has_package_semver_tags(const std::vector<GitTagRef>& tags, std::string_view package);
 bool has_package_semver_tags(const std::vector<std::string>& tags, std::string_view package);
-// `$CRUX_HOME/git` when CRUX_HOME is set (absolute), else `%LOCALAPPDATA%\crux\git` on Windows
-// and `$XDG_CACHE_HOME/crux/git` (else `~/.cache/crux/git`) elsewhere.
+// `$AGNI_HOME/git` when AGNI_HOME is set (absolute), else `%LOCALAPPDATA%\agni\git` on Windows
+// and `$XDG_CACHE_HOME/agni/git` (else `~/.cache/agni/git`) elsewhere.
 fs::path git_cache_root();
 // The canonical checkout of (url, rev), fetched first when missing and `fetch` allows it. The
 // tree is checked (regular files and directories only) and its checksum computed once per
 // process; the result is registered for git_origin.
 fs::path git_checkout(const std::string& url, const std::string& rev, GitFetch fetch);
-// `crux update ALIAS` (D-B19): removes the cached checkout of (url, rev) so the next
+// `agni update ALIAS` (D-B19): removes the cached checkout of (url, rev) so the next
 // git_checkout fetches it again. Same URL / rev checks as git_checkout; a missing entry is fine.
 void discard_git_checkout(const std::string& url, const std::string& rev);
 // The source a git_checkout result came from, or null for any other directory.

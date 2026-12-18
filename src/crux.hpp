@@ -146,7 +146,7 @@ struct Source {
     std::vector<uint32_t> line_starts = {};
     size_t indexed_size = 0;
     void index_lines();
-    // Warnings (`W` codes, e.g. `cruxc check --doc-check`): reported after the errors with
+    // Warnings (`W` codes, e.g. `agni check --doc-check`): reported after the errors with
     // severity "warning"; they never change the status or exit code.
     std::vector<Diagnostic> warnings = {};
 };
@@ -162,13 +162,13 @@ void set_stderr_is_terminal_override(std::optional<bool> value);
 size_t internal_lowered_limit(const char* name, size_t ceiling);
 // Parser recovery reports at most this many diagnostics per file, then stops with E0002: a UX
 // cutoff like clang's -ferror-limit, not a capacity bound. `--error-limit N` (0 = unlimited) on
-// cruxc and the crux build commands sets it once, before any parse starts.
+// Agni sets it once for the request before parsing.
 constexpr size_t default_error_limit = 32;
 void set_error_limit(size_t limit);
 size_t error_limit();
 // Borrow-check work budget multiplier (D53): each function body may spend
 // scale x max(F, k x body source bytes) analysis units, then stops with E0002; 0 = unlimited.
-// A user cutoff, not a cap. `--borrow-work-scale N` on cruxc and the crux build commands sets it
+// The `--borrow-work-scale N` flag sets this multiplier
 // once, before checking starts; it joins the no-op input-manifest context.
 constexpr size_t default_borrow_work_scale = 1;
 void set_borrow_work_scale(size_t scale);
@@ -276,7 +276,7 @@ void with_merged_diagnostics(Source& root, const Units& units, Work&& work) {
 // Decimal count without sign or separators; nullopt when malformed or above SIZE_MAX.
 std::optional<size_t> parse_count(const std::string& text);
 std::string json_string(const std::string& value);
-// Per-file source bound (entry file, every imported module, `crux fmt` input and output). Not a
+// Per-file source bound (entry file, every imported module, `agni fmt` input and output). Not a
 // size policy - a program may hold any number of files - but a representation limit: runtime
 // panics and allocation traces pass a source line and column as i32 (`crux_panic`), and both are
 // at most the file's byte count + 1 (Source::position, end-of-file spans included), so a file of
@@ -300,7 +300,7 @@ constexpr size_t embed_dir_size_ceiling = size_t{64} * 1024 * 1024;
 size_t embed_dir_size_limit();
 constexpr size_t embed_dir_file_ceiling = 4096;
 size_t embed_dir_file_limit();
-// Bound on project metadata: crux.toml, crux.lock and the compiler source plan. The lock and plan
+// Bound on project metadata: agni.toml, agni.lock and the compiler source plan. The lock and plan
 // are written by `crux` and grow with the package count (~250 B per package), so the bound sits
 // far above any real graph and is checked on write too: crux never writes what it would refuse.
 constexpr size_t metadata_size_ceiling = size_t{256} * 1024 * 1024;
@@ -358,7 +358,7 @@ bool remove_tree_or_warn(const std::filesystem::path& path);
 // mount point, symlink). `base` itself is trusted and never inspected (empty = the working
 // directory); the walk stops at the first missing entry, since the caller creates the rest as
 // real directories. Guards build-tree paths inside a possibly untrusted checkout
-// (`.crux/compiler/...`, `.crux/build/...`) before anything is removed, written or read there.
+// (`.agni/compiler/...`, `.agni/build/...`) before anything is removed, written or read there.
 void require_no_links(const std::filesystem::path& base, const std::filesystem::path& relative,
                       std::string_view what);
 // Exclusive OS advisory lock (LockFileEx / flock) on a persistent lock file, held until
@@ -397,9 +397,9 @@ struct ProcessOutput {
 // `set_environment` (when given) variables it sees with the given values; built for the child
 // alone so this process's environment is never mutated (safe under parallel worker threads).
 // `watch` (when given) sees the child's stdout as it is written, in chunks, on a helper thread
-// (polled every 50 ms; the last chunk before this returns): live progress (`crux test`).
+// (polled every 50 ms; the last chunk before this returns): live progress (`agni test`).
 // `tune_priority`: apply the active `--priority` / EcoQoS policy to the child via `tune_child`;
-// for toolchain children only (the linker). Never set for the user's programs (`crux run` /
+// for toolchain children only (the linker). Never set for the user's programs (`agni run` /
 // `test` / `bench`, the unit-test binary): a lowered test program starves under host load and
 // its timing tests fail.
 // `user_program`: the child is the user's own program (run / test / bench / fuzz binary): it is
@@ -419,7 +419,7 @@ std::pair<uint64_t, uint64_t> fnv_pair(std::string_view text);
 std::string fingerprint(std::string_view text);
 // fingerprint() of a file's bytes, streamed (no size limit); throws if it cannot be read.
 std::string file_fingerprint(const std::filesystem::path& path);
-// Legacy variable-width spelling persisted in crux.lock (format_version 1); do not change.
+// Legacy variable-width spelling persisted in agni.lock (format_version 1); do not change.
 std::string lock_fingerprint(const std::string& text);
 std::filesystem::path executable_path();
 // Canonical stdlib directory of this executable. Empty if the distribution has no stdlib.
@@ -1587,7 +1587,7 @@ struct GenericParam {
     // Checker (c3): the opaque Type::Parameter type, and each bound's interface + its unit.
     Type type = {};
     std::vector<std::pair<Unit*, const Interface*>> interfaces = {};
-    // c3 slice 2 (D458): the builtin marker bounds `Copy` / `Linear` (std_ops.cx waits for c7).
+    // c3 slice 2 (D458): the builtin marker bounds `Copy` / `Linear`.
     bool copy_bound = false, linear_bound = false;
     // H2.3b (D575): the builtin marker bound `Plain` (spec section 15 Raw memory rule 7).
     bool plain_bound = false;
@@ -1996,7 +1996,7 @@ struct Expr {
     bool borrow_carried = false; // DF.3b slice 8 (D770): Function::borrow_carried
     bool is_place = false, mutable_place = false;
     // SO.2 slice 2: a written `x as T` at a call argument / `return` that expects T where x
-    // already is T or widens to it (D935); `cruxc check --lint` reports it (W0921).
+    // already is T or widens to it (D935); `agni check --lint` reports it (W0921).
     bool redundant_cast = false;
     bool union_member = false; // H3.1b3: Member of a `c union` (a borrow takes the whole union)
     bool terminates = false;
@@ -2527,7 +2527,7 @@ struct Function {
     Span doc = {}; // `///` block directly above (doc::attach_doc_comments); empty = none
     // L3 (D637): a `test "name" [panics Pxxxx] { }` declaration: a void fn of no parameters
     // named `$test<n>` (no user can name it), checked in every build, lowered only by
-    // `cruxc --test` (LoweringOptions::test). `test_panics` = the expected panic code (D640).
+    // `agni build <source> --test` (LoweringOptions::test). `test_panics` = the expected panic code (D640).
     bool test = false;
     bool test_serial = false;
     bool bench = false;
@@ -3795,11 +3795,11 @@ struct LoweringOptions {
     // H2.4a (D581): `--unsafe-checks=on|off` (default on at O0, off at O2): P0008 checks before
     // raw pointer accesses (alignment) and pointer makers (zero address). Off = no IR at all.
     bool unsafe_checks = false;
-    // L3 (D639): `cruxc --test`: `test` declarations are lowered and the entry CGU's `main`
+    // L3 (D639): `agni build <source> --test`: `test` declarations are lowered and the entry CGU's `main`
     // runs them through the runtime's crux_test_main (the root module's own `main` is not the
     // entry). Off = tests are not lowered, IR byte-identical.
     bool test = false;
-    // VG (G1b): `cruxc --bench`: `bench` declarations are lowered and `main` runs
+    // VG (G1b): `agni build <source> --bench`: `bench` declarations are lowered and `main` runs
     // `crux_bench_main`.
     bool bench = false;
     // RF2.a1 (history.md#library-output, D-C380): `--lib shared` on Windows: every `export C fn`

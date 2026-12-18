@@ -4639,7 +4639,7 @@ bool crux::symbol_table_shape(const Program& program, const Type& t, std::string
     return true;
 }
 // L-7 slice 1 (D1052, D1053): std::reflect's closed FieldKind code of `t` (FieldKind order in
-// stdlib/std/reflect.cx); isize / usize are the fixed-width kind of the target pointer width.
+// stdlib/std/reflect.agni); isize / usize are the fixed-width kind of the target pointer width.
 uint32_t crux::reflect_kind(const Program& program, const Type& t) {
     if (t.form == Type::Array) {
         return 13;
@@ -36618,7 +36618,7 @@ class Phases {
                     flag = true;
                     continue;
                 }
-                // D458 / D121: `Copy` is the builtin marker bound (std_ops.cx names it).
+                // D458 / D121: `Copy` is the builtin marker bound (stdlib/std/ops.agni names it).
                 if (path == "Copy") {
                     if (p.copy_bound) {
                         source.fail("E0101", "duplicate bound '" + path + "'", p.span);

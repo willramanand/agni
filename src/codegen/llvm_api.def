@@ -1,4 +1,4 @@
-// X-macro list of the LLVM C API entry points cruxc binds at run time (fast-builds P1b D19).
+// X-macro list of the LLVM C API entry points Agni binds at run time (fast-builds P1b D19).
 // CRUX_LLVM_FN(name): a function declared in the vendored llvm-c headers; the member is typed
 // `decltype(&::name)`. CRUX_LLVM_INIT(name): a target initializer, typed `void (*)()` (X86;
 // AArch64 + RISCV from H7.0b; no `LLVMInitializeAll*` / `*Native*` is ever bound).

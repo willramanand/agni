@@ -1,4 +1,4 @@
-// Run-time binding of the libclang C API for `crux bind-c` (R6a.9, D984). crux never links
+// Run-time binding of the libclang C API for `agni bind-c` (R6a.9, D984). Agni never links
 // libclang: bind-c loads the configured absolute libclang path (or the absolute path in
 // AGNI_LIBCLANG) on first use. No other subcommand reaches this file, so they never load it.
 // The declarations mirror the stable clang-c/Index.h ABI (struct layouts + enum values), so the

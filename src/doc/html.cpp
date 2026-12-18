@@ -173,7 +173,7 @@ Block read_block(const Json& value) {
     return block;
 }
 
-// `a/b.cx` -> a safe relative page path below `src/` (no `..`, no drive or root, plain bytes).
+// `a/b.agni` -> a safe relative page path below `src/` (no `..`, no drive or root, plain bytes).
 std::string source_stem(std::string_view file) {
     std::string out, segment;
     auto flush = [&] {
@@ -232,7 +232,7 @@ class Renderer {
         : package_(std::move(package)), version_(std::move(version)), modules_(std::move(modules)),
           sources_(sources) {
         // Page paths first (D327): stems are claimed case-folded, so `Foo` / `foo` or
-        // `a b.cx` / `a_b.cx` never land on one file on a case-insensitive file system.
+        // `a b.agni` / `a_b.agni` never land on one file on a case-insensitive file system.
         for (const auto& module : modules_) {
             urls_[module.path] = claim("m/", module_stem(module.path));
             for (const auto& item : module.items) {
@@ -344,7 +344,7 @@ class Renderer {
         if (safe.empty() || safe.front() == '.') {
             safe.insert(safe.begin(), '_');
         }
-        // `con` -> `_con` (each segment of a source stem too: `src/nul/x.cx`)
+        // `con` -> `_con` (each segment of a source stem too: `src/nul/x.agni`)
         for (size_t start = 0; start <= safe.size();) {
             size_t end = safe.find('/', start);
             end = end == std::string::npos ? safe.size() : end;

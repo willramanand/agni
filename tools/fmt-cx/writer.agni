@@ -42,7 +42,7 @@ pub enum Newline impl Copy {
     crlf,
 }
 
-/// C++ `FormatOptions` (`crux fmt` TOML keys `indent_width`, `line_width`, `use_tabs`,
+/// C++ `FormatOptions` (`agni fmt` TOML keys `indent_width`, `line_width`, `use_tabs`,
 /// `brace_style`, `wrap`, `trailing_commas`, `newline`). Widths outside the C++ ranges (indent
 /// 1..16, line 40..240) refuse with `failed` 7 (C++ E0005).
 pub struct Options impl Copy {

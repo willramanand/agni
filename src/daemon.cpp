@@ -2066,7 +2066,7 @@ std::string format_daemon_status_human(const std::vector<DaemonWorkerStatus>& wo
     return oss.str();
 }
 
-// --- Server loop (`cruxc --daemon-serve`) ---
+// --- Server loop (`agni --daemon-serve`) ---
 
 int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& handler,
                  const DaemonEvictCallback& on_evict, const DaemonCacheCountCallback& cache_count) {

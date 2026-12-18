@@ -1,6 +1,6 @@
 #pragma once
 
-// Phase 4A: Warm in-memory compiler caches for the resident daemon (`cruxc --daemon-serve`).
+// Phase 4A: Warm in-memory compiler caches for the resident daemon (`agni --daemon-serve`).
 //
 // All caches are disabled outside daemon mode (`daemon_is_server_process() == false`) so cold
 // single-shot builds behave identically to before, and all caches are cleared on RSS pressure or

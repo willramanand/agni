@@ -1,7 +1,7 @@
 # RF1.h (F-003): a distro libclang package without its -dev symlink ships only versioned sonames
 # (Ubuntu 24.04 llvm-23: libclang-23.so.23 and libclang-23.so.1, no libclang-23.so), which
 # find_library never matches. crux_find_versioned_libclang(<out> <dir>...) looks for them by
-# exact name; <out> is the first one found or "" (crux bind-c dlopens the path at run time).
+# exact name; <out> is the first one found or "" (agni bind-c dlopens the path at run time).
 function(crux_find_versioned_libclang out)
   # find_file skips the search when the result variable is already set (also one inherited from
   # the caller's scope), so it gets a private name, cleared first.

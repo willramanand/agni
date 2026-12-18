@@ -21,7 +21,7 @@ std::string_view process_priority_name(ProcessPriority priority);
 // apps while saturating idle CPUs), else Normal.
 ProcessPriority resolve_process_priority(std::string_view flag_value);
 
-// Process-wide runtime settings for the compiler binaries (crux, cruxc), called first in main
+// Process-wide runtime settings for Agni, applied at startup
 // (P2 a5, history.md#fast-builds-p2 Notes `### a5`). glibc: a 64 MiB malloc top pad (D-P2.33).
 void tune_process();
 
@@ -49,7 +49,7 @@ ProcessOutput capture_linker(const std::vector<std::string>& arguments, std::siz
 // thread and a forked child inherits the forking thread's, so on a pool worker lowered by
 // tune_worker_thread the fork runs on a helper thread started at set_process_priority (at the
 // process's priority) instead; elsewhere `spawn` runs on the calling thread. Only for the user's
-// programs (capture_process `user_program`: `crux run` / `test` / `bench` / `fuzz`), never for
+// programs (capture_process `user_program`: `agni run` / `test` / `bench` / `fuzz`), never for
 // toolchain children, which keep the lowered nice.
 void run_at_process_priority(const std::function<void()>& spawn);
 

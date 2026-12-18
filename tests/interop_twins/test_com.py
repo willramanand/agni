@@ -4,7 +4,7 @@ clang-compiled C counter object, at O0 and O2 (--release).
 Usage: python -I tests/interop_twins/test_com.py <agni> <work_dir>
 
 The C twin is a COM-shaped object (vtable pointer first, IUnknown's three slots, then `Add` and
-`Poll`) that counts its references. The Crux side declares `ICounter` the way `crux bind-c --com`
+`Poll`) that counts its references. The Agni side declares `ICounter` the way `agni bind-c --com`
 emits it (a sealed struct with `impl unsafe com::Interface`, `fn ICounter.iid()`, wrapper methods) and
 checks:
 - N21 `clone` / drop pair to AddRef / Release: the C reference count after every step, and the

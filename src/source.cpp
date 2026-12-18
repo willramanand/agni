@@ -1151,7 +1151,7 @@ std::string file_fingerprint(const std::filesystem::path& path) {
     return hasher.hex_digest();
 }
 std::string lock_fingerprint(const std::string& text) {
-    // Unpadded legacy spelling, frozen by crux.lock format_version 1 package ids/declarations.
+    // Unpadded legacy spelling, frozen by agni.lock format_version 1 package ids/declarations.
     const auto [a, b] = fnv_pair(text);
     std::ostringstream s;
     s << std::hex << a << b;
@@ -1163,8 +1163,8 @@ std::filesystem::path executable_path() {
     if (_get_pgmptr(&path) || !path) {
         throw std::runtime_error("cannot locate compiler executable");
     }
-    // The path the process was started by, which may be a symlink: resolved, so tools beside
-    // the executable (crux -> cruxc) are found beside the real file, as /proc/self/exe does.
+    // Resolve symlinks so Agni locates its installed assets relative to the real executable,
+    // as /proc/self/exe does on Linux.
     std::error_code error;
     auto resolved = std::filesystem::canonical(path, error);
     return error ? std::filesystem::absolute(path) : resolved;

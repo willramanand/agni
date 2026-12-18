@@ -598,7 +598,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
             }
 
             if (!compile) {
-                continue; // `crux fetch` only fetched checkouts & validated paths
+                continue; // `agni fetch` only fetched checkouts & validated paths
             }
 
             if (native_tools::clang().empty()) {

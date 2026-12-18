@@ -477,7 +477,7 @@ FileLock::FileLock(const std::filesystem::path& path) {
 #ifdef _WIN32
     // Lock files persist: deleting one would let a waiter lock an unlinked file while a newcomer
     // locks its replacement. Sharing flags keep the file openable by every concurrent build.
-    // A link planted at the lock name (it may sit in an untrusted tree's `.crux/build`) is opened
+    // A link planted at the lock name (it may sit in an untrusted tree's `.agni/build`) is opened
     // itself, never followed: no file is created or opened at its target.
     HANDLE file =
         CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,

@@ -1,6 +1,6 @@
-"""Test integer-field temporary lifetimes for a native agnic build.
+"""Test integer-field temporary lifetimes for a native Agni build.
 
-python3 -I tests/test_aggregate_lifetimes.py /path/to/agnic [NEW_WORK] [--sanitize=address]
+python3 -I tests/test_aggregate_lifetimes.py /path/to/agni [NEW_WORK] [--sanitize=address]
 The compiler may itself be sanitized. --sanitize instruments the generated programs.
 """
 import argparse
