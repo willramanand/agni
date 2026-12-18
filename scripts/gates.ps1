@@ -3,21 +3,21 @@ Compact gate runner (dev tooling, never ships). One summary line per gate on std
 
   pwsh -NoProfile -File scripts/gates.ps1 [-Gates G1,G8,G2,G7] [-Worktree <path>] [-BuildDir <dir>]
                                            [-LogDir <dir>] [-SnapshotRef <dir>] [-TimeoutMin <n>]
-                                           [-GateEnv G5:CRUX_INTERNAL_SINK_CHECK=1,NAME=VALUE] [-Serial] [-MirrorOnly]
+                                           [-GateEnv G5:AGNI_INTERNAL_SINK_CHECK=1,NAME=VALUE] [-Serial] [-MirrorOnly]
                                            [-Jobs <n>] [-HeavySlots <n>] [-HeavyWaitMin <n>]
 
 Needs PowerShell 7+ (`pwsh`); Windows PowerShell 5 exits 2 with a message.
 -GateEnv: environment for the gate processes only (never this shell). `G<n>:NAME=VALUE` applies to that gate,
 `NAME=VALUE` to every gate; comma-separated under -File (so values cannot hold commas). The names are also
 appended to WSLENV, so the WSL gates (G4, G10) see them inside Linux too. Example: the G5 snapshot with the
-sink + count check: -Gates G5 -GateEnv G5:CRUX_INTERNAL_SINK_CHECK=1.
+sink + count check: -Gates G5 -GateEnv G5:AGNI_INTERNAL_SINK_CHECK=1.
 
 Gates (commands as in docs/history.md#fast-builds-p1b-plan "Gates" and .githooks/pre-push):
   G1 build             scripts/build.ps1 -SkipTests (Win Debug configure + build)
   G2 fast-ctest        ctest -C Fast -L fast -j <Jobs> --no-tests=error
   G3 full-ctest        ctest -j <Jobs> (everything but labels debugger-ext, perf-target; Win Debug tip)
   G4 linux             wsl bash <mirror>/scripts/build-linux.sh (Linux Debug build + ctest)
-  G5 ir-snapshot       ir_snapshot.py snapshot <BuildDir>\cruxc.exe <SnapshotRef's sibling "corpus"> + diff vs -SnapshotRef
+  G5 ir-snapshot       ir_snapshot.py snapshot <BuildDir>\agni.exe <SnapshotRef's sibling "corpus"> + diff vs -SnapshotRef
   G6 lowering-escapes  scripts/check_lowering_escapes.py
   G7 perf-gate         ctest -C Fast -L ^perf-gate$ --no-tests=error
   G8 check-cpp         scripts/check-cpp.ps1 -RequireCommitted (format + tidy); -TidySince <ref> = step mode: tidy only
@@ -422,7 +422,7 @@ function Invoke-Gate([string]$Gate, [string]$log) {
             $corpus = Join-Path (Split-Path -Parent $reference) 'corpus'
             if (!(Test-Path -LiteralPath (Join-Path $reference 'index.json'))) { return @{ Ok = $false; Counts = "no snapshot at $reference" } }
             if (!(Test-Path -LiteralPath $corpus)) { return @{ Ok = $false; Counts = "no corpus at $corpus (freeze it first)" } }
-            $compiler = Join-Path $BuildDir 'cruxc.exe'
+            $compiler = Join-Path $BuildDir 'agni.exe'
             if (!(Test-Path -LiteralPath $compiler)) { return @{ Ok = $false; Counts = "no $compiler (run G1)" } }
             $out = Join-Path $LogDir 'snap'
             if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }   # snapshot refuses an existing dir; ours, under LogDir

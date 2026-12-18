@@ -8,7 +8,7 @@ and prints one line per part with its wall time, then the total and a verdict.
 -Only: run just those stages (first word of the stage name below); the verdict line then says "[only ...]" (never a
 phase-end verdict). Use: the timed stages alone (-Only B0,T1,T2,T3: B0 re-syncs the mirror; a stage with a Linux part
 exits 2 without B0), or one stage again.
--Baseline: the reference crux release of the G9 cache (benchmarks/performance/baselines.json, e.g. 0.3.13).
+-Baseline: an Agni version in benchmarks/performance/baselines.json matching the current workload generator and host.
 -Plan: print the stages and the exact command of every part, run nothing, create nothing.
 
 Stages (D89: at most 3 heavy suites at once; D132: G10 alone; D96: fuzz by run count; D88: 1M at O0 only):
@@ -21,7 +21,7 @@ Stages (D89: at most 3 heavy suites at once; D132: G10 alone; D96: fuzz by run c
   B2 libFuzzer        -runs=N in total over one worker per core, alone (D196)
   T1 perf-gate-timed  Win, then Linux: exact CPU time, paired A/A + seeded 10% slowdown; Win no lease (D194), Linux
                       under the host lease (D198: its CPU verdict is not stable under load)
-  T2 G9 CPU rows      Win, then Linux: noop,one-body,public at 10k,100k,1M, crux vs the live -Baseline binary + c + cpp,
+  T2 G9 CPU rows      Win, then Linux: noop,one-body,public at 10k,100k,1M, agni vs the live -Baseline binary + c + cpp,
                       --clock cpu --max-cpu-ratio 1.10; Win no lease (D195), Linux --wait-idle 25 --lease (D198)
   T3 G9 wall rows     Win, then Linux: every budget scenario (noop,link-only,one-body,public,cold; D198), --wait-idle 25
                       --lease, cache + near-budget rerun + budgets (D93-D95)
@@ -49,7 +49,7 @@ if ($PSVersionTable.PSVersion.Major -lt 7) {
     [Console]::Error.WriteLine("phase_end: needs PowerShell 7+ (pwsh), this is $($PSVersionTable.PSEdition) $($PSVersionTable.PSVersion); run: pwsh -NoProfile -File scripts/phase_end.ps1 ...")
     exit 2
 }
-if ($Baseline -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { [Console]::Error.WriteLine("phase_end: -Baseline must be a version like 0.3.13, got '$Baseline'"); exit 2 }
+if ($Baseline -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { [Console]::Error.WriteLine("phase_end: -Baseline must be a version in major.minor.patch form, got '$Baseline'"); exit 2 }
 
 # Fixed by the plan, not parameters: a phase end that quietly runs less would be a weaker verdict.
 $FuzzRuns = 28200000        # D96: the P1c libFuzzer count (10 min then), by count so load cannot cut it
@@ -95,16 +95,16 @@ function Get-GatesPart([string]$Name, [string[]]$GateArgs) {
 # D94 tools; D95 / D99 load; lease.
 function Get-G9Args([string]$OutJson, [string]$Work, [string]$LeaseFile) {
     return @('--baseline-cache', '--baseline-version', $Baseline, '--budgets', '--sizes', '10k,100k,1M', '--scenarios', $G9WallScenarios,
-        '--tools', 'crux,c,cpp', '--wait-idle', '25', '--max-wait', '600', '--timeout', '1800', '--lease', $LeaseFile, '--label', "phase-$Label",
+        '--tools', 'agni,c,cpp', '--wait-idle', '25', '--max-wait', '600', '--timeout', '1800', '--lease', $LeaseFile, '--label', "phase-$Label",
         '--work', $Work, '--out', $OutJson, '--check')
 }
-# G9 CPU rows (T2), both hosts (D194 / D195): the incremental scenarios, crux paired with the live -Baseline binary in the
+# G9 CPU rows (T2), both hosts (D194 / D195): the incremental scenarios, agni paired with the live -Baseline binary in the
 # same window (built once from the index commit), ratio verdict; C / C++ twins measured alongside. Windows: no lease, no
 # idle wait. Linux ($LeaseFile): lease + --wait-idle 25 (D198: the Linux CPU verdict is not stable under load, T1.6 `### 6`).
 function Get-G9CpuArgs([string]$OutJson, [string]$Work, [string]$LeaseFile = '') {
     $leaseArgs = if ($LeaseFile) { @('--wait-idle', '25', '--max-wait', '600', '--lease', $LeaseFile) } else { @() }
     return $leaseArgs + @('--clock', 'cpu', '--baseline-version', $Baseline, '--sizes', '10k,100k,1M', '--scenarios', $G9CpuScenarios,
-        '--tools', 'crux,c,cpp', '--samples', '9', '--samples-1m', '5', '--max-cpu-ratio', "$G9MaxCpuRatio", '--timeout', '1800',
+        '--tools', 'agni,c,cpp', '--samples', '9', '--samples-1m', '5', '--max-cpu-ratio', "$G9MaxCpuRatio", '--timeout', '1800',
         '--label', "phase-$Label-cpu", '--work', $Work, '--out', $OutJson, '--check')
 }
 
@@ -135,7 +135,7 @@ $stages = @(
     @{ Name = 'B Release suites + fuzz'; Mode = 'concurrent'; Kind = 'correctness'; Parts = @(
         (Get-GatesPart 'b-g3-release' @('-Gates', 'G3', '-BuildDir', $buildRelease)),
         (New-Part 'b-linux-release' 'wsl' @('-e', 'bash', '{MIRROR}/scripts/build-linux.sh', 'Release')),
-        (New-Part 'b-fuzz-incremental' 'python' @('-I', (Join-Path $scripts 'incremental_fuzz.py'), '--crux', (Join-Path $buildRelease 'crux.exe'),
+        (New-Part 'b-fuzz-incremental' 'python' @('-I', (Join-Path $scripts 'incremental_fuzz.py'), '--agni', (Join-Path $buildRelease 'agni.exe'),
             '--work', (Join-Path $LogDir 'fuzz-incremental-work'), '--seed', '1', '--sequences', "$FuzzSequences", '--max-ops', '6', '--size', '10k',
             '--log', (Join-Path $LogDir 'fuzz-incremental-sequences.log'), '--regressions', (Join-Path $LogDir 'fuzz-incremental-regressions.json'))))
     },
@@ -149,15 +149,15 @@ $stages = @(
         (New-Part 't1-perf-timed-linux' 'wsl' @('-e', 'env', 'CRUX_TIMED_TESTS=1', "CRUX_HOST_LEASE=$WslLease", 'ctest', '--test-dir', '{MIRROR}/build-linux-release', '-R', '^perf-gate-timed$', '--no-tests=error', '--output-on-failure')))
     },
     @{ Name = 'T2 G9 build benchmark (CPU, Linux leased)'; Mode = 'serial'; Kind = 'timed'; Parts = @(
-        (New-Part 't2-g9-win-cpu' 'python' (@('-I', (Join-Path $scripts 'benchmark_builds.py'), '--crux', (Join-Path $buildRelease 'crux.exe')) +
+        (New-Part 't2-g9-win-cpu' 'python' (@('-I', (Join-Path $scripts 'benchmark_builds.py'), '--agni', (Join-Path $buildRelease 'agni.exe')) +
             (Get-G9CpuArgs $winG9CpuOut (Join-Path $LogDir 'g9-win-cpu-work')) + @('{TOOLCHAIN}'))),
-        (New-Part 't2-g9-linux-cpu' 'wsl' (@('-e', 'env', 'CRUX_BASELINE_GITDIR={GITDIR}', 'python3', '-I', '{MIRROR}/scripts/benchmark_builds.py', '--crux', '{MIRROR}/build-linux-release/crux', '--clang', '/usr/bin/clang-23') +
+        (New-Part 't2-g9-linux-cpu' 'wsl' (@('-e', 'env', 'CRUX_BASELINE_GITDIR={GITDIR}', 'python3', '-I', '{MIRROR}/scripts/benchmark_builds.py', '--agni', '{MIRROR}/build-linux-release/agni', '--clang', '/usr/bin/clang-23') +
             (Get-G9CpuArgs (Get-WslPath $linuxG9CpuOut) "{HOME}/tmp/phase-$Label/g9-cpu-work" $WslLease))))
     },
     @{ Name = 'T3 G9 wall rows, all budget scenarios (lease)'; Mode = 'serial'; Kind = 'timed'; Parts = @(
-        (New-Part 't3-g9-win-wall' 'python' (@('-I', (Join-Path $scripts 'benchmark_builds.py'), '--crux', (Join-Path $buildRelease 'crux.exe')) +
+        (New-Part 't3-g9-win-wall' 'python' (@('-I', (Join-Path $scripts 'benchmark_builds.py'), '--agni', (Join-Path $buildRelease 'agni.exe')) +
             (Get-G9Args $winG9Out (Join-Path $LogDir 'g9-win-work') $WinLease) + @('{TOOLCHAIN}'))),
-        (New-Part 't3-g9-linux-wall' 'wsl' (@('-e', 'env', 'CRUX_BASELINE_GITDIR={GITDIR}', 'python3', '-I', '{MIRROR}/scripts/benchmark_builds.py', '--crux', '{MIRROR}/build-linux-release/crux', '--clang', '/usr/bin/clang-23') +
+        (New-Part 't3-g9-linux-wall' 'wsl' (@('-e', 'env', 'CRUX_BASELINE_GITDIR={GITDIR}', 'python3', '-I', '{MIRROR}/scripts/benchmark_builds.py', '--agni', '{MIRROR}/build-linux-release/agni', '--clang', '/usr/bin/clang-23') +
             (Get-G9Args (Get-WslPath $linuxG9Out) "{HOME}/tmp/phase-$Label/g9-work" $WslLease))))
     },
     # T2 D-T2.6: the perf-target label (frontend-scaling: one-body CPU 100k -> 1M) runs here, Release, report only.
@@ -251,20 +251,20 @@ function Get-ToolchainArgs {
     if (!(Test-Path -LiteralPath $cache)) { return @() }
     $values = @{}
     foreach ($line in (Get-Content -LiteralPath $cache)) {
-        if ($line -match '^(CRUX_CLANG|CRUX_HOST_INCLUDE|CRUX_HOST_LIB):[A-Z]+=(.*)$') { $values[$Matches[1]] = $Matches[2] }
+        if ($line -match '^(AGNI_CLANG|AGNI_HOST_INCLUDE|AGNI_HOST_LIB):[A-Z]+=(.*)$') { $values[$Matches[1]] = $Matches[2] }
     }
     $found = @()
-    if ($values['CRUX_CLANG']) { $found += @('--clang', $values['CRUX_CLANG']) }
-    if ($values['CRUX_HOST_INCLUDE']) { $found += "--include=$($values['CRUX_HOST_INCLUDE'] -replace ';', '|')" }
-    if ($values['CRUX_HOST_LIB']) { $found += "--lib=$($values['CRUX_HOST_LIB'] -replace ';', '|')" }
+    if ($values['AGNI_CLANG']) { $found += @('--clang', $values['AGNI_CLANG']) }
+    if ($values['AGNI_HOST_INCLUDE']) { $found += "--include=$($values['AGNI_HOST_INCLUDE'] -replace ';', '|')" }
+    if ($values['AGNI_HOST_LIB']) { $found += "--lib=$($values['AGNI_HOST_LIB'] -replace ';', '|')" }
     return $found
 }
 
-function Get-LastLine([string]$Text) {
+function Get-LastLine([string]$Text, [switch]$Full) {
     $line = ($Text -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)
     if (!$line) { return '' }
     $line = $line.Trim()
-    if ($line.Length -gt 140) { $line = $line.Substring(0, 140) + '...' }
+    if (!$Full -and $line.Length -gt 140) { $line = $line.Substring(0, 140) + '...' }
     return $line
 }
 function Read-Tail([string]$Path) {
@@ -415,7 +415,7 @@ try {
             $ok = ($result.Rc -eq 0 -and !$result.TimedOut)
             if ($ok -and $part.Capture -eq 'mirror') {
                 $text = if (Test-Path -LiteralPath $result.Log) { Get-Content -Raw -LiteralPath $result.Log } else { '' }
-                $dst = Get-LastLine $text
+                $dst = Get-LastLine $text -Full
                 if ($dst -match '^/.*/tmp/crux-gates/[A-Za-z0-9._-]+/src$') { $script:tokens['MIRROR'] = $dst }
                 else { $ok = $false; $result.StartError = "unexpected mirror path '$dst'" }
             }

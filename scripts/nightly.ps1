@@ -18,14 +18,14 @@ Steps, in order, each continuing past failures (ids for -Only in brackets):
   [G10]                 gates.ps1 G10 Linux TSan build + ctest, alone (D132)
   [G11]                 gates.ps1 G11 external-debugger cases
   [release]             build.ps1 -Configuration Release -BuildDirectory <wt>\build-release -SkipTests
-  [fuzz-frontend]       frontend_fuzz.py (cruxc check crash / ICE) on the Debug cruxc, chunks of -FrontendChunkRuns runs, a new seed
+  [fuzz-frontend]       frontend_fuzz.py (agni check crash / ICE) on the Debug agni, chunks of -FrontendChunkRuns runs, a new seed
                         per chunk (date-based: replayable), until 40 % of -FuzzMin is spent
-  [fuzz-incremental]    incremental_fuzz.py on the Release crux, --time-limit = 30 % of -FuzzMin
+  [fuzz-incremental]    incremental_fuzz.py on the Release agni, --time-limit = 30 % of -FuzzMin
   [libfuzzer-build]     build-linux.sh --fuzz in the mirror (not counted in -FuzzMin)
   [libfuzzer]           run-libfuzzer.sh -LibFuzzerRuns for the manifest + parser harnesses, 30 % of -FuzzMin (by count,
                         D96; a run past its share = TIMEOUT)
   [size]                ctest -R ^link-size$ on build-release (pay-for-what-you-use size gate, Release)
-  [phase-bench]         phase_bench.py --crux build-release\crux.exe (measure only; the record JSON moves to the log dir)
+  [phase-bench]         phase_bench.py --agni build-release\agni.exe (measure only; the record JSON moves to the log dir)
   [perf-target]         ctest -L perf-target on build-release (report only, T2 D-T2.6)
   [perf-target-linux]   ctest -L perf-target on the mirror's build-linux-release (from G12)
 Logs: <LogRoot>\<yyyy-MM-dd>\ (gates.ps1 logs G<n>-<name>.log, the others <step>.log, gates.ps1 stdout runner.log);
@@ -185,7 +185,7 @@ function Add-Row([string]$Name, [string]$Verdict, [double]$Seconds, [string]$Det
 }
 function Write-Summary([switch]$Final) {
     $state = if ($Final) { 'done' } else { 'running' }
-    $lines = @("# Crux nightly $day", '',
+    $lines = @("# Agni nightly $day", '',
         "- tip: ``$($script:tip)`` ($($script:refUsed))",
         "- started: $($startedAt.ToString('yyyy-MM-dd HH:mm:ss')), wall: $([int]$wallWatch.Elapsed.TotalMinutes) min ($state, cap $WallCapMin min)",
         "- worktree: $wt")
@@ -217,7 +217,7 @@ $steps = @(
         Args = $pwshArgs + @((Join-Path $wtScripts 'build.ps1'), '-Configuration', 'Release', '-BuildDirectory', $buildRelease, '-SkipTests') },
     @{ Id = 'fuzz-frontend'; Kind = 'chunks'; Timeout = $share.frontend; Needs = 'G1' },
     @{ Id = 'fuzz-incremental'; Kind = 'cmd'; Timeout = $share.incremental + 5; Needs = 'release'; Exe = 'python'
-        Args = @('-I', (Join-Path $wtScripts 'incremental_fuzz.py'), '--crux', (Join-Path $buildRelease 'crux.exe'),
+        Args = @('-I', (Join-Path $wtScripts 'incremental_fuzz.py'), '--agni', (Join-Path $buildRelease 'agni.exe'),
             '--work', (Join-Path $dayDir 'fuzz-incremental-work'), '--seed', "$daySeed", '--sequences', '500', '--max-ops', '6', '--size', '10k',
             '--time-limit', "$([int](60 * [Math]::Max(1, $share.incremental - 1)))", '--log', (Join-Path $dayDir 'fuzz-incremental-sequences.log'),
             '--regressions', (Join-Path $dayDir 'fuzz-incremental-regressions.json')); Cleanup = (Join-Path $dayDir 'fuzz-incremental-work') },
@@ -228,7 +228,7 @@ $steps = @(
     @{ Id = 'size'; Kind = 'cmd'; Ctest = $true; Timeout = 10; Needs = 'release'; Exe = 'ctest'
         Args = @('--test-dir', $buildRelease, '-R', '^link-size$', '--no-tests=error', '--output-on-failure') },
     @{ Id = 'phase-bench'; Kind = 'cmd'; Timeout = 30; Needs = 'release'; Exe = 'python'
-        Args = @('-I', (Join-Path $wtScripts 'phase_bench.py'), '--crux', (Join-Path $buildRelease 'crux.exe'), '--work', (Join-Path $dayDir 'phase-bench-work')) },
+        Args = @('-I', (Join-Path $wtScripts 'phase_bench.py'), '--agni', (Join-Path $buildRelease 'agni.exe'), '--work', (Join-Path $dayDir 'phase-bench-work')) },
     @{ Id = 'perf-target'; Kind = 'cmd'; Ctest = $true; Timeout = 60; Needs = 'release'; Exe = 'ctest'
         Args = @('--test-dir', $buildRelease, '-L', 'perf-target', '--no-tests=error', '--output-on-failure') },
     @{ Id = 'perf-target-linux'; Kind = 'cmd'; Ctest = $true; Timeout = 60; Mirror = $true; Needs = 'G12'; Exe = 'wsl'
@@ -269,7 +269,7 @@ if ($DryRun) {
         $needs = if ($step.Needs) { " needs=$($step.Needs)" } else { '' }
         Write-Output ("  {0,-18} timeout {1,5} min{2}" -f $step.Id, [Math]::Round($step.Timeout, 1), $needs)
         if ($step.Kind -eq 'multi') { foreach ($part in $step.Parts) { Write-Output "      $($part.Exe) $($part.Args -join ' ')" } }
-        elseif ($step.Kind -eq 'chunks') { Write-Output "      python -I $(Join-Path $wtScripts 'frontend_fuzz.py') $(Join-Path $build 'cruxc.exe') --runs $FrontendChunkRuns --seed $($daySeed * 1000)+i --scratch $(Join-Path $dayDir 'fuzz-frontend')\chunk-i (loop)" }
+        elseif ($step.Kind -eq 'chunks') { Write-Output "      python -I $(Join-Path $wtScripts 'frontend_fuzz.py') $(Join-Path $build 'agni.exe') --runs $FrontendChunkRuns --seed $($daySeed * 1000)+i --scratch $(Join-Path $dayDir 'fuzz-frontend')\chunk-i (loop)" }
         else { $command = Get-StepCommand $step $step.Timeout; Write-Output "      $($command.Exe) $($command.Args -join ' ')" }
     }
     Write-Output "sum of step timeouts: $([Math]::Round($total)) min (wall cap $WallCapMin min cuts the tail)"
@@ -366,7 +366,7 @@ function Invoke-ChunksStep($Step, [double]$Timeout) {
         if ($left -lt 0.5) { break }
         $seed = $daySeed * 1000 + $chunks
         $scratch = Join-Path $scratchRoot "chunk-$chunks"
-        $run = Invoke-Child 'python' @('-I', (Join-Path $wtScripts 'frontend_fuzz.py'), (Join-Path $build 'cruxc.exe'),
+        $run = Invoke-Child 'python' @('-I', (Join-Path $wtScripts 'frontend_fuzz.py'), (Join-Path $build 'agni.exe'),
             '--runs', "$FrontendChunkRuns", '--seed', "$seed", '--scratch', $scratch) $log $left
         if ($run.TimedOut) { break }   # the budget ran out mid-chunk: not a finding
         if ($run.Rc -ne 0) {

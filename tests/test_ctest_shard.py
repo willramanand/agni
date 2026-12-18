@@ -51,7 +51,7 @@ class Shards(unittest.TestCase):
         self.assertGreater(len(chapters), 8)
         parts = self.each(4, test_manual.shard_chapters, chapters)
         self.assert_partition(parts, chapters)
-        blocks = [sum(path.read_text(encoding="utf-8").count("```crux") for path in part) for part in parts]
+        blocks = [sum(path.read_text(encoding="utf-8").count("```agni") for path in part) for part in parts]
         self.assertLess(max(blocks), 2 * min(blocks), blocks)
         self.assertEqual(test_manual.shard_chapters(chapters), chapters)
 

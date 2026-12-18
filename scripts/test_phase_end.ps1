@@ -1,13 +1,13 @@
 <#
 Self-test for scripts/phase_end.ps1 (no builds, no compiler): `-Plan` output (group membership, timed parts after both
 groups, lease args, run-count fuzz bound, 1M O0 only) and a stub worktree for the skip rules + concurrency. Stub trees
-under C:\repos\tmp\pe-selftest, removed at the end. Run: pwsh -NoProfile -File scripts/test_phase_end.ps1
+under a unique temporary directory, removed at the end. Run: pwsh -NoProfile -File scripts/test_phase_end.ps1
 #>
 $ErrorActionPreference = 'Stop'
 $runner = Join-Path $PSScriptRoot 'phase_end.ps1'
-$root = 'C:\repos\tmp\pe-selftest'
-if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
-[void](New-Item -ItemType Directory -Force -Path $root)
+$scratch = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).ProviderPath
+$leaf = 'agni-phase-' + [guid]::NewGuid().ToString('N')
+$root = (New-Item -ItemType Directory -ErrorAction Stop -Path (Join-Path $scratch $leaf)).FullName
 $checks = 0
 $problems = @()
 function Assert-That([bool]$Condition, [string]$What) {
@@ -27,7 +27,7 @@ Assert-That ($r.Out -match 'nothing run' -and !(Test-Path -LiteralPath $planLogs
 # stage / part model from the text: "stage N <name> [mode] [kind]" then "  part <name>: ..."
 $stages = @()
 foreach ($line in $r.Lines) {
-    if ($line -match '^stage (\d+) (.+) \[(serial|concurrent)\] \[(build|correctness|timed)\]$') {
+    if ($line -match '^stage (\d+) (.+) \[(serial|concurrent)\] \[(build|correctness|timed|target)\]$') {
         $stages += [pscustomobject]@{ N = [int]$Matches[1]; Name = $Matches[2]; Mode = $Matches[3]; Kind = $Matches[4]; Parts = @() }
     }
     elseif ($line -match '^  part (\S+):(.*)$') { $stages[-1].Parts += [pscustomobject]@{ Name = $Matches[1]; Text = $Matches[2] } }
@@ -57,8 +57,12 @@ Assert-That ($b2 -and $b2.Mode -eq 'serial' -and $b2.Kind -eq 'correctness' -and
 Assert-That ($r.Out -match 'wsl parts run as: wsl -e setsid -w bash scripts/wsl-pg\.sh') 'plan: wsl parts announce the process-group wrapper'
 
 # Timed parts: alone, after every correctness stage, Win before Linux, perf-gate-timed, then G9 CPU rows, then G9 wall rows.
+$report = Get-Stage 'T4'
+Assert-That ($report -and $report.Kind -eq 'target' -and $report.Mode -eq 'serial' -and
+    $report.N -gt (Get-Stage 'T3').N -and
+    (& $partNames $report) -eq 't4-perf-target-win,t4-perf-target-linux') 'plan: report-only targets run serially after timed stages'
 $timed = @($stages | Where-Object { $_.Kind -eq 'timed' })
-$lastCorrectness = (@($stages | Where-Object { $_.Kind -ne 'timed' }) | Measure-Object -Property N -Maximum).Maximum
+$lastCorrectness = (@($stages | Where-Object { $_.Kind -in 'build', 'correctness' }) | Measure-Object -Property N -Maximum).Maximum
 Assert-That ($timed.Count -eq 3 -and ($timed | Where-Object { $_.N -le $lastCorrectness }).Count -eq 0) 'plan: the timed stages come after every build / correctness stage'
 Assert-That (@($timed | Where-Object { $_.Mode -ne 'serial' }).Count -eq 0) 'plan: timed parts never run concurrently'
 Assert-That ((@($timed | ForEach-Object { $_.Parts | ForEach-Object { $_.Name } }) -join ',') -eq 't1-perf-timed-win,t1-perf-timed-linux,t2-g9-win-cpu,t2-g9-linux-cpu,t3-g9-win-wall,t3-g9-linux-wall') 'plan: perf-gate-timed Win, Linux, then G9 CPU Win, Linux, then G9 wall Win, Linux'
@@ -72,14 +76,14 @@ foreach ($name in 't1-perf-timed-win', 't2-g9-win-cpu') {
 # through CRUX_HOST_LEASE (test_perf_gate.py -> perf_gate --lease), the G9 CPU rows with --lease + --wait-idle 25.
 Assert-That ((Get-PartText 't1-perf-timed-linux') -match 'CRUX_TIMED_TESTS=1 CRUX_HOST_LEASE=/mnt/c/repos/tmp/host-lease\.json ctest') 'plan: t1-perf-timed-linux holds the host lease (CRUX_HOST_LEASE)'
 Assert-That ((Get-PartText 't2-g9-linux-cpu').Contains('--lease /mnt/c/repos/tmp/host-lease.json') -and (Get-PartText 't2-g9-linux-cpu') -match '--wait-idle 25\b') 'plan: t2-g9-linux-cpu holds the host lease and waits for idle'
-# G9 CPU rows (D195): the incremental scenarios, crux vs the live baseline binary, ratio verdict, no cache / budgets.
+# G9 CPU rows (D195): the incremental scenarios, agni vs the live baseline binary, ratio verdict, no cache / budgets.
 foreach ($name in 't2-g9-win-cpu', 't2-g9-linux-cpu') {
     $text = Get-PartText $name
     Assert-That ($text -match '--clock cpu --baseline-version 0\.3\.13\b' -and $text -notmatch '--baseline-cache|--budgets') "plan: $name pairs the live baseline, no cache / budgets"
     Assert-That ($text -match '--scenarios noop,one-body,public\b' -and $text -match '--max-cpu-ratio 1\.10\b' -and $text -match '--check\b') "plan: $name CPU verdict on the incremental scenarios"
-    Assert-That ($text -match '--tools crux,c,cpp\b' -and $text -match '--sizes 10k,100k,1M\b' -and $text -notmatch '--opts') "plan: $name tools + sizes, 1M = O0 only"
+    Assert-That ($text -match '--tools agni,c,cpp\b' -and $text -match '--sizes 10k,100k,1M\b' -and $text -notmatch '--opts') "plan: $name tools + sizes, 1M = O0 only"
 }
-# G9 wall rows: lease + wait-idle, cache + budgets (D93), crux + c + cpp (D94), 10k,100k,1M with 1M at O0 only (D88),
+# G9 wall rows: lease + wait-idle, cache + budgets (D93), agni + c + cpp (D94), 10k,100k,1M with 1M at O0 only (D88),
 # every scenario that has a budget (D198: the budgets and the sign-off claim are wall claims, so each gets a quiet wall sample
 # and the near-budget rerun, not only cold / link-only).
 $budgetScenarios = @((Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\benchmarks\budgets.json') | ConvertFrom-Json).budgets.'100k'.O0.PSObject.Properties.Name | Sort-Object)
@@ -91,7 +95,7 @@ foreach ($name in 't3-g9-win-wall', 't3-g9-linux-wall') {
     $lease = if ($name -eq 't3-g9-win-wall') { '--lease C:\repos\tmp\host-lease.json' } else { '--lease /mnt/c/repos/tmp/host-lease.json' }
     Assert-That ($text.Contains($lease) -and $text -match '--wait-idle 25\b') "plan: $name holds the host lease and waits for idle"
     Assert-That ($text -match '--baseline-cache --baseline-version 0\.3\.13 --budgets\b') "plan: $name uses the cache + budgets"
-    Assert-That ($text -match '--tools crux,c,cpp\b' -and $text -match '--sizes 10k,100k,1M\b') "plan: $name tools + sizes"
+    Assert-That ($text -match '--tools agni,c,cpp\b' -and $text -match '--sizes 10k,100k,1M\b') "plan: $name tools + sizes"
     Assert-That ($text -notmatch '--opts-1m' -and $text -notmatch '--opts ') "plan: $name leaves the opts default (1M = O0 only)"
     Assert-That ($text -match '--check\b') "plan: $name fails on a bad row"
 }
@@ -149,7 +153,7 @@ $stubArgs = @('-Baseline', '0.3.13', '-Worktree', $stub, '-OutDir', (Join-Path $
 Set-Content -LiteralPath (Join-Path $stub 'fail-G1.txt') -Value 'x'
 $r = Invoke-Runner ($stubArgs + @('-LogDir', (Join-Path $root 'logs-build')))
 Assert-That ($r.Rc -eq 1 -and $r.Out -match '(?m)^PHASE END FAIL: a1-g1 \(total \d+s\)$') "build fail: rc 1 + verdict: $($r.Out)"
-Assert-That ($r.Out -match '(?m)^a1-g1: FAIL G1 stub: FAIL' -and ([regex]::Matches($r.Out, '(?m)^\S+: SKIP \(a build failed\) \(0s\)$').Count -eq 16)) "build fail: every later part skipped (16): $($r.Out)"
+Assert-That ($r.Out -match '(?m)^a1-g1: FAIL G1 stub: FAIL' -and ([regex]::Matches($r.Out, '(?m)^\S+: SKIP \(a build failed\) \(0s\)$').Count -eq 18)) "build fail: every later part skipped (18): $($r.Out)"
 Remove-Item -LiteralPath (Join-Path $stub 'fail-G1.txt')
 
 # A failed correctness part: the rest of the correctness stages still run, the timed stages are skipped; G3 + G4
@@ -158,13 +162,13 @@ Set-Content -LiteralPath (Join-Path $stub 'fail-G3.txt') -Value 'x'
 $r = Invoke-Runner ($stubArgs + @('-LogDir', (Join-Path $root 'logs-corr')))
 Assert-That ($r.Rc -eq 1 -and $r.Out -match '(?m)^PHASE END FAIL: a2-g3\b') "corr fail: rc 1, a2-g3 named first: $($r.Out)"
 Assert-That ($r.Out -match '(?m)^a2-g3: FAIL ' -and $r.Out -match '(?m)^a2-g4: PASS G4 stub: PASS 1/1 tests \(5s\) \(\d+s\)' -and $r.Out -match '(?m)^a3-g10: PASS ') "corr fail: g4 + g10 still ran and passed: $($r.Out)"
-Assert-That ($r.Out -match '(?m)^t1-perf-timed-win: SKIP \(a correctness part failed\)' -and $r.Out -match '(?m)^t2-g9-linux-cpu: SKIP \(a correctness part failed\)' -and $r.Out -match '(?m)^t3-g9-linux-wall: SKIP \(a correctness part failed\)') "corr fail: timed parts skipped: $($r.Out)"
+Assert-That ($r.Out -match '(?m)^t1-perf-timed-win: SKIP \(a correctness part failed\)' -and $r.Out -match '(?m)^t2-g9-linux-cpu: SKIP \(a correctness part failed\)' -and $r.Out -match '(?m)^t3-g9-linux-wall: SKIP \(a correctness part failed\)' -and $r.Out -match '(?m)^t4-perf-target-linux: SKIP \(a correctness part failed\)') "corr fail: timed parts skipped: $($r.Out)"
 $a2wall = if ($r.Out -match 'A2 G3 \+ G4 \(Debug\) (\d+)s') { [int]$Matches[1] } else { 999 }
 $a3wall = if ($r.Out -match 'A3 G10 \(TSan, alone\) (\d+)s') { [int]$Matches[1] } else { 999 }
 Assert-That ($a2wall -ge 5 -and $a2wall -lt 10) "corr fail: G3 + G4 ran concurrently (stage wall ${a2wall}s, want 5..9)"
 Assert-That ($a3wall -ge 5) "corr fail: G10 ran its own 5 s (${a3wall}s)"
 Assert-That ((Test-Path -LiteralPath (Join-Path $root 'logs-corr\summary.txt')) -and (Test-Path -LiteralPath (Join-Path $root 'logs-corr\a2-g3.log'))) 'corr fail: summary.txt + part logs written'
-Assert-That ($r.Out -match '(?m)^stages: .*A1 build \(Win Debug\) \d+s .*T2 G9 build benchmark \(CPU, Linux leased\) skipped \| T3 G9 wall rows, all budget scenarios \(lease\) skipped$' -and $r.Out -match '\(total \d+s\)$') 'corr fail: stage walls + total'
+Assert-That ($r.Out -match '(?m)^stages: .*A1 build \(Win Debug\) \d+s .*T2 G9 build benchmark \(CPU, Linux leased\) skipped \| T3 G9 wall rows, all budget scenarios \(lease\) skipped \| T4 perf-target \(Release, report only\) skipped$' -and $r.Out -match '\(total \d+s\)$') 'corr fail: stage walls + total'
 
 # -Only: the selected timed stage runs without the correctness stages before it (a full run with a red part skips it) and
 # the verdict is tagged partial.
@@ -244,7 +248,12 @@ Write-Output "$($Gates -join ',') stub: PASS 1/1 tests (0s) log=-"; exit 0
     Assert-That ($leftPgid.Count -eq 0) "timeout (gates part): no .pgid left in gates-a2-g4 after the kill ($($leftPgid.Name -join ','))"
 }
 
-Remove-Item -LiteralPath $root -Recurse -Force
+$created = Get-Item -LiteralPath $root -Force
+if ($created.FullName -ne [IO.Path]::GetFullPath((Join-Path $scratch $leaf)) -or
+    ($created.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw "Unexpected self-test directory $root"
+}
+Remove-Item -LiteralPath $created.FullName -Recurse -Force
 if ($problems) {
     $problems | ForEach-Object { Write-Output "FAIL: $_" }
     Write-Output "test_phase_end: $($problems.Count) of $checks checks failed"
