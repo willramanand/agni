@@ -70625,6 +70625,9 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             notices = exe.parent / (exe.name + ".THIRD_PARTY_NOTICES.txt")
             self.assertFalse(notices.exists(), f"standalone validate must not emit vendor notices: {notices}")
 
+    def test_http_request_target_budget_across_reads(self):
+        self.run_std_os_http_program("head_limit.agni")
+
     def test_http2_response_limits(self):
         self.run_std_os_http_program("h2_limits.agni")
 

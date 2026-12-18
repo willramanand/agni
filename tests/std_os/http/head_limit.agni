@@ -1,0 +1,42 @@
+module main;
+
+import std::http;
+import std::io;
+
+struct Source impl io::Read {
+    offset: usize;
+    chunk: usize;
+}
+
+fn Source.read(self: &mut Self, dst: SliceMut<u8>): usize fails io::IoError {
+    let wire = "GET /abcdefghijklmno HTTP/1.1\r\nHost: x\r\n\r\n".bytes();
+    var n: usize = 0;
+    while (self.offset < wire.len() && n < self.chunk && n < dst.len()) {
+        dst[n] = wire[self.offset];
+        self.offset += 1;
+        n += 1;
+    }
+    return ok(n);
+}
+
+fn main(): i32 {
+    // A 16-byte request target and five bytes of field name plus value.
+    for (var size: usize = 1; size <= 64; size += 1) {
+        for (var cap: usize = 20; cap <= 21; cap += 1) {
+            var limits = http::ServerLimits.default();
+            limits.max_header_bytes = cap;
+            var reader = http::HttpReader.new(limits);
+            var input = Source { offset: 0, chunk: size };
+            match reader.read_head(&mut input, limits, "127.0.0.1") {
+                ok(head) => {
+                    assert(cap == 21 && head != null);
+                },
+                err(e) => {
+                    assert(e.kind == .header_too_large);
+                    assert(cap == 20, "fragmentation must not charge the same bytes twice");
+                },
+            }
+        }
+    }
+    return 0;
+}

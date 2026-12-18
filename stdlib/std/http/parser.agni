@@ -207,7 +207,8 @@ extern C fn cb_on_url(
         unsafe {
             let st = &mut *sp;
             let n = len as usize;
-            if (st.header_bytes + st.url_buf.len() + n > st.max_header_bytes) {
+            // header_bytes already includes the preceding target fragments.
+            if (n > st.max_header_bytes - st.header_bytes) {
                 st.error_kind = .header_too_large;
                 st.error_detail = String.from("request line exceeds max_header_bytes");
                 return -1;
