@@ -245,7 +245,7 @@
      "object_bytes_reused": 0,
      "object_digest_hits": 0,
      "object_bytes_streamed": 0,
-     "link_input_bytes": 3046916,
+     "link_input_bytes": 3046960,
      "units_summarized": 0,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -342,10 +342,10 @@
      "borrow_work": 19223,
      "instances": 0,
      "modules_checked": 21,
-     "object_bytes_reused": 2117083,
+     "object_bytes_reused": 2117127,
      "object_digest_hits": 0,
-     "object_bytes_streamed": 2117083,
-     "link_input_bytes": 3047052,
+     "object_bytes_streamed": 2117127,
+     "link_input_bytes": 3047096,
      "units_summarized": 20,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -392,10 +392,10 @@
      "borrow_work": 57976,
      "instances": 0,
      "modules_checked": 21,
-     "object_bytes_reused": 2006713,
+     "object_bytes_reused": 2006749,
      "object_digest_hits": 0,
-     "object_bytes_streamed": 2006713,
-     "link_input_bytes": 3047412,
+     "object_bytes_streamed": 2006749,
+     "link_input_bytes": 3047456,
      "units_summarized": 18,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -433,8 +433,8 @@
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-16T03:18:18+00:00",
-   "reason": "Fix WorkScope counter attribution in run_speculative_worker and remove dead std::sql helpers (AS-06)",
+   "recorded_utc": "2026-12-18T17:59:46+00:00",
+   "reason": "Generated 10k fixture now uses .agni instead of .cx. COFF read-only source names grow by two bytes each. Alignment adds 44 bytes across linked objects and 44 or 36 across reused objects. All other counters are unchanged.",
    "crux_version": "agni 0.5.0-prototype"
   }
  },
@@ -828,6 +828,11 @@
    "platform": "linux-x86_64",
    "reason": "Unmodified 47315adec4a7ac30334e1bf42b2418cfd21212d7 with upstream LLVM 23.1.6 Linux x64, as pinned in scripts/ci-linux.sh. Distribution builds may have different runtime archive sizes.",
    "recorded_utc": "2026-12-16T22:01:31+00:00"
+  },
+  {
+   "platform": "windows-amd64",
+   "recorded_utc": "2026-12-18T17:59:46+00:00",
+   "reason": "Generated 10k fixture now uses .agni instead of .cx. COFF read-only source names grow by two bytes each. Alignment adds 44 bytes across linked objects and 44 or 36 across reused objects. All other counters are unchanged."
   }
  ]
 }
