@@ -11,6 +11,7 @@ import std::net::addr::SocketAddr;
 import std::net::tcp;
 import std::net::tls;
 import std::option;
+import std::ops::Eq;
 import std::result;
 import std::string::StringView;
 import std::sync;
@@ -64,6 +65,66 @@ async fn Handler.handle(self: &Self, ex: &mut http::Exchange): http::Response {
         },
     }
     return http::Response.text(200, "done");
+}
+
+fn server_sync(ex: &mut http::Exchange): http::Response {
+    var reader = match ex.body_stream_with_limit(2) {
+        ok(r) => move r,
+        err(e) => {
+            RESULT.store(if (e.kind == .body_too_large) { 2 } else { 5 });
+            return http::Response.text(400, "reader");
+        },
+    };
+    var bytes: u8[4] = [0; 4];
+    while (true) {
+        match reader.read_chunk(&mut bytes[..]) {
+            ok(n) => {
+                if (n == 0) {
+                    RESULT.store(if (reader.bytes_read() == 1) { 1 } else { 5 });
+                    break;
+                }
+            },
+            err(e) => {
+                RESULT.store(
+                    if (e.kind == .body_too_large) {
+                        2
+                    } else if (e.kind == .timeout) {
+                        3
+                    } else {
+                        4
+                    }
+                );
+                break;
+            },
+        }
+    }
+    return http::Response.text(200, "done");
+}
+
+fn buffered_sync(ex: &mut http::Exchange): http::Response {
+    match ex.read_body() {
+        ok(data) => {
+            RESULT.store(if (data.len() == 1 && data[0] == 65) { 1 } else { 5 });
+        },
+        err(e) => {
+            RESULT.store(
+                if (e.kind == .body_too_large) {
+                    2
+                } else if (e.kind == .timeout) {
+                    3
+                } else {
+                    4
+                }
+            );
+        },
+    }
+    return http::Response.text(200, "done");
+}
+
+enum Reader impl Eq {
+    streaming,
+    buffered,
+    asynchronous,
 }
 
 fn wait_for(flag: &Atomic<u32>) {
@@ -134,19 +195,39 @@ fn make_tls_pair(alpns: Slice<StringView>): (tls::ServerContext, u8[32]) {
     while (true) {}
 }
 
-fn check(limit: usize, extra: bool): u32 {
+fn check(limit: usize, extra: bool, mode: Reader): u32 {
     READY.store(0);
     RESULT.store(0);
     let (lst, port) = bind_loopback();
     let protocols: StringView[1] = ["h2"];
     let (tls_server, pin) = make_tls_pair(&protocols[..]);
     let tls_shared = sync::AtomicShared.new(move tls_server);
-    let handler = sync::AtomicShared.new(Handler { limit: limit });
     let stop = CancelSource.new();
     let ctx = stop.context();
+    let server_mode = mode;
     let worker = thread::start(
-        fn [move handler, move tls_shared, move lst, move ctx](): bool {
-            return server::serve_async_tls_with_drain(
+        fn [move tls_shared, move lst, move ctx, move limit, move server_mode](): bool {
+            if (server_mode == .asynchronous) {
+                let handler = sync::AtomicShared.new(Handler { limit: limit });
+                return server::serve_async_tls_with_drain(
+                    &handler,
+                    &lst,
+                    &tls_shared,
+                    &ctx,
+                    Duration.from_secs(3)
+                );
+            }
+            var cfg = http::ServerLimits.default();
+            cfg.workers = 1;
+            cfg.max_body_bytes = limit;
+            cfg.read_timeout = Duration.from_millis(750);
+            let app = if (server_mode == .streaming) {
+                http::Server.new(server_sync)
+            } else {
+                http::Server.new(buffered_sync)
+            };
+            let handler = sync::AtomicShared.new((move app).with_limits(cfg));
+            return http::Server.serve_tls_with_drain(
                 &handler,
                 &lst,
                 &tls_shared,
@@ -175,7 +256,10 @@ fn check(limit: usize, extra: bool): u32 {
         // POST, https, /, authority x. END_HEADERS without END_STREAM.
         let fields: u8[6] = [0x83, 0x87, 0x84, 0x01, 1, 120];
         h2_frame(&mut wire, 1, 4, 1, &fields[..]);
-        if (limit > 0) {
+        if (mode != .asynchronous) {
+            // Leave the request open for the overflow and prefetch timeout cases.
+            h2_frame(&mut wire, 0, if (extra) { 0 } else { 1 }, 1, "A".bytes());
+        } else if (limit > 0) {
             h2_frame(&mut wire, 0, 0, 1, "A".bytes());
         }
         match io::write_all(&mut stream, wire.as_slice()) {
@@ -190,24 +274,26 @@ fn check(limit: usize, extra: bool): u32 {
                 assert(false);
             },
         }
-        wait_for(&READY);
-        wire.clear();
-        if (extra) {
-            h2_frame(&mut wire, 0, 1, 1, "B".bytes());
-        } else {
-            h2_frame(&mut wire, 0, 1, 1, "".bytes());
-        }
-        match io::write_all(&mut stream, wire.as_slice()) {
-            ok() => {},
-            err(_) => {
-                assert(false);
-            },
-        }
-        match stream.flush() {
-            ok() => {},
-            err(_) => {
-                assert(false);
-            },
+        if (mode == .asynchronous) {
+            wait_for(&READY);
+            wire.clear();
+            if (extra) {
+                h2_frame(&mut wire, 0, 1, 1, "B".bytes());
+            } else {
+                h2_frame(&mut wire, 0, 1, 1, "".bytes());
+            }
+            match io::write_all(&mut stream, wire.as_slice()) {
+                ok() => {},
+                err(_) => {
+                    assert(false);
+                },
+            }
+            match stream.flush() {
+                ok() => {},
+                err(_) => {
+                    assert(false);
+                },
+            }
         }
         wait_for(&RESULT);
     }
@@ -217,9 +303,28 @@ fn check(limit: usize, extra: bool): u32 {
 }
 
 fn main(): i32 {
-    assert(check(1, false) == 1, "empty END_STREAM at the exact cap");
-    assert(check(1, true) == 2, "extra byte after the exact cap");
-    assert(check(0, false) == 1, "empty stream with zero budget");
-    assert(check(0, true) == 2, "nonempty stream with zero budget");
-    return 0;
+    assert(check(1, false, .asynchronous) == 1, "empty END_STREAM at the exact cap");
+    assert(check(1, true, .asynchronous) == 2, "extra byte after the exact cap");
+    assert(check(0, false, .asynchronous) == 1, "empty stream with zero budget");
+    assert(check(0, true, .asynchronous) == 2, "nonempty stream with zero budget");
+    var failures: i32 = 0;
+    if (check(1, false, .streaming) != 1) {
+        failures += 1;
+    }
+    if (check(0, true, .streaming) != 2) {
+        failures += 2;
+    }
+    if (check(1, true, .streaming) != 3) {
+        failures += 4;
+    }
+    if (check(1, false, .buffered) != 1) {
+        failures += 8;
+    }
+    if (check(0, true, .buffered) != 2) {
+        failures += 16;
+    }
+    if (check(1, true, .buffered) != 3) {
+        failures += 32;
+    }
+    return failures;
 }

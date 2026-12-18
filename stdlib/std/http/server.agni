@@ -1922,6 +1922,21 @@ async fn BodyLink.send_expect_100_async(self: &mut Self) fails HttpError {
     return ok();
 }
 
+// A synchronous handler cannot await another DATA frame on its own shard.
+// An empty receive queue alone never establishes end of body.
+fn BodyLink.incomplete_h2_body(self: &Self, consumed: usize): HttpError {
+    if let reason = self.ctx.reason() {
+        return HttpError.from_reason(reason);
+    }
+    if (consumed > self.limits.max_body_bytes) {
+        return HttpError.with_detail(.body_too_large, "HTTP/2 body exceeds synchronous prefetch limit");
+    }
+    if (self.offload_pool == null) {
+        return HttpError.with_detail(.protocol, "use an async reader for a pending HTTP/2 body");
+    }
+    return HttpError.with_detail(.timeout, "HTTP/2 body incomplete at read timeout");
+}
+
 fn BodyLink.check_body_rate(self: &mut Self, got: usize) fails HttpError {
     self.body_total_read += got;
     if (self.limits.body_min_rate == 0) {
@@ -2195,8 +2210,11 @@ pub fn BodySource.read_body(self: &mut Self, req: &mut Request): Slice<u8> fails
                                 req.body_buf.extend_from_slice((&chunk)[0..step.0]);
                                 try bl.check_body_rate(step.0);
                             }
-                            if (step.1 || step.0 == 0) {
+                            if (step.1) {
                                 break;
+                            }
+                            if (step.0 == 0) {
+                                return err(bl.incomplete_h2_body(req.body_buf.len()));
                             }
                         }
                     }
@@ -2357,6 +2375,9 @@ pub fn BodyStream.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails Ht
                         }
                         return ok(step.0);
                     }
+                    if (!step.1) {
+                        return err(bl.incomplete_h2_body(self.total_read));
+                    }
                     self.eof = true;
                     return ok(0);
                 }
@@ -2474,6 +2495,9 @@ pub fn Exchange.body_stream(self: &mut Self): BodyStream fails HttpError {
 }
 
 /// Synchronously acquires a pull-based `BodyStream` bounded by `max_bytes`.
+/// Synchronous HTTP/2 handlers prefetch up to the server body limit. Raising
+/// this reader limit cannot wait for missing frames. Use an async body reader
+/// for uploads that need to stream beyond the server prefetch limit.
 ///
 /// @fails Returns `HttpError` if already streamed or sending `100 Continue` fails.
 pub fn Exchange.body_stream_with_limit(self: &mut Self, max_bytes: usize): BodyStream fails HttpError {
