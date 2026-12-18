@@ -1,7 +1,7 @@
 """L5.1b: Reachability-driven vendor/system link demand and @link::library security gates.
 
 Usage:
-  python -I tests/test_l5_1b_link_demand.py [<agnic>] [<work_dir>]
+  python -I tests/test_l5_1b_link_demand.py [<agni>] [<work_dir>]
 """
 import json
 import os
@@ -17,22 +17,22 @@ sys.path.insert(0, str(REPO / "scripts"))
 import vendor_c  # noqa: E402
 
 
-def find_agnic(explicit=None):
+def find_agni(explicit=None):
     if explicit:
         return Path(explicit).resolve()
     for cand in (
-        REPO / "build-release" / f"agnic{EXE}",
-        REPO / "build" / f"agnic{EXE}",
-        REPO / "build" / "Release" / f"agnic{EXE}",
+        REPO / "build-release" / f"agni{EXE}",
+        REPO / "build" / f"agni{EXE}",
+        REPO / "build" / "Release" / f"agni{EXE}",
     ):
         if cand.is_file():
             return cand
-    raise RuntimeError("agnic binary not found")
+    raise RuntimeError("agni binary not found")
 
 
-def find_vendor_stage(agnic):
+def find_vendor_stage(agni):
     for cand in (
-        agnic.parent / "vendor-stage",
+        agni.parent / "vendor-stage",
         REPO / "build-release" / "vendor-stage",
         Path("C:/repos/cairn/build-release/vendor-stage"),
     ):
@@ -57,14 +57,14 @@ def make_fake_vendor(root, work, name, c_body):
     (folder / "NOTICE.txt").write_text(f"{name} fake notice\n", encoding="utf-8")
 
 
-def run_cruxc(agnic, args, env_extra=None, cwd=None):
+def run_agni(agni, args, env_extra=None, cwd=None):
     env = dict(os.environ)
-    for key in ("CRUX_INTERNAL_VENDOR_LINKS", "CRUX_INTERNAL_VENDOR_ROOT", "CRUX_INTERNAL_LINK_LINE"):
+    for key in ("AGNI_INTERNAL_VENDOR_LINKS", "AGNI_INTERNAL_VENDOR_ROOT", "AGNI_INTERNAL_LINK_LINE"):
         env.pop(key, None)
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
-        [str(agnic), *args],
+        [str(agni), *args],
         capture_output=True,
         text=True,
         timeout=300,
@@ -74,7 +74,7 @@ def run_cruxc(agnic, args, env_extra=None, cwd=None):
 
 
 def main():
-    agnic = find_agnic(sys.argv[1] if len(sys.argv) > 1 else None)
+    agni = find_agni(sys.argv[1] if len(sys.argv) > 1 else None)
     work = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else (REPO / "build-release" / "test-l5-1b")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
@@ -101,12 +101,12 @@ def main():
     for pass_name in ("cold", "warm"):
         exe = sqluuid_dir / f"sqluuid-{pass_name}{EXE}"
         link_file = sqluuid_dir / f"sqluuid-{pass_name}.link"
-        res = run_cruxc(
-            agnic,
+        res = run_agni(
+            agni,
             ["build", str(sqluuid_src), "-o", str(exe), "--cache-root", str(sqluuid_cache)],
             env_extra={
-                "CRUX_INTERNAL_VENDOR_ROOT": str(empty_vendor),
-                "CRUX_INTERNAL_LINK_LINE": str(link_file),
+                "AGNI_INTERNAL_VENDOR_ROOT": str(empty_vendor),
+                "AGNI_INTERNAL_LINK_LINE": str(link_file),
             },
             cwd=sqluuid_dir,
         )
@@ -135,12 +135,12 @@ def main():
     )
     dead_exe = work / f"dead_b3{EXE}"
     dead_line = work / "dead_b3.link"
-    res = run_cruxc(
-        agnic,
+    res = run_agni(
+        agni,
         ["build", str(dead_sql), "-o", str(dead_exe), "--cache-root", str(work / "cache-dead-b3")],
         env_extra={
-            "CRUX_INTERNAL_VENDOR_ROOT": str(empty_vendor),
-            "CRUX_INTERNAL_LINK_LINE": str(dead_line),
+            "AGNI_INTERNAL_VENDOR_ROOT": str(empty_vendor),
+            "AGNI_INTERNAL_LINK_LINE": str(dead_line),
         },
         cwd=work,
     )
@@ -160,11 +160,11 @@ def main():
         "}\n",
         encoding="utf-8",
     )
-    res_missing = run_cruxc(
-        agnic,
+    res_missing = run_agni(
+        agni,
         ["build", str(live_sql), "-o", str(work / f"live_b3_missing{EXE}"),
          "--cache-root", str(work / "cache-live-b3-missing")],
-        env_extra={"CRUX_INTERNAL_VENDOR_ROOT": str(empty_vendor)},
+        env_extra={"AGNI_INTERNAL_VENDOR_ROOT": str(empty_vendor)},
         cwd=work,
     )
     assert res_missing.returncode != 0, "expected missing blake3 vendor lib to fail"
@@ -173,18 +173,18 @@ def main():
     print("ok   2. dead vendor extern skipped; live missing vendor extern fails E9002")
 
     # 3. Real vendor archive demand: reached blake3 + reached zstd pull exact archives + notices.
-    vendor_stage = find_vendor_stage(agnic)
+    vendor_stage = find_vendor_stage(agni)
     if vendor_stage is not None:
         live_exe = work / f"live_b3{EXE}"
         live_line = work / "live_b3.link"
         live_cache = work / "cache-live-b3"
         for pass_name in ("cold", "warm"):
-            res_ok = run_cruxc(
-                agnic,
+            res_ok = run_agni(
+                agni,
                 ["build", str(live_sql), "-o", str(live_exe), "--cache-root", str(live_cache)],
                 env_extra={
-                    "CRUX_INTERNAL_VENDOR_ROOT": str(vendor_stage),
-                    "CRUX_INTERNAL_LINK_LINE": str(live_line),
+                    "AGNI_INTERNAL_VENDOR_ROOT": str(vendor_stage),
+                    "AGNI_INTERNAL_LINK_LINE": str(live_line),
                 },
                 cwd=work,
             )
@@ -211,12 +211,12 @@ def main():
         )
         zstd_exe = work / f"live_zstd{EXE}"
         zstd_line = work / "live_zstd.link"
-        res_z = run_cruxc(
-            agnic,
+        res_z = run_agni(
+            agni,
             ["build", str(live_zstd), "-o", str(zstd_exe), "--cache-root", str(work / "cache-live-zstd")],
             env_extra={
-                "CRUX_INTERNAL_VENDOR_ROOT": str(vendor_stage),
-                "CRUX_INTERNAL_LINK_LINE": str(zstd_line),
+                "AGNI_INTERNAL_VENDOR_ROOT": str(vendor_stage),
+                "AGNI_INTERNAL_LINK_LINE": str(zstd_line),
             },
             cwd=work,
         )
@@ -250,10 +250,10 @@ def main():
     )
     sys_exe = work / f"sys_demand{EXE}"
     sys_line = work / "sys_demand.link"
-    res_sys = run_cruxc(
-        agnic,
+    res_sys = run_agni(
+        agni,
         ["build", str(dead_and_live_sys), "-o", str(sys_exe), "--cache-root", str(work / "cache-sys")],
-        env_extra={"CRUX_INTERNAL_LINK_LINE": str(sys_line)},
+        env_extra={"AGNI_INTERNAL_LINK_LINE": str(sys_line)},
         cwd=work,
     )
     assert res_sys.returncode == 0, res_sys.stdout + res_sys.stderr
@@ -281,12 +281,12 @@ def main():
     )
     glob_exe = work / f"glob_demand{EXE}"
     glob_line = work / "glob_demand.link"
-    res_glob = run_cruxc(
-        agnic,
+    res_glob = run_agni(
+        agni,
         ["build", str(glob_cx), "-o", str(glob_exe), "--cache-root", str(work / "cache-glob")],
         env_extra={
-            "CRUX_INTERNAL_VENDOR_ROOT": str(fake_vroot),
-            "CRUX_INTERNAL_LINK_LINE": str(glob_line),
+            "AGNI_INTERNAL_VENDOR_ROOT": str(fake_vroot),
+            "AGNI_INTERNAL_LINK_LINE": str(glob_line),
         },
         cwd=work,
     )
@@ -322,7 +322,7 @@ def main():
             args = [cmd, str(bad_file), "--format", "json"]
             if cmd == "build":
                 args.extend(["-o", str(work / f"sec_{label}{EXE}"), "--cache-root", str(work / f"cache-sec-{label}")])
-            r = run_cruxc(agnic, args, cwd=work)
+            r = run_agni(agni, args, cwd=work)
             assert r.returncode != 0, f"{label} ({cmd}) unexpectedly succeeded"
             data = json.loads(r.stdout)
             codes = {d["code"] for d in data.get("diagnostics", [])}
@@ -334,7 +334,7 @@ def main():
         f'@link::library("{"a" * 128}")\nextern C fn s_{i}(): c_int;' for i in range(260)
     )
     ok_boundary.write_text(f"module sec_ok;\n{shared_decls}\nfn main() {{}}\n", encoding="utf-8")
-    r_ok = run_cruxc(agnic, ["check", str(ok_boundary)], cwd=work)
+    r_ok = run_agni(agni, ["check", str(ok_boundary)], cwd=work)
     assert r_ok.returncode == 0, f"valid 128-char / 260 shared externs failed check:\n{r_ok.stdout}\n{r_ok.stderr}"
 
     # Reject >256 distinct libraries in one attribute, across one module, and across 2 modules.
@@ -344,14 +344,14 @@ def main():
         f"module sec_attr_257;\n@link::library({attr_257})\nextern C fn f(): c_int;\nfn main() {{}}\n",
         encoding="utf-8",
     )
-    r_attr_257 = run_cruxc(agnic, ["check", str(f_attr_257), "--format", "json"], cwd=work)
+    r_attr_257 = run_agni(agni, ["check", str(f_attr_257), "--format", "json"], cwd=work)
     assert r_attr_257.returncode != 0
     assert "E0802" in {d["code"] for d in json.loads(r_attr_257.stdout)["diagnostics"]}
 
     mod_257 = "\n".join(f'@link::library("lib_{i}")\nextern C fn f_{i}(): c_int;' for i in range(257))
     f_mod_257 = work / "sec_mod_257.agni"
     f_mod_257.write_text(f"module sec_mod_257;\n{mod_257}\nfn main() {{}}\n", encoding="utf-8")
-    r_mod_257 = run_cruxc(agnic, ["check", str(f_mod_257), "--format", "json"], cwd=work)
+    r_mod_257 = run_agni(agni, ["check", str(f_mod_257), "--format", "json"], cwd=work)
     assert r_mod_257.returncode != 0
     assert "E0801" in {d["code"] for d in json.loads(r_mod_257.stdout)["diagnostics"]}
 
@@ -363,7 +363,7 @@ def main():
     (prog_dir / "main.agni").write_text(
         f"module app;\nimport dep;\n{main_decls}\nfn main() {{}}\n", encoding="utf-8"
     )
-    r_prog_257 = run_cruxc(agnic, ["check", str(prog_dir / "main.agni"), "--format", "json"], cwd=prog_dir)
+    r_prog_257 = run_agni(agni, ["check", str(prog_dir / "main.agni"), "--format", "json"], cwd=prog_dir)
     assert r_prog_257.returncode != 0
     assert "E0801" in {d["code"] for d in json.loads(r_prog_257.stdout)["diagnostics"]}
     print("ok   5. security gates reject invalid charsets/flags/traversal/targets/>256 libs")

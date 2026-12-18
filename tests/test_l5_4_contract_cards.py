@@ -227,10 +227,10 @@ class L54ContractCardsTests(unittest.TestCase):
             os.environ,
             AGNI_DAEMON="off",
             AGNI_STD_CACHE=str(self.root / "std-cache"),
-            CRUX_INTERNAL_SINK_CHECK="",
-            CRUX_INTERNAL_BORROW_SMALL="",
+            AGNI_INTERNAL_SINK_CHECK="",
+            AGNI_INTERNAL_BORROW_SMALL="",
         )
-        self.env.pop("CRUX_DAEMON", None)
+        self.env.pop("AGNI_DAEMON", None)
 
     def test_wait_contracts_across_targets(self):
         src = self.root / "probe.agni"
@@ -238,7 +238,7 @@ class L54ContractCardsTests(unittest.TestCase):
         for target, backend in (("linux-x64", "posix"), ("macos-arm64", "posix"), ("windows-x64", "windows")):
             with self.subTest(target=target):
                 result = subprocess.run(
-                    [str(AGNIC), "doc", str(src), "--target", target, "--format", "json"],
+                    [str(AGNI), "doc", str(src), "--target", target, "--format", "json"],
                     cwd=self.root, env=self.env, capture_output=True, text=True, timeout=120,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -258,7 +258,7 @@ class L54ContractCardsTests(unittest.TestCase):
         src.write_text(GOLDEN_SOURCE, encoding="utf-8")
 
         res = subprocess.run(
-            [str(AGNIC), "doc", str(src), "--format", "json"],
+            [str(AGNI), "doc", str(src), "--format", "json"],
             cwd=self.root,
             env=self.env,
             capture_output=True,
@@ -286,7 +286,7 @@ class L54ContractCardsTests(unittest.TestCase):
 
         std_shared = Path(__file__).resolve().parents[1] / "stdlib" / "std" / "shared.agni"
         std_res = subprocess.run(
-            [str(AGNIC), "doc", str(std_shared), "--format", "json"],
+            [str(AGNI), "doc", str(std_shared), "--format", "json"],
             cwd=self.root,
             env=self.env,
             capture_output=True,
@@ -311,7 +311,7 @@ class L54ContractCardsTests(unittest.TestCase):
 
         std_task = Path(__file__).resolve().parents[1] / "stdlib" / "std" / "task.agni"
         task_res = subprocess.run(
-            [str(AGNIC), "doc", str(std_task), "--format", "json"],
+            [str(AGNI), "doc", str(std_task), "--format", "json"],
             cwd=self.root,
             env=self.env,
             capture_output=True,
@@ -667,11 +667,11 @@ fn main(): void {
         self.assertNotEqual(chk_bad.returncode, 0, (chk_bad.stdout, chk_bad.stderr))
         self.assertIn("LD040", chk_bad.stdout + chk_bad.stderr)
 
-        # Verify direct compiler CLI passthrough: `agnic doc --check-conventions` and
-        # `agnic check --check-conventions` (and build refusal E0005).
+        # Verify direct compiler CLI passthrough: `agni doc --check-conventions` and
+        # `agni check --check-conventions` (and build refusal E0005).
         cc_doc_clean = subprocess.run(
             [
-                str(AGNIC),
+                str(AGNI),
                 "doc",
                 str(clean_dir / "src" / "main.agni"),
                 "--check-conventions",
@@ -691,7 +691,7 @@ fn main(): void {
 
         cc_doc_bad = subprocess.run(
             [
-                str(AGNIC),
+                str(AGNI),
                 "doc",
                 str(bad_dir / "src" / "main.agni"),
                 "--check-conventions",
@@ -714,7 +714,7 @@ fn main(): void {
 
         cc_chk_clean = subprocess.run(
             [
-                str(AGNIC),
+                str(AGNI),
                 "check",
                 str(clean_dir / "src" / "main.agni"),
                 "--check-conventions",
@@ -731,7 +731,7 @@ fn main(): void {
 
         cc_chk_bad = subprocess.run(
             [
-                str(AGNIC),
+                str(AGNI),
                 "check",
                 str(bad_dir / "src" / "main.agni"),
                 "--check-conventions",
@@ -752,7 +752,7 @@ fn main(): void {
 
         cc_build_bad = subprocess.run(
             [
-                str(AGNIC),
+                str(AGNI),
                 "build",
                 str(clean_dir / "src" / "main.agni"),
                 "--check-conventions",
@@ -774,11 +774,5 @@ fn main(): void {
 
 if __name__ == "__main__":
     arg = Path(sys.argv.pop(1)).resolve(strict=True)
-    exe = ".exe" if os.name == "nt" else ""
-    if arg.stem in ("agni", "crux"):
-        AGNI = arg
-        AGNIC = arg.with_name(("cruxc" if arg.stem == "crux" else "agnic") + exe)
-    else:
-        AGNIC = arg
-        AGNI = arg.with_name(("crux" if arg.stem == "cruxc" else "agni") + exe)
+    AGNI = arg
     unittest.main()

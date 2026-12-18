@@ -1,7 +1,7 @@
 """L1.4: `--emit-deps` Makefile/Ninja depfile generation from build/check/no-op manifests.
 
 Usage:
-  python -I tests/test_l1_4_emit_deps.py [<agnic>] [<work_dir>]
+  python -I tests/test_l1_4_emit_deps.py [<agni>] [<work_dir>]
 """
 import os
 import shutil
@@ -14,17 +14,17 @@ REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_agnic(explicit=None):
+def find_agni(explicit=None):
     if explicit:
         return Path(explicit).resolve()
     for cand in (
-        REPO / "build-release" / f"agnic{EXE}",
-        REPO / "build" / f"agnic{EXE}",
-        REPO / "build" / "Release" / f"agnic{EXE}",
+        REPO / "build-release" / f"agni{EXE}",
+        REPO / "build" / f"agni{EXE}",
+        REPO / "build" / "Release" / f"agni{EXE}",
     ):
         if cand.is_file():
             return cand
-    raise RuntimeError("agnic binary not found")
+    raise RuntimeError("agni binary not found")
 
 
 def unescape_depfile_token(token):
@@ -100,9 +100,9 @@ def norm_set(paths):
     return {os.path.normcase(str(Path(p).resolve())) for p in paths}
 
 
-def run_agnic(agnic, args, cwd=None):
+def run_agni(agni, args, cwd=None):
     return subprocess.run(
-        [str(agnic), *args],
+        [str(agni), *args],
         capture_output=True,
         text=True,
         timeout=300,
@@ -111,7 +111,7 @@ def run_agnic(agnic, args, cwd=None):
 
 
 def main():
-    agnic = find_agnic(sys.argv[1] if len(sys.argv) > 1 else None)
+    agni = find_agni(sys.argv[1] if len(sys.argv) > 1 else None)
     work = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else (REPO / "build-release" / "test-l1-4")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
@@ -152,8 +152,8 @@ def main():
     cache = work / "cache"
     timings = work / "timings.json"
 
-    r1 = run_agnic(
-        agnic,
+    r1 = run_agni(
+        agni,
         ["build", str(entry), "-o", str(exe), "--cache-root", str(cache),
          "--emit-deps", str(depfile), "--timings", str(timings)],
         cwd=proj,
@@ -172,8 +172,8 @@ def main():
 
     # 2. NOOP cache hit rebuild still writes identical depfile when depfile is removed.
     depfile.unlink()
-    r2 = run_agnic(
-        agnic,
+    r2 = run_agni(
+        agni,
         ["build", str(entry), "-o", str(exe), "--cache-root", str(cache),
          f"--emit-deps={depfile}", "--timings", str(timings)],
         cwd=proj,
@@ -192,8 +192,8 @@ def main():
         "fn main(): i32 { if (helper::greeting() + extra::one() == 7) { return 0; } return 1; }\n",
         encoding="utf-8",
     )
-    r3 = run_agnic(
-        agnic,
+    r3 = run_agni(
+        agni,
         ["build", str(entry), "-o", str(exe), "--cache-root", str(cache), "--emit-deps", str(depfile)],
         cwd=proj,
     )
@@ -204,16 +204,16 @@ def main():
 
     # 4. `check --emit-deps` works and refuses overwriting an input source or output binary.
     chk_dep = work / "check.d"
-    r_chk = run_agnic(agnic, ["check", str(entry), "--emit-deps", str(chk_dep)], cwd=proj)
+    r_chk = run_agni(agni, ["check", str(entry), "--emit-deps", str(chk_dep)], cwd=proj)
     assert r_chk.returncode == 0, f"check --emit-deps failed:\n{r_chk.stdout}\n{r_chk.stderr}"
     _, deps_chk = parse_depfile(chk_dep.read_text(encoding="utf-8"))
     for expected in (entry, helper, extra, asset):
         assert os.path.normcase(str(expected.resolve())) in norm_set(deps_chk)
 
-    r_bad_in = run_agnic(agnic, ["build", str(entry), "-o", str(exe), "--cache-root", str(cache),
+    r_bad_in = run_agni(agni, ["build", str(entry), "-o", str(exe), "--cache-root", str(cache),
                                    "--emit-deps", str(entry)], cwd=proj)
     assert r_bad_in.returncode != 0, "expected --emit-deps <input> to fail"
-    r_bad_out = run_agnic(agnic, ["build", str(entry), "-o", str(exe), "--cache-root", str(cache),
+    r_bad_out = run_agni(agni, ["build", str(entry), "-o", str(exe), "--cache-root", str(cache),
                                     "--emit-deps", str(exe)], cwd=proj)
     assert r_bad_out.returncode != 0, "expected --emit-deps <output> to fail"
     print("ok   4. check --emit-deps & input/output overwrite protections")

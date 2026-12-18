@@ -1,7 +1,7 @@
 """L4.2 tests: body effect capture, replay, SummaryStale tamper fallback, and Vortex-scale savings.
 
 Usage:
-  python -I tests/test_l4_2_effect_replay.py [<agni>] [<agnic>] [<work_dir>]
+  python -I tests/test_l4_2_effect_replay.py [<agni>] [<work_dir>]
 """
 
 import json
@@ -33,7 +33,6 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
 
 
 AGNI_EXE = find_bin("agni", sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None)
-AGNIC_EXE = find_bin("agnic", sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None)
 WORK_ROOT = Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None
 
 
@@ -218,13 +217,13 @@ class L42EffectReplayTests(unittest.TestCase):
 
         t1 = self.root / "t1.json"
         r1 = run_cmd(
-            AGNIC_EXE, "build", main_src, "--verify-incremental", "--cache-root", cache_dir,
+            AGNI_EXE, "build", main_src, "--verify-incremental", "--cache-root", cache_dir,
             "-o", exe, "--timings", t1, "--format", "json",
         )
         self.assertIn("matches a clean build", r1.stderr)
         out1 = run_cmd(exe, expected=None)
 
-        run_cmd(AGNIC_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
+        run_cmd(AGNI_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
         clean_out1 = run_cmd(clean_exe, expected=None)
         self.assertEqual(out1.returncode, clean_out1.returncode)
         self.assertEqual(out1.stdout, clean_out1.stdout)
@@ -242,14 +241,14 @@ class L42EffectReplayTests(unittest.TestCase):
         (clean_proj / "main.agni").write_text(self._classic_files(2)["main.agni"], encoding="utf-8")
         t2 = self.root / "t2.json"
         r2 = run_cmd(
-            AGNIC_EXE, "build", main_src, "--verify-incremental", "--cache-root", cache_dir,
+            AGNI_EXE, "build", main_src, "--verify-incremental", "--cache-root", cache_dir,
             "-o", exe, "--timings", t2, "--format", "json",
         )
         self.assertIn("matches a clean build", r2.stderr)
         c2 = json.loads(t2.read_text(encoding="utf-8"))["counters"]
         self.assertGreaterEqual(c2["units_summarized"], 2, c2)
         out2 = run_cmd(exe, expected=None)
-        run_cmd(AGNIC_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
+        run_cmd(AGNI_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
         clean_out2 = run_cmd(clean_exe, expected=None)
         self.assertEqual(out2.returncode, clean_out2.returncode)
 
@@ -258,14 +257,14 @@ class L42EffectReplayTests(unittest.TestCase):
         (clean_proj / "main.agni").write_text(self._classic_files(3)["main.agni"], encoding="utf-8")
         t3 = self.root / "t3.json"
         r3 = run_cmd(
-            AGNIC_EXE, "build", main_src, "--verify-incremental", "--cache-root", cache_dir,
+            AGNI_EXE, "build", main_src, "--verify-incremental", "--cache-root", cache_dir,
             "-o", exe, "--timings", t3, "--format", "json",
         )
         self.assertIn("matches a clean build", r3.stderr)
         c3 = json.loads(t3.read_text(encoding="utf-8"))["counters"]
         self.assertGreaterEqual(c3["units_summarized"], 2, c3)
         out3 = run_cmd(exe, expected=None)
-        run_cmd(AGNIC_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
+        run_cmd(AGNI_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
         clean_out3 = run_cmd(clean_exe, expected=None)
         self.assertEqual(out3.returncode, clean_out3.returncode)
 
@@ -277,7 +276,7 @@ class L42EffectReplayTests(unittest.TestCase):
 
         t1 = self.root / "t1.json"
         run_cmd(
-            AGNIC_EXE, "build", main_src, "--cache-root", cache_dir,
+            AGNI_EXE, "build", main_src, "--cache-root", cache_dir,
             "-o", exe, "--timings", t1, "--format", "json",
         )
         summary_file = find_summary_file(cache_dir)
@@ -293,7 +292,7 @@ class L42EffectReplayTests(unittest.TestCase):
 
         t2 = self.root / "t2.json"
         run_cmd(
-            AGNIC_EXE, "build", main_src, "--cache-root", cache_dir,
+            AGNI_EXE, "build", main_src, "--cache-root", cache_dir,
             "-o", exe, "--timings", t2, "--format", "json",
         )
         c2 = json.loads(t2.read_text(encoding="utf-8"))["counters"]
@@ -301,7 +300,7 @@ class L42EffectReplayTests(unittest.TestCase):
         warm_out = run_cmd(exe, expected=None)
 
         clean_exe = self.root / f"tamper_clean{EXE}"
-        run_cmd(AGNIC_EXE, "build", main_src, "-o", clean_exe, "--format", "json")
+        run_cmd(AGNI_EXE, "build", main_src, "-o", clean_exe, "--format", "json")
         clean_out = run_cmd(clean_exe, expected=None)
         self.assertEqual(warm_out.returncode, clean_out.returncode)
         self.assertEqual(warm_out.stdout, clean_out.stdout)
@@ -310,7 +309,7 @@ class L42EffectReplayTests(unittest.TestCase):
         (proj / "main.agni").write_text(self._classic_files(12)["main.agni"], encoding="utf-8")
         t3 = self.root / "t3.json"
         run_cmd(
-            AGNIC_EXE, "build", main_src, "--cache-root", cache_dir,
+            AGNI_EXE, "build", main_src, "--cache-root", cache_dir,
             "-o", exe, "--timings", t3, "--format", "json",
         )
         c3 = json.loads(t3.read_text(encoding="utf-8"))["counters"]
@@ -322,7 +321,7 @@ class L42EffectReplayTests(unittest.TestCase):
         cache_dir = self.root / "cache"
         exe = self.root / f"diag_bin{EXE}"
         main_src = write_module_tree(proj, self._classic_files(1))
-        run_cmd(AGNIC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, "--format", "json")
+        run_cmd(AGNI_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, "--format", "json")
 
         bad_main = (
             "module app;\n"
@@ -333,11 +332,11 @@ class L42EffectReplayTests(unittest.TestCase):
         clean_src = write_module_tree(clean_proj, {**self._classic_files(1), "main.agni": bad_main})
 
         warm_err = run_cmd(
-            AGNIC_EXE, "build", main_src, "--cache-root", cache_dir,
+            AGNI_EXE, "build", main_src, "--cache-root", cache_dir,
             "-o", exe, "--format", "json", expected=1,
         )
         clean_err = run_cmd(
-            AGNIC_EXE, "build", clean_src, "-o", self.root / f"diag_clean_bin{EXE}",
+            AGNI_EXE, "build", clean_src, "-o", self.root / f"diag_clean_bin{EXE}",
             "--format", "json", expected=1,
         )
         warm_codes = [d["code"] for d in json.loads(warm_err.stdout)["diagnostics"]]
@@ -357,7 +356,7 @@ class L42EffectReplayTests(unittest.TestCase):
 
         t_cold = self.root / "t_cold.json"
         run_cmd(
-            AGNIC_EXE, "build", main_src, "--cache-root", cache_dir,
+            AGNI_EXE, "build", main_src, "--cache-root", cache_dir,
             "-o", exe, "--timings", t_cold, "--format", "json", timeout=300,
         )
         c_cold = json.loads(t_cold.read_text(encoding="utf-8"))["counters"]
@@ -368,7 +367,7 @@ class L42EffectReplayTests(unittest.TestCase):
 
         t_warm = self.root / "t_warm.json"
         run_cmd(
-            AGNIC_EXE, "build", main_src, "--cache-root", cache_dir,
+            AGNI_EXE, "build", main_src, "--cache-root", cache_dir,
             "-o", exe, "--timings", t_warm, "--format", "json", timeout=300,
         )
         c_warm = json.loads(t_warm.read_text(encoding="utf-8"))["counters"]
@@ -385,7 +384,7 @@ class L42EffectReplayTests(unittest.TestCase):
         self.assertLessEqual(borrow_warm, borrow_cold * 0.30, (c_cold, c_warm))
 
         warm_run = run_cmd(exe, expected=None)
-        run_cmd(AGNIC_EXE, "build", clean_src, "-o", clean_exe, "--format", "json", timeout=300)
+        run_cmd(AGNI_EXE, "build", clean_src, "-o", clean_exe, "--format", "json", timeout=300)
         clean_run = run_cmd(clean_exe, expected=None)
         self.assertEqual(warm_run.returncode, clean_run.returncode)
         self.assertEqual(warm_run.stdout, clean_run.stdout)
@@ -431,7 +430,7 @@ class L42EffectReplayTests(unittest.TestCase):
         env = {"AGNI_STD_CACHE": str(std_cache)}
 
         run_cmd(
-            AGNIC_EXE, "build", m1, "--cache-root", self.root / "c1",
+            AGNI_EXE, "build", m1, "--cache-root", self.root / "c1",
             "-o", exe1, "--timings", t1, "--format", "json", env=env,
         )
         self.assertEqual(run_cmd(exe1, expected=None).returncode, 19)
@@ -445,7 +444,7 @@ class L42EffectReplayTests(unittest.TestCase):
         # Second build disables std snapshot so stdlib populates via summary/*.sum effect replay.
         env_sum = {**env, "AGNI_STD_SNAPSHOT": "0"}
         run_cmd(
-            AGNIC_EXE, "build", m2, "--cache-root", self.root / "c2",
+            AGNI_EXE, "build", m2, "--cache-root", self.root / "c2",
             "-o", exe2, "--timings", t2, "--format", "json", env=env_sum,
         )
         c2 = json.loads(t2.read_text(encoding="utf-8"))["counters"]
@@ -457,7 +456,7 @@ class L42EffectReplayTests(unittest.TestCase):
         clean_env = os.environ.copy()
         clean_env.pop("AGNI_STD_CACHE", None)
         run_cmd(
-            AGNIC_EXE, "build", m2, "--cache-root", self.root / "c_clean",
+            AGNI_EXE, "build", m2, "--cache-root", self.root / "c_clean",
             "-o", clean_exe, env=clean_env,
         )
         self.assertEqual(run_cmd(clean_exe, expected=None).returncode, 23)
@@ -507,7 +506,7 @@ class L42EffectReplayTests(unittest.TestCase):
             ),
         }
         main_src = write_module_tree(proj, files)
-        run_cmd(AGNIC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, "--format", "json")
+        run_cmd(AGNI_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, "--format", "json")
 
         for step in range(8):
             target = rng.choice(["main", "mid_a", "mid_b"])
@@ -536,7 +535,7 @@ class L42EffectReplayTests(unittest.TestCase):
                 )
             write_module_tree(proj, files)
             res = run_cmd(
-                AGNIC_EXE, "build", main_src, "--verify-incremental",
+                AGNI_EXE, "build", main_src, "--verify-incremental",
                 "--cache-root", cache_dir, "-o", exe, "--format", "json",
             )
             self.assertIn("matches a clean build", res.stderr, f"step {step} ({target})")
@@ -544,7 +543,7 @@ class L42EffectReplayTests(unittest.TestCase):
 
             clean_dir = self.root / f"fuzz_clean_{step}"
             clean_src = write_module_tree(clean_dir, files)
-            run_cmd(AGNIC_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
+            run_cmd(AGNI_EXE, "build", clean_src, "-o", clean_exe, "--format", "json")
             clean_out = run_cmd(clean_exe, expected=None)
             self.assertEqual(warm_out.returncode, clean_out.returncode, f"step {step}")
 
@@ -581,7 +580,7 @@ class L42EffectReplayTests(unittest.TestCase):
         }
         main_src = write_module_tree(proj, files)
         run_cmd(
-            AGNIC_EXE, "build", main_src, "--verify-incremental",
+            AGNI_EXE, "build", main_src, "--verify-incremental",
             "--cache-root", cache_dir, "-o", exe, "--format", "json",
         )
         self.assertEqual(run_cmd(exe, expected=None).returncode, 10)
@@ -600,7 +599,7 @@ class L42EffectReplayTests(unittest.TestCase):
         )
         write_module_tree(proj, files)
         res = run_cmd(
-            AGNIC_EXE, "build", main_src, "--verify-incremental",
+            AGNI_EXE, "build", main_src, "--verify-incremental",
             "--cache-root", cache_dir, "-o", exe,
             "--explain-cache", "--timings", timings_path, "--format", "json",
         )

@@ -13,41 +13,36 @@ STDLIB_ROOT = ROOT / "stdlib"
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_agnic() -> pathlib.Path:
-    candidates = []
+def find_agni() -> pathlib.Path:
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
         arg_path = pathlib.Path(sys.argv[1])
         if arg_path.is_file():
             sys.argv.pop(1)
-            candidates.append(arg_path.resolve())
-    for key in ("AGNI_COMPILER", "CRUX_BIN"):
-        if env := os.environ.get(key):
-            candidates.append(pathlib.Path(env))
-    candidates.extend(
-        (
-            ROOT / "build-release" / f"agnic{EXE}",
-            ROOT / "build-debug" / f"agnic{EXE}",
-            ROOT / "build" / f"agnic{EXE}",
-        )
+            return arg_path.resolve()
+    if selected := os.environ.get("AGNI_CLI"):
+        return pathlib.Path(selected).resolve()
+    candidates = (
+        ROOT / "build-release" / f"agni{EXE}",
+        ROOT / "build-debug" / f"agni{EXE}",
+        ROOT / "build" / f"agni{EXE}",
     )
     for cand in candidates:
         if cand.is_file():
             return cand
-    raise RuntimeError("agnic binary not found")
+    raise RuntimeError("agni binary not found")
 
 
-AGNIC = find_agnic()
+CLI = find_agni()
 
 
-def run_agnic(args, cwd, env_extra=None):
+def run_agni(args, cwd, env_extra=None):
     env = os.environ.copy()
     env.pop("AGNI_STD_CACHE", None)
     env["AGNI_DAEMON"] = "0"
-    env["CRUX_DAEMON"] = "0"
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
-        [str(AGNIC), *args],
+        [str(CLI), *args],
         cwd=str(cwd),
         env=env,
         capture_output=True,
@@ -62,7 +57,7 @@ def measure_modules_checked(td: pathlib.Path, label: str, code: str, target: str
     src = td / f"{label}_{target}.agni"
     timings = td / f"{label}_{target}.json"
     src.write_text(code, encoding="utf-8")
-    res = run_agnic(
+    res = run_agni(
         [
             "check",
             str(src),
@@ -136,7 +131,7 @@ class ExportIndexTests(unittest.TestCase):
             env_on = {
                 "AGNI_STD_CACHE": str(std_cache),
                 "AGNI_STD_SNAPSHOT": "on",
-                "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1",
+                "AGNI_INTERNAL_STD_SNAPSHOT_STRICT": "1",
             }
 
             uuid_src = td_path / "uuid.agni"
@@ -153,7 +148,7 @@ class ExportIndexTests(unittest.TestCase):
             )
 
             # 1. Seed snapshot with uuid, then hydrate + add export route via sqluuid.
-            r_u = run_agnic(
+            r_u = run_agni(
                 [
                     "build",
                     str(uuid_src),
@@ -170,7 +165,7 @@ class ExportIndexTests(unittest.TestCase):
             self.assertEqual(r_u.returncode, 0, (r_u.stdout, r_u.stderr))
 
             t_s1 = td_path / "s1.json"
-            r_s1 = run_agnic(
+            r_s1 = run_agni(
                 [
                     "build",
                     str(sql_src),
@@ -193,7 +188,7 @@ class ExportIndexTests(unittest.TestCase):
             env_on2 = {**env_on, "AGNI_STD_CACHE": str(std_cache2)}
             t_cold = td_path / "cold.json"
             exe_cold = td_path / f"cold{EXE}"
-            r_cold = run_agnic(
+            r_cold = run_agni(
                 [
                     "build",
                     str(sql_src),
@@ -214,7 +209,7 @@ class ExportIndexTests(unittest.TestCase):
 
             t_warm = td_path / "warm.json"
             exe_warm = td_path / f"warm{EXE}"
-            r_warm = run_agnic(
+            r_warm = run_agni(
                 [
                     "build",
                     str(sql_src),
@@ -244,7 +239,7 @@ class ExportIndexTests(unittest.TestCase):
                 raw[min(len(raw) - 1, 140)] ^= 0x55
                 sf.write_bytes(bytes(raw))
             t_bad = td_path / "bad.json"
-            r_bad = run_agnic(
+            r_bad = run_agni(
                 [
                     "build",
                     str(sql_src),
@@ -263,7 +258,7 @@ class ExportIndexTests(unittest.TestCase):
                 json.loads(t_bad.read_text(encoding="utf-8"))["counters"]["std_snapshot_hit"], 0
             )
             t_heal = td_path / "heal.json"
-            r_heal = run_agnic(
+            r_heal = run_agni(
                 [
                     "build",
                     str(sql_src),
@@ -317,7 +312,7 @@ class ExportIndexTests(unittest.TestCase):
                 "}\n",
                 encoding="utf-8",
             )
-            r_coh = run_agnic(["build", str(coh_src), "-o", str(coh_exe)], cwd=td_path)
+            r_coh = run_agni(["build", str(coh_src), "-o", str(coh_exe)], cwd=td_path)
             self.assertEqual(r_coh.returncode, 0, (r_coh.stdout, r_coh.stderr))
             self.assertEqual(subprocess.run([str(coh_exe)], check=False).returncode, 0)
 
@@ -357,7 +352,7 @@ class ExportIndexTests(unittest.TestCase):
                 "fn main(): i32 { let t = Token { val: 42 }; return render(&t) - 42; }\n",
                 encoding="utf-8",
             )
-            r_uok = run_agnic(
+            r_uok = run_agni(
                 ["build", str(user_ok), "--module-root", str(td_path), "-o", str(user_exe)],
                 cwd=td_path,
             )
@@ -371,7 +366,7 @@ class ExportIndexTests(unittest.TestCase):
                 "module user_priv;\nimport mid1::secret;\nfn main(): i32 { return secret(); }\n",
                 encoding="utf-8",
             )
-            r_priv = run_agnic(
+            r_priv = run_agni(
                 ["check", str(user_priv), "--module-root", str(td_path), "--format", "json"],
                 cwd=td_path,
             )
@@ -389,7 +384,7 @@ class ExportIndexTests(unittest.TestCase):
                 "module user_np;\nimport mid_nonpub::Token;\nfn main(): i32 { return 0; }\n",
                 encoding="utf-8",
             )
-            r_np = run_agnic(
+            r_np = run_agni(
                 ["check", str(user_np), "--module-root", str(td_path), "--format", "json"],
                 cwd=td_path,
             )
@@ -406,7 +401,7 @@ class ExportIndexTests(unittest.TestCase):
                 "module user_orph;\nimport mid_orphan::Token;\nfn main(): i32 { return 0; }\n",
                 encoding="utf-8",
             )
-            r_orph = run_agnic(
+            r_orph = run_agni(
                 ["check", str(user_orph), "--module-root", str(td_path), "--format", "json"],
                 cwd=td_path,
             )
@@ -425,7 +420,7 @@ class ExportIndexTests(unittest.TestCase):
                 "module user_cyc;\nimport cyc_a::X;\nfn main(): i32 { return 0; }\n",
                 encoding="utf-8",
             )
-            r_cyc = run_agnic(
+            r_cyc = run_agni(
                 ["check", str(user_cyc), "--module-root", str(td_path), "--format", "json"],
                 cwd=td_path,
             )
@@ -443,7 +438,7 @@ class ExportIndexTests(unittest.TestCase):
                 "fn main(): i32 { return m_val(); }\n",
                 encoding="utf-8",
             )
-            r_act = run_agnic(
+            r_act = run_agni(
                 ["check", str(active_a), "--module-root", str(td_path), "--format", "json"],
                 cwd=td_path,
             )
@@ -462,7 +457,7 @@ class ExportIndexTests(unittest.TestCase):
                 "module user_bt;\nimport bad_tgt_hop::Token;\nfn main(): i32 { return 0; }\n",
                 encoding="utf-8",
             )
-            r_bt = run_agnic(
+            r_bt = run_agni(
                 ["check", str(user_bt), "--module-root", str(td_path), "--format", "json"],
                 cwd=td_path,
             )
@@ -494,7 +489,7 @@ class ExportIndexTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            b1 = run_agnic(
+            b1 = run_agni(
                 [
                     "build",
                     str(app),
@@ -518,7 +513,7 @@ class ExportIndexTests(unittest.TestCase):
 
             # Mutate bypassed intermediate hop_mid2.agni -> incremental build MUST recompile and exit 20.
             hop_mid2.write_text("module hop_mid2;\npub import def2::answer;\n", encoding="utf-8")
-            b2 = run_agnic(
+            b2 = run_agni(
                 [
                     "build",
                     str(app),

@@ -1,7 +1,7 @@
 """L4.7: Cross-package inlining A4 (loop-hot copies, depth 1, fair pool) & A5 (per-fn copy keys).
 
 Usage:
-  python -I tests/test_l4_7_xpkg_inline.py [<agnic>] [<work_dir>]
+  python -I tests/test_l4_7_xpkg_inline.py [<agni>] [<work_dir>]
 """
 import json
 import os
@@ -15,27 +15,20 @@ REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def find_agnic(explicit=None):
+def find_agni(explicit=None):
     if explicit:
         return Path(explicit).resolve()
     for cand in (
-        REPO / "build-release" / f"agnic{EXE}",
-        REPO / "build" / f"agnic{EXE}",
-        REPO / "build" / "Release" / f"agnic{EXE}",
+        REPO / "build-release" / f"agni{EXE}",
+        REPO / "build" / f"agni{EXE}",
+        REPO / "build" / "Release" / f"agni{EXE}",
     ):
         if cand.is_file():
             return cand
-    raise RuntimeError("agnic binary not found")
+    raise RuntimeError("agni binary not found")
 
 
-def find_agni(agnic):
-    cand = agnic.parent / f"agni{EXE}"
-    if cand.is_file():
-        return cand
-    raise RuntimeError(f"agni binary not found beside {agnic}")
-
-
-def find_llvm_nm(agnic):
+def find_llvm_nm(agni):
     for name in ("llvm-nm.exe", "llvm-nm"):
         hit = shutil.which(name)
         if hit:
@@ -61,7 +54,7 @@ def run_cmd(cmd, cwd, check=True):
     env = os.environ.copy()
     env["AGNI_STD_CACHE"] = "off"
     env["AGNI_DAEMON"] = "0"
-    env["CRUX_DAEMON"] = "0"
+
     proc = subprocess.run(
         [str(x) for x in cmd],
         cwd=str(cwd),
@@ -346,9 +339,8 @@ def test_a5_per_fn_copy_keys_and_loop_shrink(agni, nm, work, newline):
 def main():
     explicit = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None
     work_arg = sys.argv[2] if len(sys.argv) > 2 else None
-    agnic = find_agnic(explicit)
-    agni = find_agni(agnic)
-    nm = find_llvm_nm(agnic)
+    agni = find_agni(explicit)
+    nm = find_llvm_nm(agni)
     work = Path(work_arg).resolve() if work_arg else (REPO / "build-release" / "test-l4-7-work")
     if work.exists():
         shutil.rmtree(work)

@@ -1,7 +1,7 @@
 """L4.2b tests: bounded partition/placement memo, key invalidation, tamper fallback, and timing.
 
 Usage:
-  python -I tests/test_l4_2b_partition_memo.py [<agni>] [<agnic>] [<work_dir>]
+  python -I tests/test_l4_2b_partition_memo.py [<agni>] [<work_dir>]
 """
 
 import json
@@ -33,10 +33,6 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
 
 AGNI_EXE = find_bin(
     "agni",
-    sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
-)
-AGNIC_EXE = find_bin(
-    "agnic",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 WORK_ROOT = (
@@ -171,8 +167,8 @@ class L42bPartitionMemoTests(unittest.TestCase):
         )})
         env = {
             "AGNI_PARTITION_CACHE": str(self.root / "pmem"),
-            "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
-            "CRUX_INTERNAL_SINK_CHECK": "1",
+            "AGNI_INTERNAL_TRACE_PARTITION_MEMO": "1",
+            "AGNI_INTERNAL_SINK_CHECK": "1",
         }
         # Share only the partition memo. Separate output caches force each build
         # to materialize the closure instead of reusing the previous executable.
@@ -180,7 +176,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
             with self.subTest(build=name):
                 exe = self.root / f"{name}{EXE}"
                 result = run_cmd(
-                    AGNIC_EXE, "build", main_src, "-o", exe, "--cache-root",
+                    AGNI_EXE, "build", main_src, "-o", exe, "--cache-root",
                     self.root / f"cache-{name}", "--emit-llvm", *flags, env=env,
                 )
                 if name == "cold":
@@ -197,13 +193,13 @@ class L42bPartitionMemoTests(unittest.TestCase):
         src = HERE / "fixtures" / "sql_async" / "tcp_1000_echo.agni"
         env = {
             "AGNI_PARTITION_CACHE": str(self.root / "pmem"),
-            "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
-            "CRUX_INTERNAL_SINK_CHECK": "1",
+            "AGNI_INTERNAL_TRACE_PARTITION_MEMO": "1",
+            "AGNI_INTERNAL_SINK_CHECK": "1",
         }
         for step in ("cold", "warm"):
             exe = self.root / f"tcp-{step}{EXE}"
             result = run_cmd(
-                AGNIC_EXE, "build", src, "--debug=full", "-o", exe,
+                AGNI_EXE, "build", src, "--debug=full", "-o", exe,
                 "--cache-root", self.root / step, env=env,
             )
             expected = "written" if step == "cold" else "hit"
@@ -224,10 +220,10 @@ class L42bPartitionMemoTests(unittest.TestCase):
         main_src = write_tree(proj, files)
         env_trace = {
             "AGNI_PARTITION_CACHE": str(pmem_dir),
-            "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
+            "AGNI_INTERNAL_TRACE_PARTITION_MEMO": "1",
         }
         r_cold = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             main_src,
             "--cache-root",
@@ -244,11 +240,11 @@ class L42bPartitionMemoTests(unittest.TestCase):
         self.assertEqual(len(pmems), 1, pmems)
         self.assertEqual(run_cmd(exe_memo, expected=None).returncode, 14)
 
-        # Warm private edit in main.agni hits .pmem cleanly and matches CRUX_INTERNAL_PARTITION_MEMO=off.
+        # Warm private edit in main.agni hits .pmem cleanly and matches AGNI_INTERNAL_PARTITION_MEMO=off.
         files["main.agni"] = self._base_files(main_bias=4)["main.agni"]
         write_tree(proj, files)
         r_memo = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             main_src,
             "--cache-root",
@@ -272,13 +268,13 @@ class L42bPartitionMemoTests(unittest.TestCase):
         off_src = write_tree(off_proj, self._base_files(main_bias=1))
         env_off = {
             "AGNI_PARTITION_CACHE": str(pmem_dir),
-            "CRUX_INTERNAL_PARTITION_MEMO": "off",
-            "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
+            "AGNI_INTERNAL_PARTITION_MEMO": "off",
+            "AGNI_INTERNAL_TRACE_PARTITION_MEMO": "1",
         }
-        run_cmd(AGNIC_EXE, "build", off_src, "--cache-root", off_cache, "-o", exe_off, env=env_off)
+        run_cmd(AGNI_EXE, "build", off_src, "--cache-root", off_cache, "-o", exe_off, env=env_off)
         write_tree(off_proj, files)
         r_off = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             off_src,
             "--cache-root",
@@ -309,7 +305,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         clean_dir = self.root / "proj_clean"
         clean_src = write_tree(clean_dir, files)
         r_clean = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             clean_src,
             "--cache-root",
@@ -317,7 +313,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
             "--no-incremental",
             "-o",
             exe_clean,
-            env={"CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1"},
+            env={"AGNI_INTERNAL_TRACE_PARTITION_MEMO": "1"},
         )
         self.assertNotIn("[partition-memo] hit", r_clean.stderr)
         self.assertEqual(run_cmd(exe_memo, expected=None).returncode, 17)
@@ -332,7 +328,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         files = self._base_files(main_bias=2)
         main_src = write_tree(proj, files)
         env = {
-            "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
+            "AGNI_INTERNAL_TRACE_PARTITION_MEMO": "1",
             "LOCALAPPDATA": str(local_cache),
             "XDG_CACHE_HOME": str(local_cache),
         }
@@ -341,7 +337,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         clean_env.pop("AGNI_PARTITION_CACHE", None)
         merged_env = {**clean_env, **env, "AGNI_DAEMON": "off", "AGNI_STD_CACHE": "off", "AGNI_COLOR": "never"}
         r0 = subprocess.run(
-            [str(AGNIC_EXE), "build", str(main_src), "--opt-level=2", "--cache-root", str(cache_dir), "-o", str(exe)],
+            [str(AGNI_EXE), "build", str(main_src), "--opt-level=2", "--cache-root", str(cache_dir), "-o", str(exe)],
             env=merged_env,
             capture_output=True,
             text=True,
@@ -358,7 +354,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         write_tree(proj, files)
         r1 = subprocess.run(
             [
-                str(AGNIC_EXE),
+                str(AGNI_EXE),
                 "build",
                 str(main_src),
                 "--opt-level=2",
@@ -389,17 +385,17 @@ class L42bPartitionMemoTests(unittest.TestCase):
         main_src = write_tree(proj, files)
         env = {
             "AGNI_PARTITION_CACHE": str(pmem_dir),
-            "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
+            "AGNI_INTERNAL_TRACE_PARTITION_MEMO": "1",
         }
 
-        run_cmd(AGNIC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env)
+        run_cmd(AGNI_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env)
         self.assertEqual(run_cmd(exe, expected=None).returncode, 14)
 
         # 1. Generic template body edit in shared::async_add invalidates .pmem cleanly.
         files["shared.agni"] = self._base_files(main_bias=1, shared_bias=5)["shared.agni"]
         write_tree(proj, files)
         r1 = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             main_src,
             "--verify-incremental",
@@ -418,7 +414,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         files["main.agni"] = self._base_files(main_bias=2, shared_bias=5)["main.agni"]
         write_tree(proj, files)
         r2 = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             main_src,
             "--verify-incremental",
@@ -446,7 +442,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         )
         write_tree(proj, files)
         r3 = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             main_src,
             "--verify-incremental",
@@ -468,7 +464,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         files["main.agni"] = files["main.agni"].replace("helper::compute(5)", "helper::compute(5, 4)")
         write_tree(proj, files)
         r4 = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             main_src,
             "--verify-incremental",
@@ -490,7 +486,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         )
         write_tree(proj, files)
         r5 = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             main_src,
             "--verify-incremental",
@@ -514,10 +510,10 @@ class L42bPartitionMemoTests(unittest.TestCase):
         main_src = write_tree(proj, files)
         env = {
             "AGNI_PARTITION_CACHE": str(pmem_dir),
-            "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
+            "AGNI_INTERNAL_TRACE_PARTITION_MEMO": "1",
         }
 
-        run_cmd(AGNIC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env)
+        run_cmd(AGNI_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env)
         pmems = find_pmem_files(pmem_dir)
         self.assertEqual(len(pmems), 1, pmems)
         pmem = pmems[0]
@@ -548,7 +544,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
             files["main.agni"] = self._base_files(main_bias=step)["main.agni"]
             write_tree(proj, files)
             res = run_cmd(
-                AGNIC_EXE,
+                AGNI_EXE,
                 "build",
                 main_src,
                 "--verify-incremental",
@@ -567,7 +563,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
             files["main.agni"] = self._base_files(main_bias=step + 20)["main.agni"]
             write_tree(proj, files)
             healed = run_cmd(
-                AGNIC_EXE,
+                AGNI_EXE,
                 "build",
                 main_src,
                 "--cache-root",
@@ -636,13 +632,13 @@ class L42bPartitionMemoTests(unittest.TestCase):
 
         env_on = {
             "AGNI_PARTITION_CACHE": str(pmem_dir),
-            "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
+            "AGNI_INTERNAL_TRACE_PARTITION_MEMO": "1",
         }
         env_off = {
             "AGNI_PARTITION_CACHE": str(pmem_dir),
-            "CRUX_INTERNAL_PARTITION_MEMO": "off",
+            "AGNI_INTERNAL_PARTITION_MEMO": "off",
         }
-        run_cmd(AGNIC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env_on)
+        run_cmd(AGNI_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env_on)
         cold_exit = run_cmd(exe, expected=None).returncode
 
         files["main.agni"] = (
@@ -650,7 +646,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         )
         write_tree(proj, files)
         r_memo = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             main_src,
             "--cache-root",
@@ -672,7 +668,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         )
         write_tree(proj, files)
         run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             main_src,
             "--cache-root",
@@ -769,16 +765,16 @@ class L42bPartitionMemoTests(unittest.TestCase):
         main_src = write_tree(proj, files)
         env = {
             "AGNI_PARTITION_CACHE": str(pmem_dir),
-            "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
+            "AGNI_INTERNAL_TRACE_PARTITION_MEMO": "1",
         }
-        run_cmd(AGNIC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env)
+        run_cmd(AGNI_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env)
         base_exit = run_cmd(exe, expected=None).returncode
 
         # >= 540 parallel jobs + async generic frame forces multi-worker run_pool + has_generic_frames.
         files["main.agni"] = files["main.agni"].replace("+ 1;\n", "+ 5;\n")
         write_tree(proj, files)
         r_hit = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             main_src,
             "--verify-incremental",

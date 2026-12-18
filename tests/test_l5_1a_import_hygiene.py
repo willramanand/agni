@@ -14,29 +14,27 @@ STDLIB_ROOT = ROOT / "stdlib"
 STD_DIR = STDLIB_ROOT / "std"
 
 
-def find_agnic() -> pathlib.Path:
-    exe = "agnic.exe" if os.name == "nt" else "agnic"
-    candidates = []
+def find_agni() -> pathlib.Path:
+    exe = "agni.exe" if os.name == "nt" else "agni"
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
         arg_path = pathlib.Path(sys.argv[1])
         if arg_path.is_file():
             sys.argv.pop(1)
-            candidates.append(arg_path.resolve())
-    for key in ("AGNI_COMPILER", "CRUX_BIN"):
-        if env := os.environ.get(key):
-            candidates.append(pathlib.Path(env))
-    candidates.extend([
+            return arg_path.resolve()
+    if selected := os.environ.get("AGNI_CLI"):
+        return pathlib.Path(selected).resolve()
+    candidates = [
         ROOT / "build-release" / exe,
         ROOT / "build-debug" / exe,
         ROOT / "build" / exe,
-    ])
+    ]
     for cand in candidates:
-        if cand.exists():
+        if cand.is_file():
             return cand
     raise RuntimeError(f"cannot locate {exe} under {candidates}")
 
 
-AGNIC = find_agnic()
+CLI = find_agni()
 MOD_RE = re.compile(r"^module\s+([a-zA-Z0-9_:]+)\s*;", re.M)
 IMP_RE = re.compile(r"^(pub\s+)?import\s+([a-zA-Z0-9_:]+)(?:\s+as\s+[a-zA-Z0-9_]+)?\s*;")
 
@@ -111,7 +109,7 @@ class StdImportHygieneTests(unittest.TestCase):
                     timings = td_path / f"timings_{target}.json"
                     res = subprocess.run(
                         [
-                            str(AGNIC),
+                            str(CLI),
                             "check",
                             str(src),
                             "--std-root",
@@ -162,7 +160,7 @@ class StdImportHygieneTests(unittest.TestCase):
             leaf_timings = td_path / "leaf_timings.json"
             res_leaf = subprocess.run(
                 [
-                    str(AGNIC),
+                    str(CLI),
                     "check",
                     str(leaf_src),
                     "--std-root",
@@ -221,7 +219,7 @@ class StdImportHygieneTests(unittest.TestCase):
             facade_timings = td_path / "facade_timings.json"
             res_facade = subprocess.run(
                 [
-                    str(AGNIC),
+                    str(CLI),
                     "check",
                     str(facade_src),
                     "--std-root",
@@ -253,7 +251,7 @@ class StdImportHygieneTests(unittest.TestCase):
         ):
             res = subprocess.run(
                 [
-                    str(AGNIC),
+                    str(CLI),
                     "check",
                     str(ROOT / rel),
                     "--no-daemon",
@@ -291,7 +289,7 @@ class StdImportHygieneTests(unittest.TestCase):
                     )
                     res = subprocess.run(
                         [
-                            str(AGNIC),
+                            str(CLI),
                             "check",
                             str(probe_path),
                             "--no-daemon",
@@ -315,7 +313,7 @@ class StdImportHygieneTests(unittest.TestCase):
                         self.assertEqual(hits[0]["code"], "W0922", hits)
                         deny = subprocess.run(
                             [
-                                str(AGNIC),
+                                str(CLI),
                                 "check",
                                 str(probe_path),
                                 "--no-daemon",

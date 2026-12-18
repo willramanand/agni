@@ -11,8 +11,7 @@ import time
 import unittest
 
 AGNI_EXE = Path(sys.argv[1]).resolve()
-AGNIC_EXE = Path(sys.argv[2]).resolve()
-WORK_ROOT = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None
+WORK_ROOT = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None
 
 
 def sha256_bytes(path: Path) -> str:
@@ -144,7 +143,7 @@ class L45ManifestTests(unittest.TestCase):
             if timings_path.exists():
                 timings_path.unlink()
             run_cmd(
-                AGNIC_EXE, "build", main_cx, "--module-root", src_dir,
+                AGNI_EXE, "build", main_cx, "--module-root", src_dir,
                 "--cache-root", cache_root, "--debug=none",
                 "-o", out_exe, "--timings", timings_path, "--format", "json",
                 env=extra_env,
@@ -171,7 +170,7 @@ class L45ManifestTests(unittest.TestCase):
         self.assertEqual(noop2["counters"]["bytes_hashed"], 0, noop2)
 
         # Bypass stat cache: full source re-hash occurs as expected (`>= total_src_bytes`).
-        bypass = build(extra_env={"CRUX_INTERNAL_NO_STAT_CACHE": "1"})
+        bypass = build(extra_env={"AGNI_INTERNAL_NO_STAT_CACHE": "1"})
         self.assertTrue(bypass["cache_hit"])
         self.assertGreaterEqual(bypass["counters"]["bytes_hashed"], total_src_bytes)
         self.assertLess(noop2["counters"]["bytes_hashed"], bypass["counters"]["bytes_hashed"])
@@ -238,7 +237,7 @@ class L45ManifestTests(unittest.TestCase):
                 if timings_path.exists():
                     timings_path.unlink()
                 run_cmd(
-                    AGNIC_EXE, "build", main_cx, "--module-root", src_dir,
+                    AGNI_EXE, "build", main_cx, "--module-root", src_dir,
                     "--cache-root", cache_root, "--debug=none",
                     "-o", out_exe, "--timings", timings_path, "--format", "json", *extra,
                 )

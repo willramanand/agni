@@ -1,7 +1,7 @@
 """L4.3 tests: bounded instance verdict cache, selective invalidation, and tamper fallback.
 
 Usage:
-  python -I tests/test_l4_3_instance_verdict_cache.py [<agni>] [<agnic>] [<work_dir>]
+  python -I tests/test_l4_3_instance_verdict_cache.py [<agni>] [<work_dir>]
 """
 
 import json
@@ -33,10 +33,6 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
 
 AGNI_EXE = find_bin(
     "agni",
-    sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
-)
-AGNIC_EXE = find_bin(
-    "agnic",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 WORK_ROOT = (
@@ -219,9 +215,9 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
     ) -> tuple[dict, subprocess.CompletedProcess]:
         env = {
             "AGNI_INSTANCE_VERDICT_CACHE": str(iver_dir),
-            "CRUX_INTERNAL_INSTANCE_VERDICT_REPORT": str(report),
-            "CRUX_INTERNAL_TRACE_INSTANCE_VERDICTS": "1",
-            "CRUX_INTERNAL_PARTITION_MEMO": "off",
+            "AGNI_INTERNAL_INSTANCE_VERDICT_REPORT": str(report),
+            "AGNI_INTERNAL_TRACE_INSTANCE_VERDICTS": "1",
+            "AGNI_INTERNAL_PARTITION_MEMO": "off",
         }
         if extra_env:
             env.update(extra_env)
@@ -230,7 +226,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         args = ["build", proj / "main.agni", "--cache-root", cache_dir, "-o", exe, "--format", "json"]
         if timings is not None:
             args.extend(["--timings", timings])
-        res = run_cmd(AGNIC_EXE, *args, env=env)
+        res = run_cmd(AGNI_EXE, *args, env=env)
         self.assertTrue(report.exists(), f"missing verdict report {report}\nSTDERR:\n{res.stderr}")
         data = json.loads(report.read_text(encoding="utf-8"))
         if verify_inc:
@@ -238,7 +234,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             clean_cache = self.root / f"{exe.stem}_clean_cache"
             shutil.rmtree(clean_cache, ignore_errors=True)
             run_cmd(
-                AGNIC_EXE,
+                AGNI_EXE,
                 "build",
                 proj / "main.agni",
                 "--no-incremental",
@@ -462,11 +458,11 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             rep.unlink()
         env_linux = {
             "AGNI_INSTANCE_VERDICT_CACHE": str(iver_dir),
-            "CRUX_INTERNAL_INSTANCE_VERDICT_REPORT": str(rep),
-            "CRUX_INTERNAL_PARTITION_MEMO": "off",
+            "AGNI_INTERNAL_INSTANCE_VERDICT_REPORT": str(rep),
+            "AGNI_INTERNAL_PARTITION_MEMO": "off",
         }
         run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             proj_a / "main.agni",
             "--cache-root",
@@ -553,7 +549,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             iver_dir,
             exe,
             rep,
-            extra_env={"CRUX_INTERNAL_INSTANCE_VERDICT_CACHE": "off"},
+            extra_env={"AGNI_INTERNAL_INSTANCE_VERDICT_CACHE": "off"},
             verify_inc=False,
         )
         self.assertEqual(d_off["reused"], 0)
@@ -564,11 +560,11 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             rep.unlink()
         env_noinc = {
             "AGNI_INSTANCE_VERDICT_CACHE": str(iver_dir),
-            "CRUX_INTERNAL_INSTANCE_VERDICT_REPORT": str(rep),
-            "CRUX_INTERNAL_PARTITION_MEMO": "off",
+            "AGNI_INTERNAL_INSTANCE_VERDICT_REPORT": str(rep),
+            "AGNI_INTERNAL_PARTITION_MEMO": "off",
         }
         run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             proj / "main.agni",
             "--cache-root",
@@ -631,17 +627,17 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
 
         env = {
             "AGNI_INSTANCE_VERDICT_CACHE": str(iver_dir),
-            "CRUX_INTERNAL_RECHECK_INSTANCES": "1",
+            "AGNI_INTERNAL_RECHECK_INSTANCES": "1",
         }
         write_proj(bad_item=False, nonce=2)
-        run_cmd(AGNIC_EXE, "build", proj / "main.agni", "--cache-root", cache_dir, "-o", exe, env=env)
+        run_cmd(AGNI_EXE, "build", proj / "main.agni", "--cache-root", cache_dir, "-o", exe, env=env)
         self.assertEqual(run_cmd(exe, expected=None).returncode, 42)
         self.assertEqual(len(find_iver_files(iver_dir)), 1)
 
         # Editing non-generic `Item` MUST invalidate cached `check_copy_fields<Item>` verdict!
         write_proj(bad_item=True, nonce=2)
         bad_res = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             proj / "main.agni",
             "--cache-root",
@@ -653,15 +649,15 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         )
         self.assertIn("E0", bad_res.stderr)
 
-        # Under CRUX_INTERNAL_RECHECK_INSTANCES=fault, `.iver` verdicts must NOT be preloaded.
+        # Under AGNI_INTERNAL_RECHECK_INSTANCES=fault, `.iver` verdicts must NOT be preloaded.
         write_proj(bad_item=False, nonce=3)
         fault_tim = self.root / "fault_t.json"
         fault_env = {
             "AGNI_INSTANCE_VERDICT_CACHE": str(iver_dir),
-            "CRUX_INTERNAL_RECHECK_INSTANCES": "fault",
+            "AGNI_INTERNAL_RECHECK_INSTANCES": "fault",
         }
         run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "check",
             proj / "main.agni",
             "--cache-root",
@@ -687,7 +683,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
 
         write_tree(proj, self._rich_files(extra_u64_call=True, main_nonce=3))
         ver = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             proj / "main.agni",
             "--verify-incremental",
@@ -697,7 +693,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             exe,
             env={
                 "AGNI_INSTANCE_VERDICT_CACHE": str(iver_dir),
-                "CRUX_INTERNAL_PARTITION_MEMO": "off",
+                "AGNI_INTERNAL_PARTITION_MEMO": "off",
             },
         )
         self.assertEqual(ver.returncode, 0, ver.stderr)
@@ -725,7 +721,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         t1 = self.root / "dm1.json"
         t2 = self.root / "dm2.json"
 
-        # Default config: CRUX_INTERNAL_PARTITION_MEMO and CRUX_INTERNAL_RECHECK_INSTANCES unset.
+        # Default config: AGNI_INTERNAL_PARTITION_MEMO and AGNI_INTERNAL_RECHECK_INSTANCES unset.
         # Isolate only cache directory locations under `self.root` so cold build starts clean.
         default_env = {
             "AGNI_PARTITION_CACHE": str(pmem_dir),
@@ -733,7 +729,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         }
         write_tree(proj, self._rich_files())
         run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             proj / "main.agni",
             "--cache-root",
@@ -751,7 +747,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         # Edit adding wrap<u64> misses partition memo -> exercises `.iver` verdict cache in default mode!
         write_tree(proj, self._rich_files(extra_u64_call=True))
         run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             proj / "main.agni",
             "--cache-root",
@@ -769,7 +765,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         # Body-only nonce edit preserves partition memo on unchanged units while hitting `.pmem`.
         write_tree(proj, self._rich_files(extra_u64_call=True, main_nonce=5))
         pmem_res = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             proj / "main.agni",
             "--cache-root",
@@ -778,7 +774,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             t2,
             "-o",
             exe,
-            env={**default_env, "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1"},
+            env={**default_env, "AGNI_INTERNAL_TRACE_PARTITION_MEMO": "1"},
         )
         c2 = json.loads(t2.read_text(encoding="utf-8"))["counters"]
         pmem_files = [p for p in pmem_dir.rglob("*.pmem") if p.is_file()]

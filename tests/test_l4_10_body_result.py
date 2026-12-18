@@ -23,9 +23,9 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-BUILD_DIR = Path(os.environ.get("CRUX_BUILD_DIR", REPO / "build-release"))
+BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or REPO / "build-release").resolve()
 EXE = ".exe" if os.name == "nt" else ""
-AGNIC_EXE = Path(os.environ.get("AGNIC_BIN", BUILD_DIR / f"agnic{EXE}"))
+CLI = BUILD_DIR / f"agni{EXE}"
 
 PROBE_CPP = r'''
 #include "body_result.hpp"
@@ -398,7 +398,7 @@ class L410BodyResultTests(unittest.TestCase):
             out = compile_and_run_probe(Path(tmp))
             self.assertIn("ok l4_10_body_result", out)
 
-    def _run_agnic(
+    def _run_agni(
         self,
         args: list[str | Path],
         *,
@@ -407,11 +407,10 @@ class L410BodyResultTests(unittest.TestCase):
     ) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
         env.pop("AGNI_PARALLEL_BODIES", None)
-        env.pop("CRUX_PARALLEL_BODIES", None)
         if env_overrides:
             env.update(env_overrides)
         res = subprocess.run(
-            [str(AGNIC_EXE), *(str(a) for a in args)],
+            [str(CLI), *(str(a) for a in args)],
             capture_output=True,
             text=True,
             env=env,
@@ -419,7 +418,7 @@ class L410BodyResultTests(unittest.TestCase):
         )
         if expected is not None and res.returncode != expected:
             raise AssertionError(
-                f"agnic {' '.join(str(a) for a in args)} exited {res.returncode} "
+                f"agni {' '.join(str(a) for a in args)} exited {res.returncode} "
                 f"(expected {expected}):\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
             )
         return res
@@ -473,8 +472,8 @@ class L410BodyResultTests(unittest.TestCase):
                 "}\n",
                 encoding="utf-8",
             )
-            main_cx = proj / "main.agni"
-            main_cx.write_text(
+            main_source = proj / "main.agni"
+            main_source.write_text(
                 "module app;\n"
                 "import mod_a;\n"
                 "import mod_b;\n"
@@ -486,8 +485,8 @@ class L410BodyResultTests(unittest.TestCase):
             )
 
             t_off = root / "t_off.json"
-            res_off = self._run_agnic(
-                ["check", main_cx, "--format", "json", "--timings", t_off, "-j", "4"],
+            res_off = self._run_agni(
+                ["check", main_source, "--format", "json", "--timings", t_off, "-j", "4"],
                 env_overrides={"AGNI_PARALLEL_BODIES": "off"},
             )
             c_off = json.loads(t_off.read_text(encoding="utf-8"))["counters"]
@@ -495,16 +494,16 @@ class L410BodyResultTests(unittest.TestCase):
             self.assertEqual(c_off["parallel_body_tasks"], 0, c_off)
 
             t_j4 = root / "t_j4.json"
-            res_j4 = self._run_agnic(
-                ["check", main_cx, "--format", "json", "--timings", t_j4, "-j", "4"],
+            res_j4 = self._run_agni(
+                ["check", main_source, "--format", "json", "--timings", t_j4, "-j", "4"],
             )
             c_j4 = json.loads(t_j4.read_text(encoding="utf-8"))["counters"]
             self.assertGreaterEqual(c_j4["parallel_body_workers"], 2, c_j4)
             self.assertGreater(c_j4["parallel_body_tasks"], 0, c_j4)
 
             t_j8 = root / "t_j8.json"
-            res_j8 = self._run_agnic(
-                ["check", main_cx, "--format", "json", "--timings", t_j8, "-j", "8"],
+            res_j8 = self._run_agni(
+                ["check", main_source, "--format", "json", "--timings", t_j8, "-j", "8"],
             )
             c_j8 = json.loads(t_j8.read_text(encoding="utf-8"))["counters"]
             self.assertGreaterEqual(c_j8["parallel_body_workers"], 2, c_j8)
@@ -516,13 +515,13 @@ class L410BodyResultTests(unittest.TestCase):
             ir_j1 = root / "out_j1.ll"
             ir_j4 = root / "out_j4.ll"
             ir_j8 = root / "out_j8.ll"
-            self._run_agnic(
-                ["build", main_cx, "--emit-llvm", "-o", ir_off, "-j", "4"],
+            self._run_agni(
+                ["build", main_source, "--emit-llvm", "-o", ir_off, "-j", "4"],
                 env_overrides={"AGNI_PARALLEL_BODIES": "off"},
             )
-            self._run_agnic(["build", main_cx, "--emit-llvm", "-o", ir_j1, "-j", "1"])
-            self._run_agnic(["build", main_cx, "--emit-llvm", "-o", ir_j4, "-j", "4"])
-            self._run_agnic(["build", main_cx, "--emit-llvm", "-o", ir_j8, "-j", "8"])
+            self._run_agni(["build", main_source, "--emit-llvm", "-o", ir_j1, "-j", "1"])
+            self._run_agni(["build", main_source, "--emit-llvm", "-o", ir_j4, "-j", "4"])
+            self._run_agni(["build", main_source, "--emit-llvm", "-o", ir_j8, "-j", "8"])
             base_ir = ir_off.read_bytes()
             self.assertEqual(base_ir, ir_j1.read_bytes())
             self.assertEqual(base_ir, ir_j4.read_bytes())
@@ -530,11 +529,11 @@ class L410BodyResultTests(unittest.TestCase):
 
             exe_off = root / f"app_off{EXE}"
             exe_j8 = root / f"app_j8{EXE}"
-            self._run_agnic(
-                ["build", main_cx, "-o", exe_off, "-j", "4"],
+            self._run_agni(
+                ["build", main_source, "-o", exe_off, "-j", "4"],
                 env_overrides={"AGNI_PARALLEL_BODIES": "off"},
             )
-            self._run_agnic(["build", main_cx, "-o", exe_j8, "-j", "8"])
+            self._run_agni(["build", main_source, "-o", exe_j8, "-j", "8"])
             run_off = subprocess.run([str(exe_off)], capture_output=True, text=True, timeout=30)
             run_j8 = subprocess.run([str(exe_j8)], capture_output=True, text=True, timeout=30)
             self.assertEqual(run_off.returncode, run_j8.returncode)
@@ -560,8 +559,8 @@ class L410BodyResultTests(unittest.TestCase):
                 "pub fn u2_b(): i32 { return u1::u1_b() + true; }\n",
                 encoding="utf-8",
             )
-            main_cx = proj / "main.agni"
-            main_cx.write_text(
+            main_source = proj / "main.agni"
+            main_source.write_text(
                 "module app;\n"
                 "import u1;\n"
                 "import u2;\n"
@@ -570,13 +569,13 @@ class L410BodyResultTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            serial_out = self._run_agnic(
-                ["check", main_cx, "--format", "json", "-j", "4"],
+            serial_out = self._run_agni(
+                ["check", main_source, "--format", "json", "-j", "4"],
                 env_overrides={"AGNI_PARALLEL_BODIES": "off"},
                 expected=1,
             ).stdout
-            j1_out = self._run_agnic(
-                ["check", main_cx, "--format", "json", "-j", "1"],
+            j1_out = self._run_agni(
+                ["check", main_source, "--format", "json", "-j", "1"],
                 expected=1,
             ).stdout
             self.assertEqual(serial_out, j1_out)
@@ -585,8 +584,8 @@ class L410BodyResultTests(unittest.TestCase):
             self.assertGreaterEqual(len(parsed["diagnostics"]), 4, parsed)
 
             for jobs in ("4", "8"):
-                par_out = self._run_agnic(
-                    ["check", main_cx, "--format", "json", "-j", jobs],
+                par_out = self._run_agni(
+                    ["check", main_source, "--format", "json", "-j", jobs],
                     expected=1,
                 ).stdout
                 self.assertEqual(serial_out, par_out)

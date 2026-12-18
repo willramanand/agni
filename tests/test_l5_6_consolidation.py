@@ -18,7 +18,7 @@ EXE = ".exe" if os.name == "nt" else ""
 def find_bin(name: str, explicit: str | None = None) -> Path:
     if explicit:
         return Path(explicit).resolve()
-    env_key = "CRUX_BIN" if name == "agnic" else f"CRUX_{name.upper()}_BIN"
+    env_key = "AGNI_CLI"
     if env_val := os.environ.get(env_key):
         cand = Path(env_val)
         if cand.is_file():
@@ -34,8 +34,8 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-AGNIC_EXE = find_bin(
-    "agnic",
+AGNI_EXE = find_bin(
+    "agni",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 
@@ -142,7 +142,7 @@ class RuntimeConsolidationTests(unittest.TestCase):
         for opt in (0, 2):
             with self.subTest(opt=opt), tempfile.TemporaryDirectory(prefix="io_lines_") as tmp:
                 result = subprocess.run(
-                    [AGNIC_EXE, "run", fixture, f"--opt-level={opt}", "--no-daemon",
+                    [AGNI_EXE, "run", fixture, f"--opt-level={opt}", "--no-daemon",
                      "--cache-root", Path(tmp) / "cache"],
                     cwd=tmp,
                     env=dict(os.environ, AGNI_STD_CACHE="off", AGNI_COLOR="never"),
@@ -417,7 +417,7 @@ fn main(): i32 {
             env["AGNI_COLOR"] = "never"
 
             build = subprocess.run(
-                [str(AGNIC_EXE), "build", str(src_path), "-o", str(exe_path)],
+                [str(AGNI_EXE), "build", str(src_path), "-o", str(exe_path)],
                 cwd=str(REPO),
                 env=env,
                 capture_output=True,
@@ -429,7 +429,7 @@ fn main(): i32 {
             self.assertEqual(
                 build.returncode,
                 0,
-                f"agnic build failed:\nSTDOUT:\n{build.stdout}\nSTDERR:\n{build.stderr}",
+                f"agni build failed:\nSTDOUT:\n{build.stdout}\nSTDERR:\n{build.stderr}",
             )
             run = subprocess.run(
                 [str(exe_path)],
@@ -500,7 +500,7 @@ fn main(): i32 {
             pos_path = tmp_path / "pos.agni"
             pos_path.write_text(pos_src, encoding="utf-8")
             res = subprocess.run(
-                [str(AGNIC_EXE), "check", str(pos_path)],
+                [str(AGNI_EXE), "check", str(pos_path)],
                 cwd=str(REPO),
                 env=env,
                 capture_output=True,
@@ -519,7 +519,7 @@ fn main(): i32 {
                 neg_path = tmp_path / f"neg_{name}.agni"
                 neg_path.write_text(src, encoding="utf-8")
                 nres = subprocess.run(
-                    [str(AGNIC_EXE), "check", str(neg_path)],
+                    [str(AGNI_EXE), "check", str(neg_path)],
                     cwd=str(REPO),
                     env=env,
                     capture_output=True,
@@ -531,7 +531,7 @@ fn main(): i32 {
                 self.assertNotEqual(
                     nres.returncode,
                     0,
-                    f"deleted symbol {name} still accepted by agnic check",
+                    f"deleted symbol {name} still accepted by agni check",
                 )
 
 

@@ -1,7 +1,7 @@
 """L4.4 Part 2 tests: split interface_text (Decl/Layout/BorrowExport/Inline) early cutoff.
 
 Usage:
-  python -I tests/test_l4_4_split_surface.py [<agnic>] [<work_dir>]
+  python -I tests/test_l4_4_split_surface.py [<agni>] [<work_dir>]
 """
 
 from __future__ import annotations
@@ -33,8 +33,8 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-AGNIC_EXE = find_bin(
-    "agnic",
+AGNI_EXE = find_bin(
+    "agni",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 WORK_ROOT = (
@@ -186,7 +186,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
         if timings_path.exists():
             timings_path.unlink()
         run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             proj / "main.agni",
             "--cache-root",
@@ -202,7 +202,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
         clean_cache = self.root / f"clean_cache_{step}"
         shutil.rmtree(clean_cache, ignore_errors=True)
         run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             proj / "main.agni",
             "--no-incremental",
@@ -265,7 +265,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
         )
         # Disjoint borrow in `borrow_caller` (`let ry = &mut b.y; b.read_x()`) now fails E0202 cleanly!
         fail_res = run_cmd(
-            AGNIC_EXE,
+            AGNI_EXE,
             "build",
             proj / "main.agni",
             "--cache-root",
@@ -293,7 +293,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
         cache_dir = proj / ".agni"
         exe = self.root / f"tamper_bin{EXE}"
         write_tree(proj, self._files())
-        run_cmd(AGNIC_EXE, "build", proj / "main.agni", "--cache-root", cache_dir, "-o", exe)
+        run_cmd(AGNI_EXE, "build", proj / "main.agni", "--cache-root", cache_dir, "-o", exe)
         summaries = list(cache_dir.rglob("summaries"))
         self.assertTrue(summaries, "expected written summaries file")
         for s in summaries:

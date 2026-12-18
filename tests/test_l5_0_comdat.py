@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 
-COMPILER = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("agnic.exe")
+COMPILER = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("agni.exe")
 WORK_ARG = Path(sys.argv[2]) if len(sys.argv) > 2 else None
 
 
@@ -40,7 +40,7 @@ class FastX64ComdatTests(unittest.TestCase):
             AGNI_DAEMON="off",
             AGNI_STD_CACHE=str(self.root / "std-cache"),
         )
-        self.env.pop("CRUX_DAEMON", None)
+        self.env.pop("AGNI_DAEMON", None)
 
     def build_and_run(self, source_text, name, extra_args=()):
         src = self.root / f"{name}.agni"
@@ -97,7 +97,7 @@ class FastX64ComdatTests(unittest.TestCase):
         )
         map_file = self.root / "dbg.map"
         env_saved = self.env.copy()
-        self.env["CRUX_INTERNAL_LINK_MAP"] = str(map_file)
+        self.env["AGNI_INTERNAL_LINK_MAP"] = str(map_file)
         try:
             exe, run = self.build_and_run(src, "dbg_multi", ("--debug=lines",))
         finally:

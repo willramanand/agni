@@ -17,7 +17,7 @@ EXE = ".exe" if os.name == "nt" else ""
 def find_bin(name: str, explicit: str | None = None) -> Path:
     if explicit:
         return Path(explicit).resolve()
-    env_key = "CRUX_BIN" if name == "agnic" else f"CRUX_{name.upper()}_BIN"
+    env_key = "AGNI_CLI"
     if env_val := os.environ.get(env_key):
         cand = Path(env_val)
         if cand.is_file():
@@ -33,8 +33,8 @@ def find_bin(name: str, explicit: str | None = None) -> Path:
     raise RuntimeError(f"{name} binary not found")
 
 
-AGNIC_EXE = find_bin(
-    "agnic",
+AGNI_EXE = find_bin(
+    "agni",
     sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None,
 )
 
@@ -227,10 +227,10 @@ class RuntimeBehaviorTests(unittest.TestCase):
             os.environ,
             AGNI_DAEMON="off",
             AGNI_STD_CACHE=str(self.root / "std-cache"),
-            CRUX_INTERNAL_SINK_CHECK="",
-            CRUX_INTERNAL_BORROW_SMALL="",
+            AGNI_INTERNAL_SINK_CHECK="",
+            AGNI_INTERNAL_BORROW_SMALL="",
         )
-        self.env.pop("CRUX_DAEMON", None)
+        self.env.pop("AGNI_DAEMON", None)
 
     def test_renamed_apis_and_encoders_compile_and_run(self):
         sample_file = (self.root / "sample.txt").as_posix()
@@ -459,7 +459,7 @@ fn main(): i32 {{
             encoding="utf-8",
         )
         build = subprocess.run(
-            [str(AGNIC_EXE), "build", str(src_path), "-o", str(exe_path), "--cache-root", str(self.root / "cache")],
+            [str(AGNI_EXE), "build", str(src_path), "-o", str(exe_path), "--cache-root", str(self.root / "cache")],
             cwd=self.root,
             env=self.env,
             capture_output=True,
@@ -491,7 +491,7 @@ fn main() {
             encoding="utf-8",
         )
         res = subprocess.run(
-            [str(AGNIC_EXE), "check", "-j", "1", str(src_path), "--cache-root", str(self.root / "cache")],
+            [str(AGNI_EXE), "check", "-j", "1", str(src_path), "--cache-root", str(self.root / "cache")],
             cwd=self.root,
             env=self.env,
             capture_output=True,
