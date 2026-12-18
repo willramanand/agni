@@ -3,7 +3,7 @@ staged vendored libraries as lib/agni/vendor/<lib>/{archives, ARCHIVES, DEPS, NO
 
 Usage: python -I tests/vendor/test_vendor_install.py <cmake> <build_dir> <stage_dir> <work_dir> <cache>
 
-Builds zlib-ng (cache fetch; offline once warm), stages it into the build's CRUX_VENDOR_STAGE, runs
+Builds zlib-ng (cache fetch; offline once warm), stages it into the build's AGNI_VENDOR_STAGE, runs
 `cmake --install <build_dir> --prefix <work_dir>/inst` and checks the layout next to bin/agni.
 """
 import shutil

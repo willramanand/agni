@@ -266,21 +266,21 @@ def main():
     expect("refused build leaves no stale headers", not stale_header.exists()
            and not (refused_out / "include.tmp").exists())
 
-    # $CRUX_CLANG as a bare name is found on PATH, not resolved against the current directory.
-    saved = os.environ.get("CRUX_CLANG")
+    # $AGNI_CLANG as a bare name is found on PATH, not resolved against the current directory.
+    saved = os.environ.get("AGNI_CLANG")
     on_path = shutil.which("clang")
     if on_path:
-        os.environ["CRUX_CLANG"] = "clang"
+        os.environ["AGNI_CLANG"] = "clang"
         try:
-            expect("bare CRUX_CLANG found on PATH", vendor_c.clang_dir() == Path(on_path).resolve().parent,
+            expect("bare AGNI_CLANG found on PATH", vendor_c.clang_dir() == Path(on_path).resolve().parent,
                    str(vendor_c.clang_dir()))
         finally:
             if saved is None:
-                del os.environ["CRUX_CLANG"]
+                del os.environ["AGNI_CLANG"]
             else:
-                os.environ["CRUX_CLANG"] = saved
+                os.environ["AGNI_CLANG"] = saved
 
-    # Without $CRUX_CLANG, an LLVM tool that is on PATH only as a versioned name (llvm-ar-23)
+    # Without $AGNI_CLANG, an LLVM tool that is on PATH only as a versioned name (llvm-ar-23)
     # is found in the real directory of the clang on PATH (a link into /usr/lib/llvm-23/bin).
     if os.name != "nt":
         fake = work / "fake-llvm"
@@ -292,9 +292,9 @@ def main():
             (llvm_bin / name).chmod(0o755)
         (path_bin / "clang").symlink_to(llvm_bin / "clang")
         (path_bin / "llvm-ar-23").symlink_to(llvm_bin / "llvm-ar")
-        saved_env = {key: os.environ.get(key) for key in ("PATH", "CRUX_CLANG", "CRUX_LLVM_AR")}
-        os.environ.pop("CRUX_CLANG", None)
-        os.environ.pop("CRUX_LLVM_AR", None)
+        saved_env = {key: os.environ.get(key) for key in ("PATH", "AGNI_CLANG", "AGNI_LLVM_AR")}
+        os.environ.pop("AGNI_CLANG", None)
+        os.environ.pop("AGNI_LLVM_AR", None)
         os.environ["PATH"] = str(path_bin)
         try:
             try:

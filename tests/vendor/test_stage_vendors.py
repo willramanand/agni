@@ -155,12 +155,12 @@ class VendorStage(unittest.TestCase):
         self.assertTrue(self.stage.is_dir())
 
     def test_worker_limit(self):
-        with patch.object(os, "cpu_count", return_value=4), patch.dict(os.environ, CRUX_BUILD_JOBS="2"):
+        with patch.object(os, "cpu_count", return_value=4), patch.dict(os.environ, AGNI_BUILD_JOBS="2"):
             self.assertEqual(vendor_c.build_workers(), 2)
-            os.environ["CRUX_BUILD_JOBS"] = "8"
+            os.environ["AGNI_BUILD_JOBS"] = "8"
             self.assertEqual(vendor_c.build_workers(), 4)
             for value in ("0", "-1", "two"):
-                os.environ["CRUX_BUILD_JOBS"] = value
+                os.environ["AGNI_BUILD_JOBS"] = value
                 with self.assertRaises(vendor_c.Refused):
                     vendor_c.build_workers()
 

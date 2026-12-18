@@ -25,7 +25,7 @@ build: never fetches. Re-verifies the cached tarball, extracts it with path-trav
 --check: MANIFEST fields well formed, license file present + hashed, recipe parses; a cached
   tarball (if any) matches its sha256. rc 1 on any failure.
 
-Cache: --cache, else $CRUX_VENDOR_CACHE, else ~/.cache/crux/vendor (D-C11).
+Cache: --cache, else $AGNI_VENDOR_CACHE, else ~/.cache/crux/vendor (D-C11).
 Exit codes: 0 ok, 1 refused / failed (message on stderr).
 """
 import concurrent.futures
@@ -189,8 +189,8 @@ def safe_relative(rel):
 def cache_root(argument):
     if argument:
         return Path(argument)
-    if os.environ.get("CRUX_VENDOR_CACHE"):
-        return Path(os.environ["CRUX_VENDOR_CACHE"])
+    if os.environ.get("AGNI_VENDOR_CACHE"):
+        return Path(os.environ["AGNI_VENDOR_CACHE"])
     return Path.home() / ".cache" / "crux" / "vendor"
 
 
@@ -356,9 +356,9 @@ def msvc_environment():
 
 
 def clang_dir():
-    """Real directory of $CRUX_CLANG. A bare name (`clang-23`) is looked up on PATH first: resolving
+    """Real directory of $AGNI_CLANG. A bare name (`clang-23`) is looked up on PATH first: resolving
     it as a path would land in the current directory."""
-    configured = os.environ.get("CRUX_CLANG")
+    configured = os.environ.get("AGNI_CLANG")
     if not configured:
         return None
     found = shutil.which(configured) if not any(sep in configured for sep in "/\\") else None
@@ -368,14 +368,14 @@ def clang_dir():
 def find_tool(explicit, names):
     if explicit:
         return explicit
-    configured = os.environ.get({"clang": "CRUX_CLANG", "llvm-ar": "CRUX_LLVM_AR",
-                                 "llvm-nm": "CRUX_LLVM_NM"}.get(names[0], ""))
+    configured = os.environ.get({"clang": "AGNI_CLANG", "llvm-ar": "AGNI_LLVM_AR",
+                                 "llvm-nm": "AGNI_LLVM_NM"}.get(names[0], ""))
     if configured:
         return configured
     hints = [Path(r"C:\Program Files\LLVM\bin")] if os.name == "nt" else []
     configured_clang = clang_dir()
     if not configured_clang and names[0] != "clang":
-        # No $CRUX_CLANG (a test run outside ctest): the clang on PATH stands in for it.
+        # No $AGNI_CLANG (a test run outside ctest): the clang on PATH stands in for it.
         on_path = shutil.which("clang")
         configured_clang = Path(on_path).resolve().parent if on_path else None
     if configured_clang:
@@ -740,7 +740,7 @@ def boringssl_prefix_header(symbols):
 
 
 # Step 6c (D-C39): one section per function / data object on every target (the GNU driver
-# spelling is the clang-cl /Gy /Gw equivalent on COFF too), so the Crux link's /OPT:REF /
+# spelling is the clang-cl /Gy /Gw equivalent on COFF too), so the Agni link's /OPT:REF /
 # --gc-sections drops the vendored functions a program never calls, not only unused archive
 # members. ctest link-size builds its fixture archive with these.
 SECTION_FLAGS = ("-ffunction-sections", "-fdata-sections")
@@ -801,13 +801,13 @@ def asm_prefix_header(symbols):
 
 def build_workers():
     workers = os.cpu_count() or 4
-    if configured := os.environ.get("CRUX_BUILD_JOBS"):
+    if configured := os.environ.get("AGNI_BUILD_JOBS"):
         try:
             workers = min(workers, int(configured))
         except ValueError:
-            raise Refused("CRUX_BUILD_JOBS must be a positive integer") from None
+            raise Refused("AGNI_BUILD_JOBS must be a positive integer") from None
         if workers < 1:
-            raise Refused("CRUX_BUILD_JOBS must be a positive integer")
+            raise Refused("AGNI_BUILD_JOBS must be a positive integer")
     return workers
 
 
@@ -1074,7 +1074,7 @@ def stage(name, built, into):
     """Toolchain layout (history.md#vendored-c step 6, D-C32): <into>/<lib>/ gets the built archives, ARCHIVES
     (their link order, one file name per line: extra archives such as aws-lc-ssl before the main one),
     DEPS (recipe `deps`, one vendored library per line) and NOTICE.txt (the pinned license text).
-    `built` is the `build --out` dir of that library. cruxc reads exactly these files (link.cpp)."""
+    `built` is the `build --out` dir of that library. agni reads exactly these files (link.cpp)."""
     directory = lib_dir(name)
     manifest, archives, metadata = stage_layout(directory)
     built, dest = Path(built), Path(into) / manifest["name"]

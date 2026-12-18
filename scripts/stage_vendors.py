@@ -1,4 +1,4 @@
-"""Build the pinned std libraries beside cruxc. Offline unless --fetch is given."""
+"""Build the pinned std libraries beside agni. Offline unless --fetch is given."""
 import argparse
 import os
 from pathlib import Path
@@ -89,7 +89,7 @@ def stage_std(build_dir, cache, fetch):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("build_dir", type=Path, help="build directory containing cruxc")
+    parser.add_argument("build_dir", type=Path, help="build directory containing agni")
     parser.add_argument("--cache", type=Path, help="archive cache (default BUILD_DIR/vendor-cache)")
     parser.add_argument("--fetch", action="store_true", help="download missing archives from their pinned URLs")
     args = parser.parse_args()

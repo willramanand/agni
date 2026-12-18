@@ -1,8 +1,8 @@
 """Generate or verify committed std vendored-C binding leaves via `agni bind-c --cimport`.
 
 Usage:
-  python -I scripts/gen_vendor_bindings.py <lib>|--all --built-root DIR [--crux PATH] [--cimport-cache DIR] [--target TRIPLE] [--check]
-  python -I scripts/gen_vendor_bindings.py <lib> --built DIR [--crux PATH] [--cimport-cache DIR] [--out PATH] [--target TRIPLE] [--check]
+  python -I scripts/gen_vendor_bindings.py <lib>|--all --built-root DIR [--agni PATH] [--cimport-cache DIR] [--target TRIPLE] [--check]
+  python -I scripts/gen_vendor_bindings.py <lib> --built DIR [--agni PATH] [--cimport-cache DIR] [--out PATH] [--target TRIPLE] [--check]
 """
 import difflib
 import os
@@ -19,22 +19,19 @@ sys.path.insert(0, str(REPO / "scripts"))
 import vendor_c  # noqa: E402
 
 
-def find_crux(explicit=None):
+def find_agni(explicit=None):
     if explicit:
         return explicit
     ext = ".exe" if os.name == "nt" else ""
     for candidate in (
         REPO / "build-release" / f"agni{ext}",
-        REPO / "build-release" / f"crux{ext}",
         REPO / "build" / f"agni{ext}",
-        REPO / "build" / f"crux{ext}",
         REPO / "build" / "Release" / f"agni{ext}",
-        REPO / "build" / "Release" / f"crux{ext}",
-        REPO / "build" / "Fast" / f"crux{ext}",
+        REPO / "build" / "Fast" / f"agni{ext}",
     ):
         if candidate.is_file():
             return str(candidate)
-    raise SystemExit("gen_vendor_bindings: agni/crux binary not found; pass --crux PATH")
+    raise SystemExit("gen_vendor_bindings: agni binary not found; pass --agni PATH")
 
 
 def write_if_changed(path, text):
@@ -256,7 +253,7 @@ def snapshot_cache_entries(cache_dir, target_profile):
 
 def find_cached_cimport_output(cache_dir, target_profile, module_name, stdout_text, before_snaps):
     """Locate the exact `<target>-<req_hash>.agni` for this invocation and prune stale cache pairs."""
-    m = re.search(r"bind-c:\s+(.+?\.(?:agni|cx))\s+is up to date", stdout_text)
+    m = re.search(r"bind-c:\s+(.+?\.agni)\s+is up to date", stdout_text)
     if m:
         hit = cache_dir / m.group(1)
         if hit.is_file():
@@ -268,8 +265,8 @@ def find_cached_cimport_output(cache_dir, target_profile, module_name, stdout_te
         data = tomllib.loads(man_path.read_text(encoding="utf-8"))
         if data.get("target") != target_profile or data.get("module") != module_name:
             continue
-        cx_path = next((Path(str(man_path)[: -len(".manifest.toml")] + ext) for ext in (".agni", ".cx") if Path(str(man_path)[: -len(".manifest.toml")] + ext).is_file()), None)
-        if cx_path is None:
+        source = man_path.with_suffix("").with_suffix(".agni")
+        if not source.is_file():
             continue
         if man_path not in before_snaps or man_path.stat().st_mtime_ns != before_snaps[man_path]:
             chosen_man = man_path
@@ -278,17 +275,16 @@ def find_cached_cimport_output(cache_dir, target_profile, module_name, stdout_te
         raise SystemExit(
             f"gen_vendor_bindings: cached .agni missing in {cache_dir} for {module_name} ({target_profile})"
         )
-    chosen_cx = next(Path(str(chosen_man)[: -len(".manifest.toml")] + ext) for ext in (".agni", ".cx") if Path(str(chosen_man)[: -len(".manifest.toml")] + ext).is_file())
+    chosen_source = chosen_man.with_suffix("").with_suffix(".agni")
     # Prune stale older cache entries in this per-lib cache dir so misses never accumulate stale files.
     for old_man in cache_dir.glob(f"{prefix}*.manifest.toml"):
         if old_man != chosen_man:
             old_man.unlink(missing_ok=True)
-            for ext in (".agni", ".cx"):
-                Path(str(old_man)[: -len(".manifest.toml")] + ext).unlink(missing_ok=True)
-    return chosen_cx
+            old_man.with_suffix("").with_suffix(".agni").unlink(missing_ok=True)
+    return chosen_source
 
 
-def render_lib(name, built_dir, crux, cimport_cache_root=None, target_profile="linux-x64"):
+def render_lib(name, built_dir, agni, cimport_cache_root=None, target_profile="linux-x64"):
     directory = VENDOR / name
     manifest = vendor_c.read_manifest(directory)
     recipe = vendor_c.read_recipe(directory)
@@ -319,7 +315,7 @@ def render_lib(name, built_dir, crux, cimport_cache_root=None, target_profile="l
     lib_cache_dir.mkdir(parents=True, exist_ok=True)
 
     cmd = [
-        crux,
+        agni,
         "bind-c",
         "--cimport",
         "--header",
@@ -348,8 +344,8 @@ def render_lib(name, built_dir, crux, cimport_cache_root=None, target_profile="l
         raise SystemExit(
             f"gen_vendor_bindings: agni bind-c --cimport failed for {name}:\n{res.stdout}\n{res.stderr}"
         )
-    cached_cx = find_cached_cimport_output(lib_cache_dir, target_profile, module_name, res.stdout, before_snaps)
-    raw_text = cached_cx.read_text(encoding="utf-8")
+    cached_source = find_cached_cimport_output(lib_cache_dir, target_profile, module_name, res.stdout, before_snaps)
+    raw_text = cached_source.read_text(encoding="utf-8")
 
     want_fn = set(cfg.get("functions", []))
     want_ty = set(cfg.get("types", []))
@@ -401,7 +397,7 @@ def render_lib(name, built_dir, crux, cimport_cache_root=None, target_profile="l
     rendered = header + "\n" + "\n\n".join(kept) + "\n"
     target = REPO / out_rel
     formatted = subprocess.run(
-        [crux, "fmt", "--stdin", "--stdin-filepath", str(target)],
+        [agni, "fmt", "--stdin", "--stdin-filepath", str(target)],
         input=rendered.encode("utf-8"),
         capture_output=True,
     )
@@ -426,7 +422,7 @@ def main(argv):
             return v
         return None
 
-    crux = find_crux(pop_opt("--crux"))
+    agni = find_agni(pop_opt("--agni"))
     built_root = pop_opt("--built-root")
     built = pop_opt("--built")
     out_override = pop_opt("--out")
@@ -456,7 +452,7 @@ def main(argv):
         lib_built = Path(built) if built else (Path(built_root) / lib if built_root else None)
         if not lib_built:
             raise SystemExit("gen_vendor_bindings: pass --built DIR or --built-root DIR")
-        out_path, rendered = render_lib(lib, lib_built, crux, cimport_cache, target_profile)
+        out_path, rendered = render_lib(lib, lib_built, agni, cimport_cache, target_profile)
         if out_override:
             out_path = Path(out_override)
         label = str(out_path.relative_to(REPO)) if out_path.is_relative_to(REPO) else str(out_path)

@@ -1,7 +1,7 @@
 """Tests for G0.3 Phase 3: stdlib vendor C-FFI generation via `agni bind-c --cimport` and runtime smoke tests.
 
 Usage:
-  python -I tests/test_g0_3_vendor_bindings.py [agni.exe] [agnic.exe] [-v]
+  python -I tests/test_g0_3_vendor_bindings.py [agni.exe] [-v]
 """
 from __future__ import annotations
 
@@ -24,31 +24,13 @@ sys.path.insert(0, str(REPO / "scripts"))
 import vendor_c  # noqa: E402
 
 
-def pop_tool_args() -> tuple[Path, Path]:
-    agni = REPO / "build-release" / f"agni{EXE}"
-    agnic = REPO / "build-release" / f"agnic{EXE}"
-    rest: list[str] = []
-    pos: list[str] = []
-    for arg in sys.argv[1:]:
-        if not arg.startswith("-") and (
-            arg.endswith(f"agni{EXE}") or arg.endswith(f"agnic{EXE}") or Path(arg).is_file()
-        ):
-            pos.append(arg)
-        else:
-            rest.append(arg)
-    if len(pos) >= 1:
-        agni = Path(pos[0])
-    if len(pos) >= 2:
-        agnic = Path(pos[1])
-    sys.argv = [sys.argv[0], *rest]
-    return agni.resolve(), agnic.resolve()
-
-
-AGNI_BIN, AGNIC_BIN = pop_tool_args()
+AGNI_BIN = (Path(sys.argv.pop(1)).resolve()
+            if len(sys.argv) > 1 and not sys.argv[1].startswith("-")
+            else REPO / "build-release" / f"agni{EXE}")
 
 
 def find_vendor_cache() -> Path:
-    cache = Path(os.environ.get("CRUX_VENDOR_CACHE", AGNIC_BIN.parent / "vendor-cache"))
+    cache = Path(os.environ.get("AGNI_VENDOR_CACHE", AGNI_BIN.parent / "vendor-cache"))
     if not cache.is_dir():
         raise RuntimeError(f"vendor-cache directory not found at {cache}")
     return cache
@@ -56,9 +38,10 @@ def find_vendor_cache() -> Path:
 
 def find_existing_stage() -> Path | None:
     cands: list[Path] = []
-    if env_root := os.environ.get("CRUX_INTERNAL_VENDOR_ROOT"):
+    if env_root := os.environ.get("AGNI_INTERNAL_VENDOR_ROOT"):
         cands.append(Path(env_root))
-    cands.append(AGNIC_BIN.parent / "vendor-stage")
+    cands.append(AGNI_BIN.parent.parent / "lib/agni/vendor")
+    cands.append(AGNI_BIN.parent / "vendor-stage")
     for cand in cands:
         if cand.is_dir() and all((cand / lib / "ARCHIVES").is_file() for lib in STD_VENDOR_LIBS):
             return cand
@@ -130,13 +113,13 @@ def stage_headers_from_stage(stage_root: Path, cache: Path, built: Path) -> Path
 
 def find_built_root(work: Path) -> Path:
     cands: list[Path] = []
-    if env_root := os.environ.get("CRUX_INTERNAL_VENDOR_ROOT"):
+    if env_root := os.environ.get("AGNI_INTERNAL_VENDOR_ROOT"):
         p = Path(env_root)
         # Accept either a vendor-built root or a sibling directory under build-release.
         cands.append(p)
         if p.name == "vendor-stage":
             cands.append(p.parent / "vendor-built")
-    cands.append(AGNIC_BIN.parent / "vendor-built")
+    cands.append(AGNI_BIN.parent / "vendor-built")
     for cand in cands:
         if cand.is_dir() and all((cand / lib / "include").is_dir() for lib in STD_VENDOR_LIBS):
             return cand
@@ -194,7 +177,7 @@ class G03VendorBindingsTests(unittest.TestCase):
                 "--all",
                 "--built-root",
                 str(self.built_root),
-                "--crux",
+                "--agni",
                 str(AGNI_BIN),
                 "--cimport-cache",
                 str(cimport_cache),
@@ -227,7 +210,7 @@ class G03VendorBindingsTests(unittest.TestCase):
                 "blake3",
                 "--built",
                 str(self.built_root / "blake3"),
-                "--crux",
+                "--agni",
                 str(AGNI_BIN),
                 "--cimport-cache",
                 str(cimport_cache),
@@ -281,7 +264,7 @@ class G03VendorBindingsTests(unittest.TestCase):
                 "zlib-ng",
                 "--built",
                 str(self.built_root / "zlib-ng"),
-                "--crux",
+                "--agni",
                 str(AGNI_BIN),
                 "--cimport-cache",
                 str(cimport_cache),
@@ -350,10 +333,10 @@ class G03VendorBindingsTests(unittest.TestCase):
             encoding="utf-8",
         )
         env = vendor_c.msvc_environment()
-        env["CRUX_INTERNAL_VENDOR_ROOT"] = str(self.stage_root)
+        env["AGNI_INTERNAL_VENDOR_ROOT"] = str(self.stage_root)
         env["AGNI_DAEMON"] = "off"
         bld = subprocess.run(
-            [str(AGNIC_BIN), "build", str(src), "-o", str(exe), "--no-daemon"],
+            [str(AGNI_BIN), "build", str(src), "-o", str(exe), "--no-daemon"],
             capture_output=True,
             text=True,
             env=env,

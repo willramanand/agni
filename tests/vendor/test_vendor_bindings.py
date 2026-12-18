@@ -2,7 +2,7 @@
 regenerates every vendored binding leaf from bind.toml and verifies exact match with committed
 stdlib/std/sys/vendor/*.agni, plus fails on a hand-tampered copy.
 
-Usage: python -I tests/vendor/test_vendor_bindings.py <crux> <work_dir> <cache_dir>
+Usage: python -I tests/vendor/test_vendor_bindings.py <agni> <work_dir> <cache_dir>
 """
 import shutil
 import subprocess
@@ -35,7 +35,7 @@ def topo_order(libs):
 
 
 def main():
-    crux, work, cache = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve()
+    agni, work, cache = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve()
     shutil.rmtree(work, ignore_errors=True)
     built_root = work / "built"
     built_root.mkdir(parents=True)
@@ -51,7 +51,7 @@ def main():
         )
 
     subprocess.run(
-        [sys.executable, "-I", str(GEN_BIND), "--all", "--built-root", str(built_root), "--crux", str(crux), "--check"],
+        [sys.executable, "-I", str(GEN_BIND), "--all", "--built-root", str(built_root), "--agni", str(agni), "--check"],
         check=True,
     )
 
@@ -60,7 +60,7 @@ def main():
     orig = (REPO / "stdlib" / "std" / "sys" / "vendor" / "lz4.agni").read_text(encoding="utf-8")
     tampered.write_text("// hand edit\n" + orig, encoding="utf-8", newline="\n")
     res = subprocess.run(
-        [sys.executable, "-I", str(GEN_BIND), "lz4", "--built", str(built_root / "lz4"), "--crux", str(crux),
+        [sys.executable, "-I", str(GEN_BIND), "lz4", "--built", str(built_root / "lz4"), "--agni", str(agni),
          "--out", str(tampered), "--check"],
         capture_output=True,
         text=True,
