@@ -39,6 +39,10 @@ from work_dir import work_dir
 COMPILER = Path(sys.argv[1]).resolve()
 WORK = work_dir(sys.argv[2])
 ROOT = Path(__file__).resolve().parents[1]
+# Direct checks and doc generation must use this compiler's own standard library.
+# A checkout copy has no std privileges when the executable is installed.
+_INSTALLED_LIB = COMPILER.parent.parent / "share" / "agni" / "stdlib"
+STDLIB = _INSTALLED_LIB if COMPILER.parent.name == "bin" and _INSTALLED_LIB.is_dir() else ROOT / "stdlib"
 SCHEMA = json.loads((ROOT / "docs/diagnostics.schema.json").read_text())
 SEEDS = json.loads((ROOT / "docs/conformance_cases.json").read_text())
 C_INTEROP = json.loads((ROOT / "docs/c_interop_cases.json").read_text())
@@ -8889,7 +8893,7 @@ fn main(): i32 {
             with self.subTest(wrong=wrong):
                 self.reject("module c; import std::ffi::WStr; " + wrong,
                             "E0213" if "id<T>" in wrong else "E0207")
-        leaf = ROOT / "stdlib" / "std" / "ffi" / "cstr.agni"
+        leaf = STDLIB / "std" / "ffi" / "cstr.agni"
         text = leaf.read_text(encoding="utf-8").replace("\r\n", "\n")
         for name, element in (("CStr", "u8"), ("WStr", "u16")):
             self.assertIn(f'@runtime::lang_item("{name}")\npub ref struct {name} impl Copy {{\n'
@@ -32281,13 +32285,13 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # A shipped std file checked as the root unit keeps its std privileges (D556 retype):
         # `agni check stdlib/std/string/utf8.agni` once failed E0110 on StringView.from_utf8_unchecked.
         import concurrent.futures
-        sources = sorted((ROOT / 'stdlib').rglob('*.agni'))
+        sources = sorted(STDLIB.rglob('*.agni'))
         self.assertTrue(any(p.name == 'utf8.agni' for p in sources), sources)
         workers = min(8, os.cpu_count() or 4, len(sources) or 1)
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
             results = list(pool.map(lambda p: self.invoke('check', p, '--format', 'json'), sources))
         for path, result in zip(sources, results):
-            with self.subTest(path=path.relative_to(ROOT).as_posix()):
+            with self.subTest(path=path.relative_to(STDLIB).as_posix()):
                 data = self.envelope(result)
                 self.assertEqual([d for d in data['diagnostics'] if d['severity'] == 'error'], [], data)
         # A user file at the same relative path cannot declare a reserved module.
@@ -32340,7 +32344,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                 self.assertEqual([d['code'] for d in data['diagnostics']], ['E0116'], data)
 
     def test_std_entry_provenance(self):
-        shipped = ROOT / 'stdlib/std/atomic.agni'
+        shipped = STDLIB / 'std/atomic.agni'
         trusted = self.envelope(self.invoke('check', shipped, '--format', 'json'))
         self.assertEqual(trusted['status'], 'success', trusted)
         # The same bytes outside the configured library have no provenance.
@@ -33726,7 +33730,7 @@ test "unannotated_always_checked" {{
         # Repeat each shipped signature in an ordinary module. Provenance is
         # checked before any types from its original module need to resolve.
         tested = 0
-        for path in sorted((ROOT / 'stdlib' / 'std').rglob('*.agni')):
+        for path in sorted((STDLIB / 'std').rglob('*.agni')):
             text = path.read_text(encoding='utf-8')
             for marker in re.finditer(r'^\s*@runtime::builtin\b', text, re.M):
                 declaration = re.match(r'\s*(?:pub(?:\(std\))?\s+)?((?:unsafe\s+)?fn\s+[^;]+;)',
@@ -37185,9 +37189,9 @@ fn main(): i32 {
         self.assertIn("are sealed (only std defines them)", data["diagnostics"][0]["message"])
         # ... while std's own `fn StringView.m` (owner spelled through the same built-in import)
         # maps to the internal owner and is accepted: std::string::view and std::string checked clean.
-        std_string_view = ROOT / "stdlib" / "std" / "string" / "view.agni"
+        std_string_view = STDLIB / "std" / "string" / "view.agni"
         self.assertIn("pub fn StringView.starts_with(", std_string_view.read_text(encoding="utf-8"))
-        std_string = ROOT / "stdlib" / "std" / "string.agni"
+        std_string = STDLIB / "std" / "string.agni"
         self.assertIn("pub fn StringView.to_ascii_lowercase(", std_string.read_text(encoding="utf-8"))
         for root_unit in (std_string_view, std_string):
             data = self.envelope(self.invoke("check", root_unit, "--format", "json"))
@@ -37598,7 +37602,7 @@ fn main(): i32 {
 
     def test_string_view_lang_item(self):
         # D780 / sv-std2d: StringView is the leaf's `ref struct`, marked `@runtime::lang_item`.
-        leaf = ROOT / "stdlib" / "std" / "string" / "view.agni"
+        leaf = STDLIB / "std" / "string" / "view.agni"
         self.assertIn('@runtime::lang_item("StringView")\npub ref struct StringView impl Text, Copy {',
                       leaf.read_text(encoding="utf-8").replace("\r\n", "\n"))
         data = self.envelope(self.invoke("check", leaf, "--format", "json"))
@@ -54889,7 +54893,7 @@ fn main(): i32 {
     def test_net_socket_sdk(self):
         import net_socket_sdk
         values = net_socket_sdk.reference(COMPILER, RUN, ROOT / "tests/std_os/net/net_sdk.c")
-        source = net_socket_sdk.program(ROOT / "stdlib/std/net", values)
+        source = net_socket_sdk.program(STDLIB / "std/net", values)
         self.native(source, exit_code=0, mode="release", build_timeout=90)
 
     def test_nc5_net_udp(self):
@@ -70275,7 +70279,7 @@ fn main() {
 
         # The wire box is internal to std. Exercise its actual functions
         # in the trace fixture with observable success and error payloads.
-        source = ROOT / "stdlib" / "std" / "sql" / "wire" / "boxed.agni"
+        source = STDLIB / "std" / "sql" / "wire" / "boxed.agni"
         boxed = source.read_text(encoding="utf-8").split("module std::sql::wire::boxed;")[1]
         body = boxed.replace("pub(pkg) ", "").replace("pub(std) ", "") + """
 struct Success {}
@@ -73512,7 +73516,7 @@ fn main(): i32 {
 
     def check_http_drain_order(self):
         """Exercise the real private slot guards without sockets or scheduler timing."""
-        server = (ROOT / "stdlib/std/http/server.agni").read_text(encoding="utf-8")
+        server = (STDLIB / "std/http/server.agni").read_text(encoding="utf-8")
         slots = server[server.index("struct DrainSlots {"):server.index("ref struct BorrowedListenerAcceptOp ")]
         self.native("""module drain_order;
 import std::sync::{AtomicShared, Condvar, Mutex};
@@ -75384,7 +75388,7 @@ fn main(): i32 {
         errors = [d for d in data.get("diagnostics", []) if d.get("severity") == "error"]
         self.assertEqual(errors, [], errors)
 
-        std_enc = ROOT / "stdlib" / "std" / "encoding"
+        std_enc = STDLIB / "std" / "encoding"
         for mod_name in ("base32.agni", "pem.agni", "escape.agni"):
             with self.subTest(module=mod_name):
                 out_json = src.with_name(f"{mod_name}.doc.json")
@@ -75964,7 +75968,7 @@ fn main(): i32 {
         errors = [d for d in data.get("diagnostics", []) if d.get("severity") == "error"]
         self.assertEqual(errors, [], errors)
 
-        csv_mod = ROOT / "stdlib" / "std" / "csv.agni"
+        csv_mod = STDLIB / "std" / "csv.agni"
         out_json = src.with_name("csv.agni.doc.json")
         doc_res = self.invoke("doc", csv_mod, "--format", "json", "--out", out_json)
         self.assertEqual(doc_res.returncode, 0, doc_res.stderr)
@@ -76570,13 +76574,13 @@ fn main(): i32 {
         self.assertEqual(errors, [], errors)
 
         toml_files = [
-            ROOT / "stdlib" / "std" / "toml.agni",
-            ROOT / "stdlib" / "std" / "toml" / "error.agni",
-            ROOT / "stdlib" / "std" / "toml" / "value.agni",
-            ROOT / "stdlib" / "std" / "toml" / "document.agni",
-            ROOT / "stdlib" / "std" / "toml" / "parser.agni",
-            ROOT / "stdlib" / "std" / "toml" / "writer.agni",
-            ROOT / "stdlib" / "std" / "toml" / "typed.agni",
+            STDLIB / "std" / "toml.agni",
+            STDLIB / "std" / "toml" / "error.agni",
+            STDLIB / "std" / "toml" / "value.agni",
+            STDLIB / "std" / "toml" / "document.agni",
+            STDLIB / "std" / "toml" / "parser.agni",
+            STDLIB / "std" / "toml" / "writer.agni",
+            STDLIB / "std" / "toml" / "typed.agni",
         ]
         for mod_path in toml_files:
             with self.subTest(mod=mod_path.name):
@@ -77169,14 +77173,14 @@ fn main(): i32 {
         self.assertEqual(errors, [], errors)
 
         xml_files = [
-            ROOT / "stdlib" / "std" / "xml.agni",
-            ROOT / "stdlib" / "std" / "xml" / "error.agni",
-            ROOT / "stdlib" / "std" / "xml" / "chars.agni",
-            ROOT / "stdlib" / "std" / "xml" / "event.agni",
-            ROOT / "stdlib" / "std" / "xml" / "reader.agni",
-            ROOT / "stdlib" / "std" / "xml" / "writer.agni",
-            ROOT / "stdlib" / "std" / "xml" / "document.agni",
-            ROOT / "stdlib" / "std" / "xml" / "typed.agni",
+            STDLIB / "std" / "xml.agni",
+            STDLIB / "std" / "xml" / "error.agni",
+            STDLIB / "std" / "xml" / "chars.agni",
+            STDLIB / "std" / "xml" / "event.agni",
+            STDLIB / "std" / "xml" / "reader.agni",
+            STDLIB / "std" / "xml" / "writer.agni",
+            STDLIB / "std" / "xml" / "document.agni",
+            STDLIB / "std" / "xml" / "typed.agni",
         ]
         for mod_path in xml_files:
             with self.subTest(mod=mod_path.name):
@@ -77668,13 +77672,13 @@ fn try_round(a: StringView, sc: usize, m: RoundingMode): String {
         ]
         self.assertEqual(uuid_errors, [], uuid_errors)
 
-        dec_mod = ROOT / "stdlib" / "std" / "math" / "decimal.agni"
+        dec_mod = STDLIB / "std" / "math" / "decimal.agni"
         dec_doc_json = dec_src.with_name("decimal.agni.doc.json")
         doc_res = self.invoke("doc", dec_mod, "--format", "json", "--out", dec_doc_json)
         self.assertEqual(doc_res.returncode, 0, doc_res.stderr)
         self.assertTrue(dec_doc_json.exists())
 
-        uuid_mod = ROOT / "stdlib" / "std" / "uuid.agni"
+        uuid_mod = STDLIB / "std" / "uuid.agni"
         uuid_doc_json = dec_src.with_name("uuid.agni.doc.json")
         uuid_doc_res = self.invoke("doc", uuid_mod, "--format", "json", "--out", uuid_doc_json)
         uuid_doc_err_lines = [
@@ -85630,9 +85634,9 @@ fn main(): i32 {
         self.assertEqual(archive_errors, [], archive_errors)
 
         for mod_path in (
-            ROOT / "stdlib" / "std" / "hash.agni",
-            ROOT / "stdlib" / "std" / "hash" / "crc32.agni",
-            ROOT / "stdlib" / "std" / "archive" / "error.agni",
+            STDLIB / "std" / "hash.agni",
+            STDLIB / "std" / "hash" / "crc32.agni",
+            STDLIB / "std" / "archive" / "error.agni",
         ):
             with self.subTest(mod=mod_path.name):
                 out_json = doc_user.with_name(f"{mod_path.name}.doc.json")
@@ -86501,10 +86505,10 @@ fn main(): i32 {
                 self.assertEqual(term_diags, [], term_diags)
 
         for mod_path in (
-            ROOT / "stdlib" / "std" / "term.agni",
-            ROOT / "stdlib" / "std" / "term" / "ansi.agni",
-            ROOT / "stdlib" / "std" / "term" / "style.agni",
-            ROOT / "stdlib" / "std" / "term" / "tty.agni",
+            STDLIB / "std" / "term.agni",
+            STDLIB / "std" / "term" / "ansi.agni",
+            STDLIB / "std" / "term" / "style.agni",
+            STDLIB / "std" / "term" / "tty.agni",
         ):
             with self.subTest(mod=mod_path.name):
                 out_json = full_prog.with_name(f"{mod_path.name}.doc.json")
@@ -87327,10 +87331,10 @@ fn main(): i32 {
         ]
         self.assertEqual(big_doc_errors, [], big_doc_errors)
         for mod_path in (
-            ROOT / "stdlib" / "std" / "math" / "big.agni",
-            ROOT / "stdlib" / "std" / "math" / "big" / "error.agni",
-            ROOT / "stdlib" / "std" / "math" / "big" / "uint.agni",
-            ROOT / "stdlib" / "std" / "math" / "big" / "int.agni",
+            STDLIB / "std" / "math" / "big.agni",
+            STDLIB / "std" / "math" / "big" / "error.agni",
+            STDLIB / "std" / "math" / "big" / "uint.agni",
+            STDLIB / "std" / "math" / "big" / "int.agni",
         ):
             with self.subTest(mod=mod_path.name):
                 out_json = doc_user.with_name(f"{mod_path.name}.doc.json")
@@ -88223,9 +88227,9 @@ fn main(): i32 {
                 self.assertEqual(diag_diags, [], diag_diags)
 
         for mod_path in (
-            ROOT / "stdlib" / "std" / "diag" / "value.agni",
-            ROOT / "stdlib" / "std" / "diag" / "metric.agni",
-            ROOT / "stdlib" / "std" / "diag" / "trace.agni",
+            STDLIB / "std" / "diag" / "value.agni",
+            STDLIB / "std" / "diag" / "metric.agni",
+            STDLIB / "std" / "diag" / "trace.agni",
         ):
             with self.subTest(mod=mod_path.name):
                 out_json = full_prog.with_name(f"{mod_path.name}.doc.json")
@@ -88927,7 +88931,7 @@ fn main(): i32 {
                 self.assertEqual(w0700_diags, [], w0700_diags)
 
         err_doc_json = x509_prog.with_name("x509_error.doc.json")
-        doc_res = self.invoke("doc", ROOT / "stdlib" / "std" / "crypto" / "x509" / "error.agni", "--format", "json", "--out", err_doc_json)
+        doc_res = self.invoke("doc", STDLIB / "std" / "crypto" / "x509" / "error.agni", "--format", "json", "--out", err_doc_json)
         self.assertEqual(doc_res.returncode, 0, doc_res.stderr)
         self.assertTrue(err_doc_json.exists())
 
@@ -89851,8 +89855,8 @@ fn main(): i32 {
                 self.assertEqual(dns_diags, [], dns_diags)
 
         for mod_path in (
-            ROOT / "stdlib" / "std" / "net" / "dns" / "error.agni",
-            ROOT / "stdlib" / "std" / "net" / "dns" / "wire.agni",
+            STDLIB / "std" / "net" / "dns" / "error.agni",
+            STDLIB / "std" / "net" / "dns" / "wire.agni",
         ):
             with self.subTest(doc_mod=mod_path.name):
                 out_json = dns_prog.with_name(f"{mod_path.name}.doc.json")
@@ -89860,7 +89864,7 @@ fn main(): i32 {
                 self.assertEqual(doc_res.returncode, 0, doc_res.stderr)
                 self.assertTrue(out_json.exists())
 
-        dns_chk = self.invoke("check", ROOT / "stdlib" / "std" / "net" / "dns.agni", "--format", "json", "--doc-check")
+        dns_chk = self.invoke("check", STDLIB / "std" / "net" / "dns.agni", "--format", "json", "--doc-check")
         dns_chk_data = self.envelope(dns_chk)
         std_dns_diags = [
             d for d in dns_chk_data.get("diagnostics", [])
