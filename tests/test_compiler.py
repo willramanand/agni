@@ -38152,6 +38152,9 @@ fn main(): i32 {
         self.assertEqual([d["code"] for d in data["diagnostics"]], ["E0107"])
         self.assertIn("fmt::Describe", data["diagnostics"][0]["message"])
 
+    def test_bufwriter_finish_retry_and_abort(self):
+        self.run_std_os_program("io", "bufwriter_finish.agni", "bufwriter_finish")
+
     def test_io_read_line_bufwriter(self):
         # R6a.4e slice 2: Stdin.read_line keeps the newline (CRLF too), returns 0 at end of
         # input, keeps a last line without newline, U+FFFD for bad UTF-8; BufWriter output

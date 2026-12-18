@@ -610,7 +610,7 @@ pub fn BufWriter.flush(self: &mut Self) fails IoError {
                     return err(IoError { kind: ErrorKind.write_zero, code: 0 });
                 }
                 if (n > remaining) {
-                    self.discard_written(remaining);
+                    self.discard_written(done);
                     return err(IoError { kind: ErrorKind.other, code: 0 });
                 }
                 done += n;

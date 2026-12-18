@@ -1,0 +1,129 @@
+module main;
+
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::io;
+import std::ops::Eq;
+
+static WRITES: Atomic<u32> = Atomic.new(0);
+static FLUSHES: Atomic<u32> = Atomic.new(0);
+
+struct Sink impl io::Write, io::Flush {
+    data: ArrayList<u8>;
+    step: usize;
+    fault: usize;
+}
+
+fn Sink.write(self: &mut Self, bytes: Slice<u8>): usize fails io::IoError {
+    WRITES.fetch_add_wrapping(1);
+    self.step += 1;
+    if (self.step == 1) {
+        self.data.extend_from_slice(bytes[..3]);
+        return ok(3);
+    }
+    if (self.step == 2) {
+        if (self.fault == 1) {
+            return ok(0);
+        }
+        if (self.fault == 2) {
+            return ok(bytes.len() + 1);
+        }
+        return err(io::IoError { kind: .would_block, code: 71 });
+    }
+    self.data.extend_from_slice(bytes);
+    return ok(bytes.len());
+}
+
+fn Sink.flush(self: &mut Self) fails io::IoError {
+    FLUSHES.fetch_add_wrapping(1);
+    return ok();
+}
+
+fn pending(fault: usize): io::BufWriter<Sink> {
+    let sink = Sink { data: ArrayList<u8>.new(), step: 0, fault: fault };
+    var writer = io::BufWriter.with_capacity(32, move sink);
+    match io::write_all(&mut writer, "abcdefghij".bytes()) {
+        ok() => {},
+        err(_) => {
+            assert(false);
+        },
+    }
+    assert(writer.buffered() == 10);
+    return move writer;
+}
+
+fn retry(fault: usize) {
+    let writer = pending(fault);
+    match (move writer).finish() {
+        ok(_) => {
+            assert(false);
+        },
+        err(e) => {
+            if (fault == 0) {
+                match e.error.kind {
+                    .would_block => {
+                        assert(e.error.code == 71);
+                    },
+                    _ => {
+                        assert(false);
+                    },
+                }
+            } else if (fault == 1) {
+                match e.error.kind {
+                    .write_zero => {},
+                    _ => {
+                        assert(false);
+                    },
+                }
+            } else {
+                match e.error.kind {
+                    .other => {},
+                    _ => {
+                        assert(false);
+                    },
+                }
+            }
+            let recovered = (move e).into_writer();
+            assert(recovered.buffered() == 7, "wrong unwritten tail");
+            assert(recovered.get_ref().data.as_slice().eq("abc".bytes()));
+            match (move recovered).into_inner() {
+                ok(sink) => {
+                    assert(sink.data.as_slice().eq("abcdefghij".bytes()));
+                    assert(sink.step == 3);
+                },
+                err(again) => {
+                    discard (move again).abort();
+                    assert(false);
+                },
+            }
+        },
+    }
+}
+
+fn main(): i32 {
+    retry(0);
+    retry(1);
+    let before = WRITES.load();
+    let sink = pending(0).abort();
+    assert(sink.data.is_empty() && WRITES.load() == before);
+    match pending(0).into_inner() {
+        ok(_) => {
+            return 1;
+        },
+        err(e) => {
+            let failure = (move e).abort();
+            match failure.kind {
+                .would_block => {
+                    assert(failure.code == 71);
+                },
+                _ => {
+                    assert(false);
+                },
+            }
+        },
+    }
+    assert(WRITES.load() == before + 2 && FLUSHES.load() == 0);
+    // An impossible count must not be treated as confirmed progress.
+    retry(2);
+    return 0;
+}
