@@ -119,9 +119,9 @@ fn wire_exec_sql<ref D: WireDriver>(drv: &mut D, sql: StringView) fails SqlError
 
 fn wire_savepoint_begin<ref D: WireDriver>(drv: &mut D) fails SqlError {
     let sql = if (drv.dialect() == Dialect.mssql) {
-        "SAVE TRANSACTION crux_batch_sp"
+        "SAVE TRANSACTION agni_batch_sp"
     } else {
-        "SAVEPOINT crux_batch_sp"
+        "SAVEPOINT agni_batch_sp"
     };
     return wire_exec_sql(drv, sql);
 }
@@ -130,19 +130,19 @@ fn wire_savepoint_release<ref D: WireDriver>(drv: &mut D) fails SqlError {
     if (drv.dialect() == Dialect.mssql) {
         return ok();
     }
-    return wire_exec_sql(drv, "RELEASE SAVEPOINT crux_batch_sp");
+    return wire_exec_sql(drv, "RELEASE SAVEPOINT agni_batch_sp");
 }
 
 fn wire_savepoint_rollback<ref D: WireDriver>(drv: &mut D) fails SqlError {
     let is_mssql = drv.dialect() == Dialect.mssql;
     let sql = if (is_mssql) {
-        "ROLLBACK TRANSACTION crux_batch_sp"
+        "ROLLBACK TRANSACTION agni_batch_sp"
     } else {
-        "ROLLBACK TO SAVEPOINT crux_batch_sp"
+        "ROLLBACK TO SAVEPOINT agni_batch_sp"
     };
     try wire_exec_sql(drv, sql);
     if (!is_mssql) {
-        try wire_exec_sql(drv, "RELEASE SAVEPOINT crux_batch_sp");
+        try wire_exec_sql(drv, "RELEASE SAVEPOINT agni_batch_sp");
     }
     return ok();
 }
