@@ -1,10 +1,10 @@
-"""ctest doc-site (docs/history.md#crux-doc step 6): `cruxc doc --format html --out DIR`.
+"""ctest doc-site (docs/history.md#crux-doc step 6): `agni doc --format html --out DIR`.
 
 Golden-free structural checks: every expected page exists, every page parses, every relative
 href names an existing page and an existing `id` anchor in it, `{@link}` / signatures / source
 links land on the right targets, badges render.
 
-usage: test_doc_site.py CRUXC WORKDIR
+usage: test_doc_site.py AGNI WORKDIR
 """
 
 import html.parser

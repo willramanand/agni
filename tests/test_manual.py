@@ -16,8 +16,8 @@ Every ```agni fenced block in docs/manual/*.md is a test; the fence info string 
                                  form one --module-root tree; the last block is the entry file and carries the
                                  mode; any prose or other fence between two file= blocks starts a new group
 Bounds: TIMEOUT s per invocation, MAX_BLOCKS blocks and TOTAL_BUDGET s per run (a breach = one runner error).
-Usage: test_manual.py CRUXC WORK_DIR [--docs DIR]   (exit 1 on any failure; WORK_DIR is wiped first)
-       test_manual.py CRUXC WORK_DIR --doc-json FILE [--module-root DIR]
+Usage: test_manual.py AGNI WORK_DIR [--docs DIR]   (exit 1 on any failure; WORK_DIR is wiped first)
+       test_manual.py AGNI WORK_DIR --doc-json FILE [--module-root DIR]
   --doc-json: the `@example` blocks of a `agni doc --format json` file (history.md#crux-doc "`@example` doc-tests",
   schema 1.1 `examples[]` on every module + item) run as single blocks; failures read `file.agni:LINE: mode: FAIL`.
   --module-root DIR: examples get `--module-root DIR`, so they can import the documented modules.

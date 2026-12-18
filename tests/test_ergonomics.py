@@ -1,10 +1,10 @@
 """GE.0 game-dev ergonomics corpus runner (docs/history.md#game-ergonomics).
 
-Usage: test_ergonomics.py CRUXC WORK_DIR [CLANG]
+Usage: test_ergonomics.py AGNI WORK_DIR [CLANG]
 
 For every pattern directory under tests/ergonomics/:
   - crux.agni must build and its program must exit 0 (each one checks its own result);
-  - natural.agni, when present, must still fail `cruxc check` with the first diagnostic code
+  - natural.agni, when present, must still fail `agni check` with the first diagnostic code
     recorded on the `natural-fails: EXXXX` line of the pattern's notes, for example
     tests/ergonomics/pairwise_collision/NOTES.md. A GE.1-3 fix that makes the
     natural version build flips this to a failure on purpose: promote natural.agni to crux.agni,

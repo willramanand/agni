@@ -1,10 +1,10 @@
 """ctest `doc-examples-std` (docs/history.md#crux-doc step 8): std's docs build and its examples run.
 
-`cruxc doc` checks every doc comment of the std tree (missing docs / unknown tags are errors in std, D331)
+`agni doc` checks every doc comment of the std tree (missing docs / unknown tags are errors in std, D331)
 and writes the JSON; the `@example` blocks of the `std` / `std::*` modules then run through
 `test_manual.py --doc-json` with the std tree as module root, so examples can import std.
 The std tree = the shipped `stdlib/`; ENTRY = a generated module importing every applicable std module (D554).
-Usage: test_doc_examples_std.py CRUXC WORK_DIR
+Usage: test_doc_examples_std.py AGNI WORK_DIR
 """
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def main(argv: list[str]) -> int:
                              "--std-root", str(STD_ROOT / "std")],
                             capture_output=True, text=True, timeout=120)
     if result.returncode != 0:
-        print(f"cruxc doc failed (exit {result.returncode}):\n{result.stderr}")
+        print(f"agni doc failed (exit {result.returncode}):\n{result.stderr}")
         return 1
     document = json.loads(full.read_text(encoding="utf-8"))
     std = [m for m in document["modules"] if m["path"] == "std" or m["path"].startswith("std::")]

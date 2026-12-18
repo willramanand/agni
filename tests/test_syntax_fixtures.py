@@ -1,8 +1,8 @@
 """Lexer / parser fixtures with recorded diagnostics (L0.4).
 
-    python -I tests/test_syntax_fixtures.py <cruxc> [--record]
+    python -I tests/test_syntax_fixtures.py <agni> [--record]
 
-Each .agni under tests/syntax_fixtures/{lex,parse}/ is checked (`cruxc check <file> --format json`);
+Each .agni under tests/syntax_fixtures/{lex,parse}/ is checked (`agni check <file> --format json`);
 its status and every diagnostic's code and primary byte span must equal the line recorded in
 tests/syntax_fixtures/expected.txt:
 
