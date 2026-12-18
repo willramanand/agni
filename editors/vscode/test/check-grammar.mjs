@@ -1,8 +1,8 @@
-// Tokenize the Crux syntax corpus with the TextMate grammar and fail on structural problems:
+// Tokenize the Agni syntax corpus with the TextMate grammar and fail on structural problems:
 //   * a token scoped `invalid.*` (bad escape etc.),
-//   * a string not closed on its own line (Crux strings are single-line),
+//   * a string not closed on its own line (Agni strings are single-line),
 //   * a block comment still open at the end of a file,
-//   * a non-blank code character no rule scoped (only `source.crux`).
+//   * a non-blank code character no rule scoped (only `source.agni`).
 // Corpus: examples/**/*.agni, tests/formatter/*.agni and test/scopes/*.agni.
 // Scope assertions live in test/scopes/*.agni (run by vscode-tmgrammar-test, see npm test).
 // Usage: node test/check-grammar.mjs [--paths LIST] [extra.agni ...]
@@ -21,7 +21,7 @@ const oniguruma = require("vscode-oniguruma");
 const here = path.dirname(fileURLToPath(import.meta.url));
 const extensionRoot = path.resolve(here, "..");
 const repoRoot = path.resolve(extensionRoot, "..", "..");
-const grammarPath = path.join(extensionRoot, "syntaxes", "crux.tmLanguage.json");
+const grammarPath = path.join(extensionRoot, "syntaxes", "agni.tmLanguage.json");
 
 const wasm = fs.readFileSync(require.resolve("vscode-oniguruma/release/onig.wasm"));
 await oniguruma.loadWASM(wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength));
@@ -31,11 +31,11 @@ const registry = new vsctm.Registry({
         createOnigString: (text) => new oniguruma.OnigString(text),
     }),
     loadGrammar: async (scopeName) =>
-        scopeName === "source.crux"
+        scopeName === "source.agni"
             ? vsctm.parseRawGrammar(fs.readFileSync(grammarPath, "utf8"), grammarPath)
             : null,
 });
-const grammar = await registry.loadGrammar("source.crux");
+const grammar = await registry.loadGrammar("source.agni");
 
 function walk(dir, out = []) {
     if (!fs.existsSync(dir)) return out;
@@ -98,10 +98,10 @@ for (const file of files) {
         for (const token of result.tokens) {
             const last = token.scopes.at(-1);
             // Raw `"""` text may span lines (D561); only single-line strings must balance.
-            const raw = token.scopes.includes("string.quoted.triple.crux") ||
-                token.scopes.includes("string.interpolated.triple.crux");
-            if (!raw && last === "punctuation.definition.string.begin.crux") stringBalance++;
-            if (!raw && last === "punctuation.definition.string.end.crux") stringBalance--;
+            const raw = token.scopes.includes("string.quoted.triple.agni") ||
+                token.scopes.includes("string.interpolated.triple.agni");
+            if (!raw && last === "punctuation.definition.string.begin.agni") stringBalance++;
+            if (!raw && last === "punctuation.definition.string.end.agni") stringBalance--;
             const piece = text.slice(token.startIndex, token.endIndex);
             for (const scope of token.scopes.slice(1)) {
                 scopeCounts.set(scope, (scopeCounts.get(scope) ?? 0) + 1);
@@ -114,7 +114,7 @@ for (const file of files) {
             }
         }
         stack = result.ruleStack;
-        if (stringBalance !== 0 && openScopes(grammar, stack).includes("meta.interpolation.crux")) {
+        if (stringBalance !== 0 && openScopes(grammar, stack).includes("meta.interpolation.agni")) {
             carried = stringBalance;
             continue;
         }
@@ -123,7 +123,7 @@ for (const file of files) {
             report(i, "string literal not closed on its line");
         }
     }
-    if (openScopes(grammar, stack).includes("comment.block.crux")) {
+    if (openScopes(grammar, stack).includes("comment.block.agni")) {
         report(lines.length - 1, "block comment still open at end of file");
     }
 }
@@ -135,31 +135,31 @@ function openScopes(g, stack) {
 }
 
 const tracked = [
-    "keyword.other.module.crux",
-    "keyword.control.import.crux",
-    "storage.type.function.crux",
-    "entity.name.function.crux",
-    "entity.name.type.crux",
-    "storage.type.primitive.crux",
-    "storage.type.binding.crux",
-    "keyword.control.conditional.crux",
-    "keyword.control.flow.return.crux",
-    "keyword.control.exception.crux",
-    "variable.other.enummember.crux",
-    "support.function.builtin.crux",
-    "constant.numeric.decimal.crux",
-    "string.quoted.double.crux",
-    "comment.line.double-slash.crux",
-    "entity.name.function.decorator.crux",
+    "keyword.other.module.agni",
+    "keyword.control.import.agni",
+    "storage.type.function.agni",
+    "entity.name.function.agni",
+    "entity.name.type.agni",
+    "storage.type.primitive.agni",
+    "storage.type.binding.agni",
+    "keyword.control.conditional.agni",
+    "keyword.control.flow.return.agni",
+    "keyword.control.exception.agni",
+    "variable.other.enummember.agni",
+    "support.function.builtin.agni",
+    "constant.numeric.decimal.agni",
+    "string.quoted.double.agni",
+    "comment.line.double-slash.agni",
+    "entity.name.function.decorator.agni",
 ];
-console.log(`textmate crux: ${files.length} files, ${lineCount} lines, ${problems.length} problems`);
+console.log(`textmate agni: ${files.length} files, ${lineCount} lines, ${problems.length} problems`);
 const missing = [];
 for (const scope of tracked) {
     const count = scopeCounts.get(scope) ?? 0;
     if (count === 0) missing.push(scope);
 }
 console.log(
-    "key scopes: " + tracked.map((s) => `${s.replace(/\.crux$/, "")}=${scopeCounts.get(s) ?? 0}`).join(" "),
+    "key scopes: " + tracked.map((s) => `${s.replace(/\.agni$/, "")}=${scopeCounts.get(s) ?? 0}`).join(" "),
 );
 for (const problem of problems) console.log(`FAIL ${problem}`);
 for (const scope of missing) console.log(`FAIL key scope never produced: ${scope}`);

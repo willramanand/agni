@@ -2,5 +2,5 @@
 !package.json
 !README.md
 !language-configuration.json
-!syntaxes/crux.tmLanguage.json
+!syntaxes/agni.tmLanguage.json
 !dist/extension.js

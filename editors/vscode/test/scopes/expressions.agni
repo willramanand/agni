@@ -1,107 +1,107 @@
-// SYNTAX TEST "source.crux" "statements, expressions, literals, arrays"
+// SYNTAX TEST "source.agni" "statements, expressions, literals, arrays"
 fn main(): i32 fails Error {
     let a: u8 = 42u8;
-//              ^^ constant.numeric.decimal.crux
-//                ^^ storage.type.numeric.crux
+//              ^^ constant.numeric.decimal.agni
+//                ^^ storage.type.numeric.agni
     var b = 0x2a_i32 + 0b1010 + 1_000_000;
-//  ^^^ storage.type.binding.crux
-//          ^^^^ constant.numeric.hex.crux
-//              ^^^^ storage.type.numeric.crux
-//                     ^^^^^^ constant.numeric.binary.crux
-//                              ^^^^^^^^^ constant.numeric.decimal.crux
+//  ^^^ storage.type.binding.agni
+//          ^^^^ constant.numeric.hex.agni
+//              ^^^^ storage.type.numeric.agni
+//                     ^^^^^^ constant.numeric.binary.agni
+//                              ^^^^^^^^^ constant.numeric.decimal.agni
     let c = 1.5e-3 + 2.0f64 + 3e8;
-//          ^^^^^^ constant.numeric.float.crux
-//                   ^^^^^^ constant.numeric.float.crux
-//                            ^^^ constant.numeric.float.crux
+//          ^^^^^^ constant.numeric.float.agni
+//                   ^^^^^^ constant.numeric.float.agni
+//                            ^^^ constant.numeric.float.agni
     let s = "tab\t quote\" uni\u{1F600} nul\0";
-//          ^^^^ string.quoted.double.crux
-//              ^^ constant.character.escape.crux
-//                      ^^ constant.character.escape.crux
-//                            ^^^^^^^^^ constant.character.escape.unicode.crux
-//                                         ^^ constant.character.escape.crux
+//          ^^^^ string.quoted.double.agni
+//              ^^ constant.character.escape.agni
+//                      ^^ constant.character.escape.agni
+//                            ^^^^^^^^^ constant.character.escape.unicode.agni
+//                                         ^^ constant.character.escape.agni
     let after = true;
-//      ^^^^^ variable.other.crux
-//              ^^^^ constant.language.boolean.crux
+//      ^^^^^ variable.other.agni
+//              ^^^^ constant.language.boolean.agni
     let maybe: i32? = null;
-//                ^ keyword.operator.optional.crux
-//                    ^^^^ constant.language.null.crux
+//                ^ keyword.operator.optional.agni
+//                    ^^^^ constant.language.null.agni
     let value = maybe ?? 0;
-//                    ^^ keyword.operator.null-coalescing.crux
+//                    ^^ keyword.operator.null-coalescing.agni
     let r: Result<i32, Error> = ok(1);
-//         ^^^^^^ entity.name.type.crux
-//               ^ keyword.operator.crux
-//                              ^^ support.function.builtin.crux
+//         ^^^^^^ entity.name.type.agni
+//               ^ keyword.operator.agni
+//                              ^^ support.function.builtin.agni
     let e = err(.invalid);
-//          ^^^ support.function.builtin.crux
-//               ^^^^^^^ variable.other.enummember.crux
+//          ^^^ support.function.builtin.agni
+//               ^^^^^^^ variable.other.enummember.agni
     let ok_count = ok_total;
-//      ^^^^^^^^ variable.other.crux
-//                 ^^^^^^^^ variable.other.crux
+//      ^^^^^^^^ variable.other.agni
+//                 ^^^^^^^^ variable.other.agni
     let n = try parse(text);
-//          ^^^ keyword.control.exception.crux
-//              ^^^^^ entity.name.function.call.crux
+//          ^^^ keyword.control.exception.agni
+//              ^^^^^ entity.name.function.call.agni
     discard compute();
-//  ^^^^^^^ keyword.other.crux
+//  ^^^^^^^ keyword.other.agni
     defer close(&mut file);
-//  ^^^^^ keyword.other.crux
+//  ^^^^^ keyword.other.agni
     let moved = move owner;
-//              ^^^^ keyword.other.crux
+//              ^^^^ keyword.other.agni
     let wide = n as i64;
-//               ^^ keyword.operator.expression.as.crux
-//                  ^^^ storage.type.primitive.crux
+//               ^^ keyword.operator.expression.as.agni
+//                  ^^^ storage.type.primitive.agni
     match event {
-//  ^^^^^ keyword.control.conditional.crux
+//  ^^^^^ keyword.control.conditional.agni
         .none => { return 0; }
-//      ^ punctuation.accessor.crux
-//       ^^^^ variable.other.enummember.crux
-//            ^^ keyword.operator.arrow.crux
+//      ^ punctuation.accessor.agni
+//       ^^^^ variable.other.enummember.agni
+//            ^^ keyword.operator.arrow.agni
         .count { value } => value,
-//       ^^^^^ variable.other.enummember.crux
+//       ^^^^^ variable.other.enummember.agni
     }
     let ev = Event.none;
-//           ^^^^^ entity.name.type.crux
-//                 ^^^^ variable.other.property.crux
+//           ^^^^^ entity.name.type.agni
+//                 ^^^^ variable.other.property.agni
     if let v = selected(&mut ev) {
-//  ^^ keyword.control.conditional.crux
-//     ^^^ storage.type.binding.crux
-//             ^^^^^^^^ entity.name.function.call.crux
+//  ^^ keyword.control.conditional.agni
+//     ^^^ storage.type.binding.agni
+//             ^^^^^^^^ entity.name.function.call.agni
     }
     var grid: i32[2][3] = [[1, 2], [3, 4], [5, 6]];
-//            ^^^ storage.type.primitive.crux
-//                ^ constant.numeric.decimal.crux
-//                        ^^ punctuation.brackets.square.crux
+//            ^^^ storage.type.primitive.agni
+//                ^ constant.numeric.decimal.agni
+//                        ^^ punctuation.brackets.square.agni
     grid[0][1] = 7;
-//  ^^^^ variable.other.crux
-//             ^ keyword.operator.assignment.crux
+//  ^^^^ variable.other.agni
+//             ^ keyword.operator.assignment.agni
     let view: Slice<u8> = values;
-//            ^^^^^ storage.type.view.crux
+//            ^^^^^ storage.type.view.agni
     var window: SliceMut<u8> = &mut table;
-//              ^^^^^^^^ storage.type.view.crux
+//              ^^^^^^^^ storage.type.view.agni
     var table: u8[WIDTH * 2] = [0; WIDTH * 2];
-//                ^^^^^ entity.name.type.crux
-//                                 ^^^^^ entity.name.type.crux
+//                ^^^^^ entity.name.type.agni
+//                                 ^^^^^ entity.name.type.agni
     for (var i: usize = 0; i < values.len(); i += 1) {
-//  ^^^ keyword.control.loop.crux
-//              ^^^^^ storage.type.primitive.crux
-//                                    ^^^ entity.name.function.member.crux
-//                                             ^^ keyword.operator.assignment.compound.crux
+//  ^^^ keyword.control.loop.agni
+//              ^^^^^ storage.type.primitive.agni
+//                                    ^^^ entity.name.function.member.agni
+//                                             ^^ keyword.operator.assignment.compound.agni
         total += values[i];
     }
     while (a >= b && !done || x != y) { break; }
-//  ^^^^^ keyword.control.loop.crux
-//           ^^ keyword.operator.comparison.crux
-//                ^^ keyword.operator.logical.crux
-//                   ^ keyword.operator.logical.crux
-//                                      ^^^^^ keyword.control.loop.crux
+//  ^^^^^ keyword.control.loop.agni
+//           ^^ keyword.operator.comparison.agni
+//                ^^ keyword.operator.logical.agni
+//                   ^ keyword.operator.logical.agni
+//                                      ^^^^^ keyword.control.loop.agni
     for (x in 0..=n) { }
-//  ^^^ keyword.control.loop.crux
-//       ^ variable.other.crux
-//         ^^ keyword.control.loop.crux
-//             ^^^ keyword.operator.range.crux
+//  ^^^ keyword.control.loop.agni
+//       ^ variable.other.agni
+//         ^^ keyword.control.loop.agni
+//             ^^^ keyword.operator.range.agni
     let p = path::join(a, b);
-//          ^^^^ entity.name.namespace.crux
-//              ^^ punctuation.separator.namespace.crux
-//                ^^^^ entity.name.function.call.crux
+//          ^^^^ entity.name.namespace.agni
+//              ^^ punctuation.separator.namespace.agni
+//                ^^^^ entity.name.function.call.agni
     return value << 2;
-//               ^^ keyword.operator.bitwise.shift.crux
+//               ^^ keyword.operator.bitwise.shift.agni
 }

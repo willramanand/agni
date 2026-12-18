@@ -1,33 +1,33 @@
-// SYNTAX TEST "source.crux" "static_assert, layout queries, offset_of field paths (H2.3a, c-static-assert-ed2)"
+// SYNTAX TEST "source.agni" "static_assert, layout queries, offset_of field paths (H2.3a, c-static-assert-ed2)"
 static_assert(memory::size_of<Header>() == 8, "Header");
-// <------------- keyword.other.crux
-//            ^^^^^^ entity.name.namespace.crux
-//                    ^^^^^^^ support.function.builtin.crux
-//                            ^^^^^^ entity.name.type.crux
-//                                            ^^^^^^^^ string.quoted.double.crux
+// <------------- keyword.other.agni
+//            ^^^^^^ entity.name.namespace.agni
+//                    ^^^^^^^ support.function.builtin.agni
+//                            ^^^^^^ entity.name.type.agni
+//                                            ^^^^^^^^ string.quoted.double.agni
 fn f() {
     static_assert(memory::align_of<u64>() == 8, "a");
-//  ^^^^^^^^^^^^^ keyword.other.crux
-//                        ^^^^^^^^ support.function.builtin.crux
-//                                 ^^^ storage.type.primitive.crux
+//  ^^^^^^^^^^^^^ keyword.other.agni
+//                        ^^^^^^^^ support.function.builtin.agni
+//                                 ^^^ storage.type.primitive.agni
     let n = memory::offset_of<Q>(.s.b);
-//                  ^^^^^^^^^ support.function.builtin.crux
-//                            ^ entity.name.type.crux
-//                               ^ punctuation.accessor.crux
-//                                ^ variable.other.property.crux
-//                                  ^ variable.other.property.crux
+//                  ^^^^^^^^^ support.function.builtin.agni
+//                            ^ entity.name.type.agni
+//                               ^ punctuation.accessor.agni
+//                                ^ variable.other.property.agni
+//                                  ^ variable.other.property.agni
     let m = memory::offset_of<P<u16>>(.v);
-//                            ^ entity.name.type.crux
-//                              ^^^ storage.type.primitive.crux
-//                                     ^ variable.other.property.crux
+//                            ^ entity.name.type.agni
+//                              ^^^ storage.type.primitive.agni
+//                                     ^ variable.other.property.agni
     let w = memory::offset_of<Q>(
         .s
-//      ^ punctuation.accessor.crux
-//       ^ variable.other.property.crux
+//      ^ punctuation.accessor.agni
+//       ^ variable.other.property.agni
         .b);
-//       ^ variable.other.property.crux
+//       ^ variable.other.property.agni
     let j = make<T>(.Red);
-//                   ^^^ variable.other.enummember.crux
+//                   ^^^ variable.other.enummember.agni
     let s = size_of(3);
-//          ^^^^^^^ entity.name.function.call.crux
+//          ^^^^^^^ entity.name.function.call.agni
 }

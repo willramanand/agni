@@ -1,11 +1,11 @@
 """Zed grammar pin covers the Zed queries.
 
-Zed clones the grammar at editors/zed/extension.toml `[grammars.crux] rev`, but loads the queries
-in editors/zed/languages/crux/*.scm from the working tree. A query naming a node or token the
-pinned grammar lacks makes Zed refuse the whole language ("failed to load language Crux ...
+Zed clones the grammar at editors/zed/extension.toml `[grammars.agni] rev`, but loads the queries
+in editors/zed/languages/agni/*.scm from the working tree. A query naming a node or token the
+pinned grammar lacks makes Zed refuse the whole language ("failed to load language Agni ...
 Invalid node type"), e.g. a `+%=` operator added to the grammar without bumping `rev`.
 
-Checks, against `git show <rev>:editors/tree-sitter-crux/src/node-types.json` (and the working
+Checks, against `git show <rev>:editors/tree-sitter-agni/src/node-types.json` (and the working
 tree's node-types.json, so a query is never ahead of the grammar either):
 - `rev` is a commit reachable from HEAD (Zed must be able to check it out);
 - every named node `(name ...)`, anonymous token `"tok"` and field `field:` / `!field` used in a
@@ -22,7 +22,7 @@ import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-GRAMMAR_DIR = "editors/tree-sitter-crux"
+GRAMMAR_DIR = "editors/tree-sitter-agni"
 NODE_TYPES = f"{GRAMMAR_DIR}/src/node-types.json"
 ZED = ROOT / "editors" / "zed"
 BUILTIN_NODES = {"_", "ERROR", "MISSING"}
@@ -187,16 +187,16 @@ def main() -> int:
 
     with open(ZED / "extension.toml", "rb") as file:
         extension = tomllib.load(file)
-    pin = extension.get("grammars", {}).get("crux", {})
+    pin = extension.get("grammars", {}).get("agni", {})
     rev = args.rev or pin.get("rev")
     if not rev:
-        print("FAIL: extension.toml has no [grammars.crux] rev", file=sys.stderr)
+        print("FAIL: extension.toml has no [grammars.agni] rev", file=sys.stderr)
         return 1
     if Path(pin.get("path", "")).as_posix() != GRAMMAR_DIR:
-        print(f"FAIL: [grammars.crux] path is not {GRAMMAR_DIR}", file=sys.stderr)
+        print(f"FAIL: [grammars.agni] path is not {GRAMMAR_DIR}", file=sys.stderr)
         return 1
 
-    queries = args.queries or sorted((ZED / "languages" / "crux").glob("*.scm"))
+    queries = args.queries or sorted((ZED / "languages" / "agni").glob("*.scm"))
     if not queries:
         print("FAIL: no Zed query files", file=sys.stderr)
         return 1
@@ -236,8 +236,8 @@ def main() -> int:
     if failures:
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
-        print(f"{len(failures)} problem(s). Zed would not load the Crux language: bump "
-              f"[grammars.crux] rev in editors/zed/extension.toml to the latest commit touching "
+        print(f"{len(failures)} problem(s). Zed would not load the Agni language: bump "
+              f"[grammars.agni] rev in editors/zed/extension.toml to the latest commit touching "
               f"{GRAMMAR_DIR}.", file=sys.stderr)
         return 1
     print(f"ok: {len(queries)} query files match pinned grammar {rev[:10]} and the working tree")

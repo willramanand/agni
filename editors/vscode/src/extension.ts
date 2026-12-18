@@ -22,14 +22,14 @@ let output: vscode.LogOutputChannel | undefined;
 const notifications: string[] = [];
 
 /** Returned by activate() so the host integration test (test/host) can observe warnings. */
-export interface CruxApi {
+export interface AgniApi {
     readonly notifications: readonly string[];
 }
 
-export async function activate(context: vscode.ExtensionContext): Promise<CruxApi> {
+export async function activate(context: vscode.ExtensionContext): Promise<AgniApi> {
     output = vscode.window.createOutputChannel("Agni", { log: true });
     context.subscriptions.push(output);
-    const manifestWatcher = vscode.workspace.createFileSystemWatcher("**/{agni,crux}.toml", false, true, false);
+    const manifestWatcher = vscode.workspace.createFileSystemWatcher("**/agni.toml", false, true, false);
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration(async (event) => {
             if (event.affectsConfiguration("agni.server")) {
@@ -48,7 +48,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CruxAp
         }),
         lensChanged,
         manifestWatcher,
-        // A new / removed agni.toml or crux.toml changes which files have a lens (projectRoot).
+        // A new / removed agni.toml changes which files have a lens (projectRoot).
         manifestWatcher.onDidCreate(() => lensChanged.fire()),
         manifestWatcher.onDidDelete(() => lensChanged.fire()),
         vscode.workspace.onDidChangeConfiguration((event) => {
@@ -56,7 +56,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<CruxAp
                 lensChanged.fire();
             }
         }),
-        vscode.languages.registerCodeLensProvider({ language: "crux" }, { provideCodeLenses, onDidChangeCodeLenses: lensChanged.event }),
+        vscode.languages.registerCodeLensProvider({ language: "agni" }, { provideCodeLenses, onDidChangeCodeLenses: lensChanged.event }),
         vscode.commands.registerCommand("agni.run", (root?: unknown) => runTask("run", root)),
         vscode.commands.registerCommand("agni.test", (root?: unknown) => runTask("test", root)),
     );
@@ -99,16 +99,14 @@ async function runTask(kind: "run" | "test", root?: unknown): Promise<void> {
     if (!directory && active?.uri.scheme === "file") {
         directory = projectRoot(active.uri.fsPath);
     }
-    // Only a directory that holds agni.toml or crux.toml (a command argument is caller input).
+    // Only a directory that holds agni.toml (a command argument is caller input).
     if (!directory || !path.isAbsolute(directory) ||
-        (!isFile(path.join(directory, "agni.toml")) && !isFile(path.join(directory, "crux.toml")))) {
-        void vscode.window.showWarningMessage("Agni: no agni.toml or crux.toml found for this file.");
+        !isFile(path.join(directory, "agni.toml"))) {
+        void vscode.window.showWarningMessage("Agni: no agni.toml found for this file.");
         return;
     }
     const configured = vscode.workspace.getConfiguration("agni.server").get<string>("path", "agni").trim();
-    const command = configured && configured !== "agni"
-        ? resolveExecutable(configured)
-        : (resolveExecutable("agni") ?? resolveExecutable("crux"));
+    const command = resolveExecutable(configured || "agni");
     if (!command) {
         void vscode.window.showWarningMessage(`Agni: '${configured || "agni"}' not found; set 'agni.server.path'.`);
         return;
@@ -147,9 +145,7 @@ async function startServer(): Promise<void> {
         return;
     }
     const configured = config.get<string>("path", "agni").trim();
-    const command = configured && configured !== "agni"
-        ? resolveExecutable(configured)
-        : (resolveExecutable("agni") ?? resolveExecutable("crux"));
+    const command = resolveExecutable(configured || "agni");
     if (!command) {
         log(`'${configured || "agni"}' not found; syntax highlighting only`);
         void warn(
@@ -166,7 +162,7 @@ async function startServer(): Promise<void> {
     };
     let warned = false;
     const clientOptions: LanguageClientOptions = {
-        documentSelector: [{ language: "crux" }],
+        documentSelector: [{ language: "agni" }],
         // Inlay hint switches (D221): sent at start, then on every change of the `agni`
         // section as workspace/didChangeConfiguration `{ agni: { inlayHints: {...} } }`.
         initializationOptions: { agni: { inlayHints: inlayHintSettings() } },
@@ -225,7 +221,7 @@ function resolveExecutable(configured: string): string | undefined {
     const extensions =
         process.platform === "win32"
             ? // The server is spawned without a shell, so .cmd/.bat cannot start; the bare name comes
-              // last so an extensionless `crux` never beats crux.exe.
+              // last so an extensionless `agni` never beats agni.exe.
               [
                   ...(process.env.PATHEXT ?? ".EXE;.COM")
                       .split(";")

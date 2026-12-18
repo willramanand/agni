@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
-"""Parse the Crux syntax corpus with the editor grammars and fail on any syntax error.
+"""Parse the Agni syntax corpus with the editor grammars and fail on any syntax error.
 
-Tree-sitter (editors/tree-sitter-crux): every source must parse without ERROR or MISSING
+Tree-sitter (editors/tree-sitter-agni): every source must parse without ERROR or MISSING
 nodes. Corpus:
 
 * gate: examples/**/*.agni, tests/formatter/*.agni, accepted-program fixtures extracted
   from tests/test_compiler.py (string literals passed to the native/resources helpers in
   tests that never call reject), and the valid cases of docs/*_cases.json (archived
   syntax converted through tests/legacy_syntax.canonical_source).
-* report only: every other Crux-looking string literal in tests/test_compiler.py. Many
+* report only: every other Agni-looking string literal in tests/test_compiler.py. Many
   are deliberate compiler rejections, so their parse failures are listed, not gated.
 
-With --compiler PATH (a built cruxc), extracted fixtures the compiler rejects with a
+With --compiler PATH (a built agni), extracted fixtures the compiler rejects with a
 syntax diagnostic are moved out of the gate, and every other report-only fixture the
 compiler parses is promoted into it.
 
-Queries: every editors/tree-sitter-crux/queries/*.scm and editors/zed/languages/crux/*.scm
+Queries: every editors/tree-sitter-agni/queries/*.scm and editors/zed/languages/agni/*.scm
 must compile against the grammar and capture something over the gated files.
 
 The VS Code TextMate grammar is checked by editors/vscode (npm test) over the example and
 formatter files; with --vscode the gated extracted fixtures are tokenized by it as well
 (editors/vscode/test/check-grammar.mjs; needs `npm ci` in editors/vscode).
 
-Requires `npm ci` in editors/tree-sitter-crux (local tree-sitter-cli) and a C compiler
+Requires `npm ci` in editors/tree-sitter-agni (local tree-sitter-cli) and a C compiler
 that tree-sitter can find. Exit status: 0 pass, 1 grammar failures, 2 setup error (77 with
 --skip-if-unavailable: the ctest `editor-grammars` reports missing npm dependencies as skipped,
 unvalidated, never as a pass).
@@ -41,14 +41,14 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-GRAMMAR = ROOT / "editors" / "tree-sitter-crux"
+GRAMMAR = ROOT / "editors" / "tree-sitter-agni"
 TESTS = ROOT / "tests"
 
 # Compiler diagnostics that mean "this text is not valid syntax" (src/parser.cpp).
 SYNTAX_CODES = {"E0003", "E0004", "E0006", "E0007", "E0100-lex", "E0106"}
 VALID_CASE_STATUSES = {"run_success", "compile_success", "runtime_trap", "binding_success",
                        "header_and_manifest_success", "cache_contract_success"}
-CRUX_LOOKING = re.compile(r"\b(fn|struct|enum|module)\b")
+AGNI_LOOKING = re.compile(r"\b(fn|struct|enum|module)\b")
 MODULE_HEADER = re.compile(r"\A(?:\s|//[^\n]*\n|/\*.*?\*/)*module\b", re.S)
 
 
@@ -210,7 +210,7 @@ def compiler_test_fixtures() -> tuple[list[tuple[str, str]], list[tuple[str, str
                 for child in ast.walk(node):
                     seen.add(id(child))
                 for part in concat_constants(node, loops):
-                    if not balanced(part) or not CRUX_LOOKING.search(part) or (
+                    if not balanced(part) or not AGNI_LOOKING.search(part) or (
                             "{" not in part and ";" not in part):
                         continue
                     index += 1
@@ -226,7 +226,7 @@ def compiler_test_fixtures() -> tuple[list[tuple[str, str]], list[tuple[str, str
                 continue
             for child in ast.walk(node):
                 seen.add(id(child))
-            if not CRUX_LOOKING.search(text) or ("{" not in text and ";" not in text):
+            if not AGNI_LOOKING.search(text) or ("{" not in text and ";" not in text):
                 continue
             if not balanced(text):
                 # A bracket-cut constant (`source.replace("fn main(): i32 {", ...)` arguments)
@@ -249,9 +249,9 @@ def json_case_fixtures() -> list[tuple[str, str]]:
             if case.get("expected", {}).get("status") not in VALID_CASE_STATUSES:
                 continue
             for name, text in case.get("files", {}).items():
-                if name.endswith((".crn", ".cx", ".agni")):
+                if name.endswith((".crn", ".agni")):
                     label = f"docs/{document.name}::{case['id']}/{name}"
-                    fixtures.append((label, canonical_source(text)))
+                    fixtures.append((label, canonical_source(text) if name.endswith(".crn") else text))
     return fixtures
 
 
@@ -312,7 +312,7 @@ def check_queries(binary: Path, files: list[Path]) -> list[str]:
 
     Covers the tree-sitter queries and the Zed language queries (same grammar)."""
     queries = sorted((GRAMMAR / "queries").glob("*.scm"))
-    queries += sorted((ROOT / "editors" / "zed" / "languages" / "crux").glob("*.scm"))
+    queries += sorted((ROOT / "editors" / "zed" / "languages" / "agni").glob("*.scm"))
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as listing:
         listing.write("\n".join(str(f) for f in files))
     problems = []
@@ -337,7 +337,7 @@ def check_queries(binary: Path, files: list[Path]) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--compiler", type=Path, help="cruxc used as a syntax-validity oracle")
+    parser.add_argument("--compiler", type=Path, help="agni used as a syntax-validity oracle")
     parser.add_argument("--verbose", action="store_true", help="list report-only failures")
     parser.add_argument("--extra", type=Path, nargs="*", default=[],
                         help="additional files that must parse cleanly (negative controls)")
@@ -357,7 +357,7 @@ def main() -> int:
     extracted_gate, extracted_report = compiler_test_fixtures()
     extracted_gate += json_case_fixtures()
 
-    work = Path(tempfile.mkdtemp(prefix="crux-grammar-"))
+    work = Path(tempfile.mkdtemp(prefix="agni-grammar-"))
     labels: dict[Path, str] = {}
 
     def materialize(fixtures: list[tuple[str, str]], kind: str) -> list[Path]:
@@ -403,7 +403,7 @@ def main() -> int:
 
     gate_failures = [p for p in gate if p.resolve() in failures]
     report_failures = [p for p in report_extracted if p.resolve() in failures]
-    print(f"tree-sitter-crux: {len(gate)} gated sources "
+    print(f"tree-sitter-agni: {len(gate)} gated sources "
           f"({len(files_gate)} files, {len(gate_extracted)} extracted fixtures), "
           f"{len(gate_failures)} with ERROR/MISSING")
     print(f"report-only fixtures: {len(report_extracted)} parsed, "

@@ -6,15 +6,15 @@ import * as path from "node:path";
 
 /** Larger documents get no lens (the scan is linear, the cap keeps a huge file cheap). */
 export const maxLensDocument = 8 * 1024 * 1024;
-/** Directory levels searched upward for crux.toml. */
+/** Directory levels searched upward for agni.toml. */
 export const maxProjectDepth = 64;
 
 export interface RunTarget {
     /** UTF-16 offset of the `fn` keyword of the free `fn main`. */
     offset: number;
-    /** `crux test` for a program under the project's tests/ directory, else `crux run`. */
+    /** `agni test` for a program under the project's tests/ directory, else `agni run`. */
     kind: "run" | "test";
-    /** The project directory (holds crux.toml); the task runs there. */
+    /** The project directory (holds agni.toml); the task runs there. */
     root: string;
 }
 
@@ -76,11 +76,11 @@ export function nonCode(text: string): Array<[number, number]> {
     return ranges;
 }
 
-/** The nearest directory at or above `file`'s that holds agni.toml or crux.toml, or undefined. */
+/** The nearest directory at or above `file`'s that holds agni.toml, or undefined. */
 export function projectRoot(file: string, exists: (p: string) => boolean = isFile): string | undefined {
     let directory = path.dirname(path.resolve(file));
     for (let depth = 0; depth < maxProjectDepth; ++depth) {
-        if (exists(path.join(directory, "agni.toml")) || exists(path.join(directory, "crux.toml"))) {
+        if (exists(path.join(directory, "agni.toml"))) {
             return directory;
         }
         const parent = path.dirname(directory);
@@ -94,6 +94,9 @@ export function projectRoot(file: string, exists: (p: string) => boolean = isFil
 
 /** The lens for `file` with contents `text`, or undefined (no main, no project). */
 export function runTarget(file: string, text: string, exists?: (p: string) => boolean): RunTarget | undefined {
+    if (path.extname(file) !== ".agni") {
+        return undefined;
+    }
     const offset = findMain(text);
     if (offset < 0) {
         return undefined;

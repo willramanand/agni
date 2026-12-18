@@ -4,7 +4,8 @@ import * as path from "node:path";
 import { findMain, maxLensDocument, projectRoot, runTarget } from "../src/runnables.ts";
 
 const root = path.resolve("/work/app");
-const exists = (p) => p === path.join(root, "crux.toml");
+const exists = (p) => p === path.join(root, "agni.toml");
+const retired = (p) => p === path.join(root, "src", "crux.toml");
 const agniRoot = path.resolve("/work/agni-app");
 const agniExists = (p) => p === path.join(agniRoot, "agni.toml");
 
@@ -43,5 +44,11 @@ assert.equal(runTarget(path.join(root, "src", "lib.agni"), "fn helper(): i32 { r
 assert.equal(runTarget(path.resolve("/elsewhere/main.agni"), main, exists), undefined);
 assert.equal(projectRoot(path.join(root, "a", "b", "c.agni"), exists), root);
 assert.equal(projectRoot(path.join(agniRoot, "a", "b", "c.agni"), agniExists), agniRoot);
+
+const nested = path.join(root, "src", "main.agni");
+assert.equal(projectRoot(nested, retired), undefined);
+assert.equal(runTarget(nested, main, retired), undefined);
+assert.equal(projectRoot(nested, (p) => retired(p) || exists(p)), root);
+assert.equal(runTarget(path.join(root, "src", "main.cx"), main, exists), undefined);
 
 console.log("check-runnables: ok");

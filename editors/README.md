@@ -1,30 +1,31 @@
-# Agni (formerly Crux) editor support
+# Agni editor support
 
 The [first editor milestones](../docs/history.md#crux_editor_tooling_requirements) introduced highlighting,
 bracket matching and indentation for Agni (`.agni`). The grammars never decide whether code is
 valid and contain no formatting or analysis logic. Language intelligence comes from the language
-server `agni lsp` (with legacy `crux lsp` fallback), which both extensions start from PATH.
+server `agni lsp`. Both extensions use `agni` on PATH by default.
 
 | Directory | What |
 | --- | --- |
-| `tree-sitter-crux/` | Tree-sitter grammar (error-tolerant), corpus tests, standard queries. Used by Zed; reusable by Neovim, Helix and others. |
-| `zed/` | Zed extension: language config, Zed queries, Rust wasm shim that starts `agni lsp`. |
-| `vscode/` | VS Code extension: TextMate grammar, language configuration, `vscode-languageclient` shim that starts `agni lsp`. |
+| `tree-sitter-agni/` | Tree-sitter grammar (error-tolerant), corpus tests, standard queries. Used by Zed; reusable by Neovim, Helix and others. |
+| `zed/` | Zed extension: language config, Zed queries, Rust extension that starts `agni lsp`. |
+| `vscode/` | VS Code extension: TextMate grammar, language configuration, `vscode-languageclient` integration that starts `agni lsp`. |
 
 ## Install
 
 ### Zed
 
 1. Put the `agni` toolchain on PATH (`agni lsp` must start from a shell in the project).
-2. In `zed/extension.toml`, point `[grammars.crux] repository` at your clone as a `file://`
-   URL. Keep `rev`.
-3. Check the pinned commit exists in that clone: `git cat-file -t <rev>` prints `commit`.
+2. Use the pinned grammar in `zed/extension.toml`. For unpublished work, set
+   `[grammars.agni] repository` to a `file://` URL for your local clone.
+3. Confirm the pin contains the grammar with
+   `git cat-file -t <rev>:editors/tree-sitter-agni/src/parser.c`. It should print `blob`.
 4. Command palette -> `zed: install dev extension` -> select `editors/zed`. Zed clones the
-   grammar at `rev`, compiles it to wasm and builds the Rust shim.
+   grammar at `rev`, compiles it to wasm and builds the Rust extension.
 5. Open a `.agni` file; the status bar language says `Agni`. Errors: `zed: open log`.
 
 Grammar `rev` rule: `rev` is a commit on `main` that contains the current
-`editors/tree-sitter-crux`. After any grammar change, commit the grammar, then bump `rev` to
+`editors/tree-sitter-agni`. After any grammar change, commit the grammar, then bump `rev` to
 that commit in a follow-up commit (a commit cannot name itself), and re-pin whenever a merge,
 squash or rebase rewrites the grammar commit (unreachable `rev` = Zed cannot load the grammar).
 Zed loads the queries from the working tree but the grammar from `rev`, so a query using a
@@ -74,17 +75,17 @@ Grammars:
 ## Pending
 
 - Manual verification in Zed and VS Code beyond automated protocol tests.
-- No download or auto-update of the server: both extensions look for `agni` on PATH (VS Code:
-  setting `agni.server.path`), warn once when it is missing or exits, and keep syntax
-  features working.
-- Marketplace / extension-registry publishing, and a public git URL for the Zed grammar.
+- Marketplace and extension-registry publishing.
+
+Neither extension downloads the language server. Install the Agni toolchain before starting the
+editor. VS Code also accepts the executable path in `agni.server.path`.
 
 ## Checks
 
 ```sh
-cd editors/tree-sitter-crux && npm ci && npx tree-sitter test
-cd editors/vscode && npm ci && npm test && npm run compile && npm run test:host
-cd editors/zed && cargo build --target wasm32-wasip2 --release
+(cd editors/tree-sitter-agni && npm ci && npx tree-sitter test)
+(cd editors/vscode && npm ci && npm test && npm run compile && npm run test:host)
+(cd editors/zed && cargo build --target wasm32-wasip2 --release)
 python scripts/check-editor-grammars.py --vscode   # repository root
 ```
 

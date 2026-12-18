@@ -1,11 +1,11 @@
-// SYNTAX TEST "source.crux" "recovery: bad escapes, unterminated strings (excluded from the corpus gate)"
+// SYNTAX TEST "source.agni" "recovery: bad escapes, unterminated strings (excluded from the corpus gate)"
 fn main() {
     let s = "bad\q escape";
-//              ^^ invalid.illegal.escape.crux
-//                 ^^^^^^ string.quoted.double.crux
+//              ^^ invalid.illegal.escape.agni
+//                 ^^^^^^ string.quoted.double.agni
     let unterminated = "open
-//                      ^^^^ string.quoted.double.crux
+//                      ^^^^ string.quoted.double.agni
     let after = true;
-//      ^^^^^ variable.other.crux
-//              ^^^^ constant.language.boolean.crux
+//      ^^^^^ variable.other.agni
+//              ^^^^ constant.language.boolean.agni
 }

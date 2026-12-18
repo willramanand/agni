@@ -8,15 +8,15 @@ dist/
 .vscode-test/
 
 # tree-sitter build artifacts (the generated src/parser.c is committed on purpose).
-tree-sitter-crux/build/
-tree-sitter-crux/*.dll
-tree-sitter-crux/*.so
-tree-sitter-crux/*.dylib
-tree-sitter-crux/*.obj
-tree-sitter-crux/*.exp
-tree-sitter-crux/*.lib
-tree-sitter-crux/*.pdb
-tree-sitter-crux/log.html
+tree-sitter-agni/build/
+tree-sitter-agni/*.dll
+tree-sitter-agni/*.so
+tree-sitter-agni/*.dylib
+tree-sitter-agni/*.obj
+tree-sitter-agni/*.exp
+tree-sitter-agni/*.lib
+tree-sitter-agni/*.pdb
+tree-sitter-agni/log.html
 
 # Zed fetches the grammar into this directory when installing a dev extension.
 zed/grammars/

@@ -1,21 +1,17 @@
-id = "crux"
+id = "agni"
 name = "Agni"
 version = "0.4.1"
 schema_version = 1
 authors = ["Agni contributors"]
 description = "Agni language support: syntax highlighting, brackets, indentation, outline, and the `agni lsp` language server."
 
-# The grammar lives in this repository (editors/tree-sitter-crux). Zed clones `repository`
-# at `rev` and compiles `path`/src/parser.c + scanner.c to wasm. `rev` must be a commit that contains the
-# grammar and is reachable in that repository; bump it whenever the grammar changes
-# (scripts/check_zed_grammar_pin.py, ctest editor-manifests, fails when the queries outrun it).
-# For local development `repository` points at a local clone (see README.md); switch it to the
-# public git URL once one exists.
-[grammars.crux]
-repository = "file:///C:/repos/cairn"
-rev = "eff85cff6809f4994b20299622778155d46ef1d5"
-path = "editors/tree-sitter-crux"
+# Commit the grammar before pinning it here. The revision must contain the parser
+# and scanner used by Zed. See scripts/check_zed_grammar_pin.py and README.md.
+[grammars.agni]
+repository = "https://github.com/willramanand/agni"
+rev = "1e035764fe3421b82285352207be448cdf438304"
+path = "editors/tree-sitter-agni"
 
-[language_servers.crux]
+[language_servers.agni]
 name = "Agni Language Server"
 languages = ["Agni"]

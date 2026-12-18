@@ -18,7 +18,7 @@ import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-GRAMMAR = ROOT / "editors" / "tree-sitter-crux"
+GRAMMAR = ROOT / "editors" / "tree-sitter-agni"
 ZED = ROOT / "editors" / "zed"
 
 
@@ -40,11 +40,54 @@ class EditorManifestTests(unittest.TestCase):
         self.assertRegex(parser, rf"\btree_sitter_{re.escape(name)}\s*\(", "parser.c export")
         return name
 
+    def test_canonical_editor_names_and_files(self):
+        self.assertEqual(self.grammar_name(), "agni")
+        grammar = json.loads((GRAMMAR / "tree-sitter.json").read_text(encoding="utf-8"))["grammars"][0]
+        self.assertEqual(grammar["scope"], "source.agni")
+        self.assertEqual(grammar["file-types"], ["agni"])
+        self.assertEqual(grammar["injection-regex"], "^agni$")
+        self.assertEqual(toml(ZED / "extension.toml")["id"], "agni")
+        config = toml(ZED / "languages" / "agni" / "config.toml")
+        self.assertEqual(config["path_suffixes"], ["agni"])
+        self.assertEqual(config["code_fence_block_name"], "agni")
+
+        vscode = ROOT / "editors" / "vscode"
+        package = json.loads((vscode / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(package["publisher"] + "." + package["name"], "agni.agni")
+        contributions = package["contributes"]
+        language, = contributions["languages"]
+        self.assertEqual(language["id"], "agni")
+        self.assertEqual(language["extensions"], [".agni"])
+        self.assertEqual(language["aliases"], ["Agni", "agni"])
+        self.assertEqual(set(contributions["configurationDefaults"]), {"[agni]"})
+        properties = contributions["configuration"]["properties"]
+        self.assertEqual(properties["agni.server.path"]["default"], "agni")
+        registration, = contributions["grammars"]
+        self.assertEqual(registration["language"], language["id"])
+        self.assertEqual(registration["scopeName"], grammar["scope"])
+        textmate = json.loads((vscode / registration["path"]).read_text(encoding="utf-8"))
+        self.assertEqual(textmate["scopeName"], grammar["scope"])
+        self.assertEqual(textmate["fileTypes"], ["agni"])
+        includes = (vscode / ".vscodeignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("!" + registration["path"].removeprefix("./"), includes)
+
+    def test_zed_pin_validator_rejects_unknown_tokens(self):
+        # Query validation must still fail after the grammar directory move.
+        script = ROOT / "scripts" / "check_zed_grammar_pin.py"
+        with tempfile.TemporaryDirectory(prefix="zed-query-") as temp:
+            bad = Path(temp) / "bad.scm"
+            bad.write_text('"+%=" @operator\n"__missing_operator__" @operator\n', encoding="utf-8")
+            result = subprocess.run([sys.executable, "-I", str(script), "--queries", str(bad)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr[-2000:])
+            self.assertIn('unknown anonymous token `"__missing_operator__"`', result.stderr)
+            self.assertNotIn('unknown anonymous token `"+%="`', result.stderr)
+
     def test_zed_extension_names_the_tree_sitter_grammar(self):
         name = self.grammar_name()
         extension = toml(ZED / "extension.toml")
         self.assertEqual(list(extension.get("grammars", {})), [name], "[grammars.<name>] in extension.toml")
-        self.assertEqual(Path(extension["grammars"][name]["path"]).as_posix(), "editors/tree-sitter-crux")
+        self.assertEqual(Path(extension["grammars"][name]["path"]).as_posix(), "editors/tree-sitter-agni")
         self.assertEqual(list(extension.get("language_servers", {})), [name],
                          "[language_servers.<name>] in extension.toml")
 
@@ -70,12 +113,12 @@ class EditorManifestTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, (result.stdout + result.stderr)[-3000:])
 
     def test_zed_grammar_pin_check_rejects_a_stale_rev(self):
-        # Load proof: beca845 (R3b.4) predates `+%=` and interpolated strings in the queries.
+        # beca845 predates the canonical grammar directory and cannot supply its parser.
         script = ROOT / "scripts" / "check_zed_grammar_pin.py"
         result = subprocess.run([sys.executable, "-I", str(script), "--rev", "beca84512c021978a1687bc3f2ea248df553b612"],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr[-2000:])
-        self.assertIn('unknown anonymous token `"+%="`', result.stderr)
+        self.assertIn('has no editors/tree-sitter-agni/src/node-types.json', result.stderr)
 
     def test_zed_grammar_pin_check_in_a_copy_without_git(self):
         # The WSL gate mirror has no .git (G4 failed 0053f62e): wsl_mirror.py --git-dir names the
@@ -89,8 +132,8 @@ class EditorManifestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="zed-pin-") as temp:
             copy = Path(temp)
             shutil.copytree(ZED, copy / "editors" / "zed")
-            (copy / "editors" / "tree-sitter-crux" / "src").mkdir(parents=True)
-            shutil.copy(GRAMMAR / "src" / "node-types.json", copy / "editors" / "tree-sitter-crux" / "src")
+            (copy / "editors" / "tree-sitter-agni" / "src").mkdir(parents=True)
+            shutil.copy(GRAMMAR / "src" / "node-types.json", copy / "editors" / "tree-sitter-agni" / "src")
             (copy / "scripts").mkdir()
             script = copy / "scripts" / "check_zed_grammar_pin.py"
             shutil.copy(ROOT / "scripts" / "check_zed_grammar_pin.py", script)
@@ -106,18 +149,22 @@ class EditorManifestTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, (result.stdout + result.stderr)[-3000:])
             result = run("--rev", "beca84512c021978a1687bc3f2ea248df553b612")
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr[-2000:])
-            self.assertIn('unknown anonymous token `"+%="`', result.stderr)
+            self.assertIn('has no editors/tree-sitter-agni/src/node-types.json', result.stderr)
 
     def test_zed_runnables_tag_has_tasks(self):
-        # D265: runnables.scm tags `fn main` as crux-main; tasks.json must offer run + test for it.
-        crux = ZED / "languages" / "crux"
-        query = (crux / "runnables.scm").read_text(encoding="utf-8")
-        self.assertIn("(#set! tag crux-main)", query)
-        tasks = json.loads((crux / "tasks.json").read_text(encoding="utf-8"))
-        tagged = {tuple(task["args"]) for task in tasks if "crux-main" in task.get("tags", [])}
+        # D265: runnables.scm tags `fn main` as agni-main; tasks.json must offer run + test for it.
+        agni = ZED / "languages" / "agni"
+        query = (agni / "runnables.scm").read_text(encoding="utf-8")
+        self.assertIn("(#set! tag agni-main)", query)
+        tasks = json.loads((agni / "tasks.json").read_text(encoding="utf-8"))
+        tagged = {tuple(task["args"]) for task in tasks if "agni-main" in task.get("tags", [])}
         self.assertEqual(tagged, {("run",), ("test",)})
+        self.assertIn("@agni_test_name", query)
+        self.assertIn("(#set! tag agni-test)", query)
+        named = [task["args"] for task in tasks if "agni-test" in task.get("tags", [])]
+        self.assertEqual(named, [["test", "$ZED_CUSTOM_agni_test_name"]])
         for task in tasks:
-            self.assertEqual(task["command"], "crux")
+            self.assertEqual(task["command"], "agni")
 
     def test_vscode_run_lens_targets(self):
         # D265: the code lens target finder (editors/vscode/src/runnables.ts) under plain node.

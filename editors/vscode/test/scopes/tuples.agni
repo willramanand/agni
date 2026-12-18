@@ -1,18 +1,18 @@
-// SYNTAX TEST "source.crux" "tuples, destructuring, and for-in tuple patterns"
+// SYNTAX TEST "source.agni" "tuples, destructuring, and for-in tuple patterns"
 fn pair(a: (i32, bool)): (i32, i32) {
-// <- storage.type.function.crux
-//         ^ punctuation.brackets.round.crux
-//          ^^^ storage.type.primitive.crux
-//               ^^^^ storage.type.primitive.crux
+// <- storage.type.function.agni
+//         ^ punctuation.brackets.round.agni
+//          ^^^ storage.type.primitive.agni
+//               ^^^^ storage.type.primitive.agni
     let (x, var y) = (1, 2);
-//  ^^^ storage.type.binding.crux
-//          ^^^ storage.type.binding.crux
-//                   ^ punctuation.brackets.round.crux
+//  ^^^ storage.type.binding.agni
+//          ^^^ storage.type.binding.agni
+//                   ^ punctuation.brackets.round.agni
     let { u, v: w, .. } = p;
-//                 ^^ keyword.operator.range.crux
+//                 ^^ keyword.operator.range.agni
     for ((i, elem) in xs.enumerate()) {
-//  ^^^ keyword.control.loop.crux
-//                 ^^ keyword.control.loop.crux
+//  ^^^ keyword.control.loop.agni
+//                 ^^ keyword.control.loop.agni
         discard i;
         discard elem;
     }

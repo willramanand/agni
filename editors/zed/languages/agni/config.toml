@@ -1,5 +1,5 @@
 name = "Agni"
-grammar = "crux"
+grammar = "agni"
 code_fence_block_name = "agni"
 path_suffixes = ["agni"]
 line_comments = ["// ", "/// "]

@@ -1,9 +1,9 @@
-// SYNTAX TEST "source.crux" "an unclosed interpolation hole ends at its line"
+// SYNTAX TEST "source.agni" "an unclosed interpolation hole ends at its line"
 fn main(): i32 {
     let bad = $"{open
-//               ^^^^ meta.interpolation.crux
+//               ^^^^ meta.interpolation.agni
     let after = 1;
-//  ^^^ storage.type.binding.crux
-//  ^^^ - meta.interpolation.crux
+//  ^^^ storage.type.binding.agni
+//  ^^^ - meta.interpolation.agni
     return 0;
 }

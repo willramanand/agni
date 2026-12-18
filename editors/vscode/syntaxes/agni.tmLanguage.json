@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
-  "name": "Crux",
-  "scopeName": "source.crux",
+  "name": "Agni",
+  "scopeName": "source.agni",
   "fileTypes": ["agni"],
   "patterns": [
     { "include": "#comments" },
@@ -26,22 +26,22 @@
     "comments": {
       "patterns": [
         {
-          "name": "comment.line.documentation.crux",
+          "name": "comment.line.documentation.agni",
           "match": "(///)(?!/).*$",
-          "captures": { "1": { "name": "punctuation.definition.comment.crux" } }
+          "captures": { "1": { "name": "punctuation.definition.comment.agni" } }
         },
         {
-          "name": "comment.line.double-slash.crux",
+          "name": "comment.line.double-slash.agni",
           "match": "(//).*$",
-          "captures": { "1": { "name": "punctuation.definition.comment.crux" } }
+          "captures": { "1": { "name": "punctuation.definition.comment.agni" } }
         },
         {
           "comment": "Block comments do not nest (src/parser.cpp).",
-          "name": "comment.block.crux",
+          "name": "comment.block.agni",
           "begin": "/\\*",
           "end": "\\*/",
-          "beginCaptures": { "0": { "name": "punctuation.definition.comment.begin.crux" } },
-          "endCaptures": { "0": { "name": "punctuation.definition.comment.end.crux" } }
+          "beginCaptures": { "0": { "name": "punctuation.definition.comment.begin.agni" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.comment.end.agni" } }
         }
       ]
     },
@@ -49,59 +49,59 @@
       "patterns": [
         {
           "comment": "Raw interpolated `$\"\"\"...{expr}...\"\"\"` (history.md#string-format F0): raw rules + holes.",
-          "name": "string.interpolated.triple.crux",
+          "name": "string.interpolated.triple.agni",
           "begin": "\\$(\"{3,})",
           "end": "\\1(?!\")",
-          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.crux" } },
-          "endCaptures": { "0": { "name": "punctuation.definition.string.end.crux" } },
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.agni" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.agni" } },
           "patterns": [{ "include": "#interpolation" }]
         },
         {
           "comment": "Interpolated `$\"he{name}llo {{x}}\"` (history.md#string-format F0); single-line like plain text.",
-          "name": "string.interpolated.crux",
+          "name": "string.interpolated.agni",
           "begin": "\\$\"",
           "end": "\"|(?=$)",
-          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.crux" } },
-          "endCaptures": { "0": { "name": "punctuation.definition.string.end.crux" } },
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.agni" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.agni" } },
           "patterns": [
-            { "name": "constant.character.escape.unicode.crux", "match": "\\\\u\\{[0-9A-Fa-f]{1,6}\\}" },
-            { "name": "constant.character.escape.crux", "match": "\\\\[nrt0\\\\\"]" },
-            { "name": "invalid.illegal.escape.crux", "match": "\\\\(?:u\\{[^}\"]*\\}?|.)?" },
+            { "name": "constant.character.escape.unicode.agni", "match": "\\\\u\\{[0-9A-Fa-f]{1,6}\\}" },
+            { "name": "constant.character.escape.agni", "match": "\\\\[nrt0\\\\\"]" },
+            { "name": "invalid.illegal.escape.agni", "match": "\\\\(?:u\\{[^}\"]*\\}?|.)?" },
             { "include": "#interpolation-line" }
           ]
         },
         {
           "comment": "Raw text `\"\"\"...\"\"\"` (D561): an opening run of N >= 3 quotes closes at the next run of exactly N; no escapes; may span lines.",
-          "name": "string.quoted.triple.crux",
+          "name": "string.quoted.triple.agni",
           "begin": "(\"{3,})",
           "end": "\\1(?!\")",
-          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.crux" } },
-          "endCaptures": { "0": { "name": "punctuation.definition.string.end.crux" } }
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.agni" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.agni" } }
         },
         {
           "comment": "String literals are single-line; an unterminated one ends at the line end.",
-          "name": "string.quoted.double.crux",
+          "name": "string.quoted.double.agni",
           "begin": "\"",
           "end": "\"|(?=$)",
-          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.crux" } },
-          "endCaptures": { "0": { "name": "punctuation.definition.string.end.crux" } },
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.agni" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.agni" } },
           "patterns": [
-            { "name": "constant.character.escape.unicode.crux", "match": "\\\\u\\{[0-9A-Fa-f]{1,6}\\}" },
-            { "name": "constant.character.escape.crux", "match": "\\\\[nrt0\\\\\"]" },
-            { "name": "invalid.illegal.escape.crux", "match": "\\\\(?:u\\{[^}\"]*\\}?|.)?" }
+            { "name": "constant.character.escape.unicode.agni", "match": "\\\\u\\{[0-9A-Fa-f]{1,6}\\}" },
+            { "name": "constant.character.escape.agni", "match": "\\\\[nrt0\\\\\"]" },
+            { "name": "invalid.illegal.escape.agni", "match": "\\\\(?:u\\{[^}\"]*\\}?|.)?" }
           ]
         },
         {
           "comment": "Char / byte literals `'x'`, `b'A'`, `'\\n'`, `'\\u{1F600}'` (scan_char_literal, R2 step 1).",
-          "name": "constant.character.crux",
+          "name": "constant.character.agni",
           "match": "(?:\\b(b))?(')(?:[^'\\\\\\r\\n]|(\\\\u\\{[0-9A-Fa-f]{1,6}\\})|(\\\\[nrt0\\\\\"']|(?<=b')\\\\x[0-9A-Fa-f]{2})|(\\\\[^\\r\\n]?))(')",
           "captures": {
-            "1": { "name": "storage.type.string.crux" },
-            "2": { "name": "punctuation.definition.char.begin.crux" },
-            "3": { "name": "constant.character.escape.unicode.crux" },
-            "4": { "name": "constant.character.escape.crux" },
-            "5": { "name": "invalid.illegal.escape.crux" },
-            "6": { "name": "punctuation.definition.char.end.crux" }
+            "1": { "name": "storage.type.string.agni" },
+            "2": { "name": "punctuation.definition.char.begin.agni" },
+            "3": { "name": "constant.character.escape.unicode.agni" },
+            "4": { "name": "constant.character.escape.agni" },
+            "5": { "name": "invalid.illegal.escape.agni" },
+            "6": { "name": "punctuation.definition.char.end.agni" }
           }
         }
       ]
@@ -110,16 +110,16 @@
       "comment": "`@target::os(\"windows\")`, `@json::member(\"x\")`.",
       "match": "(@)\\s*([A-Za-z_][A-Za-z0-9_]*(?:\\s*::\\s*[A-Za-z_][A-Za-z0-9_]*)*)",
       "captures": {
-        "1": { "name": "punctuation.definition.annotation.crux" },
-        "2": { "name": "entity.name.function.decorator.crux" }
+        "1": { "name": "punctuation.definition.annotation.agni" },
+        "2": { "name": "entity.name.function.decorator.agni" }
       },
-      "name": "meta.annotation.crux"
+      "name": "meta.annotation.agni"
     },
     "module": {
       "match": "\\b(module)\\s+([A-Za-z_][A-Za-z0-9_]*(?:\\s*::\\s*[A-Za-z_][A-Za-z0-9_]*)*)",
       "captures": {
-        "1": { "name": "keyword.other.module.crux" },
-        "2": { "name": "entity.name.namespace.crux" }
+        "1": { "name": "keyword.other.module.agni" },
+        "2": { "name": "entity.name.namespace.agni" }
       }
     },
     "imports": {
@@ -128,21 +128,21 @@
           "comment": "`import std::collection::Array;` - a capitalized last segment names a type.",
           "match": "\\b(import)\\s+((?:[A-Za-z_][A-Za-z0-9_]*\\s*::\\s*)*)([A-Z][A-Za-z0-9_]*)\\b",
           "captures": {
-            "1": { "name": "keyword.control.import.crux" },
-            "2": { "name": "entity.name.namespace.crux" },
-            "3": { "name": "entity.name.type.crux" }
+            "1": { "name": "keyword.control.import.agni" },
+            "2": { "name": "entity.name.namespace.agni" },
+            "3": { "name": "entity.name.type.agni" }
           }
         },
         {
           "match": "\\b(import)\\s+([A-Za-z_][A-Za-z0-9_]*(?:\\s*::\\s*[A-Za-z_][A-Za-z0-9_]*)*)",
           "captures": {
-            "1": { "name": "keyword.control.import.crux" },
-            "2": { "name": "entity.name.namespace.crux" }
+            "1": { "name": "keyword.control.import.agni" },
+            "2": { "name": "entity.name.namespace.agni" }
           }
         },
         {
           "match": "\\b(import)\\b",
-          "name": "keyword.control.import.crux"
+          "name": "keyword.control.import.agni"
         }
       ]
     },
@@ -152,64 +152,64 @@
           "comment": "`drop fn File(self: &mut File)`",
           "match": "\\b(drop)\\s+(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
-            "1": { "name": "keyword.other.drop.crux" },
-            "2": { "name": "storage.type.function.crux" },
-            "3": { "name": "entity.name.type.crux" }
+            "1": { "name": "keyword.other.drop.agni" },
+            "2": { "name": "storage.type.function.agni" },
+            "3": { "name": "entity.name.type.agni" }
           }
         },
         {
           "comment": "`fn name(`, `fn Type.method(`, generic `fn name<T>(`; IS1 receivers `fn q::Sq.m(`, `fn Vec3.Mul<f32>.mul(`.",
           "match": "\\b(fn)\\s+(?:((?:[A-Za-z_][A-Za-z0-9_]*\\s*::\\s*)*)([A-Za-z_][A-Za-z0-9_]*)\\s*(\\.)\\s*(?:([A-Za-z_][A-Za-z0-9_]*)\\s*(<(?:[^<>]|<[^<>]*>)*>)?\\s*(\\.)\\s*)?)?([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
-            "1": { "name": "storage.type.function.crux" },
+            "1": { "name": "storage.type.function.agni" },
             "2": { "patterns": [{ "include": "#types" }] },
-            "3": { "name": "entity.name.type.crux" },
-            "4": { "name": "punctuation.accessor.crux" },
-            "5": { "name": "entity.name.type.crux" },
+            "3": { "name": "entity.name.type.agni" },
+            "4": { "name": "punctuation.accessor.agni" },
+            "5": { "name": "entity.name.type.agni" },
             "6": { "patterns": [{ "include": "#generic-parameters" }, { "include": "#types" }, { "include": "#operators" }, { "include": "#punctuation" }] },
-            "7": { "name": "punctuation.accessor.crux" },
-            "8": { "name": "entity.name.function.crux" }
+            "7": { "name": "punctuation.accessor.agni" },
+            "8": { "name": "entity.name.function.agni" }
           }
         },
         {
           "comment": "`c struct`, `reflect struct`, `ref struct`, `c enum Status: u32`",
           "match": "\\b(?:(c|reflect|ref)\\s+)?(struct|union|enum|interface)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
-            "1": { "name": "storage.modifier.layout.crux" },
-            "2": { "name": "storage.type.$2.crux" },
-            "3": { "name": "entity.name.type.crux" }
+            "1": { "name": "storage.modifier.layout.agni" },
+            "2": { "name": "storage.type.$2.agni" },
+            "3": { "name": "entity.name.type.agni" }
           }
         },
         {
           "comment": "IS1 associated type definitions: `type Bytes.Item = u8;`, `type Vec3.Mul<f32>.Output = Vec3;`, `type q::Sq.Unit = i32;`.",
           "match": "\\b(type)\\s+((?:[A-Za-z_][A-Za-z0-9_]*\\s*::\\s*)*)([A-Za-z_][A-Za-z0-9_]*)\\s*(\\.)\\s*(?:([A-Za-z_][A-Za-z0-9_]*)\\s*(<(?:[^<>]|<[^<>]*>)*>)?\\s*(\\.)\\s*)?([A-Za-z_][A-Za-z0-9_]*)(?=\\s*=)",
           "captures": {
-            "1": { "name": "storage.type.type.crux" },
+            "1": { "name": "storage.type.type.agni" },
             "2": { "patterns": [{ "include": "#types" }] },
-            "3": { "name": "entity.name.type.crux" },
-            "4": { "name": "punctuation.accessor.crux" },
-            "5": { "name": "entity.name.type.crux" },
+            "3": { "name": "entity.name.type.agni" },
+            "4": { "name": "punctuation.accessor.agni" },
+            "5": { "name": "entity.name.type.agni" },
             "6": { "patterns": [{ "include": "#generic-parameters" }, { "include": "#types" }, { "include": "#operators" }, { "include": "#punctuation" }] },
-            "7": { "name": "punctuation.accessor.crux" },
-            "8": { "name": "entity.name.type.crux" }
+            "7": { "name": "punctuation.accessor.agni" },
+            "8": { "name": "entity.name.type.agni" }
           }
         },
         {
           "comment": "`type Al = T;`, `distinct Id: u32`, and the interface requirement `type Unit;` (no `=`).",
           "match": "\\b(distinct|type)\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s*(?:<[^=;]*>)?\\s*[=;])",
           "captures": {
-            "1": { "name": "storage.type.$1.crux" },
-            "2": { "name": "entity.name.type.crux" }
+            "1": { "name": "storage.type.$1.agni" },
+            "2": { "name": "entity.name.type.agni" }
           }
         },
         {
           "comment": "IS1: the conformance list `struct S impl unsafe Share, Mul<f32> {` and statement `u32 impl Hash;`, up to the body brace / `;`. IS1 C4: the legacy `impl I for T {` block is gone (a parse error), so `for` gets no impl-head scope.",
           "begin": "\\b(impl)\\b",
-          "beginCaptures": { "1": { "name": "storage.type.impl.crux" } },
+          "beginCaptures": { "1": { "name": "storage.type.impl.agni" } },
           "end": "(?=\\{)|(?=;)|(?=\\b(?:fn|struct|enum|interface|union|impl|type|const|let|import|pub|module)\\b)",
           "patterns": [
             { "include": "#comments" },
-            { "name": "storage.modifier.crux", "match": "\\bunsafe\\b" },
+            { "name": "storage.modifier.agni", "match": "\\bunsafe\\b" },
             { "include": "#generic-parameters" },
             { "include": "#types" },
             { "include": "#operators" },
@@ -220,34 +220,34 @@
           "comment": "`extern C fn`, `export C fn`",
           "match": "\\b(extern|export)\\s+(C)\\b",
           "captures": {
-            "1": { "name": "storage.modifier.linkage.crux" },
-            "2": { "name": "storage.modifier.linkage.crux" }
+            "1": { "name": "storage.modifier.linkage.agni" },
+            "2": { "name": "storage.modifier.linkage.agni" }
           }
         },
         {
           "comment": "`fn f(): &T from source` - only after a return type, never as a name.",
           "match": "\\b(from)\\s+(?=[A-Za-z_][A-Za-z0-9_]*\\s*[{;])",
-          "captures": { "1": { "name": "keyword.other.from.crux" } }
+          "captures": { "1": { "name": "keyword.other.from.agni" } }
         },
         {
           "match": "\\b(let|var|const)\\b",
-          "name": "storage.type.binding.crux"
+          "name": "storage.type.binding.agni"
         },
         {
           "match": "\\bfn\\b",
-          "name": "storage.type.function.crux"
+          "name": "storage.type.function.agni"
         }
       ]
     },
     "interpolation": {
       "patterns": [
-        { "name": "constant.character.escape.brace.crux", "match": "\\{\\{|\\}\\}" },
+        { "name": "constant.character.escape.brace.agni", "match": "\\{\\{|\\}\\}" },
         {
-          "name": "meta.interpolation.crux",
+          "name": "meta.interpolation.agni",
           "begin": "\\{",
           "end": "\\}",
-          "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.crux" } },
-          "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.crux" } },
+          "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.agni" } },
+          "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.agni" } },
           "patterns": [{ "include": "$self" }]
         }
       ]
@@ -255,19 +255,19 @@
     "interpolation-line": {
       "comment": "Holes inside single-line `$\"`: an unclosed hole ends at the line end like its literal.",
       "patterns": [
-        { "name": "constant.character.escape.brace.crux", "match": "\\{\\{|\\}\\}" },
+        { "name": "constant.character.escape.brace.agni", "match": "\\{\\{|\\}\\}" },
         {
-          "name": "meta.interpolation.crux",
+          "name": "meta.interpolation.agni",
           "begin": "\\{",
           "end": "\\}|(?=$)",
-          "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.crux" } },
-          "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.crux" } },
+          "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.agni" } },
+          "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.agni" } },
           "patterns": [
             {
               "comment": "c-debt-batch6: a `//` comment inside a hole runs to the line end and the hole (and its literal) go on at the next line, as in the compiler (`$\"{x // }\"\\n}!\"`); the continuation stops before the closing `}`. c-debt-batch7 (D-C116): it also stops before a line-ending `;` (a statement end, never inside a hole's expression), so an unclosed hole ends there instead of swallowing the rest of the file.",
               "begin": "//.*$",
               "end": "(?=\\})|(?=;[ \\t]*$)",
-              "beginCaptures": { "0": { "name": "comment.line.double-slash.crux" } },
+              "beginCaptures": { "0": { "name": "comment.line.double-slash.agni" } },
               "patterns": [{ "include": "$self" }]
             },
             { "include": "$self" }
@@ -277,57 +277,57 @@
     },
     "keywords": {
       "patterns": [
-        { "name": "keyword.control.conditional.crux", "match": "\\b(if|else|match)\\b" },
-        { "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(:)\\s*(?=(?:while|for)\\b)", "captures": { "1": { "name": "entity.name.label.crux" }, "2": { "name": "punctuation.separator.colon.crux" } } },
-        { "match": "\\b(break|continue)\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s*;)", "captures": { "1": { "name": "keyword.control.loop.crux" }, "2": { "name": "entity.name.label.crux" } } },
-        { "comment": "L1/L2 `for (PATTERN in ..)` head: `in` is a keyword inside a `for (...)` header without `;`.", "begin": "\\b(for)\\s*(\\()(?!\\s*(?:let|var)\\b|[^;{}]*;)", "beginCaptures": { "1": { "name": "keyword.control.loop.crux" }, "2": { "name": "punctuation.brackets.round.crux" } }, "end": "(?=\\{|;)", "patterns": [ { "name": "keyword.control.loop.crux", "match": "\\bin\\b" }, { "include": "$self" } ] },
-        { "name": "keyword.control.loop.crux", "match": "\\b(for|while|break|continue)\\b" },
-        { "name": "keyword.control.flow.return.crux", "match": "\\breturn\\b" },
-        { "name": "keyword.control.exception.crux", "match": "\\b(fails|try)\\b" },
-        { "name": "keyword.control.exception.crux", "match": "\\bwraps\\b(?=\\s+[A-Za-z_])" },
-        { "name": "keyword.control.async.crux", "match": "\\b(async|await|spawn|yield)\\b|\\bgen(?=\\s+fn\\b)|\\btasks(?=\\s*\\{)" },
-        { "name": "keyword.other.crux", "match": "\\b(new|move|defer|discard|static_assert)\\b" },
-        { "name": "keyword.other.crux", "match": "\\btest(?=\\s+\")" },
-        { "name": "keyword.other.crux", "match": "\\bpanics(?=\\s+P[0-9]{4}\\b)" },
-        { "name": "storage.modifier.crux", "match": "\\b(pub|own|mut|unsafe|inline|noinline)\\b" },
-        { "name": "keyword.operator.expression.as.crux", "match": "\\bas\\b" }
+        { "name": "keyword.control.conditional.agni", "match": "\\b(if|else|match)\\b" },
+        { "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(:)\\s*(?=(?:while|for)\\b)", "captures": { "1": { "name": "entity.name.label.agni" }, "2": { "name": "punctuation.separator.colon.agni" } } },
+        { "match": "\\b(break|continue)\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s*;)", "captures": { "1": { "name": "keyword.control.loop.agni" }, "2": { "name": "entity.name.label.agni" } } },
+        { "comment": "L1/L2 `for (PATTERN in ..)` head: `in` is a keyword inside a `for (...)` header without `;`.", "begin": "\\b(for)\\s*(\\()(?!\\s*(?:let|var)\\b|[^;{}]*;)", "beginCaptures": { "1": { "name": "keyword.control.loop.agni" }, "2": { "name": "punctuation.brackets.round.agni" } }, "end": "(?=\\{|;)", "patterns": [ { "name": "keyword.control.loop.agni", "match": "\\bin\\b" }, { "include": "$self" } ] },
+        { "name": "keyword.control.loop.agni", "match": "\\b(for|while|break|continue)\\b" },
+        { "name": "keyword.control.flow.return.agni", "match": "\\breturn\\b" },
+        { "name": "keyword.control.exception.agni", "match": "\\b(fails|try)\\b" },
+        { "name": "keyword.control.exception.agni", "match": "\\bwraps\\b(?=\\s+[A-Za-z_])" },
+        { "name": "keyword.control.async.agni", "match": "\\b(async|await|spawn|yield)\\b|\\bgen(?=\\s+fn\\b)|\\btasks(?=\\s*\\{)" },
+        { "name": "keyword.other.agni", "match": "\\b(new|move|defer|discard|static_assert)\\b" },
+        { "name": "keyword.other.agni", "match": "\\btest(?=\\s+\")" },
+        { "name": "keyword.other.agni", "match": "\\bpanics(?=\\s+P[0-9]{4}\\b)" },
+        { "name": "storage.modifier.agni", "match": "\\b(pub|own|mut|unsafe|inline|noinline)\\b" },
+        { "name": "keyword.operator.expression.as.agni", "match": "\\bas\\b" }
       ]
     },
     "constants": {
       "patterns": [
-        { "name": "constant.language.boolean.crux", "match": "\\b(true|false)\\b" },
-        { "name": "constant.language.null.crux", "match": "\\bnull\\b" },
-        { "name": "variable.language.self.crux", "match": "\\bself\\b" },
+        { "name": "constant.language.boolean.agni", "match": "\\b(true|false)\\b" },
+        { "name": "constant.language.null.agni", "match": "\\bnull\\b" },
+        { "name": "variable.language.self.agni", "match": "\\bself\\b" },
         {
           "comment": "`Self.Unit`: an associated type of the implementing type.",
           "match": "\\b(Self)\\s*(\\.)\\s*([A-Z][A-Za-z0-9_]*)\\b",
           "captures": {
-            "1": { "name": "storage.type.self.crux" },
-            "2": { "name": "punctuation.accessor.crux" },
-            "3": { "name": "entity.name.type.crux" }
+            "1": { "name": "storage.type.self.agni" },
+            "2": { "name": "punctuation.accessor.agni" },
+            "3": { "name": "entity.name.type.agni" }
           }
         },
         {
           "comment": "`T.Item`: an associated type of a type parameter (R4c c5 slice 2, D475). Capitalised member of a capitalised name, not called (`Pair.make()` is a method), in a type slot only (after `:`, `<`, `,`, `&`, `*`, `?`, `[`, `fn(`, `as`, `own`, `mut`, `const`; up to 4 spaces / tabs after punctuation, c-generic-methods), and the member has a lowercase letter (`Limits.MAX` is an associated const, c-fmt-generics2).",
           "match": "(?<=[:<,&*?\\[]|[:<,&*?\\[][ \\t]|[:<,&*?\\[][ \\t]{2}|[:<,&*?\\[][ \\t]{3}|[:<,&*?\\[][ \\t]{4}|\\bfn\\(|\\bas[ \\t]|\\bown[ \\t]|\\bmut[ \\t]|\\bconst[ \\t])\\b([A-Z][A-Za-z0-9_]*)\\s*(\\.)\\s*([A-Z][A-Z0-9_]*[a-z][A-Za-z0-9_]*)\\b(?!\\s*[(<])",
           "captures": {
-            "1": { "name": "entity.name.type.crux" },
-            "2": { "name": "punctuation.accessor.crux" },
-            "3": { "name": "entity.name.type.crux" }
+            "1": { "name": "entity.name.type.agni" },
+            "2": { "name": "punctuation.accessor.agni" },
+            "3": { "name": "entity.name.type.agni" }
           }
         },
-        { "name": "storage.type.self.crux", "match": "\\bSelf\\b" },
+        { "name": "storage.type.self.agni", "match": "\\bSelf\\b" },
         {
           "comment": "`ok(value)`, `err(.invalid)` - builtins only when called",
           "match": "\\b(ok|err)(?=\\s*\\()",
-          "name": "support.function.builtin.crux"
+          "name": "support.function.builtin.agni"
         },
         {
           "comment": "Leading-dot variant `.none` in patterns and `err(.invalid)`: a `.` at line start or after an operator, opening bracket, separator or `return`. Not when called: `Pair<u8>.make()` is a method on an instance (c5 slice 3, c-generic-methods).",
           "match": "(?:^|(?<=[-(,=>:\\[{!|&?+*/%<~^;])|(?<=\\breturn))\\s*(\\.)\\s*([A-Za-z_][A-Za-z0-9_]*)\\b(?!\\s*\\()",
           "captures": {
-            "1": { "name": "punctuation.accessor.crux" },
-            "2": { "name": "variable.other.enummember.crux" }
+            "1": { "name": "punctuation.accessor.agni" },
+            "2": { "name": "variable.other.enummember.agni" }
           }
         }
       ]
@@ -336,37 +336,37 @@
       "comment": "Mirrors lex() in src/parser.cpp: separators, hex/binary bodies, alphanumeric type suffixes.",
       "patterns": [
         {
-          "name": "constant.numeric.float.crux",
+          "name": "constant.numeric.float.agni",
           "match": "\\b[0-9][0-9_]*\\.[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?(?:[A-Za-z_][A-Za-z0-9_]*)?\\b"
         },
         {
-          "name": "constant.numeric.float.crux",
+          "name": "constant.numeric.float.agni",
           "match": "\\b[0-9][0-9_]*[eE][+-]?[0-9_]+(?:[A-Za-z_][A-Za-z0-9_]*)?\\b"
         },
         {
           "match": "\\b(0[xX][0-9A-Fa-f_]*?)((?:_?[iu](?:8|16|32|64|128|size))?)\\b",
           "captures": {
-            "1": { "name": "constant.numeric.hex.crux" },
-            "2": { "name": "storage.type.numeric.crux" }
+            "1": { "name": "constant.numeric.hex.agni" },
+            "2": { "name": "storage.type.numeric.agni" }
           }
         },
         {
           "match": "\\b(0[bB][01_]*?)((?:_?[iu](?:8|16|32|64|128|size))?)\\b",
           "captures": {
-            "1": { "name": "constant.numeric.binary.crux" },
-            "2": { "name": "storage.type.numeric.crux" }
+            "1": { "name": "constant.numeric.binary.agni" },
+            "2": { "name": "storage.type.numeric.agni" }
           }
         },
         {
           "match": "\\b([0-9][0-9_]*?)((?:_?[iuf](?:8|16|32|64|128|size))?)\\b",
           "captures": {
-            "1": { "name": "constant.numeric.decimal.crux" },
-            "2": { "name": "storage.type.numeric.crux" }
+            "1": { "name": "constant.numeric.decimal.agni" },
+            "2": { "name": "storage.type.numeric.agni" }
           }
         },
         {
           "comment": "Any other digit-led token; the checker reports bad suffixes.",
-          "name": "constant.numeric.crux",
+          "name": "constant.numeric.agni",
           "match": "\\b[0-9][0-9A-Za-z_]*"
         }
       ]
@@ -374,30 +374,30 @@
     "types": {
       "patterns": [
         {
-          "name": "storage.type.primitive.crux",
+          "name": "storage.type.primitive.agni",
           "match": "\\b(bool|void|never|char|byte|u8|u16|u32|u64|u128|usize|i8|i16|i32|i64|i128|isize|f32|f64|c_[a-z_]+)\\b"
         },
         {
           "comment": "Compiler-known views `Slice<T>` and `SliceMut<T>` (R1c).",
-          "name": "storage.type.view.crux",
+          "name": "storage.type.view.agni",
           "match": "\\b(?:Slice|SliceMut)\\b(?=\\s*<)"
         },
         {
           "comment": "Compiler-known text view `std::string::StringView` (R2 step 3, D544).",
-          "name": "storage.type.view.crux",
+          "name": "storage.type.view.agni",
           "match": "\\bStringView\\b"
         },
         {
           "comment": "`std::collection::Array`, `target::os` - path prefixes",
           "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(::)",
           "captures": {
-            "1": { "name": "entity.name.namespace.crux" },
-            "2": { "name": "punctuation.separator.namespace.crux" }
+            "1": { "name": "entity.name.namespace.agni" },
+            "2": { "name": "punctuation.separator.namespace.agni" }
           }
         },
         {
           "comment": "Capitalized names are types or type-level names (no name resolution here).",
-          "name": "entity.name.type.crux",
+          "name": "entity.name.type.agni",
           "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
         }
       ]
@@ -407,11 +407,11 @@
         {
           "comment": "Generic call `size_of<i32>()` (D560: `<...>` followed by `(`), one nesting level.",
           "match": "\\b([a-z_][A-Za-z0-9_]*)(?=\\s*<(?:[^<>()]|<[^<>()]*>)*>\\s*\\()",
-          "captures": { "1": { "name": "entity.name.function.call.crux" } }
+          "captures": { "1": { "name": "entity.name.function.call.agni" } }
         },
         {
           "match": "\\b([a-z_][A-Za-z0-9_]*)\\s*(?=\\()",
-          "captures": { "1": { "name": "entity.name.function.call.crux" } }
+          "captures": { "1": { "name": "entity.name.function.call.agni" } }
         }
       ]
     },
@@ -421,8 +421,8 @@
           "comment": "`const N: usize` in a generic parameter list (D559).",
           "match": "(?<=[<,])\\s*(const)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(?=:)",
           "captures": {
-            "1": { "name": "storage.modifier.const.crux" },
-            "2": { "name": "variable.other.constant.parameter.crux" }
+            "1": { "name": "storage.modifier.const.agni" },
+            "2": { "name": "variable.other.constant.parameter.agni" }
           }
         }
       ]
@@ -432,21 +432,21 @@
         {
           "comment": "`memory::offset_of<T>(.a.b)` (H2.3a slice 2, D669): the operand is a field path, not leading-dot variants; it may span lines (c-debt-batch12), so the `(` after the type arguments opens a nested rule and the call ends after its `)`.",
           "begin": "\\b(offset_of)\\s*(?=<)",
-          "beginCaptures": { "1": { "name": "support.function.builtin.crux" } },
+          "beginCaptures": { "1": { "name": "support.function.builtin.agni" } },
           "end": "(?<=\\))|(?=[;{}])",
           "patterns": [
             {
               "begin": "(?<=>)\\s*(\\()",
-              "beginCaptures": { "1": { "name": "punctuation.brackets.round.crux" } },
+              "beginCaptures": { "1": { "name": "punctuation.brackets.round.agni" } },
               "end": "(\\))|(?=[;{}])",
-              "endCaptures": { "1": { "name": "punctuation.brackets.round.crux" } },
+              "endCaptures": { "1": { "name": "punctuation.brackets.round.agni" } },
               "patterns": [
                 {
                   "comment": "Leading blanks too: the leading-dot variant rule in $self matches from the line start, and the earlier match wins.",
                   "match": "\\s*(\\.)\\s*([A-Za-z_][A-Za-z0-9_]*)",
                   "captures": {
-                    "1": { "name": "punctuation.accessor.crux" },
-                    "2": { "name": "variable.other.property.crux" }
+                    "1": { "name": "punctuation.accessor.agni" },
+                    "2": { "name": "variable.other.property.agni" }
                   }
                 },
                 { "include": "$self" }
@@ -458,27 +458,27 @@
         {
           "comment": "Layout queries `size_of<T>()` / `align_of<T>()` (H2.3a).",
           "match": "\\b(size_of|align_of)\\b(?=\\s*<)",
-          "name": "support.function.builtin.crux"
+          "name": "support.function.builtin.agni"
         },
         {
           "comment": "Byte operations `memory::bitcast<U>(v)` / `transmute` / `bytes_of` / `bytes_of_mut` / `zeroed` / `read_from` (H2.3b), only after `memory::` (a user `bitcast` stays a call).",
           "match": "(?<=\\bmemory::)\\s*(bitcast|transmute|bytes_of_mut|bytes_of|zeroed|read_from)\\b(?=\\s*[<(])",
-          "captures": { "1": { "name": "support.function.builtin.crux" } }
+          "captures": { "1": { "name": "support.function.builtin.agni" } }
         },
         {
           "comment": "`T: Plain` / `T: Copy + Plain` bound (H2.3b): after `:` / `+`, followed by `>` / `+` / the next type parameter (`, U`). A parameter `x: Plain` of a user struct stays a type; a path `m::Plain>` is not a bound (c-raw-mem-ed3).",
           "match": "(?<=[^:]:|\\+)\\s*(Plain)\\b(?=\\s*(?:>|\\+|,\\s*(?:const\\s+)?[A-Z]))",
-          "captures": { "1": { "name": "support.type.builtin.crux" } }
+          "captures": { "1": { "name": "support.type.builtin.agni" } }
         },
         {
           "comment": "`const T*` in a type slot: `const` qualifies the raw pointee (H2.1a).",
           "match": "(?<=[:<,(])\\s*(const)\\b(?=\\s+[A-Za-z_])",
-          "captures": { "1": { "name": "storage.modifier.const.crux" } }
+          "captures": { "1": { "name": "storage.modifier.const.agni" } }
         },
         {
           "comment": "`&raw x` / `&raw mut x` (D595): mirrors src/parser.cpp raw_address_follows: raw iff the next token is a word other than a keyword (`mut` `true` `false` `null` `move` `new` `match` `try` `await` count as operands), a number / char / text literal, `*` or `(` (D661); else (`&raw as T`, `&raw - 1`, `&raw [0]`, `&raw.f`) a borrow of a name `raw`.",
           "match": "(?<=&)\\s*(raw)\\b(?=\\s+(?!(?:fn|pub|public|module|import|let|var|const|type|if|else|while|for|return|break|continue|as|own|struct|enum|fails|defer|drop|unsafe|extern|export|async|spawn|tasks|interface|impl|distinct|discard|reflect|inline|noinline)\\b)[A-Za-z_0-9]|\\s*[\"'*(]|\\s*\\$\")",
-          "captures": { "1": { "name": "storage.modifier.raw.crux" } }
+          "captures": { "1": { "name": "storage.modifier.raw.agni" } }
         }
       ]
     },
@@ -488,55 +488,55 @@
           "comment": "Generic method call `v.m<T>(..)` / `S.m<T>(..)` (R4c c3), one nesting level.",
           "match": "(\\.)\\s*([A-Za-z_][A-Za-z0-9_]*)(?=\\s*<(?:[^<>()]|<[^<>()]*>)*>\\s*\\()",
           "captures": {
-            "1": { "name": "punctuation.accessor.crux" },
-            "2": { "name": "entity.name.function.member.crux" }
+            "1": { "name": "punctuation.accessor.agni" },
+            "2": { "name": "entity.name.function.member.agni" }
           }
         },
         {
           "match": "(\\.)\\s*([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
           "captures": {
-            "1": { "name": "punctuation.accessor.crux" },
-            "2": { "name": "entity.name.function.member.crux" }
+            "1": { "name": "punctuation.accessor.agni" },
+            "2": { "name": "entity.name.function.member.agni" }
           }
         },
         {
           "match": "(\\.)\\s*([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
-            "1": { "name": "punctuation.accessor.crux" },
-            "2": { "name": "variable.other.property.crux" }
+            "1": { "name": "punctuation.accessor.agni" },
+            "2": { "name": "variable.other.property.agni" }
           }
         }
       ]
     },
     "operators": {
       "patterns": [
-        { "name": "keyword.operator.null-coalescing.crux", "match": "\\?\\?" },
-        { "name": "keyword.operator.arrow.crux", "match": "=>" },
-        { "name": "keyword.operator.range.crux", "match": "\\.\\.=?" },
-        { "name": "keyword.operator.assignment.compound.crux", "match": "(?:<<|>>|[-+*]%|[-+*/%&|^])=" },
-        { "name": "keyword.operator.arithmetic.wrapping.crux", "match": "[-+*]%" },
-        { "name": "keyword.operator.comparison.crux", "match": "==|!=|<=|>=" },
-        { "name": "keyword.operator.logical.crux", "match": "&&|\\|\\||!" },
-        { "name": "keyword.operator.bitwise.shift.crux", "match": "<<|>>" },
-        { "name": "keyword.operator.assignment.crux", "match": "=" },
-        { "name": "keyword.operator.optional.crux", "match": "\\?" },
-        { "name": "keyword.operator.crux", "match": "[-+*/%&|^~<>]" }
+        { "name": "keyword.operator.null-coalescing.agni", "match": "\\?\\?" },
+        { "name": "keyword.operator.arrow.agni", "match": "=>" },
+        { "name": "keyword.operator.range.agni", "match": "\\.\\.=?" },
+        { "name": "keyword.operator.assignment.compound.agni", "match": "(?:<<|>>|[-+*]%|[-+*/%&|^])=" },
+        { "name": "keyword.operator.arithmetic.wrapping.agni", "match": "[-+*]%" },
+        { "name": "keyword.operator.comparison.agni", "match": "==|!=|<=|>=" },
+        { "name": "keyword.operator.logical.agni", "match": "&&|\\|\\||!" },
+        { "name": "keyword.operator.bitwise.shift.agni", "match": "<<|>>" },
+        { "name": "keyword.operator.assignment.agni", "match": "=" },
+        { "name": "keyword.operator.optional.agni", "match": "\\?" },
+        { "name": "keyword.operator.agni", "match": "[-+*/%&|^~<>]" }
       ]
     },
     "punctuation": {
       "patterns": [
-        { "name": "punctuation.separator.namespace.crux", "match": "::" },
-        { "name": "punctuation.terminator.statement.crux", "match": ";" },
-        { "name": "punctuation.separator.comma.crux", "match": "," },
-        { "name": "punctuation.separator.colon.crux", "match": ":" },
-        { "name": "punctuation.accessor.crux", "match": "\\." },
-        { "name": "punctuation.brackets.curly.crux", "match": "[{}]" },
-        { "name": "punctuation.brackets.round.crux", "match": "[()]" },
-        { "name": "punctuation.brackets.square.crux", "match": "[\\[\\]]" }
+        { "name": "punctuation.separator.namespace.agni", "match": "::" },
+        { "name": "punctuation.terminator.statement.agni", "match": ";" },
+        { "name": "punctuation.separator.comma.agni", "match": "," },
+        { "name": "punctuation.separator.colon.agni", "match": ":" },
+        { "name": "punctuation.accessor.agni", "match": "\\." },
+        { "name": "punctuation.brackets.curly.agni", "match": "[{}]" },
+        { "name": "punctuation.brackets.round.agni", "match": "[()]" },
+        { "name": "punctuation.brackets.square.agni", "match": "[\\[\\]]" }
       ]
     },
     "identifiers": {
-      "name": "variable.other.crux",
+      "name": "variable.other.agni",
       "match": "\\b[a-z_][A-Za-z0-9_]*\\b"
     }
   }

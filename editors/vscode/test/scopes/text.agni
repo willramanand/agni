@@ -1,30 +1,30 @@
-// SYNTAX TEST "source.crux" "char literals, StringView, value patterns"
+// SYNTAX TEST "source.agni" "char literals, StringView, value patterns"
 fn kind(c: char, s: StringView): i32 {
-//         ^^^^ storage.type.primitive.crux
-//                  ^^^^^^^^^^ storage.type.view.crux
+//         ^^^^ storage.type.primitive.agni
+//                  ^^^^^^^^^^ storage.type.view.agni
     let a = 'x';
-//          ^^^ constant.character.crux
+//          ^^^ constant.character.agni
     // c-debt-batch7: a raw astral char (two UTF-16 units) is one char literal.
     let e = '😀';
-//          ^^^^ constant.character.crux
-//             ^ punctuation.definition.char.end.crux
+//          ^^^^ constant.character.agni
+//             ^ punctuation.definition.char.end.agni
     let b = b'A';
-//          ^ storage.type.string.crux
-//           ^^^ constant.character.crux
+//          ^ storage.type.string.agni
+//           ^^^ constant.character.agni
     let x = b'\xC3';
-//          ^ storage.type.string.crux
-//            ^^^^ constant.character.escape.crux
+//          ^ storage.type.string.agni
+//            ^^^^ constant.character.escape.agni
     let n = '\n';
-//           ^^ constant.character.escape.crux
+//           ^^ constant.character.escape.agni
     let e = '\u{1F600}';
-//           ^^^^^^^^^ constant.character.escape.unicode.crux
+//           ^^^^^^^^^ constant.character.escape.unicode.agni
     return match c {
         'a'..='z' | 'A'..='Z' => 1,
-//      ^^^ constant.character.crux
-//         ^^^ keyword.operator.range.crux
-//            ^^^ constant.character.crux
+//      ^^^ constant.character.agni
+//         ^^^ keyword.operator.range.agni
+//            ^^^ constant.character.agni
         -5..=-1 => 2,
-//        ^^^ keyword.operator.range.crux
+//        ^^^ keyword.operator.range.agni
         _ => 0,
     };
 }

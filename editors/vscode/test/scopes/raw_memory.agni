@@ -1,36 +1,36 @@
-// SYNTAX TEST "source.crux" "raw pointers, &raw, never, unsafe members, generic methods"
+// SYNTAX TEST "source.agni" "raw pointers, &raw, never, unsafe members, generic methods"
 fn fail(): never {
-//         ^^^^^ storage.type.primitive.crux
+//         ^^^^^ storage.type.primitive.agni
     abort();
 }
 
 interface Io {
     unsafe fn poke(p: u8*, v: u8);
-//  ^^^^^^ storage.modifier.crux
+//  ^^^^^^ storage.modifier.agni
 }
 
 fn f(a: const u8*, b: i32*?) {
-//      ^^^^^ storage.modifier.const.crux
-//            ^^ storage.type.primitive.crux
+//      ^^^^^ storage.modifier.const.agni
+//            ^^ storage.type.primitive.agni
     var x: i32 = 1;
     let p: i32* = &raw mut x;
-//                 ^^^ storage.modifier.raw.crux
-//                     ^^^ storage.modifier.crux
+//                 ^^^ storage.modifier.raw.agni
+//                     ^^^ storage.modifier.agni
     let q: const i32* = &raw x;
-//         ^^^^^ storage.modifier.const.crux
-//                       ^^^ storage.modifier.raw.crux
+//         ^^^^^ storage.modifier.const.agni
+//                       ^^^ storage.modifier.raw.agni
     let r = &raw;
-//           ^^^ - storage.modifier.raw.crux
+//           ^^^ - storage.modifier.raw.agni
     let s = &raw as &i32;
-//           ^^^ - storage.modifier.raw.crux
+//           ^^^ - storage.modifier.raw.agni
     let Some(t) = &raw else { return; };
-//                 ^^^ - storage.modifier.raw.crux
+//                 ^^^ - storage.modifier.raw.agni
     unsafe { *p = *q + 1; }
-//  ^^^^^^ storage.modifier.crux
+//  ^^^^^^ storage.modifier.agni
     let y = S.pick<i32>(3);
-//            ^^^^ entity.name.function.member.crux
+//            ^^^^ entity.name.function.member.agni
     let z = v.get<u8>(0);
-//            ^^^ entity.name.function.member.crux
+//            ^^^ entity.name.function.member.agni
     let c = v.n < m;
-//            ^ variable.other.property.crux
+//            ^ variable.other.property.agni
 }

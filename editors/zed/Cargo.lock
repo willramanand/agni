@@ -761,8 +761,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "zed-crux"
-version = "0.4.0"
+name = "zed-agni"
+version = "0.4.1"
 dependencies = [
  "zed_extension_api",
 ]

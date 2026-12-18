@@ -5,15 +5,15 @@ const vscode = require("vscode");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function run() {
-    const scenario = process.env.CRUX_HOST_SCENARIO;
-    const workspace = process.env.CRUX_HOST_WORKSPACE;
+    const scenario = process.env.AGNI_HOST_SCENARIO;
+    const workspace = process.env.AGNI_HOST_WORKSPACE;
     const document = await vscode.workspace.openTextDocument(path.join(workspace, "main.agni"));
     await vscode.window.showTextDocument(document);
-    if (document.languageId !== "crux") {
-        throw new Error(`main.agni opened as '${document.languageId}', expected 'crux'`);
+    if (document.languageId !== "agni") {
+        throw new Error(`main.agni opened as '${document.languageId}', expected 'agni'`);
     }
-    const extension = vscode.extensions.getExtension("crux.crux");
-    if (!extension) throw new Error("extension crux.crux not installed in the host");
+    const extension = vscode.extensions.getExtension("agni.agni");
+    if (!extension) throw new Error("extension agni.agni not installed in the host");
     const api = await extension.activate();
     if (!extension.isActive) throw new Error("extension did not activate");
 

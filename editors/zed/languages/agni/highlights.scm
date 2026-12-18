@@ -1,4 +1,4 @@
-; Crux highlighting for Zed (Zed theme capture names). Syntax only.
+; Agni highlighting for Zed (Zed theme capture names). Syntax only.
 ; Later patterns take priority, so general rules come first and specific ones after.
 
 ; ------------------------------------------------------------------ identifiers

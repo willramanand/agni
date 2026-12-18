@@ -1,67 +1,67 @@
-// SYNTAX TEST "source.crux" "interface, conformances, Self and associated types"
+// SYNTAX TEST "source.agni" "interface, conformances, Self and associated types"
 pub interface Shape {
-//  ^^^^^^^^^ storage.type.interface.crux
-//            ^^^^^ entity.name.type.crux
+//  ^^^^^^^^^ storage.type.interface.agni
+//            ^^^^^ entity.name.type.agni
     type Unit;
-//  ^^^^ storage.type.type.crux
-//       ^^^^ entity.name.type.crux
+//  ^^^^ storage.type.type.agni
+//       ^^^^ entity.name.type.agni
     fn area(self: &Self): Self.Unit;
-//                 ^^^^ storage.type.self.crux
-//                        ^^^^ storage.type.self.crux
-//                            ^ punctuation.accessor.crux
-//                             ^^^^ entity.name.type.crux
+//                 ^^^^ storage.type.self.agni
+//                        ^^^^ storage.type.self.agni
+//                            ^ punctuation.accessor.agni
+//                             ^^^^ entity.name.type.agni
 }
 interface Conv<T> {
     fn conv(self: &Self): T;
 }
 for (var i = 0; i < 3; i += 1) {
-// <--- keyword.control.loop.crux
+// <--- keyword.control.loop.agni
 }
 // An unfinished conformance head stops at the next declaration keyword.
 struct Unfinished impl Shape
 let limit = 1;
-// <--- storage.type.binding.crux
+// <--- storage.type.binding.agni
 // IS1 (spec section 11): conformance lists, statements, `type T.Name`, qualified receivers.
 struct Foo impl unsafe Share, Mul<f32> {
-//     ^^^ entity.name.type.crux
-//         ^^^^ storage.type.impl.crux
-//              ^^^^^^ storage.modifier.crux
-//                     ^^^^^ entity.name.type.crux
-//                            ^^^ entity.name.type.crux
-//                                ^^^ storage.type.primitive.crux
+//     ^^^ entity.name.type.agni
+//         ^^^^ storage.type.impl.agni
+//              ^^^^^^ storage.modifier.agni
+//                     ^^^^^ entity.name.type.agni
+//                            ^^^ entity.name.type.agni
+//                                ^^^ storage.type.primitive.agni
     p: u8*;
 }
 enum Shape impl Drawable { circle, square }
-//         ^^^^ storage.type.impl.crux
-//              ^^^^^^^^ entity.name.type.crux
+//         ^^^^ storage.type.impl.agni
+//              ^^^^^^^^ entity.name.type.agni
 u32 impl Hash;
-// <--- storage.type.primitive.crux
-//  ^^^^ storage.type.impl.crux
-//       ^^^^ entity.name.type.crux
+// <--- storage.type.primitive.agni
+//  ^^^^ storage.type.impl.agni
+//       ^^^^ entity.name.type.agni
 type Vec3.Mul<f32>.Output = Vec3;
-// <---- storage.type.type.crux
-//   ^^^^ entity.name.type.crux
-//       ^ punctuation.accessor.crux
-//        ^^^ entity.name.type.crux
-//            ^^^ storage.type.primitive.crux
-//                ^ punctuation.accessor.crux
-//                 ^^^^^^ entity.name.type.crux
+// <---- storage.type.type.agni
+//   ^^^^ entity.name.type.agni
+//       ^ punctuation.accessor.agni
+//        ^^^ entity.name.type.agni
+//            ^^^ storage.type.primitive.agni
+//                ^ punctuation.accessor.agni
+//                 ^^^^^^ entity.name.type.agni
 type Bytes.Item = u8;
-//   ^^^^^ entity.name.type.crux
-//         ^^^^ entity.name.type.crux
+//   ^^^^^ entity.name.type.agni
+//         ^^^^ entity.name.type.agni
 fn Vec3.Mul<f32>.mul(self: Vec3, rhs: f32): Vec3 {
-//^ - entity.name.function.crux
-// ^^^^ entity.name.type.crux
-//      ^^^ entity.name.type.crux
-//          ^^^ storage.type.primitive.crux
-//               ^^^ entity.name.function.crux
+//^ - entity.name.function.agni
+// ^^^^ entity.name.type.agni
+//      ^^^ entity.name.type.agni
+//          ^^^ storage.type.primitive.agni
+//               ^^^ entity.name.function.agni
     return self;
 }
 fn q::Sq.area(self: &q::Sq): i32 {
-//    ^^ entity.name.type.crux
-//       ^^^^ entity.name.function.crux
+//    ^^ entity.name.type.agni
+//       ^^^^ entity.name.function.agni
     return 1;
 }
 fn Pair.m<C>(self: &Pair, c: C) {}
-// ^^^^ entity.name.type.crux
-//      ^ entity.name.function.crux
+// ^^^^ entity.name.type.agni
+//      ^ entity.name.function.agni

@@ -1,50 +1,50 @@
-// SYNTAX TEST "source.crux" "generic aliases, associated types T.Name (R4c c5 slice 2), &raw token set (D595, D661)"
+// SYNTAX TEST "source.agni" "generic aliases, associated types T.Name (R4c c5 slice 2), &raw token set (D595, D661)"
 type Twin<T> = Pair<T, T>;
-//   ^^^^ entity.name.type.crux
-//        ^ entity.name.type.crux
-//             ^^^^ entity.name.type.crux
-//                  ^ entity.name.type.crux
+//   ^^^^ entity.name.type.agni
+//        ^ entity.name.type.agni
+//             ^^^^ entity.name.type.agni
+//                  ^ entity.name.type.agni
 pub type Ptrs<T> = Pair<T*, (const T*)?>;
-//       ^^^^ entity.name.type.crux
-//                      ^ entity.name.type.crux
-//                       ^ keyword.operator.crux
-//                           ^^^^^ storage.modifier.const.crux
+//       ^^^^ entity.name.type.agni
+//                      ^ entity.name.type.agni
+//                       ^ keyword.operator.agni
+//                           ^^^^^ storage.modifier.const.agni
 fn first<S: Seq>(s: &S): S.Item {
-//                       ^ entity.name.type.crux
-//                         ^^^^ entity.name.type.crux
+//                       ^ entity.name.type.agni
+//                         ^^^^ entity.name.type.agni
     let x: S.Item = s.get();
-//         ^ entity.name.type.crux
-//           ^^^^ entity.name.type.crux
+//         ^ entity.name.type.agni
+//           ^^^^ entity.name.type.agni
     let a = &raw x;
-//           ^^^ storage.modifier.raw.crux
+//           ^^^ storage.modifier.raw.agni
     let b = &raw - 1;
-//           ^^^ variable.other.crux
+//           ^^^ variable.other.agni
     let c = &raw [0];
-//           ^^^ variable.other.crux
+//           ^^^ variable.other.agni
     let d = &raw if;
-//           ^^^ variable.other.crux
+//           ^^^ variable.other.agni
     let e = &raw "s";
-//           ^^^ storage.modifier.raw.crux
+//           ^^^ storage.modifier.raw.agni
     let g = &raw true;
-//           ^^^ storage.modifier.raw.crux
+//           ^^^ storage.modifier.raw.agni
     let h = &raw 1;
-//           ^^^ storage.modifier.raw.crux
+//           ^^^ storage.modifier.raw.agni
     let i = &raw.f;
-//           ^^^ variable.other.crux
+//           ^^^ variable.other.agni
     let j = &raw (*p).f;
-//           ^^^ storage.modifier.raw.crux
+//           ^^^ storage.modifier.raw.agni
     let m: u8 = Limits.MAX;
-//                     ^^^ - entity.name.type.crux
+//                     ^^^ - entity.name.type.agni
     let n = Pair.Value;
-//               ^^^^^ - entity.name.type.crux
+//               ^^^^^ - entity.name.type.agni
     return x;
 }
 fn keys<K, T: Seq>(m: Map<K, T.Item>, own_item: own T.Item) {}
-//                             ^^^^ entity.name.type.crux
-//                                                    ^^^^ entity.name.type.crux
+//                             ^^^^ entity.name.type.agni
+//                                                    ^^^^ entity.name.type.agni
 fn wide<T: Seq>(a:  T.Item, b:   T.Item, c: ?T.Item, d: [T.Item; 2], f: fn(T.Item): u8) {}
-//                    ^^^^ entity.name.type.crux
-//                                 ^^^^ entity.name.type.crux
-//                                             ^^^^ entity.name.type.crux
-//                                                         ^^^^ entity.name.type.crux
-//                                                                           ^^^^ entity.name.type.crux
+//                    ^^^^ entity.name.type.agni
+//                                 ^^^^ entity.name.type.agni
+//                                             ^^^^ entity.name.type.agni
+//                                                         ^^^^ entity.name.type.agni
+//                                                                           ^^^^ entity.name.type.agni

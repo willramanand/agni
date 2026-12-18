@@ -1,9 +1,9 @@
 {
-  "name": "crux",
+  "name": "agni",
   "displayName": "Agni",
-  "description": "Agni (formerly Crux) language support: syntax highlighting, brackets, indentation and the `agni lsp` language server client.",
+  "description": "Agni language support with syntax highlighting, brackets, indentation and the `agni lsp` language server client.",
   "version": "0.4.1",
-  "publisher": "crux",
+  "publisher": "agni",
   "private": true,
   "license": "UNLICENSED",
   "engines": {
@@ -17,12 +17,10 @@
   "contributes": {
     "languages": [
       {
-        "id": "crux",
+        "id": "agni",
         "aliases": [
           "Agni",
-          "agni",
-          "Crux",
-          "crux"
+          "agni"
         ],
         "extensions": [
           ".agni"
@@ -32,9 +30,9 @@
     ],
     "grammars": [
       {
-        "language": "crux",
-        "scopeName": "source.crux",
-        "path": "./syntaxes/crux.tmLanguage.json"
+        "language": "agni",
+        "scopeName": "source.agni",
+        "path": "./syntaxes/agni.tmLanguage.json"
       }
     ],
     "configuration": {
@@ -74,7 +72,7 @@
         "agni.codeLens.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Show `Run` above `fn main` (and `Test` in a project's `tests/*.agni`); runs `agni run` / `agni test` as a task in the directory of the nearest `agni.toml` (or `crux.toml`)."
+          "markdownDescription": "Show `Run` above `fn main` (and `Test` in a project's `tests/*.agni`); runs `agni run` / `agni test` as a task in the directory of the nearest `agni.toml`."
         }
       }
     },
@@ -92,7 +90,7 @@
       }
     ],
     "configurationDefaults": {
-      "[crux]": {
+      "[agni]": {
         "editor.tabSize": 4,
         "editor.insertSpaces": true
       }
@@ -118,7 +116,7 @@
   "scripts": {
     "compile": "tsc --noEmit -p . && esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --minify --outfile=dist/extension.js",
     "watch": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.js --sourcemap --watch",
-    "test": "node test/check-grammar.mjs && node --no-warnings test/check-runnables.mjs && vscode-tmgrammar-test -g syntaxes/crux.tmLanguage.json \"test/scopes/*.agni\"",
+    "test": "node test/check-grammar.mjs && node --no-warnings test/check-runnables.mjs && vscode-tmgrammar-test -g syntaxes/agni.tmLanguage.json \"test/scopes/*.agni\"",
     "package": "npm run compile && vsce package --no-dependencies --allow-missing-repository --skip-license -o agni.vsix",
     "test:host": "node test/host/run.mjs"
   },

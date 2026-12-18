@@ -1,8 +1,9 @@
 # Agni for VS Code
 
-Syntax support for the Agni language plus a thin client for the Agni language server.
+The `agni.agni` extension opens `.agni` files in Agni language mode. Use `[agni]`
+for language-specific settings. The extension starts `agni lsp` for language intelligence.
 
-- `syntaxes/crux.tmLanguage.json`: TextMate grammar (highlighting only, no name resolution).
+- `syntaxes/agni.tmLanguage.json`: TextMate grammar (highlighting only, no name resolution).
 - `language-configuration.json`: `//` and `/* */` comments, brackets, auto-closing pairs,
   indentation and on-enter rules (`///` doc comments continue on Enter).
 - `src/extension.ts`: starts `agni lsp` over stdio. All language logic lives in the server; the
@@ -21,7 +22,7 @@ Syntax support for the Agni language plus a thin client for the Agni language se
 | `agni.codeLens.enabled` | `true` | `Run` above `fn main` (`Test` in a project's `tests/*.agni`). |
 
 **Run / test** (D265): a `Run` lens sits above the free `fn main` of a file inside a project (the
-nearest `agni.toml` or `crux.toml` above it); in one of the project's `tests/*.agni` programs it reads `Test`. The
+nearest `agni.toml` above it); in one of the project's `tests/*.agni` programs it reads `Test`. The
 lens runs `agni run` / `agni test` as a task in the project directory, with the `agni.server.path`
 executable and no shell; **Agni: Run Project** / **Agni: Test Project** do the same for the
 active file. Untrusted workspaces get no lens.

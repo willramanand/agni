@@ -1,4 +1,4 @@
-tree-sitter-crux/src/parser.c linguist-generated
-tree-sitter-crux/src/grammar.json linguist-generated
-tree-sitter-crux/src/node-types.json linguist-generated
-tree-sitter-crux/src/tree_sitter/** linguist-generated
+tree-sitter-agni/src/parser.c linguist-generated
+tree-sitter-agni/src/grammar.json linguist-generated
+tree-sitter-agni/src/node-types.json linguist-generated
+tree-sitter-agni/src/tree_sitter/** linguist-generated

@@ -37,7 +37,7 @@ for (const [name, serverPath] of Object.entries(scenarios)) {
         await runTests({
             extensionDevelopmentPath,
             extensionTestsPath,
-            extensionTestsEnv: { CRUX_HOST_SCENARIO: name, CRUX_HOST_WORKSPACE: workspace },
+            extensionTestsEnv: { AGNI_HOST_SCENARIO: name, AGNI_HOST_WORKSPACE: workspace },
             launchArgs: [
                 workspace,
                 "--disable-extensions",

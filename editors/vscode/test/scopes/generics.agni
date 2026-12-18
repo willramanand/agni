@@ -1,25 +1,25 @@
-// SYNTAX TEST "source.crux" "generic parameters, generic calls, raw text, unsafe"
+// SYNTAX TEST "source.agni" "generic parameters, generic calls, raw text, unsafe"
 fn insert<K: Hash + Eq, const N: usize>(k: K): i32 {
-//        ^ entity.name.type.crux
-//                      ^^^^^ storage.modifier.const.crux
-//                            ^ variable.other.constant.parameter.crux
+//        ^ entity.name.type.agni
+//                      ^^^^^ storage.modifier.const.agni
+//                            ^ variable.other.constant.parameter.agni
     let a = size_of<i32>();
-//          ^^^^^^^ support.function.builtin.crux
+//          ^^^^^^^ support.function.builtin.agni
     let m = swap<Pair<u8, i32>>(x, y);
-//          ^^^^ entity.name.function.call.crux
+//          ^^^^ entity.name.function.call.agni
     let c = a < b;
-//          ^ - entity.name.function.call.crux
+//          ^ - entity.name.function.call.agni
     unsafe { f(); }
-//  ^^^^^^ storage.modifier.crux
+//  ^^^^^^ storage.modifier.agni
     let r = """raw "quoted" \n""";
-//          ^^^^^^^^^^^^^^^^^^^^^ string.quoted.triple.crux
-//                 ^ - punctuation.definition.string.end.crux
+//          ^^^^^^^^^^^^^^^^^^^^^ string.quoted.triple.agni
+//                 ^ - punctuation.definition.string.end.agni
     let t = """
-//          ^^^ punctuation.definition.string.begin.crux
+//          ^^^ punctuation.definition.string.begin.agni
         line one
-//      ^^^^^^^^ string.quoted.triple.crux
+//      ^^^^^^^^ string.quoted.triple.agni
         """;
-//      ^^^ punctuation.definition.string.end.crux
-//         ^ - string.quoted.triple.crux
+//      ^^^ punctuation.definition.string.end.agni
+//         ^ - string.quoted.triple.agni
     return 0;
 }

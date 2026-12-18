@@ -1,25 +1,25 @@
-// SYNTAX TEST "source.crux" "interpolated text holes and brace escapes"
+// SYNTAX TEST "source.agni" "interpolated text holes and brace escapes"
 fn main(): i32 {
     let s = $"he{"ll" + "o_"}fold {{x}}";
-//          ^^ punctuation.definition.string.begin.crux
-//            ^^ string.interpolated.crux
-//              ^ punctuation.section.interpolation.begin.crux
-//               ^^^^ string.quoted.double.crux
-//                    ^ keyword.operator.crux
-//                                ^^ constant.character.escape.brace.crux
+//          ^^ punctuation.definition.string.begin.agni
+//            ^^ string.interpolated.agni
+//              ^ punctuation.section.interpolation.begin.agni
+//               ^^^^ string.quoted.double.agni
+//                    ^ keyword.operator.agni
+//                                ^^ constant.character.escape.brace.agni
     let n = $"{count} items";
-//             ^^^^^ meta.interpolation.crux
-//                  ^ punctuation.section.interpolation.end.crux
+//             ^^^^^ meta.interpolation.agni
+//                  ^ punctuation.section.interpolation.end.agni
     let r = $"""raw {n} "q" """;
-//          ^^^^^^^^^^^^^^^^^^^ string.interpolated.triple.crux
-//                  ^ meta.interpolation.crux
+//          ^^^^^^^^^^^^^^^^^^^ string.interpolated.triple.agni
+//                  ^ meta.interpolation.agni
     // c-debt-batch6: a `//` comment in a hole goes to the line end; the hole and its literal
     // continue on the next line (old grammar ended both at the line end, `}!"` opened a text).
     let c = $"{"z" // }"
-//                 ^^^^^ comment.line.double-slash.crux
+//                 ^^^^^ comment.line.double-slash.agni
     }!";
-//  ^ punctuation.section.interpolation.end.crux
-//   ^ string.interpolated.crux
-//    ^ punctuation.definition.string.end.crux
+//  ^ punctuation.section.interpolation.end.agni
+//   ^ string.interpolated.agni
+//    ^ punctuation.definition.string.end.agni
     return 0;
 }

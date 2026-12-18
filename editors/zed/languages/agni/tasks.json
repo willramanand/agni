@@ -1,0 +1,23 @@
+[
+  {
+    "label": "agni run",
+    "command": "agni",
+    "args": ["run"],
+    "cwd": "$ZED_DIRNAME",
+    "tags": ["agni-main"]
+  },
+  {
+    "label": "agni test",
+    "command": "agni",
+    "args": ["test"],
+    "cwd": "$ZED_DIRNAME",
+    "tags": ["agni-main"]
+  },
+  {
+    "label": "agni test $ZED_CUSTOM_agni_test_name",
+    "command": "agni",
+    "args": ["test", "$ZED_CUSTOM_agni_test_name"],
+    "cwd": "$ZED_DIRNAME",
+    "tags": ["agni-test"]
+  }
+]
