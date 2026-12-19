@@ -1,0 +1,45 @@
+#ifndef AGNI_SRC_SYNTAX_PARSER_H_
+#define AGNI_SRC_SYNTAX_PARSER_H_
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "model/ast.h"
+#include "model/module.h"
+#include "source/span.h"
+#include "syntax/token.h"
+
+namespace crux {
+
+struct Source;
+struct SyntaxLayout;
+struct Function;
+Module parse(Source& source, const std::vector<Token>& tokens,
+             SyntaxLayout* layout = nullptr);
+// HX1.4 (L627): makes a counting `a..=b` loop stop at `b` without stepping past
+// it (`b` = the type's max overflowed the step). `loop` = `for (; c <= e; c +=
+// 1)`; it becomes `for (; flag && c <= e; if (c < e) { c += 1; } else { flag =
+// false; })` and the `var flag = true;` binding to place before the loop is
+// returned.
+S inclusive_range_step(Stmt& loop, const std::function<E(Span)>& counter,
+                       const std::function<E(Span)>& end,
+                       const std::string& flag, Span head);
+
+// The tokens of `source` with each span of `skips` (sorted, disjoint, each a
+// `{..}`) replaced by one lazy_body_text token; nothing when a span is out of
+// order or bounds or does not end the tokens before it exactly (a comment or
+// literal across its start).
+inline constexpr std::string_view lazy_body_text = "\x01{..}";
+std::optional<std::vector<Token>> lex_skipping(Source& source,
+                                               const std::vector<Span>& skips);
+// Parses `f.lazy_body` into `f.body` (and clears it). False, with `f` and the
+// source's diagnostics unchanged, unless the body parses alone, cleanly and
+// portably.
+bool parse_lazy_body(Source& source, Function& f);
+
+}  // namespace crux
+
+#endif  // AGNI_SRC_SYNTAX_PARSER_H_
