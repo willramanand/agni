@@ -13,10 +13,13 @@ bool ProjectRequest::WantsJson() const {
   const bool run = Command() == "run";
   for (std::size_t i = 2; i < arguments.size(); ++i) {
     const std::string_view arg = arguments[i];
-    if (run && arg == "--") break;
+    if (run && arg == "--") {
+      break;
+    }
     if (arg == "--json" || (arg == "--format" && i + 1 < arguments.size() &&
-                            std::string_view(arguments[i + 1]) == "json"))
+                            std::string_view(arguments[i + 1]) == "json")) {
       return true;
+    }
   }
   return false;
 }

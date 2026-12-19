@@ -18,11 +18,21 @@ CommandRoute RouteCommand(int argc, const char* const* argv) {
       command == "--daemon-stop") {
     return CommandRoute::kFile;
   }
-  if (command == "fmt") return CommandRoute::kFormatter;
-  if (command == "explain") return CommandRoute::kExplain;
-  if (command == "lsp") return CommandRoute::kLanguageServer;
-  if (command == "symbolize") return CommandRoute::kSymbolize;
-  if (command == "daemon") return CommandRoute::kDaemon;
+  if (command == "fmt") {
+    return CommandRoute::kFormatter;
+  }
+  if (command == "explain") {
+    return CommandRoute::kExplain;
+  }
+  if (command == "lsp") {
+    return CommandRoute::kLanguageServer;
+  }
+  if (command == "symbolize") {
+    return CommandRoute::kSymbolize;
+  }
+  if (command == "daemon") {
+    return CommandRoute::kDaemon;
+  }
   // --vendor generates imports for a package. Plain bind-c loads libclang.
   if (command == "bind-c" &&
       (argc < 3 || std::string_view(argv[2]) != "--vendor")) {

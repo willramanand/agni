@@ -20,7 +20,9 @@ void Check(std::initializer_list<const char*> args, CommandRoute expected,
       request.Command() !=
           (args.size() >= 2 ? args.begin()[1] : std::string_view("help"))) {
     std::fprintf(stderr, "unexpected command route or report mode");
-    for (const char* arg : args) std::fprintf(stderr, " %s", arg);
+    for (const char* arg : args) {
+      std::fprintf(stderr, " %s", arg);
+    }
     std::fprintf(stderr, "\n");
     ++failures;
   }
