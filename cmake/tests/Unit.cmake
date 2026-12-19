@@ -40,6 +40,14 @@ add_test(NAME filesystem-probes COMMAND agni-filesystem-probe-tests
   "${CMAKE_CURRENT_BINARY_DIR}/filesystem-probes")
 set_tests_properties(filesystem-probes PROPERTIES LABELS fast)
 
+# Exercise both record ABIs on every host without the checker or backend.
+add_executable(agni-record-layout-tests
+  tests/ir/record_layout_test.cc src/ir/record_layout.cc)
+target_include_directories(agni-record-layout-tests PRIVATE src)
+target_compile_options(agni-record-layout-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME record-layout COMMAND agni-record-layout-tests)
+set_tests_properties(record-layout PROPERTIES LABELS fast)
+
 # Compile each record header as the first include in its own translation unit.
 add_executable(agni-source-record-tests
   tests/source/span_test.cc
