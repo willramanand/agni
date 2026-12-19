@@ -2,8 +2,8 @@
 // a stream had more. The test re-runs itself as the chatty child (`--emit OUT ERR` writes OUT
 // bytes to stdout and ERR bytes to stderr, then exits 7).
 #include "platform/environment.h"
-#include "platform/subprocess.h"
 #include "platform/process_tuning.h"
+#include "platform/subprocess.h"
 
 #include <algorithm>
 #include <array>
