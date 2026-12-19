@@ -1,7 +1,7 @@
 import { count } from "drizzle-orm";
 import type { Context } from "hono";
-import type { PackageDetail, PackageSummary } from "./publish.js";
-import { queryPackageDetail, queryPackages } from "./publish.js";
+import type { ExactReleaseDetail, PackageDetail, PackageSummary } from "./publish.js";
+import { queryExactReleaseDetail, queryPackageDetail, queryPackages } from "./publish.js";
 import { createDb, packages, versions } from "./schema.js";
 import type { AppEnv, Env } from "./types.js";
 import { escapeHtml, htmlResponse, HttpError } from "./types.js";
@@ -332,7 +332,9 @@ function renderPackageCards(packages: PackageSummary[]): string {
 function renderDetailHtml(detail: PackageDetail): string {
   const pkg = detail.package;
   const name = escapeHtml(pkg.name);
-  const latestActive = detail.versions.find((v) => !v.yanked);
+  const latestActive = detail.selected_version
+    ? detail.versions.find((v) => v.version === detail.selected_version && !v.yanked)
+    : undefined;
   const repoUrl = safeHttpUrl(pkg.repository);
   const homeUrl = safeHttpUrl(pkg.homepage);
 
@@ -452,6 +454,53 @@ export async function handleWebPackage(env: Env, rawName: string): Promise<Respo
     });
   }
   return htmlResponse(renderDetailHtml(detail), 200, {
+    "content-security-policy": WEB_CSP,
+  });
+}
+
+export async function handleWebPackageVersion(
+  env: Env,
+  rawName: string,
+  rawVersion: string,
+): Promise<Response> {
+  let detail: ExactReleaseDetail | null = null;
+  try {
+    detail = await queryExactReleaseDetail(env, rawName, rawVersion);
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 400) {
+      detail = null;
+    } else {
+      throw err;
+    }
+  }
+  if (!detail) {
+    const body = `<div class="detail-panel">
+  <h1 style="margin:0 0 0.5rem;color:var(--danger);">Version not found</h1>
+  <p style="color:var(--muted);">No version <code>${escapeHtml(rawName)}@${escapeHtml(rawVersion)}</code> exists in this registry.</p>
+  <p><a href="/">Back to registry index</a></p>
+</div>`;
+    return htmlResponse(renderLayout("Version not found — Agni Registry", body), 404, {
+      "content-security-policy": WEB_CSP,
+    });
+  }
+  const name = escapeHtml(detail.name);
+  const ver = escapeHtml(detail.version);
+  const badge = detail.yanked
+    ? `<span class="badge badge-yanked">YANKED</span>`
+    : `<span class="badge badge-latest">v${ver}</span>`;
+  const body = `<div class="detail-panel">
+  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;">
+    <h1 style="margin:0;color:var(--orange);font-size:1.8rem;">${name} <span style="color:var(--muted);font-size:1.1rem;">${ver}</span></h1>
+    ${badge}
+  </div>
+  <p style="color:var(--muted);margin:0.65rem 0 0.85rem;overflow-wrap:anywhere;">${escapeHtml(detail.description || "No description provided.")}</p>
+  <div class="snippet">
+    <code>agni add ${name}@${ver}</code>
+    <button type="button" class="copy-btn" data-copy="agni add ${name}@${ver}">Copy</button>
+  </div>
+  <div class="hash">SHA-256: <code>${escapeHtml(detail.archive_sha256)}</code></div>
+</div>`;
+  return htmlResponse(renderLayout(`${detail.name} ${detail.version} — Agni Registry`, body), 200, {
     "content-security-policy": WEB_CSP,
   });
 }

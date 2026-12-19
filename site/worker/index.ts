@@ -1,4 +1,5 @@
 import { ROUTE_META } from "../src/generated/route-meta.ts";
+import { isKnownSpaRoute, normalizePathname } from "./routes.ts";
 
 interface Env {
   ASSETS: {
@@ -14,14 +15,20 @@ function escapeAttr(s: string): string {
     .replace(/>/g, "&gt;");
 }
 
-function injectSeoHtml(html: string, pathname: string): string {
-  const normalized = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
-  const meta = ROUTE_META[normalized] ?? ROUTE_META["/"]!;
+function injectSeoHtml(html: string, pathname: string, isNotFound: boolean): string {
+  const normalized = normalizePathname(pathname);
+  const meta = isNotFound
+    ? {
+        title: "Page Not Found — Agni",
+        description: "The requested Agni documentation page could not be found.",
+        kind: "article" as const,
+      }
+    : (ROUTE_META[normalized] ?? ROUTE_META["/"]!);
   const canonical = `https://agnilang.org${normalized === "/" ? "/" : normalized}`;
   const ogImage = "https://agnilang.org/og-card.png";
 
   const jsonLd =
-    meta.kind === "home"
+    !isNotFound && meta.kind === "home"
       ? {
           "@context": "https://schema.org",
           "@type": "SoftwareApplication",
@@ -47,9 +54,11 @@ function injectSeoHtml(html: string, pathname: string): string {
         };
 
   const headTags = [
-    `<link rel="canonical" href="${escapeAttr(canonical)}" />`,
+    isNotFound
+      ? `<meta name="robots" content="noindex" />`
+      : `<link rel="canonical" href="${escapeAttr(canonical)}" />`,
     `<meta property="og:site_name" content="Agni" />`,
-    `<meta property="og:type" content="${meta.kind === "home" ? "website" : "article"}" />`,
+    `<meta property="og:type" content="${meta.kind === "home" && !isNotFound ? "website" : "article"}" />`,
     `<meta property="og:title" content="${escapeAttr(meta.title)}" />`,
     `<meta property="og:description" content="${escapeAttr(meta.description)}" />`,
     `<meta property="og:url" content="${escapeAttr(canonical)}" />`,
@@ -86,14 +95,15 @@ export default {
       ct.includes("text/html") &&
       (request.method === "GET" || request.method === "HEAD")
     ) {
+      const isNotFound = !isKnownSpaRoute(url.pathname);
       const html = await res.text();
-      const injected = injectSeoHtml(html, url.pathname);
+      const injected = injectSeoHtml(html, url.pathname, isNotFound);
       const headers = new Headers(res.headers);
       headers.delete("content-length");
       headers.set("x-content-type-options", "nosniff");
       return new Response(request.method === "HEAD" ? null : injected, {
-        status: res.status,
-        statusText: res.statusText,
+        status: isNotFound ? 404 : res.status,
+        statusText: isNotFound ? "Not Found" : res.statusText,
         headers,
       });
     }

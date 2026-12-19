@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 export function Footer() {
   return (
     <footer className="border-t border-border-subtle bg-surface-elevated/60">
-      <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 lg:flex-row lg:items-center lg:justify-between sm:px-6">
         <div className="flex items-center gap-3.5">
           <img
             src="/agni-flame.svg"
@@ -18,34 +18,49 @@ export function Footer() {
               Agni Programming Language
             </div>
             <p className="text-xs text-text-secondary">
-              Explicit ownership, clean borrowing, native LLVM performance.
+              Explicit ownership, clean borrowing, native LLVM builds.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-5 text-xs text-text-secondary">
+        <nav aria-label="Footer" className="flex flex-wrap items-center gap-x-5 gap-y-2.5 text-xs text-text-secondary">
+          <Link to="/learn" className="hover:text-text-primary transition">
+            Learn
+          </Link>
+          <Link to="/examples" className="hover:text-text-primary transition">
+            Examples
+          </Link>
+          <Link to="/ecosystem" className="hover:text-text-primary transition">
+            Ecosystem
+          </Link>
+          <Link to="/docs" className="hover:text-text-primary transition">
+            Manual
+          </Link>
+          <Link to="/std" className="hover:text-text-primary transition">
+            Stdlib
+          </Link>
+          <Link to="/errors" className="hover:text-text-primary transition">
+            Errors
+          </Link>
+          <Link to="/releases" className="hover:text-text-primary transition">
+            Releases
+          </Link>
+          <Link to="/support" className="hover:text-text-primary transition">
+            Support
+          </Link>
+          <Link to="/why" className="hover:text-text-primary transition">
+            Why Agni
+          </Link>
           <Link to="/install" className="hover:text-text-primary transition">
             Install
           </Link>
-          <Link to="/docs/01-tour" className="hover:text-text-primary transition">
-            Language Tour
-          </Link>
-          <Link to="/docs" className="hover:text-text-primary transition">
-            Programmer&apos;s Manual
-          </Link>
-          <Link to="/std" className="hover:text-text-primary transition">
-            Standard Library
-          </Link>
-          <Link to="/errors" className="hover:text-text-primary transition">
-            Error Index
-          </Link>
           <a href="https://pkg.agnilang.org" target="_blank" rel="noreferrer" className="hover:text-text-primary transition">
-            pkg.agnilang.org
+            pkg.agnilang.org ↗
           </a>
           <a href="https://github.com/willramanand/agni" target="_blank" rel="noreferrer" className="hover:text-text-primary transition">
-            GitHub
+            GitHub ↗
           </a>
-        </div>
+        </nav>
       </div>
     </footer>
   );

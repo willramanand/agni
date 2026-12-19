@@ -4,10 +4,12 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "gen:docs": "node scripts/gen-std-docs.mjs && node scripts/gen-errors.mjs && node scripts/gen-docs.mjs",
+    "gen:releases": "node scripts/gen-release-snapshots.mjs",
+    "gen:docs": "node scripts/gen-std-docs.mjs && node scripts/gen-errors.mjs && node scripts/gen-docs.mjs && node scripts/gen-release-snapshots.mjs",
     "dev": "npm run gen:docs && vite",
     "build": "npm run gen:docs && vite build",
     "typecheck": "npm run gen:docs && tsc --noEmit",
+    "test": "node scripts/test-site.mjs",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {

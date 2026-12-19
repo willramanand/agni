@@ -1,0 +1,591 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  createCatalogLoader,
+  groupSearchHits,
+  isSafeExternalRegistryUrl,
+  isSafeUrl,
+  searchAll,
+  validateCatalog,
+} from "../src/lib/search.ts";
+import {
+  MAX_PLAYGROUND_SOURCE_BYTES,
+  PlaygroundError,
+  cancelPlaygroundJob,
+  createPlaygroundJob,
+} from "../src/lib/playground.ts";
+import {
+  RELEASE_SNAPSHOTS,
+  RELEASE_SNAPSHOT_BY_VERSION,
+  checkVersionedPath,
+  getReleaseSnapshot,
+} from "../src/generated/release-snapshots.ts";
+import { ROUTE_META } from "../src/generated/route-meta.ts";
+import { getReleaseEntry } from "../src/data/releases.ts";
+import { isKnownSpaRoute, sanitizeInternalSubPath } from "../worker/routes.ts";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const siteRoot = path.resolve(__dirname, "..");
+const catalogJson = JSON.parse(
+  fs.readFileSync(path.join(siteRoot, "src", "data", "registry-catalog.json"), "utf8"),
+);
+
+const REQUIRED_PACKAGES = [
+  "weft",
+  "warp",
+  "sql-sqlite",
+  "cord",
+  "rhift",
+  "veyl",
+  "seam",
+  "validate",
+  "knot",
+  "skein",
+  "jobs",
+  "loom",
+  "spool",
+  "tally",
+  "syn",
+  "http3",
+  "quic",
+  "http-conditional",
+  "smtp",
+  "s3",
+  "redis",
+  "yaml",
+  "sql-wire",
+  "sql-odbc",
+  "sql-table",
+];
+
+const sampleInputs = {
+  packages: catalogJson.packages,
+  ecosystem: [
+    {
+      slug: "weft",
+      name: "Weft",
+      tagline: "Async HTTP web framework",
+      description: "Weft provides typed HTTP routing.",
+      keywords: ["web framework", "http"],
+    },
+    {
+      slug: "warp",
+      name: "Warp",
+      tagline: "Typed SQL & query layer",
+      description: "Warp sits above SQL drivers.",
+      keywords: ["sql", "database"],
+    },
+    {
+      slug: "seam",
+      name: "Seam",
+      tagline: "Desktop windowing shell",
+      description: "Native windows and input.",
+      keywords: ["desktop ui", "window"],
+    },
+    {
+      slug: "veyl",
+      name: "Veyl",
+      tagline: "External typed UIX package",
+      description: "Typed UIX interfaces.",
+      keywords: ["desktop ui", "uix"],
+    },
+    {
+      slug: "cord",
+      name: "Cord",
+      tagline: "CLI parser",
+      description: "Subcommands and flags.",
+      keywords: ["command line", "cli"],
+    },
+  ],
+  examples: [
+    {
+      slug: "web-api-weft",
+      title: "Web API with Weft",
+      goal: "Build a web API with Weft.",
+      verificationStatus: "local-only",
+      keywords: ["web", "weft"],
+    },
+    {
+      slug: "sqlite-warp",
+      title: "SQLite with Warp",
+      goal: "Use SQLite via Warp.",
+      verificationStatus: "local-only",
+      keywords: ["sql", "sqlite", "warp"],
+    },
+    {
+      slug: "cli-cord",
+      title: "CLI with Cord",
+      goal: "Build a command line tool.",
+      verificationStatus: "local-only",
+      keywords: ["cli", "cord"],
+    },
+  ],
+  docs: [
+    {
+      slug: "05-ownership",
+      num: "05",
+      title: "Ownership",
+      summary: "Move semantics and scoped borrowing.",
+      toc: [{ text: "Borrowing conflicts", id: "borrowing-conflicts" }],
+      searchText: "Ownership rules for moving values, borrowing, and sql-free memory safety.",
+    },
+    {
+      slug: "02-toolchain",
+      num: "02",
+      title: "Toolchain",
+      summary: "CLI commands and optional Veyl UIX projects.",
+      toc: [{ text: "Optional Veyl UIX projects", id: "optional-veyl-uix-projects" }],
+      searchText: "Install and run agni commands for web framework demos.",
+    },
+  ],
+  stdModules: [
+    {
+      slug: "collection",
+      modulePath: "std::collection",
+      summary: "Growable lists, maps, and sets.",
+    },
+  ],
+  stdSymbols: [
+    {
+      name: "ArrayList",
+      kind: "struct",
+      modulePath: "std::collection",
+      slug: "collection",
+      itemId: "struct.ArrayList",
+      signature: "pub struct ArrayList<T>",
+      summary: "Growable heap-backed array list.",
+    },
+  ],
+  errors: [
+    {
+      code: "E0202",
+      severity: "error",
+      explanation: "Conflicting loan while a borrow is active.",
+      chapters: [{ num: "06" }],
+    },
+    {
+      code: "E0204",
+      severity: "error",
+      explanation: "Borrowed value escapes its owner.",
+      chapters: [{ num: "06" }],
+    },
+  ],
+};
+
+describe("registry catalog fixture", () => {
+  test("schema_version is 1 and includes all 25 official packages", () => {
+    const validated = validateCatalog(catalogJson);
+    assert.ok(validated, "catalog must pass schema validation");
+    assert.equal(validated.schema_version, 1);
+    const names = new Set(validated.packages.map((p) => p.name));
+    assert.equal(validated.packages.length, 25);
+    for (const pkg of REQUIRED_PACKAGES) {
+      assert.ok(names.has(pkg), `missing official package: ${pkg}`);
+    }
+    for (const pkg of validated.packages) {
+      assert.equal(pkg.official, true);
+      assert.equal(pkg.url, `https://pkg.agnilang.org/packages/${pkg.name}`);
+      assert.ok(isSafeUrl(pkg.url));
+    }
+  });
+});
+
+describe("search ranking & safety", () => {
+  test("exact package name 'weft' ranks weft package first", () => {
+    const hits = searchAll("weft", "all", sampleInputs);
+    assert.ok(hits.length > 0);
+    assert.equal(hits[0].category, "packages");
+    assert.equal(hits[0].title, "weft");
+  });
+
+  test("synonym 'web framework' ranks Weft at top", () => {
+    const hits = searchAll("web framework", "all", sampleInputs);
+    assert.ok(hits.length > 0);
+    assert.equal(hits[0].title, "weft");
+    assert.equal(hits[0].category, "packages");
+  });
+
+  test("synonym 'SQL' ranks Warp and sql-sqlite at top", () => {
+    const hits = searchAll("SQL", "all", sampleInputs);
+    const topPkgNames = hits.filter((h) => h.category === "packages").slice(0, 2).map((h) => h.title);
+    assert.deepEqual(topPkgNames, ["warp", "sql-sqlite"]);
+  });
+
+  test("synonym 'desktop UI' ranks Seam and Veyl at top", () => {
+    const hits = searchAll("desktop UI", "all", sampleInputs);
+    const topPkgNames = hits.filter((h) => h.category === "packages").slice(0, 2).map((h) => h.title);
+    assert.deepEqual(topPkgNames, ["seam", "veyl"]);
+  });
+
+  test("synonym 'command line' ranks Cord at top", () => {
+    const hits = searchAll("command line", "all", sampleInputs);
+    assert.ok(hits.length > 0);
+    assert.equal(hits[0].title, "cord");
+    assert.equal(hits[0].category, "packages");
+  });
+
+  test("exact error code 'E0202' ranks E0202 diagnostic first", () => {
+    const hits = searchAll("E0202", "all", sampleInputs);
+    assert.ok(hits.length > 0);
+    assert.equal(hits[0].category, "errors");
+    assert.equal(hits[0].badge, "E0202");
+  });
+
+  test("exact qualified std symbol 'std::collection::ArrayList' ranks ArrayList first", () => {
+    const hits = searchAll("std::collection::ArrayList", "all", sampleInputs);
+    assert.ok(hits.length > 0);
+    assert.equal(hits[0].category, "stdlib");
+    assert.equal(hits[0].title, "ArrayList");
+    assert.equal(hits[0].subtitle, "std::collection");
+  });
+
+  test("rejects unsafe external URLs and allows only internal / or https://pkg.agnilang.org", () => {
+    assert.equal(isSafeUrl("/docs/01-tour"), true);
+    assert.equal(isSafeUrl("https://pkg.agnilang.org/packages/weft"), true);
+    assert.equal(isSafeUrl("//evil.example/path"), false);
+    assert.equal(isSafeUrl("javascript:alert(1)"), false);
+    assert.equal(isSafeUrl("data:text/html,<script>alert(1)</script>"), false);
+    assert.equal(isSafeUrl("http://pkg.agnilang.org/packages/weft"), false);
+    assert.equal(isSafeUrl("https://evil.example/packages/weft"), false);
+    assert.equal(isSafeUrl("https://user:pass@pkg.agnilang.org/packages/weft"), false);
+
+    const badCatalog = {
+      schema_version: 1,
+      packages: [
+        {
+          name: "evil",
+          version: "0.1.0",
+          description: "Bad URL test",
+          category: "web",
+          keywords: [],
+          official: false,
+          url: "https://evil.example/packages/evil",
+        },
+      ],
+    };
+    assert.equal(validateCatalog(badCatalog), null);
+
+    const hits = searchAll("evil", "all", {
+      ...sampleInputs,
+      packages: [
+        {
+          name: "evil",
+          version: "0.1.0",
+          description: "Unsafe link should be dropped",
+          category: "web",
+          keywords: ["evil"],
+          official: false,
+          url: "javascript:alert(1)",
+        },
+      ],
+    });
+    assert.equal(hits.some((h) => h.title === "evil"), false);
+  });
+
+  test("registry refresh failure preserves pinned catalog and marks refreshFailed", async () => {
+    const loader = createCatalogLoader({
+      fallback: catalogJson,
+      fetchImpl: async () => {
+        throw new Error("network down");
+      },
+    });
+    const state = await loader.refresh();
+    assert.equal(state.refreshFailed, true);
+    assert.equal(state.source, "pinned");
+    assert.equal(state.catalog.packages.length, 25);
+
+    const hits = searchAll("weft", "all", {
+      ...sampleInputs,
+      packages: state.catalog.packages,
+    });
+    assert.equal(hits[0].title, "weft");
+    const groups = groupSearchHits(hits);
+    assert.ok(groups.some((g) => g.category === "packages"));
+  });
+
+  test("invalid live catalog response keeps last-known-good catalog", async () => {
+    const loader = createCatalogLoader({
+      fallback: catalogJson,
+      fetchImpl: async () => new Response(JSON.stringify({ schema_version: 99 }), { status: 200 }),
+    });
+    const state = await loader.refresh();
+    assert.equal(state.refreshFailed, true);
+    assert.equal(state.catalog.packages.length, 25);
+  });
+
+  test("rejects control chars in URLs and internal paths in external package catalog", () => {
+    assert.equal(isSafeUrl("/\t/evil.com"), false);
+    assert.equal(isSafeUrl("/\n/evil.com"), false);
+    assert.equal(isSafeUrl("/\r/evil.com"), false);
+    assert.equal(isSafeUrl("https://pkg.agnilang.org/packages/weft\t"), false);
+    assert.equal(isSafeExternalRegistryUrl("/packages/weft"), false);
+    assert.equal(isSafeExternalRegistryUrl("https://pkg.agnilang.org/packages/weft"), true);
+
+    const internalPkgCatalog = {
+      schema_version: 1,
+      packages: [
+        {
+          name: "weft",
+          version: "0.3.0",
+          description: "Internal path should be rejected",
+          category: "web",
+          keywords: [],
+          official: true,
+          url: "/packages/weft",
+        },
+      ],
+    };
+    assert.equal(validateCatalog(internalPkgCatalog), null);
+  });
+
+  test("refresh rejects empty packages and stale generated_at snapshots", async () => {
+    const emptyLoader = createCatalogLoader({
+      fallback: catalogJson,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ schema_version: 1, generated_at: "2027-01-01", packages: [] }),
+          { status: 200 },
+        ),
+    });
+    const emptyState = await emptyLoader.refresh();
+    assert.equal(emptyState.refreshFailed, true);
+    assert.equal(emptyState.catalog.packages.length, 25);
+
+    const staleLoader = createCatalogLoader({
+      fallback: catalogJson,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            schema_version: 1,
+            generated_at: "2020-01-01",
+            packages: [catalogJson.packages[0]],
+          }),
+          { status: 200 },
+        ),
+    });
+    const staleState = await staleLoader.refresh();
+    assert.equal(staleState.refreshFailed, true);
+    assert.equal(staleState.catalog.packages.length, 25);
+  });
+
+  test("SearchModal splits stdSymbols load effect from open-reset effect", () => {
+    const src = fs.readFileSync(
+      path.join(siteRoot, "src", "components", "SearchModal.tsx"),
+      "utf8",
+    );
+    assert.match(src, /setQuery\(""\);[\s\S]*?\}, \[open\]\);/);
+    assert.match(src, /if \(!open \|\| stdSymbols\) return;\s*void loadStdSymbols\(\)/);
+  });
+});
+
+describe("worker route matcher", () => {
+  test("returns true for valid SPA routes", () => {
+    const valid = [
+      "/",
+      "/install",
+      "/install/",
+      "/docs",
+      "/docs/01-tour",
+      "/docs/02-toolchain",
+      "/std",
+      "/std/collection",
+      "/std/task/timer",
+      "/errors",
+      "/errors/E0202",
+      "/ecosystem",
+      "/ecosystem/weft",
+      "/examples",
+      "/examples/hello-world",
+      "/releases",
+      "/releases/0.9.0",
+      "/support",
+      "/learn",
+      "/play",
+      "/why",
+      "/v/0.9.0",
+      "/v/0.9.0/docs/01-tour",
+      "/v/0.8.0/std/collection",
+    ];
+    for (const route of valid) {
+      assert.equal(isKnownSpaRoute(route), true, `expected valid route: ${route}`);
+    }
+  });
+
+  test("returns false for unknown paths and encoded/double-slash bypass attempts", () => {
+    const invalid = [
+      "/nonexistent",
+      "/foo/bar",
+      "/docs/a/b",
+      "/install/extra",
+      "/errors/a/b",
+      "/ecosystem/weft/extra",
+      "/examples/a/b",
+      "/releases/0.9.0/extra",
+      "/v/",
+      "/v/../secret",
+      "/v/%2e%2e/secret",
+      "/v/0.9.0/%2fevil.com",
+      "/docs/%2e%2e",
+      "/docs/%2f%2fevil.com",
+      "//docs/01-tour",
+      "/docs//01-tour",
+      "/docs/%E0%A4%A",
+      "/docs/..",
+      "/api/v1/catalog.json",
+    ];
+    for (const route of invalid) {
+      assert.equal(isKnownSpaRoute(route), false, `expected 404 route: ${route}`);
+    }
+  });
+
+  test("sanitizeInternalSubPath blocks encoded/protocol-relative redirects", () => {
+    assert.equal(sanitizeInternalSubPath("docs/01-tour"), "/docs/01-tour");
+    assert.equal(sanitizeInternalSubPath("%2fevil.com"), "/");
+    assert.equal(sanitizeInternalSubPath("/evil.com"), "/");
+    assert.equal(sanitizeInternalSubPath("../secret"), "/");
+    assert.equal(sanitizeInternalSubPath("%2e%2e/secret"), "/");
+    assert.equal(sanitizeInternalSubPath("docs//01-tour"), "/");
+    assert.equal(sanitizeInternalSubPath("docs/\tevil"), "/");
+    assert.equal(sanitizeInternalSubPath(undefined), "/");
+  });
+});
+
+describe("F1/F2 playground execution contract", () => {
+  test("rejects source exceeding 64 KiB UTF-8 byte cap", async () => {
+    const oversized = "a".repeat(MAX_PLAYGROUND_SOURCE_BYTES + 1);
+    await assert.rejects(
+      () =>
+        createPlaygroundJob({
+          action: "check",
+          compilerId: "v0.9.0",
+          source: oversized,
+        }),
+      (err) => err instanceof PlaygroundError && err.code === "source_too_large",
+    );
+
+    const multibyteOversized = "🔥".repeat(Math.floor(MAX_PLAYGROUND_SOURCE_BYTES / 4) + 1);
+    await assert.rejects(
+      () =>
+        createPlaygroundJob({
+          action: "run",
+          compilerId: "v0.9.0",
+          source: multibyteOversized,
+        }),
+      (err) => err instanceof PlaygroundError && err.code === "source_too_large",
+    );
+  });
+
+  test("returns honest unavailable status with isLiveExecution=false when runner disabled", async () => {
+    const status = await createPlaygroundJob({
+      action: "run",
+      compilerId: "v0.9.0",
+      sampleId: "hello",
+      source: 'fn main(): i32 { return 0; }',
+    });
+    assert.equal(status.state, "unavailable");
+    assert.equal(status.isLiveExecution, false);
+    assert.equal(status.stdout, "");
+    assert.equal(status.exitCode, null);
+    assert.equal(status.compilerId, "v0.9.0");
+    assert.match(status.stderr, /disabled/i);
+  });
+
+  test("supports AbortSignal cancellation and cancelPlaygroundJob", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const status = await createPlaygroundJob(
+      {
+        action: "check",
+        compilerId: "v0.9.0",
+        source: "fn main(): i32 { return 0; }",
+      },
+      { signal: controller.signal },
+    );
+    assert.equal(status.state, "cancelled");
+    assert.equal(status.isLiveExecution, false);
+
+    const cancelled = await cancelPlaygroundJob("job-test-1");
+    assert.equal(cancelled.jobId, "job-test-1");
+    assert.equal(cancelled.state, "cancelled");
+    assert.equal(cancelled.isLiveExecution, false);
+  });
+});
+
+describe("D1 real multi-release snapshots", () => {
+  test("contains real v0.9.0 and v0.8.0 tags with valid commit SHAs", () => {
+    assert.ok(RELEASE_SNAPSHOTS.length >= 2);
+    for (const ver of ["0.9.0", "0.8.0"]) {
+      const snap = RELEASE_SNAPSHOT_BY_VERSION[ver];
+      assert.ok(snap, `missing release snapshot for ${ver}`);
+      assert.equal(snap.tag, `v${ver}`);
+      assert.match(snap.commit, /^[0-9a-f]{40}$/);
+      assert.match(snap.date, /^\d{4}-\d{2}-\d{2}$/);
+      assert.ok(snap.manualSlugs.length > 0);
+      assert.ok(snap.stdModules.length > 0);
+      assert.ok(snap.errorCodes.length > 0);
+    }
+  });
+
+  test("accurately reports chapter and stdlib module presence/absence across versions", () => {
+    const present = checkVersionedPath("0.9.0", "/docs/01-tour");
+    assert.equal(present.status, "present");
+
+    const absentChapter = checkVersionedPath("0.8.0", "/docs/99-nonexistent");
+    assert.equal(absentChapter.status, "absent");
+    assert.equal(absentChapter.nearestIndex, "/docs");
+    assert.equal(absentChapter.introducedIn, null);
+
+    // stdlib/std/fs/options.agni was added after v0.6.0
+    const snap060 = RELEASE_SNAPSHOT_BY_VERSION["0.6.0"];
+    const snap090 = RELEASE_SNAPSHOT_BY_VERSION["0.9.0"];
+    if (snap060 && snap090) {
+      assert.equal(checkVersionedPath("0.9.0", "/std/fs/options").status, "present");
+      const absentIn060 = checkVersionedPath("0.6.0", "/std/fs/options");
+      assert.equal(absentIn060.status, "absent");
+      assert.equal(absentIn060.nearestIndex, "/std");
+      assert.ok(absentIn060.introducedIn);
+      assert.notEqual(absentIn060.introducedIn, "0.6.0");
+    }
+  });
+
+  test("rejects prototype keys and multi-segment docs/errors suffixes", () => {
+    for (const protoKey of ["toString", "constructor", "__proto__", "valueOf"]) {
+      assert.equal(getReleaseSnapshot(protoKey), undefined);
+      assert.equal(getReleaseEntry(protoKey), undefined);
+      assert.equal(checkVersionedPath(protoKey, "/docs/01-tour").status, "unknown-version");
+    }
+    assert.equal(checkVersionedPath("0.9.0", "/docs/01-tour/extra").status, "absent");
+    assert.equal(checkVersionedPath("0.9.0", "/errors/E0001/extra").status, "absent");
+  });
+
+  test("PlayPage validates diagnostic codes and guards stale job updates", () => {
+    const src = fs.readFileSync(
+      path.join(siteRoot, "src", "pages", "PlayPage.tsx"),
+      "utf8",
+    );
+    assert.match(src, /const DIAGNOSTIC_CODE_RE = \/\^\[A-Z\]\\d\{4\}\$\/;/);
+    assert.match(src, /DIAGNOSTIC_CODE_RE\.test\(d\.code\)/);
+    assert.match(src, /if \(abortRef\.current === controller\)\s*\{\s*setJob\(result\);/);
+    assert.match(src, /if \(abortRef\.current === controller\)\s*\{\s*abortRef\.current = null;\s*setBusyAction\(null\);/);
+  });
+
+  test("gen-release-snapshots returns index when snapshot lists are unindexed", () => {
+    const genSrc = fs.readFileSync(
+      path.join(siteRoot, "scripts", "gen-release-snapshots.mjs"),
+      "utf8",
+    );
+    assert.match(genSrc, /if \(snap\.manualSlugs\.length === 0\) \{\s*return \{ status: "index"/);
+    assert.match(genSrc, /if \(snap\.stdModules\.length === 0\) \{\s*return \{ status: "index"/);
+    assert.match(genSrc, /if \(snap\.errorCodes\.length === 0\) \{\s*return \{ status: "index"/);
+  });
+
+  test("/play route is registered in routeMeta and sitemap.xml", () => {
+    assert.ok(ROUTE_META["/play"], "missing /play in ROUTE_META");
+    const sitemap = fs.readFileSync(path.join(siteRoot, "public", "sitemap.xml"), "utf8");
+    assert.ok(sitemap.includes("<loc>https://agnilang.org/play</loc>"));
+  });
+});

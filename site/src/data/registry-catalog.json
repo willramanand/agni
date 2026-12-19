@@ -1,0 +1,232 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-19",
+  "source": "pinned-fixture",
+  "packages": [
+    {
+      "name": "weft",
+      "version": "0.3.0",
+      "description": "Async HTTP web framework with typed routing, middleware, extractors, and streaming responses.",
+      "category": "web",
+      "keywords": ["web framework", "web api", "http", "router", "middleware", "server", "rest", "api"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/weft"
+    },
+    {
+      "name": "warp",
+      "version": "0.3.0",
+      "description": "Typed SQL query builder, schema mapping, and connection pooling layer for Agni applications.",
+      "category": "database",
+      "keywords": ["sql", "database", "orm", "query builder", "pool", "migrations", "sqlite"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/warp"
+    },
+    {
+      "name": "sql-sqlite",
+      "version": "0.3.0",
+      "description": "Embedded SQLite driver implementing Agni's typed SQL interface for local and desktop databases.",
+      "category": "database",
+      "keywords": ["sql", "sqlite", "database", "embedded", "driver"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/sql-sqlite"
+    },
+    {
+      "name": "cord",
+      "version": "0.3.0",
+      "description": "Command-line argument parser with subcommands, typed flags, validation, and generated help output.",
+      "category": "cli",
+      "keywords": ["command line", "cli", "arguments", "flags", "subcommands", "terminal", "parser"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/cord"
+    },
+    {
+      "name": "rhift",
+      "version": "0.3.0",
+      "description": "Direct GPU rendering library for 2D/3D graphics, shaders, pipelines, and frame presentation.",
+      "category": "graphics",
+      "keywords": ["graphics", "rendering", "gpu", "shader", "2d", "3d", "vulkan", "dx12", "metal"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/rhift"
+    },
+    {
+      "name": "veyl",
+      "version": "0.3.0",
+      "description": "External typed UIX interface package providing declarative views, layout, styling, and model binding with a matched native SDK.",
+      "category": "desktop-ui",
+      "keywords": ["desktop ui", "gui", "ui", "uix", "interface", "views", "declarative", "widgets"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/veyl"
+    },
+    {
+      "name": "seam",
+      "version": "0.3.0",
+      "description": "Cross-platform desktop windowing, input, event loop, and surface integration shell for native UI and graphics apps.",
+      "category": "desktop-ui",
+      "keywords": ["desktop ui", "gui", "window", "events", "input", "surface", "desktop", "shell"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/seam"
+    },
+    {
+      "name": "validate",
+      "version": "0.3.0",
+      "description": "Declarative input and struct validation rules with structured, typed error reporting.",
+      "category": "services",
+      "keywords": ["validation", "schema", "rules", "forms", "errors", "input"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/validate"
+    },
+    {
+      "name": "knot",
+      "version": "0.3.0",
+      "description": "Service lifecycle, configuration loading, and dependency wiring primitives for backend processes.",
+      "category": "services",
+      "keywords": ["di", "wiring", "lifecycle", "config", "service", "bootstrap"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/knot"
+    },
+    {
+      "name": "skein",
+      "version": "0.3.0",
+      "description": "Structured event pipelines, codecs, and composable message handling utilities.",
+      "category": "services",
+      "keywords": ["pipelines", "events", "codec", "messaging", "streams", "middleware"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/skein"
+    },
+    {
+      "name": "jobs",
+      "version": "0.3.0",
+      "description": "Background job scheduling, queues, retries, and worker execution for async services.",
+      "category": "services",
+      "keywords": ["background jobs", "queue", "worker", "scheduler", "retry", "async"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/jobs"
+    },
+    {
+      "name": "loom",
+      "version": "0.3.0",
+      "description": "Text template rendering and structured document composition for server responses and codegen.",
+      "category": "web",
+      "keywords": ["templates", "html", "rendering", "web", "ssr", "text"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/loom"
+    },
+    {
+      "name": "spool",
+      "version": "0.3.0",
+      "description": "Buffered stream and durable append/batch queue helpers for I/O-heavy workloads.",
+      "category": "services",
+      "keywords": ["stream", "buffer", "spool", "queue", "batch", "io"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/spool"
+    },
+    {
+      "name": "tally",
+      "version": "0.3.0",
+      "description": "Application metrics, counters, gauges, histograms, and telemetry export primitives.",
+      "category": "services",
+      "keywords": ["metrics", "telemetry", "observability", "counters", "histograms", "monitoring"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/tally"
+    },
+    {
+      "name": "syn",
+      "version": "0.3.0",
+      "description": "Lexing, parsing, and AST helpers for building DSLs, config formats, and source tooling in Agni.",
+      "category": "cli",
+      "keywords": ["parser", "lexer", "ast", "syntax", "dsl", "tooling"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/syn"
+    },
+    {
+      "name": "http3",
+      "version": "0.3.0",
+      "description": "HTTP/3 framing, QPACK header compression, and stream transport layered on QUIC.",
+      "category": "networking",
+      "keywords": ["http3", "http/3", "quic", "networking", "protocol", "qpack", "web"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/http3"
+    },
+    {
+      "name": "quic",
+      "version": "0.3.0",
+      "description": "QUIC multiplexed UDP transport protocol primitives, congestion control, and packet framing.",
+      "category": "networking",
+      "keywords": ["quic", "udp", "transport", "networking", "protocol", "tls"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/quic"
+    },
+    {
+      "name": "http-conditional",
+      "version": "0.3.0",
+      "description": "HTTP conditional request evaluation for ETag, If-None-Match, If-Modified-Since, and caching.",
+      "category": "web",
+      "keywords": ["http", "etag", "caching", "conditional", "headers", "web"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/http-conditional"
+    },
+    {
+      "name": "smtp",
+      "version": "0.3.0",
+      "description": "SMTP client and message encoding for sending transactional and notification emails.",
+      "category": "networking",
+      "keywords": ["smtp", "email", "mail", "networking", "client"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/smtp"
+    },
+    {
+      "name": "s3",
+      "version": "0.3.0",
+      "description": "S3-compatible object storage client with request signing, upload, download, and bucket listing.",
+      "category": "networking",
+      "keywords": ["s3", "object storage", "storage", "cloud", "bucket", "aws", "r2"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/s3"
+    },
+    {
+      "name": "redis",
+      "version": "0.3.0",
+      "description": "Redis RESP protocol client for caching, key-value storage, and pub/sub messaging.",
+      "category": "networking",
+      "keywords": ["redis", "cache", "key-value", "resp", "pubsub", "database"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/redis"
+    },
+    {
+      "name": "yaml",
+      "version": "0.3.0",
+      "description": "YAML parsing and serialization with clear error locations for configuration files.",
+      "category": "cli",
+      "keywords": ["yaml", "config", "serialization", "parser", "data"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/yaml"
+    },
+    {
+      "name": "sql-wire",
+      "version": "0.3.0",
+      "description": "Shared SQL wire-protocol codecs and typed framing for remote database drivers.",
+      "category": "database",
+      "keywords": ["sql", "wire", "protocol", "database", "driver", "network"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/sql-wire"
+    },
+    {
+      "name": "sql-odbc",
+      "version": "0.3.0",
+      "description": "ODBC database driver bridge connecting Agni's typed SQL API to external relational engines.",
+      "category": "database",
+      "keywords": ["sql", "odbc", "database", "driver", "interop"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/sql-odbc"
+    },
+    {
+      "name": "sql-table",
+      "version": "0.3.0",
+      "description": "In-memory typed table representation, row projection, and schema helpers for SQL workflows.",
+      "category": "database",
+      "keywords": ["sql", "table", "rows", "schema", "database", "query"],
+      "official": true,
+      "url": "https://pkg.agnilang.org/packages/sql-table"
+    }
+  ]
+}

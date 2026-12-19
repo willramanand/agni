@@ -1,21 +1,65 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, apiFetch, setCsrfToken } from "./client.ts";
+import {
+  ApiError,
+  apiFetch,
+  clearPackageDeprecation,
+  createOrg,
+  createPackageInvitation,
+  getPackageAuditLog,
+  getPackageDetail,
+  getPackageVersion,
+  getPackageVersionSource,
+  getPackageVersionSourceFile,
+  listMyOrgs,
+  listPackageInvitations,
+  searchPackages,
+  setCsrfToken,
+  setPackageDeprecation,
+  transferPackageOwnership,
+} from "./client.ts";
 import type {
+  ClearDeprecationResponse,
+  CreateInvitationResponse,
   CreateTokenRequest,
   CreateTokenResponse,
+  ListOrgsResponse,
   ListTokensResponse,
   MeResponse,
   MyPackagesResponse,
+  OrgSummary,
+  PackageAuditLogResponse,
   PackageDetailResponse,
+  PackageInvitationsResponse,
+  PackageSortOption,
+  PackageSourceFileResponse,
+  PackageSourceListResponse,
+  PackageVersionDetailResponse,
   SearchPackagesResponse,
+  SetDeprecationRequest,
+  SetDeprecationResponse,
+  TransferOwnershipResponse,
 } from "./types.ts";
 
 export const queryKeys = {
   me: ["me"] as const,
   myPackages: ["me", "packages"] as const,
-  packages: (q: string, sort: "recent" | "name" | "downloads", limit: number, offset: number) =>
-    ["packages", { q, sort, limit, offset }] as const,
+  myOrgs: ["me", "orgs"] as const,
+  packages: (
+    q: string,
+    sort: PackageSortOption,
+    limit: number,
+    offset: number,
+    category = "",
+    official = false,
+  ) => ["packages", { q, sort, limit, offset, category, official }] as const,
   packageDetail: (name: string) => ["package", name] as const,
+  packageVersion: (name: string, version: string) => ["package", name, "version", version] as const,
+  packageSource: (name: string, version: string) =>
+    ["package", name, "version", version, "source"] as const,
+  packageSourceFile: (name: string, version: string, path: string) =>
+    ["package", name, "version", version, "source", path] as const,
+  packageAudit: (name: string) => ["package", name, "audit"] as const,
+  packageInvitations: (name: string) => ["package", name, "invitations"] as const,
   tokens: ["tokens"] as const,
 };
 
@@ -55,30 +99,34 @@ export function useLogout() {
 
 export function usePackages(
   q: string,
-  sort: "recent" | "name" | "downloads" = "recent",
+  sort: PackageSortOption = "recent",
   limit = 24,
   offset = 0,
+  category = "",
+  official = false,
 ) {
   return useQuery<SearchPackagesResponse, ApiError>({
-    queryKey: queryKeys.packages(q, sort, limit, offset),
-    queryFn: () => {
-      const params = new URLSearchParams({
-        q,
-        sort,
-        limit: String(limit),
-        offset: String(offset),
-      });
-      return apiFetch<SearchPackagesResponse>(`/api/v1/packages?${params.toString()}`);
-    },
+    queryKey: queryKeys.packages(q, sort, limit, offset, category, official),
+    queryFn: ({ signal }) =>
+      searchPackages({ q, sort, limit, offset, category, official }, signal),
     staleTime: 15_000,
   });
 }
 
-export function usePackageDetail(name: string) {
+export function usePackageDetail(name: string, enabled = true) {
   return useQuery<PackageDetailResponse, ApiError>({
     queryKey: queryKeys.packageDetail(name),
-    queryFn: () => apiFetch<PackageDetailResponse>(`/api/v1/packages/${encodeURIComponent(name)}`),
-    enabled: name.length > 0,
+    queryFn: ({ signal }) => getPackageDetail(name, signal),
+    enabled: enabled && name.length > 0,
+    retry: (count, err) => (err.status === 404 ? false : count < 2),
+  });
+}
+
+export function usePackageVersion(name: string, version: string) {
+  return useQuery<PackageVersionDetailResponse, ApiError>({
+    queryKey: queryKeys.packageVersion(name, version),
+    queryFn: ({ signal }) => getPackageVersion(name, version, signal),
+    enabled: name.length > 0 && version.length > 0,
     retry: (count, err) => (err.status === 404 ? false : count < 2),
   });
 }
@@ -174,6 +222,116 @@ export function useRemoveOwner(packageName: string) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.packageDetail(packageName) });
       void qc.invalidateQueries({ queryKey: queryKeys.myPackages });
+    },
+  });
+}
+
+export function usePackageSource(name: string, version: string, enabled = true) {
+  return useQuery<PackageSourceListResponse, ApiError>({
+    queryKey: queryKeys.packageSource(name, version),
+    queryFn: ({ signal }) => getPackageVersionSource(name, version, signal),
+    enabled: enabled && name.length > 0 && version.length > 0,
+    staleTime: 60_000,
+    retry: (count, err) => (err.status === 404 ? false : count < 1),
+  });
+}
+
+export function usePackageSourceFile(
+  name: string,
+  version: string,
+  path: string,
+  enabled = true,
+) {
+  return useQuery<PackageSourceFileResponse, ApiError>({
+    queryKey: queryKeys.packageSourceFile(name, version, path),
+    queryFn: ({ signal }) => getPackageVersionSourceFile(name, version, path, signal),
+    enabled: enabled && name.length > 0 && version.length > 0 && path.length > 0,
+    staleTime: 60_000,
+    retry: (count, err) => (err.status === 404 ? false : count < 1),
+  });
+}
+
+export function usePackageAuditLog(name: string, enabled = true) {
+  return useQuery<PackageAuditLogResponse, ApiError>({
+    queryKey: queryKeys.packageAudit(name),
+    queryFn: ({ signal }) => getPackageAuditLog(name, signal),
+    enabled: enabled && name.length > 0,
+    retry: false,
+  });
+}
+
+export function useSetPackageDeprecation(packageName: string) {
+  const qc = useQueryClient();
+  return useMutation<SetDeprecationResponse, ApiError, SetDeprecationRequest>({
+    mutationFn: (body) => setPackageDeprecation(packageName, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.packageDetail(packageName) });
+      void qc.invalidateQueries({ queryKey: queryKeys.myPackages });
+      void qc.invalidateQueries({ queryKey: queryKeys.packageAudit(packageName) });
+    },
+  });
+}
+
+export function useClearPackageDeprecation(packageName: string) {
+  const qc = useQueryClient();
+  return useMutation<ClearDeprecationResponse, ApiError, void>({
+    mutationFn: () => clearPackageDeprecation(packageName),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.packageDetail(packageName) });
+      void qc.invalidateQueries({ queryKey: queryKeys.myPackages });
+      void qc.invalidateQueries({ queryKey: queryKeys.packageAudit(packageName) });
+    },
+  });
+}
+
+export function usePackageInvitations(name: string, enabled = true) {
+  return useQuery<PackageInvitationsResponse, ApiError>({
+    queryKey: queryKeys.packageInvitations(name),
+    queryFn: ({ signal }) => listPackageInvitations(name, signal),
+    enabled: enabled && name.length > 0,
+    retry: false,
+  });
+}
+
+export function useCreatePackageInvitation(packageName: string) {
+  const qc = useQueryClient();
+  return useMutation<CreateInvitationResponse, ApiError, string>({
+    mutationFn: (login) => createPackageInvitation(packageName, login),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.packageInvitations(packageName) });
+      void qc.invalidateQueries({ queryKey: queryKeys.packageDetail(packageName) });
+      void qc.invalidateQueries({ queryKey: queryKeys.packageAudit(packageName) });
+    },
+  });
+}
+
+export function useTransferPackageOwnership(packageName: string) {
+  const qc = useQueryClient();
+  return useMutation<TransferOwnershipResponse, ApiError, string>({
+    mutationFn: (toLogin) => transferPackageOwnership(packageName, toLogin),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.packageDetail(packageName) });
+      void qc.invalidateQueries({ queryKey: queryKeys.myPackages });
+      void qc.invalidateQueries({ queryKey: queryKeys.packageAudit(packageName) });
+    },
+  });
+}
+
+export function useMyOrgs(enabled = true) {
+  return useQuery<ListOrgsResponse, ApiError>({
+    queryKey: queryKeys.myOrgs,
+    queryFn: ({ signal }) => listMyOrgs(signal),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useCreateOrg() {
+  const qc = useQueryClient();
+  return useMutation<OrgSummary, ApiError, { slug: string; displayName: string }>({
+    mutationFn: ({ slug, displayName }) => createOrg(slug, displayName),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.myOrgs });
     },
   });
 }
