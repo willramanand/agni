@@ -247,8 +247,8 @@ class LlvmSink final : public lowering::Sink {
 
 // Lowers CGU `cgu` of `partition` (codegen/cgu.hpp) into a new module of `context` through an
 // LlvmSink (`keep_names`: as above);
-// `counts`, when given, receives what lowering emitted. Declared here, not in crux.hpp, which
-// does not see the LLVM C API types.
+// `counts`, when given, receives what lowering emitted. Keep the LLVM C API types local
+// to the sink interface.
 LLVMModuleRef lower_to_llvm(const Program& program, const Partition& partition, size_t cgu,
                             const LoweringOptions& options, LLVMContextRef context, bool keep_names,
                             lowering::IrCounts* counts = nullptr);

@@ -33,7 +33,7 @@ struct ComInterfaceConfig {
     std::string transfer; // SDK citation; empty = not Transfer
 };
 
-// Implicit move: std::map / std::set move allocates on MSVC (bad_alloc only; as Program, crux.hpp).
+// Moving std::map and std::set can allocate on MSVC, as in model/program.h.
 // NOLINTNEXTLINE(bugprone-exception-escape): no sane alternative, the members are the layout
 struct Overlay {
     // function -> parameter -> contract.

@@ -19,6 +19,7 @@
 #include "source/source_file.h"
 #include "source/source_limits.h"
 #include "support/parse_count.h"
+#include "support/tool_name.h"
 #include "target.hpp"
 
 namespace crux {

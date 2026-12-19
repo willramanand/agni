@@ -22,7 +22,7 @@ enum class PinKind : uint8_t {
     MaybeFixed = 2,
 };
 
-// Optional test/bootstrap overrides before `Parameter::pinning` lands in `src/crux.hpp`.
+// Optional test and bootstrap overrides for parameter pinning.
 struct PinParamOverride {
     // Keyed by `fn->link_name` (or `fn->name` when `link_name` is empty); 0-based parameter
     // indices treated as `pin`.

@@ -157,7 +157,7 @@ Type Type::array(Type element, uint64_t length, std::string_view length_text) {
   return interned({Array, make_part_key(element), {}, length},
                   [&] { return make_array(std::move(element), length, {}); });
 }
-// Per thread, for one check_borrows run (crux.hpp TypeFlags): each distinct
+// Per thread, for one check_borrows run (model/type.h TypeFlags): each distinct
 // composite type's facts once, built from its parts' entries, so a deep alias
 // costs its depth once per thread instead of once per question. A new run (or
 // another program) starts the memo afresh.

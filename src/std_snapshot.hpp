@@ -417,7 +417,7 @@ Program load_program_with_pkg_snapshots(
     const std::unordered_map<std::string, std::filesystem::path>* pkg_roots = nullptr,
     bool decl_only_std = false, std::string_view root_pkg_label_override = {});
 
-// L5.3 Part 1 internal frontend hooks (to be promoted into `crux.hpp` / `BuildConfig` in Part 2).
+// Internal frontend hooks for declaration-only loading.
 Module parse_decl_only(Source& source, const std::vector<Token>& tokens,
                        SyntaxLayout* layout = nullptr);
 Program load_program_decl_only_std(Source& entry, Module module, const std::filesystem::path& root,

@@ -932,7 +932,7 @@ bool imported_type(const Unit& unit, const std::string& name) {
 // `Slice<u8>` (spec section 6 `ref struct` storage rule): locals, parameters and returns only,
 // never a struct / enum field, `own` payload or array element. The borrow engine still sees
 // StringView as a plain value; the storage ban is what keeps a borrowed view from escaping.
-// `stores_borrow` lives in crux.hpp (D665 instance check shares it).
+// `stores_borrow` lives in model/borrow_traits.h (D665 instance check shares it).
 // DF.3a (D122): E0213 text for a borrowed argument bound to a plain `T` (hint: `<ref T>`).
 std::string borrowed_argument_message(const Program& program, const GenericParam& p,
                                       const Type& argument, std::string_view owner) {

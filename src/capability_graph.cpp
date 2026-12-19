@@ -551,7 +551,7 @@ template <typename Item> const Item* root_decl(const Item& item) {
 }
 
 // Visit every (writer_traits*, target_prop) read when computing `prop` of `type`.
-// Leaf rules match Caps::combine in crux.hpp 1:1.
+// Leaf rules match Caps::combine in model/type.h.
 template <typename OnNominal, typename OnParam>
 void walk_type_prop(const Type& type, CapProp prop, OnNominal&& on_nominal, OnParam&& on_param) {
     switch (cap_leaf_rule(type.form)) {
