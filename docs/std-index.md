@@ -20,7 +20,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::atomic` (9 items, `stdlib/std/atomic.agni`)
 - `std::cell` (7 items, `stdlib/std/cell.agni`)
 - `std::collection` (70 items, `stdlib/std/collection.agni`)
-- `std::collection::array_list` (87 items, `stdlib/std/collection/array_list.agni`)
+- `std::collection::array_list` (89 items, `stdlib/std/collection/array_list.agni`)
 - `std::collection::binary_heap` (29 items, `stdlib/std/collection/binary_heap.agni`)
 - `std::collection::bit_set` (39 items, `stdlib/std/collection/bit_set.agni`)
 - `std::collection::deque` (52 items, `stdlib/std/collection/deque.agni`)
@@ -604,6 +604,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ArrayListDrain.next` | fn | `pub fn ArrayListDrain.next(self: &mut Self): T?` | Yields the next removed element in the drained range, or `null` when done. |
 | `ArrayList.destroy_empty` | fn | `pub fn ArrayList.destroy_empty(self: Self)` | Ends an empty list and frees its block: the consumer of an `ArrayList` of a linear `T`, which is never dropped implicitly. |
 | `ArrayList.shrink_to_fit` | fn | `pub fn ArrayList.shrink_to_fit(self: &mut Self)` | Gives back unused capacity: an empty list frees its block, otherwise the block shrinks to `len()` elements. |
+| `ArrayList.try_from_slice` | fn | `pub fn ArrayList<T: Copy>.try_from_slice(items: Slice<T>): Self fails AllocError` | Copies a slice into an independent list with at most one allocation. |
+| `ArrayList.from_slice` | fn | `pub fn ArrayList<T: Copy>.from_slice(items: Slice<T>): Self` | Copies the slice into an independent list. |
 | `ArrayList.try_extend_from_slice` | fn | `pub fn ArrayList<T: Copy>.try_extend_from_slice(self: &mut Self, items: Slice<T>) fails AllocError` | Appends a copy of every element of `items` (one `memcpy`), growing once; on failure the list is unchanged. |
 | `ArrayList.extend_from_slice` | fn | `pub fn ArrayList<T: Copy>.extend_from_slice(self: &mut Self, items: Slice<T>)` | Copies all `items` into the tail of the list, growing at most once. |
 | `ArrayList.try_resize_zeroed` | fn | `pub fn ArrayList<T: Plain>.try_resize_zeroed(self: &mut Self, n: usize) fails AllocError` | Sets the length to `n`: drops the tail when shorter, else appends all-zero elements (a buffer a C call fills: `VkExtensionProperties[count]`). |

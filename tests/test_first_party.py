@@ -90,6 +90,12 @@ class FirstParty(unittest.TestCase):
             ("u32", "if (y > 255) { return 0; } if (x == 9) { return y as u8; } return 0;", 0),
             ("u32", "if (y <= 255) { x += 1; } return y as u8;", 1),
             ("u32", "assert(x <= 255); return x as u8;", 0),
+            ("u32", "if (x <= 255 && y / 2 > 0) { return x as u8; } return 0;", 0),
+            ("u32", "if (x <= 255 && (x as u8) > 0) { return 1; } return 0;", 0),
+            ("u32", "if (x > 255 || (x as u8) == 0) { return 1; } return 0;", 0),
+            ("u32", "if (x <= 255 || (x as u8) == 0) { return 1; } return 0;", 1),
+            ("u32", "if (x / 2 <= 255) { return x as u8; } return 0;", 1),
+            ("u32", "if (x <= 255 && (x as u8) > 0) { return 1; } return x as u8;", 1),
             ("u32", "assert(x <= 255); x = 256; return x as u8;", 1),
             ("u32", "if (x <= 255) { bump(&mut x); return x as u8; } return 0;", 1),
         ]
@@ -98,6 +104,31 @@ class FirstParty(unittest.TestCase):
                 code = ("fn bump(x: &mut u32) { *x = 300; }\n"
                         f"pub fn sample(initial: {typ}, y: u32): u8 {{ var x = initial; {body} }}")
                 self.assertEqual(len(self.check("W0925", code, PROFILE)), count)
+
+    def test_named_guard_limits(self):
+        for limit, count in [(255, 0), (256, 1)]:
+            body = (f"const LIMIT: usize = {limit}; "
+                    "pub fn sample(x: usize): u8 { if (x > LIMIT) { return 0; } "
+                    "return x as u8; }")
+            with self.subTest(limit=limit):
+                self.assertEqual(len(self.check("W0925", body, PROFILE)), count)
+
+    def test_dispatch_chain_preserves_inner_guard(self):
+        constants = "".join(f"const K{i}: u32 = {i}; " for i in range(12))
+        branches = "".join(f"if (kind == K{i}) {{ return 0; }} else " for i in range(12))
+        for limit, count in [(3, 0), (256, 1)]:
+            body = (constants + "pub fn sample(kind: u32, n: u32): u8 { " + branches +
+                    f"{{ if (n == 0 || n > {limit}) {{ return 0; }} return n as u8; }} }}")
+            with self.subTest(limit=limit):
+                self.assertEqual(len(self.check("W0925", body, PROFILE)), count)
+
+    def test_range_bounds(self):
+        for bounds, count in [("0..256", 0), ("0..=255", 0), ("0..=256", 1),
+                              ("0..257", 1), ("0..n", 1)]:
+            with self.subTest(bounds=bounds):
+                body = ("pub fn sample(n: usize): u8 { var result: u8 = 0; "
+                        f"for (i in {bounds}) {{ result = i as u8; }} return result; }}")
+                self.assertEqual(len(self.check("W0925", body, PROFILE)), count)
 
     def test_literal_representation_and_unsigned_operations(self):
         cases = [
