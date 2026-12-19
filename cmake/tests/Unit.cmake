@@ -1,3 +1,9 @@
+add_executable(agni-model-tests tests/model/model_lifetime_test.cc)
+target_link_libraries(agni-model-tests PRIVATE crux_frontend)
+target_compile_options(agni-model-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME model-lifetime COMMAND agni-model-tests)
+set_tests_properties(model-lifetime PROPERTIES LABELS fast)
+
 # Value records have no frontend, backend or hashing library dependencies.
 add_executable(agni-cache-record-tests
   tests/base/digest_test.cc
