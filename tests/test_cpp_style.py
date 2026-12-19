@@ -125,9 +125,19 @@ class Style(unittest.TestCase):
         self.test.parent.mkdir(parents=True)
         self.test.with_name(".clang-format").write_bytes(("\n".join(style.FORMAT) + "\n").encode())
         self.test.write_bytes(b'int main() { return 0; }\n')
+        extra = ("src/platform/sample.cc", "tests/platform/sample_test.cc", "src/driver/sample.cc",
+                 "src/integrations/veyl/sample.cc")
+        sources = [self.source, self.test]
+        for relative in extra:
+            source = self.root / relative
+            source.parent.mkdir(parents=True)
+            source.with_name(".clang-format").write_bytes(self.header.with_name(".clang-format").read_bytes())
+            source.write_bytes(b"int Value() { return 1; }\n")
+            sources.append(source)
+        self.expected = ["src/base/sample.cc", "src/base/sample.h", "tests/base/sample_test.cc", *extra]
         commands = [dict(directory=str(self.root), file=str(source),
                          arguments=[str(TOOLS.cxx), "-std=c++20", "-Isrc", "-c", str(source)])
-                    for source in (self.source, self.test)]
+                    for source in sources]
         path = self.root / "compile_commands.json"
         path.write_text(json.dumps(commands), encoding="utf-8")
         return argparse.Namespace(build_dir=self.root, config=None)
@@ -151,8 +161,7 @@ class Style(unittest.TestCase):
         report = {}
         with mock.patch.object(style, "ROOT", self.root), mock.patch.object(style, "Tools", return_value=TOOLS):
             style.check(args, report)
-            self.assertEqual(report["files"], ["src/base/sample.cc", "src/base/sample.h",
-                                               "tests/base/sample_test.cc"])
+            self.assertEqual(report["files"], self.expected)
             self.header.write_bytes(self.valid.replace("struct Sample {};", "struct Sample {};\n"
                                                        "struct bad_name {};").encode())
             with self.assertRaisesRegex(RuntimeError, "bad_name"):
@@ -173,6 +182,32 @@ class Style(unittest.TestCase):
             self.test.unlink()
             with self.assertRaisesRegex(RuntimeError, "no migrated C[+][+] files"):
                 style.check(args, {})
+
+    def test_all_migrated_headers_are_checked(self):
+        headers = ("src/platform", "tests/platform", "src/driver", "src/integrations/veyl")
+        for i, directory in enumerate(headers):
+            header = self.root / directory / "sample.h"
+            header.parent.mkdir(parents=True)
+            header.write_bytes(f"struct bad_name_{i} {{}};\n".encode())
+        self.source.write_bytes("".join(f'#include "{name}/sample.h"\n' for name in headers).encode())
+        with self.assertRaises(RuntimeError) as error:
+            style.run([*TOOLS.tidy_command(), str(self.source), "--", "-std=c++20", "-I", str(self.root)])
+        for i, directory in enumerate(headers):
+            with self.subTest(directory=directory):
+                self.assertIn(f"bad_name_{i}", str(error.exception))
+
+    def test_project_headers_do_not_inherit_sdk_exceptions(self):
+        # The Windows SDK exposes these APIs via windows.h. A project header
+        # with the same basename must still be included directly.
+        directory = self.root / "src/platform"
+        directory.mkdir()
+        (directory / "fileapi.h").write_bytes(b"#pragma once\nstruct ProjectFile {};\n")
+        (directory / "files.h").write_bytes(b'#include "fileapi.h"\nstruct Files {};\n')
+        self.source.write_bytes(b'#include "platform/files.h"\nFiles files;\nProjectFile project;\n')
+        with self.assertRaisesRegex(RuntimeError, 'no header providing "ProjectFile"'):
+            style.run([*TOOLS.tidy_command(), str(self.source), "--", "-std=c++20", "-I", str(self.root / "src")])
+        self.source.write_bytes(b'#include "platform/fileapi.h"\n' + self.source.read_bytes())
+        style.run([*TOOLS.tidy_command(), str(self.source), "--", "-std=c++20", "-I", str(self.root / "src")])
 
     def test_naming_and_google_checks(self):
         self.source.write_bytes(GOOD.encode())
