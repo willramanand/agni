@@ -5,7 +5,7 @@ import std::memory;
 import std::os::windows::bstr;
 import std::os::windows::com;
 
-pub type HRESULT = c_long;
+pub type HRESULT = i32;
 
 pub type ULONG = c_ulong;
 

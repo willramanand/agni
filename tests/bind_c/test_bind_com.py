@@ -796,11 +796,14 @@ def windows_legs(agni, work):
     text = bound.read_text(encoding="utf-8")
     expect("output == golden", text == golden.read_text(encoding="utf-8"),
            f"re-record: copy {bound} to {golden}")
-    checked = subprocess.run([str(agni), "check", str(bound), "--target", "windows-x64",
-                              "--no-daemon", "--lint", "--deny-warnings"],
-                             capture_output=True, text=True, timeout=120)
-    expect("generated client and server lint cleanly", checked.returncode == 0,
-           checked.stdout + checked.stderr)
+    # The Windows binding also appears in cross-platform source inventories.
+    # HRESULT stays a signed 32-bit result even when the checking target is LP64.
+    for target in ("windows-x64", "linux-x64"):
+        checked = subprocess.run([str(agni), "check", str(bound), "--target", target,
+                                  "--no-daemon", "--lint", "--deny-warnings"],
+                                 capture_output=True, text=True, timeout=120)
+        expect(f"generated client and server lint cleanly on {target}", checked.returncode == 0,
+               checked.stdout + checked.stderr)
     expect("conflicting DEFINE_GUID drops the IID",
            "IID_IOrphan is defined twice with different values" in text and
            "IOrphan impl unsafe com::Interface" not in text and "IOrphan.iid" not in text)

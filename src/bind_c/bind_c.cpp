@@ -1277,6 +1277,17 @@ class Generator {
 
     // Agni spelling of `type`, or nullopt with `reason` set. A pointer in a function signature
     // is nullable (`T*?`, D-C251): C may pass or return NULL and an Agni `T*` is never null.
+    // COM HRESULT has a fixed ABI. A Windows header can spell it as long,
+    // but c_long changes width when the generated module is checked on LP64.
+    bool fixed_hresult(const std::string& name, CXType type) const {
+        if (!com_ || name != "HRESULT") {
+            return false;
+        }
+        const auto canonical = clang_.clang_getCanonicalType(type);
+        return (canonical.kind == CXType_Int || canonical.kind == CXType_Long) &&
+               clang_.clang_Type_getSizeOf(canonical) == 4;
+    }
+
     std::optional<std::string> map_type(CXType type, Use use, std::string& reason) {
         if (use == Use::Field && nullability(type) == "nonnull") {
             use = Use::Alias; // D890: a `T* _Nonnull` field keeps the header's promise: `T*`
@@ -1313,6 +1324,10 @@ class Generator {
                 }
                 nullable = nullable && !distincts_.contains(it->second);
                 return it->second + (nullable ? "?" : "");
+            }
+            // A typedef in an external header has no local alias to reference.
+            if (fixed_hresult(name, type)) {
+                return std::string("i32");
             }
             return map_type(clang_.clang_getCanonicalType(type), use, reason);
         }
@@ -2342,7 +2357,10 @@ class Generator {
         const bool opaque_alias = canon_underlying.kind == CXType_Record &&
                                   invalid(clang_.clang_getCursorDefinition(
                                       clang_.clang_getTypeDeclaration(canon_underlying)));
-        const auto mapped = map_type(underlying, opaque_alias ? Use::Pointee : Use::Alias, reason);
+        const auto mapped =
+            fixed_hresult(name, underlying)
+                ? std::optional<std::string>{"i32"}
+                : map_type(underlying, opaque_alias ? Use::Pointee : Use::Alias, reason);
         if (!mapped) {
             typedefs_[where] = "";
             skip("typedef", name, reason);
@@ -3357,12 +3375,7 @@ class Generator {
             args += ", " + pass;
         }
         const std::string call = "((*self.lpVtbl)." + crux_name(slot.name) + ")(";
-        // Standard Windows HRESULT aliases a signed 32-bit C long. Preserve an
-        // explicit conversion for headers with a different underlying integer type.
-        const bool signed32 =
-            (canonical_result.kind == CXType_Int || canonical_result.kind == CXType_Long) &&
-            clang_.clang_Type_getSizeOf(canonical_result) == 4;
-        const std::string hr_cast = signed32 ? "" : " as i32";
+        const std::string hr_cast = fixed_hresult("HRESULT", result) ? "" : " as i32";
         std::string signature =
             (proved ? "pub fn " : "pub unsafe fn ") + iface + "." + crux_name(slot.name);
         std::string body = "        let com_this = com::this_ptr(self);\n";
