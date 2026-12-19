@@ -130,7 +130,7 @@ struct IrTypeNode {
     // Struct: some member before the last is an alignment marker (IrTypes::physical remaps).
     bool field_markers = false;
     // Named struct of a `c union` (H3.1b3): source member i has shape union_members[i] at
-    // offset 0 (FunctionBuilder::field, field_offset); empty otherwise.
+    // offset 0 (FunctionBuilder::field, FieldOffset); empty otherwise.
     std::vector<IrType> union_members = {};
     // Named struct of a `@layout::packed[(N)]` record (H3.2a): source field i has shape
     // packed_members[i].shape (its body member may be a `[S x i8]` stand-in) and the place
@@ -225,7 +225,7 @@ class IrTypes {
     // The fields of a literal struct or of a named struct with a body; nullptr otherwise.
     const std::vector<IrType>* fields(IrType type) const;
     // H3.1b2 (D698): the member index of source field `logical` of struct `type`, past the
-    // zero-byte field-alignment markers named_body puts before over-aligned fields (identity
+    // zero-byte field-alignment markers NamedBody puts before over-aligned fields (identity
     // when there are none). Leaf paths (leaves()) are already member indices.
     size_t physical(IrType type, size_t logical) const;
     // H3.1b3: registers the member shapes of named `c union` struct `named` (after set_body).

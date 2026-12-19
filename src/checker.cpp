@@ -1766,7 +1766,7 @@ Type resolve_type(Program& program, Unit& unit, const Type& type, Span span,
                   const LocalNames* locals);
 Type result_shape(Program& program, const Unit& unit, const Type& result, Span span);
 // H2.3a (D666, D668): the IR shape lowering gives `t`, from the walker lowering itself uses
-// (lowering/layout.hpp ir_shape + named_body), named structs / enums expanded to their literal
+// (ir/type_shape.h IrShape + NamedBody), named structs / enums expanded to their literal
 // bodies, so IrTypes answers LLVM's alloc size and ABI alignment (one datalayout family,
 // tests/layout_probe.cpp). Empty when the type is not laid out yet: a generic parameter
 // (lowering answers per instance), void, an unsized array or an unknown name.
@@ -3386,7 +3386,7 @@ std::optional<std::string> layout_query_name(Program& program, Unit& unit, const
     return name;
 }
 // `memory::offset_of<T>(.field.path)` (spec section 13, D669): the byte offset of a nested
-// struct field from the shared layout walker (field_offset). The path is field names only,
+// struct field from the shared layout walker (FieldOffset). The path is field names only,
 // through by-value structs (generic instances too): a step into a reference, pointer, view,
 // enum, array or scalar, an unknown field or a non-path operand is E0834; a private field is
 // E0111 like `x.f`; a type not laid out here (a generic `T`) is E0834.
@@ -3457,7 +3457,7 @@ uint64_t offset_path(const Program& program, const Unit& unit, const Type& root,
                         "size_of / align_of)",
                     call.span);
     }
-    // H3.3a: a bitfield record's bytes are opaque to field_offset; the engine places its fields.
+    // H3.3a: a bitfield record's bytes are opaque to FieldOffset; the engine places its fields.
     const auto bitfield_record = [&](const Type& t) -> const Structure* {
         const auto found = program.structures->find(t.name);
         return found != program.structures->end() && !found->second->c_union &&

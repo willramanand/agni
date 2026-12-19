@@ -89,7 +89,7 @@ std::optional<IrType> IrShape(IrTypes& types, const Type& t,
   return named(t);
 }
 namespace {
-// H3.1b3 (D701): `c union` body (layout.hpp named_body). The integer head
+// H3.1b3 (D701): `c union` body (ir/type_shape.h NamedBody). The integer head
 // carries the alignment (i8 .. i128 align 1 .. 16 on every target.cpp
 // datalayout) and covers every byte with the tail, so a by-value copy (leaves)
 // moves all bytes whichever member was written.
@@ -215,7 +215,7 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
         // (D698).
         const auto natural = types.alignment(*value);
         // H3.2b: the engine's per-target rule (src/ir/record_layout.h
-        // field_alignment, L13).
+        // FieldAlignment, L13).
         const auto want = layout::FieldAlignment(natural, *found->second,
                                                  member, *program.target);
         if (cap != 0 && natural > cap) {

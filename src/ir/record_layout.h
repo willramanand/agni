@@ -35,7 +35,7 @@ std::uint64_t RecordAlignment(
 // `natural` raised to `alignment` (0 = none): align = max, size rounded up to
 // the new align.
 StorageLayout Aligned(StorageLayout natural, std::uint64_t alignment);
-// H3.1b2: a field's `@layout::align(N)` (`record_alignment` of the field's
+// H3.1b2: a field's `@layout::align(N)` (`RecordAlignment` of the field's
 // directives) like C
 // `_Alignas` on a member: align = max, size unchanged (the next field follows
 // the value).
@@ -57,7 +57,7 @@ std::uint64_t FieldAlignment(std::uint64_t natural, const Structure& record,
 // `natural` with FieldAlignment's align, size unchanged.
 StorageLayout FieldLayout(StorageLayout natural, const Structure& record,
                           const Field& field, const TargetDescription& target);
-// H3.1b3 (D701): a `c union` of `members` (each already field_aligned): every
+// H3.1b3 (D701): a `c union` of `members` (each already FieldAligned): every
 // member at offset 0, align = max, size = max rounded up to the align
 // (C11 6.7.2.1).
 StorageLayout UnionOf(const std::vector<StorageLayout>& members);
@@ -77,7 +77,7 @@ struct RecordPlaces {
   std::vector<FieldPlace> fields;
 };
 // H3.3a: a `c struct` with bitfields laid out by the target's C rule; `fields`
-// = each field's storage after field_layout. Itanium (linux / macos): a
+// = each field's storage after FieldLayout. Itanium (linux / macos): a
 // bitfield joins the current bits while it fits the aligned unit of its
 // declared type, so types share a unit (L16: one byte); MSVC (windows): a
 // bitfield joins the open unit only when its declared type has the unit's size
