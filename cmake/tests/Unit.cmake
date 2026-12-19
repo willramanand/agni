@@ -71,7 +71,7 @@ target_compile_options(agni-interner-tests PRIVATE -Wall -Wextra -Wconversion -W
 add_test(NAME interner COMMAND agni-interner-tests)
 set_tests_properties(interner PROPERTIES LABELS fast)
 
-add_executable(crux-type-tests tests/type_parser.cpp src/model/arena.cc src/source.cpp src/model/type.cc src/model/wide_constant.cc src/source/source_limits.cc src/diagnostic_render.cpp src/diagnostic_index.cpp src/progress.cpp src/hash.cpp src/parser.cpp src/annotations.cpp src/target.cpp src/syntax/selection.cc src/stack.cpp)
+add_executable(crux-type-tests tests/type_parser.cpp src/model/arena.cc src/source/source_file.cc src/support/parse_count.cc src/protocol/json_string.cc src/syntax/literals.cc src/support/fingerprint.cc src/source/shipped_std.cc src/diagnostics/report.cc src/diagnostics/recovery.cc src/modules/package_spelling.cc src/source/package_spelling.cc src/model/type.cc src/model/wide_constant.cc src/source/source_limits.cc src/diagnostic_render.cpp src/diagnostic_index.cpp src/progress.cpp src/hash.cpp src/parser.cpp src/annotations.cpp src/target.cpp src/syntax/selection.cc src/stack.cpp)
 target_include_directories(crux-type-tests PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(crux-type-tests PRIVATE agni_base agni_platform Threads::Threads crux_blake3)
 target_compile_options(crux-type-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)

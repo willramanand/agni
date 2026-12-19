@@ -994,6 +994,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter, Fil
                 WriteWholeFile(*record, build_record_header(fs::absolute(input_hit->output), true));
             }
             if (file_request.strict_build) {
+                progress::stop();
                 source.report(file_request.json, checks, "build", file_request.target, std::cout, std::cerr, false, file_request.version);
                 return 0;
             }
@@ -2385,6 +2386,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter, Fil
             doc::SourceTexts sources;
             const auto text =
                 doc::doc_json(program, source_plan.get(), file_request.html_format ? &sources : nullptr);
+            progress::stop();
             source.report(false, checks, "check", file_request.target); // warnings, stderr
             if (file_request.html_format) {
                 // Site pages from the same JSON (one source of truth, history.md#crux-doc step 6).
@@ -2452,6 +2454,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter, Fil
                     }
                 }
             }
+            progress::stop();
             source.report(file_request.json, checks, "check", file_request.target, std::cout, std::cerr, file_request.deny_warnings,
                           file_request.version);
             for (const auto& unit : program.units) {
@@ -2694,6 +2697,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter, Fil
             if (!file_request.emit_deps_path.empty()) {
                 write_depfile(file_request.output.string(), collect_program_deps());
             }
+            progress::stop();
             source.report(file_request.json, checks, "build", file_request.target, std::cout, std::cerr, false, file_request.version);
             if (!file_request.json) {
                 std::cout << "Emitted " << cgus.cgus.size() << " object(s) to " << file_request.output.string()
@@ -4984,6 +4988,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter, Fil
             write_depfile(file_request.output.string(),
                           collect_program_deps(vendor_files, placed_dev_deps_runtime));
         }
+        progress::stop();
         source.report(file_request.json, checks, "build", file_request.target, std::cout, std::cerr, false, file_request.version);
         if (file_request.command == "run") {
             return RunProcess({file_request.output.string()});
@@ -5149,6 +5154,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter, Fil
             checks[active] = "failed";
         }
     }
+    progress::stop();
     source.report(file_request.json, checks, file_request.command == "check" || file_request.command == "capabilities" ? file_request.command : "build",
                   file_request.target, std::cout, std::cerr, false, file_request.version);
     return 1;

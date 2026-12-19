@@ -227,7 +227,7 @@ src/registry_source.hpp,src/registry_source.hpp,package,src/package/registry_sou
 src/resolution.cpp,src/resolution.cpp,analysis,src/analysis/resolution.cc,6,all,crux_frontend,relocate or retain
 src/runtime_embed.cpp,src/runtime_embed.cpp,runtime,src/runtime/runtime_embed.cc,3,all,crux_runtime,relocate or retain
 src/runtime_embed.hpp,src/runtime_embed.hpp,runtime,src/runtime/runtime_embed.h,3,all,,relocate or retain
-src/source.cpp,src/source.cpp,source,src/source/source_file.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/source/source_file.cc,source,src/source/source_file.cc,3,all,crux-type-tests crux_frontend,split by responsibility
 src/source_plan.cpp,src/source_plan.cpp,modules,src/modules/source_plan.cc,5,all,crux_frontend,relocate or retain
 src/stack.cpp,src/stack.cpp,base/concurrency,src/base/concurrency/stack.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/stack.hpp,src/stack.hpp,base/concurrency,src/base/concurrency/stack.h,3,all,,relocate or retain
@@ -378,3 +378,12 @@ src/project_main.cpp,src/cli/project_options.h,cli,src/cli/project_options.h,5,a
 src/lowering/types.cpp,src/ir/type_shape.cc,ir,src/ir/type_shape.cc,3,all,crux_frontend,share type shape queries
 src/layout.cpp,src/sema/gpu_layout.cc,sema,src/sema/gpu_layout.cc,3,all,crux_frontend,validate GPU layout constraints
 src/layout.hpp,src/sema/gpu_layout.h,sema,src/sema/gpu_layout.h,3,all,,validate GPU layout constraints
+src/source.cpp,src/support/parse_count.cc,support,src/support/parse_count.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/protocol/json_string.cc,protocol,src/protocol/json_string.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/syntax/literals.cc,syntax,src/syntax/literals.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/support/fingerprint.cc,support,src/support/fingerprint.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/source/shipped_std.cc,source,src/source/shipped_std.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/diagnostics/report.cc,diagnostics,src/diagnostics/report.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/diagnostics/recovery.cc,diagnostics,src/diagnostics/recovery.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/modules/package_spelling.cc,modules,src/modules/package_spelling.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source.cpp,src/source/package_spelling.cc,source,src/source/package_spelling.cc,3,all,crux-type-tests crux_frontend,split by responsibility

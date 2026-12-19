@@ -2,14 +2,14 @@
 # Separate ownership from physical layout during the migration.
 [allowed]
 base = ""
-support = ""
+support = "base"
 platform = "base support"
 "base/concurrency" = "base platform support"
 protocol = "base"
 language = "base"
 target = "base support protocol"
 source = "base diagnostics platform support protocol"
-diagnostics = "base source model language target platform support"
+diagnostics = "base source model language target platform protocol support"
 model = "language base target source diagnostics"
 syntax = "base language model diagnostics source target protocol"
 modules = "base analysis source diagnostics platform support target model syntax language base/concurrency"
@@ -50,7 +50,6 @@ driver = "driver/exports driver/link analysis backend backend/llvm backend/x64 b
 "crash.cpp" = { "progress.hpp" = "Inject the reporting sink" }
 "lowering/ir.cpp" = { "lowering/backend.hpp" = "Separate shared IR contracts from the lowering context" }
 "parser.cpp" = { "platform/environment.h" = "Pass parser options with the syntax request", "stack.hpp" = "Separate recursion limits from worker scheduling", "std_snapshot.hpp" = "Move restoration into the loader" }
-"source.cpp" = { "progress.hpp" = "Extract reporting sinks", "modules/source_plan.h" = "Bind already resolved package spellings", "syntax/token.h" = "Move decoding into the syntax implementation", "syntax/literals.h" = "Move decoding into the syntax implementation" }
 "modules.cpp" = { "daemon_cache.hpp" = "Inject source provider", "progress.hpp" = "Pass reporting sink", "stage_timer.hpp" = "Supply timing observer", "std_snapshot.hpp" = "Separate snapshot reuse from module resolution", "sema/check_program.h" = "Move semantic admission out of module discovery" }
 "body_result.hpp" = { "platform/environment.h" = "Pass analysis options through the checking session", "summary.hpp" = "Extract surface dependency facts" }
 "borrowing.cpp" = { "platform/environment.h" = "Pass engine selection through borrow options", "progress.hpp" = "Supply reporting observer", "summary.hpp" = "Separate borrow facts from storage", "work_counts.hpp" = "Inject counters" }

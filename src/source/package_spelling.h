@@ -29,6 +29,9 @@ std::shared_ptr<const PackageSpellings> package_spellings(
 // while no scope below is bound on the calling thread.
 void register_package_names(const SourcePlan& plan);
 void clear_package_names();
+void SetDefaultPackageSpellings(std::shared_ptr<const PackageSpellings> spellings);
+// Bound on this thread even when the map is empty.
+bool PackageSpellingsBound();
 // Binds `spellings` for user_text / display_name on this thread until destroyed
 // (the editor binds the analysis's own plan around an analysis, a request and a
 // publish).
