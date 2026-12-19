@@ -31,8 +31,12 @@ add_library(agni_veyl_project OBJECT src/integrations/veyl/project_build.cc src/
 target_link_libraries(agni_veyl_project PUBLIC agni_veyl_symbols agni_veyl_cache crux_frontend)
 target_include_directories(agni_veyl_project SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(agni_veyl_project PRIVATE -Wall -Wextra -Wconversion -Wshadow)
-add_executable(agni src/project_main.cpp src/terminal_menu.cpp src/project_symbolize.cpp src/bind_c/bind_c.cpp src/bind_c/libclang.cpp src/bind_c/manifest.cpp src/bind_c/overlay.cpp)
-target_link_libraries(agni PRIVATE crux_tool agni_compiler agni_veyl_export agni_veyl_project)
+# Route and request parsing stay independent of compiler and integration libraries.
+add_library(agni_cli_route STATIC src/cli/command_route.cc src/cli/project_request.cc)
+target_include_directories(agni_cli_route PUBLIC src)
+target_compile_options(agni_cli_route PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_executable(agni src/cli/main.cc src/project_main.cpp src/terminal_menu.cpp src/project_symbolize.cpp src/bind_c/bind_c.cpp src/bind_c/libclang.cpp src/bind_c/manifest.cpp src/bind_c/overlay.cpp)
+target_link_libraries(agni PRIVATE crux_tool agni_compiler agni_veyl_export agni_veyl_project agni_cli_route)
 target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(agni PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 

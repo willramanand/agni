@@ -5,9 +5,9 @@
 #include "borrow/check.h"
 #include "build_id.hpp"
 #include "c_source.hpp"
+#include "cli/project_request.h"
 #include "cli_help.hpp"
 #include "codegen/pool.hpp"
-#include "command_route.hpp"
 #include "compiler_identity.hpp"
 #include "config.hpp"
 #include "daemon.hpp"
@@ -16,13 +16,9 @@
 #include "diagnostic_rules.hpp"
 #include "diagnostics/stop.h"
 #include "doc/check.hpp"
-#include "driver/file_export.h"
-#include "formatter.hpp"
 #include "hash.hpp"
-#include "integrations/veyl/model_export.h"
 #include "integrations/veyl/project_build.h"
 #include "lint_policy.hpp"
-#include "lsp.hpp"
 #include "lsp_json.hpp"
 #include "modules/load.h"
 #include "noop.hpp"
@@ -35,7 +31,6 @@
 #include "protocol/json_string.h"
 #include "registry_source.hpp"
 #include "sema/check_program.h"
-#include "stack.hpp"
 #include "std_snapshot.hpp"
 #include "support/fingerprint.h"
 #include "support/parse_count.h"
@@ -43,7 +38,6 @@
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "syntax/selection.h"
-#include "terminal_menu.hpp"
 #include "upgrade.hpp"
 
 #include <algorithm>
@@ -83,8 +77,6 @@
 namespace cp = crux::project;
 namespace fs = std::filesystem;
 namespace {
-// P2 a0: where a --timings report's total_ms starts (set first thing in main).
-std::chrono::steady_clock::time_point driver_start = std::chrono::steady_clock::now();
 #ifdef _WIN32
 constexpr const char* executable_suffix = ".exe";
 #else
@@ -3602,7 +3594,8 @@ std::optional<InProcessHit> noop_in_process(
     bool json, crux::DiagnosticVersion version, const std::string& library,
     const std::string& header, const std::vector<std::string>& link_archives, bool link_cpp,
     const std::string& lto, const std::string& backend_key, bool dev_shared_deps,
-    bool& checked_miss, bool explain_cache, std::string& explain_text) {
+    bool& checked_miss, bool explain_cache, std::string& explain_text,
+    std::chrono::steady_clock::time_point driver_start) {
     checked_miss = false;
     explain_text.clear();
     try {
@@ -3679,21 +3672,9 @@ std::optional<InProcessHit> noop_in_process(
     }
 }
 } // namespace
-int run_project(int argc, char** argv) {
-    if (argc > 1 && std::string_view(argv[1]) == "fmt") {
-        return crux::run_formatter(argc - 1, argv + 1);
-    }
-    if (argc > 1 && std::string_view(argv[1]) == "explain") {
-        return crux::run_explain(argc - 1, argv + 1);
-    }
-    if (argc > 1 && std::string_view(argv[1]) == "lsp") {
-        return crux::lsp::run_language_server(argc - 1, argv + 1);
-    }
-    if (argc > 1 && std::string_view(argv[1]) == "bind-c" &&
-        (argc < 3 || std::string_view(argv[2]) != "--vendor")) {
-        // R6a.9 (D984): the only path that loads libclang (`--vendor` is a project command).
-        return crux::bind_c::run_bind_c(argc - 1, argv + 1);
-    }
+int crux::cli::RunProject(const ProjectRequest& invocation) {
+    const auto argc = static_cast<int>(invocation.arguments.size());
+    const auto* argv = invocation.arguments.data();
     if (argc > 1 && std::string_view(argv[1]) == "symbolize") {
         // H1.6 (D85): `agni symbolize <exe> [<log>]` (log default stdin) -> symbolized log.
         if (argc < 3 || argc > 4) {
@@ -3862,17 +3843,8 @@ int run_project(int argc, char** argv) {
     }
     const crux::progress::Session progress_session; // every exit clears the progress line
     Report report;
-    report.command = argc > 1 ? argv[1] : "help";
-    for (int i = 2; i < argc; ++i) {
-        if (report.command == "run" && std::string_view(argv[i]) == "--") {
-            break; // The program's output flags do not select the driver's report format.
-        }
-        if ((i + 1 < argc && std::string_view(argv[i]) == "--format" &&
-             std::string_view(argv[i + 1]) == "json") ||
-            std::string_view(argv[i]) == "--json") {
-            report.json = true;
-        }
-    }
+    report.command = invocation.Command();
+    report.json = invocation.WantsJson();
     const bool is_lint_command = report.command == "lint";
     const bool check_or_lint = report.command == "check" || is_lint_command;
     const bool is_upgrade_command = report.command == "upgrade";
@@ -5337,7 +5309,7 @@ int run_project(int argc, char** argv) {
                         *selected, report.json, diagnostics.value_or(crux::DiagnosticVersion::v11),
                         library_kind, header, link_archives, cs_build.used_cpp, effective_lto,
                         effective_backend_key, effective_dev_shared_deps, noop_missed,
-                        explain_cache, noop_explain);
+                        explain_cache, noop_explain, invocation.started);
                     hit && current_build(compiler)) {
                     out.compiler = std::move(hit->output);
                     out.phases.push_back({"input_manifest", elapsed(phase_start), true});
@@ -5508,7 +5480,7 @@ int run_project(int argc, char** argv) {
                 std::vector<std::pair<std::string, std::string>> origin;
                 if (!report_path.empty()) {
                     origin.emplace_back("AGNI_INTERNAL_TIMINGS_ORIGIN",
-                                        crux::Timings::driver_origin(driver_start));
+                                        crux::Timings::driver_origin(invocation.started));
                 }
                 // P2 b1: the no-op check above ran to a miss on these inputs; the compiler skips
                 // its own copy of it (a wrong hint only costs a rebuild, never a stale hit).
@@ -6536,41 +6508,4 @@ int run_project(int argc, char** argv) {
         report.emit(1, "PKG0002", "unexpected project-tool failure");
         return 1;
     }
-}
-
-int main(int argc, char** argv) {
-    if (const auto result = crux::try_cli_help(argc, argv)) {
-        return *result;
-    }
-    if (crux::use_file_driver(argc, argv)) {
-        return RunCompilerCli(argc, argv, crux::veyl::kModelExporter);
-    }
-    try {
-        std::string selection;
-        char* chosen[3]{};
-        if (argc == 1 || (argc == 2 && std::string_view(argv[1]) == "ui")) {
-            const auto result = cp::terminal_menu();
-            if (!result.command) {
-                return result.status;
-            }
-            selection = result.command;
-            chosen[0] = argv[0];
-            chosen[1] = selection.data();
-            argc = 2;
-            argv = chosen;
-        }
-        driver_start = std::chrono::steady_clock::now();
-        crux::TuneProcess();
-        // `agni fmt` parses in process: run every command on the frontend stack (stack.hpp).
-        return crux::run_on_frontend_stack([&] { return run_project(argc, argv); });
-    } catch (const std::exception& error) {
-        const std::string_view brand = crux::tool_name;
-        std::fprintf(stderr, "%.*s: fatal error: %s\n", static_cast<int>(brand.size()),
-                     brand.empty() ? "" : brand.data(), error.what());
-    } catch (...) {
-        const std::string_view brand = crux::tool_name;
-        std::fprintf(stderr, "%.*s: unknown fatal error\n", static_cast<int>(brand.size()),
-                     brand.empty() ? "" : brand.data());
-    }
-    return 1;
 }

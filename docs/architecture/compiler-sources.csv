@@ -79,7 +79,7 @@ src/codegen/reachability.cpp,src/codegen/reachability.cpp,partition,src/partitio
 src/codegen/reachability.hpp,src/codegen/reachability.hpp,partition,src/partition/reachability.h,7,all,,relocate or retain
 src/codegen/sink_check.cpp,src/codegen/sink_check.cpp,backend,src/backend/sink_check.cc,7,all,crux_codegen,relocate or retain
 src/codegen/sink_check.hpp,src/codegen/sink_check.hpp,backend,src/backend/sink_check.h,7,all,,relocate or retain
-src/command_route.hpp,src/command_route.hpp,cli,src/cli/command_route.h,5,all,,relocate or retain
+src/command_route.hpp,src/cli/command_route.h,cli,src/cli/command_route.h,5,all,,relocate or retain
 src/compiler_identity.cpp,src/compiler_identity.cpp,driver,src/driver/compiler_identity.cc,5,all,crux_noop,relocate or retain
 src/compiler_identity.hpp,src/compiler_identity.hpp,driver,src/driver/compiler_identity.h,5,all,,relocate or retain
 src/config.hpp.in,src/config.hpp.in,support,src/support/config.h.in,3,all,,change input and consumers together
@@ -220,7 +220,7 @@ src/progress.hpp,src/progress.hpp,driver,src/driver/progress.h,5,all,,relocate o
 src/project.cpp,src/project.cpp,package,src/package/package_graph.cc,5,all,crux_tool,split by responsibility
 src/project.hpp,src/project.hpp,package,src/package/package_graph.h,5,all,,split by responsibility
 src/project_main.cpp,src/project_main.cpp,cli,src/cli/project_commands.cc,5,all,agni,split by responsibility
-src/project_symbolize.cpp,src/project_symbolize.cpp,cli,src/cli/symbolize_command.cc,5,all,agni crux-fuzz-symbolize,relocate or retain
+src/project_symbolize.cpp,src/project_symbolize.cpp,cli,src/cli/symbolize_support.cc,5,all,agni crux-fuzz-symbolize,relocate or retain
 src/qualified_member.hpp,src/model/qualified_member.h,model,src/model/qualified_member.h,6,all,,relocate or retain
 src/registry_source.cpp,src/registry_source.cpp,package,src/package/registry_source.cc,5,all,crux_tool,split by responsibility
 src/registry_source.hpp,src/registry_source.hpp,package,src/package/registry_source.h,5,all,,split by responsibility
@@ -363,3 +363,7 @@ src/crux.hpp,src/analysis/resolution.h,analysis,src/analysis/resolution.h,3,all,
 src/target.cpp,src/syntax/selection.cc,syntax,src/syntax/selection.cc,3,all,,extract syntax contracts
 src/summary.hpp,src/model/summary_stale.h,model,src/model/summary_stale.h,5,all,,share invalidation signal
 src/main.cpp,src/driver/summary_retry.h,driver,src/driver/summary_retry.h,5,all,,scope retries to one request
+src/command_route.hpp,src/cli/command_route.cc,cli,src/cli/command_route.cc,5,all,,extract command route
+src/project_main.cpp,src/cli/main.cc,cli,src/cli/main.cc,5,all,,extract main
+src/project_main.cpp,src/cli/project_request.cc,cli,src/cli/project_request.cc,5,all,,extract project request
+src/project_main.cpp,src/cli/project_request.h,cli,src/cli/project_request.h,5,all,,extract project request

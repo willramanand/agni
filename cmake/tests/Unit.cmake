@@ -10,6 +10,12 @@ target_compile_options(agni-model-tests PRIVATE -Wall -Wextra -Wconversion -Wsha
 add_test(NAME model-lifetime COMMAND agni-model-tests)
 set_tests_properties(model-lifetime PROPERTIES LABELS fast)
 
+add_executable(agni-command-route-tests tests/cli/command_route_test.cc)
+target_link_libraries(agni-command-route-tests PRIVATE agni_cli_route)
+target_compile_options(agni-command-route-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME command-route COMMAND agni-command-route-tests)
+set_tests_properties(command-route PROPERTIES LABELS fast)
+
 add_test(NAME project-dispatch COMMAND "${Python3_EXECUTABLE}" -IB
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_project_dispatch.py" "$<TARGET_FILE:agni>")
 set_tests_properties(project-dispatch PROPERTIES LABELS fast)
