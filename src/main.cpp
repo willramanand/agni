@@ -29,6 +29,7 @@
 #include "doc/html.hpp"
 #include "doc/model.hpp"
 #include "driver/file_export.h"
+#include "driver/file_request.h"
 #include "feature_inventory.inc"
 #include "lint_policy.hpp"
 #include "lowering/ir.hpp"
@@ -526,19 +527,9 @@ bool package_snapshot_replace_bit_from_bundle(const PackageSnapshot& snap,
 
 } // namespace
 static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
-    bool json = false, release = false, trace_resources = false, error_traces = false,
-         emit_llvm = false, emit_obj = false, doc_check = false, check_conventions = false,
-         lint_check = false, strict_build = false, deny_warnings = false;
-    std::string command = argc > 1 ? argv[1] : "help", target = host;
-    fs::path input, output, timings_path, emit_deps_path, module_root, source_plan_path, doc_out,
-        std_root, layout_path;
-    FileExport file_export{exporter, {}, {}};
+    FileRequest file_request(argc, argv, exporter);
     std::unique_ptr<ModelSelection> models;
-    bool human_format = false, html_format = false, doc_command = false;
-    fs::path cache_root = fs::path(".agni") / "compiler";
     Source source{"<command>", "", {}};
-    DiagnosticVersion version = DiagnosticVersion::v11;
-    bool version_seen = false;
     std::map<std::string, std::string> checks = {
         {"syntax", "not_run"}, {"types", "not_run"}, {"ownership", "not_run"}};
     Timings timings;
@@ -555,582 +546,170 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         }
     } active_stages_reset;
     std::string active;
-    // -j: codegen worker threads (D37); 0 = default_workers (one per hardware thread).
-    size_t jobs = 0;
-    auto debug_level = LoweringOptions::Debug::None;
-    // H1.5: `--sanitize=` set (empty = off); slice 5d: `--fuzz-target=` (fuzzer sets only).
-    std::string sanitize, fuzz_target;
-    // RF2.a1 (history.md#library-output): `--lib shared|static`; empty = executable.
-    std::string library_kind;
-    // RF2.b1: `--emit-header PATH` (with --lib): the C header of the exports.
-    fs::path header_path;
     std::string header_text;
     // The header's ABI symbol (c_header.hpp): defined by the library, keyed into its CGUs.
     std::string header_abi_symbol;
-    // R6a.8: `--link-lib=NAME` system libraries, in first-use order.
-    std::vector<std::string> link_libraries;
-    // VG G3a/G3b: `--link-archive=PATH` static archives and `--link-cpp`.
-    std::vector<std::string> link_archives;
-    bool link_cpp = false;
-    // L3 (D639): `--test` builds the test runner executable (LoweringOptions::test).
-    bool test_build = false;
-    // VG (G1b): `--bench` builds the bench runner executable (LoweringOptions::bench).
-    bool bench_build = false;
-    // P2 b8 kill switch: `--no-incremental` / AGNI_NO_INCREMENTAL=1 reads no cache (input-manifest
-    // no-op, module summaries, CGU manifest), so every CGU is built and linked as a clean build
-    // would; the records are still written.
-    bool no_incremental = incremental_disabled_by_environment();
-    // `--test-modules FILE`: root-package modules (one logical name per line) the entry may
-    // never import, loaded anyway so their tests run.
-    std::string test_modules_path;
     std::vector<std::string> test_modules;
-    // H2.4a (D581): `--unsafe-checks=on|off`; unset = on at O0, off at O2 (--release).
-    // P2 a6 (D-P2.35): `--opt-level=0|1|2|3`; unset = 2 with --release, else 0. The level picks
-    // the code generator's recipe; --release keeps picking the profile (unsafe-checks default,
-    // source-plan chain, @build::profile).
-    int opt_level = -1;
-    std::string lto;
-    std::string backend = backend_from_environment();
-    bool backend_flag_set = false;
-    std::optional<bool> dev_shared_deps_flag;
-    std::optional<bool> unsafe_checks_flag;
-    // R6a-5: `--deny-panic-from=SYM,..` / `--panic-allowlist=FILE` (codegen/panic_gate.hpp).
-    PanicGateOptions panic_gate;
-    // H5.3b: `--profile=NAME` (custom names inherit release with --release, else dev) and
-    // `--feature=NAME` (single-file builds: declares + enables, D-H5.12).
-    std::string profile;
-    std::vector<std::string> features;
-    // `--declare-feature=NAME`: declared, off; any one makes undeclared names E0804 (D-C303).
-    std::vector<std::string> declared_features;
-    // H5.2: `--cpu=NAME` and `--target-feature=+a,-b` (repeatable, in order).
-    std::string cpu;
-    std::vector<std::string> target_feature_changes;
-    std::vector<std::pair<std::string, std::string>> remap;
-    // `--progress=auto|always|never` (progress.hpp); empty = AGNI_PROGRESS, else auto.
-    std::string progress_flag;
-    std::string color_flag;
-    std::string diagnostic_style_flag;
-    std::string priority_flag;
-    bool verbose = false;
-    bool explain_cache = false;
     const progress::Session progress_session; // every exit clears the progress line
-    // Detect JSON/color/style preferences even if an earlier argument is invalid.
-    for (int i = 2; i < argc; ++i) {
-        const std::string_view opt(argv[i]);
-        if ((opt == "--format" && i + 1 < argc && std::string_view(argv[i + 1]) == "json") ||
-            (command == "capabilities" && opt == "--json")) {
-            json = true;
-        } else if (opt == "--diagnostics-version" && i + 1 < argc) {
-            version = diagnostic_version(argv[i + 1]).value_or(DiagnosticVersion::v11);
-        } else if (opt.starts_with("--color=") && valid_color_value(opt.substr(8))) {
-            color_flag = std::string(opt.substr(8));
-        } else if (opt.starts_with("--diagnostic-style=") &&
-                   valid_diagnostic_style(opt.substr(19))) {
-            diagnostic_style_flag = std::string(opt.substr(19));
-        }
-    }
-    set_diagnostic_color(resolve_color(color_flag, json));
-    set_diagnostic_style(resolve_diagnostic_style(diagnostic_style_flag, color_flag, json));
     try {
-        static const std::set<std::string> known_commands = {
-            "help", "--help", "-h", "--version", "capabilities", "check", "build", "run", "doc"};
-        if (!known_commands.contains(command)) {
-            source.fail("E0901", "command '" + command + "' is not implemented; use capabilities",
-                        {0, 0});
-        }
-        for (int i = 2; i < argc; ++i) {
-            std::string arg = argv[i];
-            auto value = [&]() -> std::string {
-                if (i + 1 >= argc) {
-                    source.fail("E0005", "missing value after " + arg, {0, 0});
-                }
-                return argv[++i];
-            };
-            if (command == "capabilities" && arg == "--json") {
-                json = true;
-                continue;
-            }
-            if (command == "capabilities" && arg.starts_with('-') && arg != "--format" &&
-                arg != "--target" && arg != "--daemon" && arg != "--no-daemon" &&
-                !arg.starts_with("--color=") && !arg.starts_with("--diagnostic-style=")) {
-                source.fail("E0005", "unknown capabilities option '" + arg + "'", {0, 0});
-            }
-            if (arg == "--format") {
-                auto f = value();
-                if (command == "capabilities" && f != "json" && f != "human") {
-                    source.fail("E0005", "capabilities format must be json or human", {0, 0});
-                }
-                if (f != "json" && f != "human" && f != "html") {
-                    source.fail("E0005", "format must be json, human or html", {0, 0});
-                }
-                json = f == "json";
-                html_format = f == "html";
-                human_format = f == "human";
-            } else if (arg == "--diagnostics-version") {
-                const auto requested = diagnostic_version(value());
-                if (!requested || version_seen) {
-                    source.fail("E0005", "specify --diagnostics-version once with 1.1 or 1.2",
-                                {0, 0});
-                }
-                version_seen = true;
-                version = *requested;
-            } else if (arg == "--out") {
-                doc_out = value();
-            } else if (arg == "--release") {
-                release = true;
-            } else if (arg == "--doc-check") {
-                doc_check = true;
-            } else if (arg == "--check-conventions") {
-                check_conventions = true;
-            } else if (arg == "--strict-build") {
-                strict_build = lint_check = true;
-            } else if (arg == "--lint") {
-                lint_check = true;
-            } else if (arg == "--deny-warnings") {
-                deny_warnings = true;
-            } else if (arg == "--trace-resources") {
-                trace_resources = true;
-            } else if (arg == "--error-traces") {
-                error_traces = true;
-            } else if (arg == "--emit-llvm") {
-                emit_llvm = true;
-            } else if (arg == "--emit-obj") {
-                emit_obj = true;
-            } else if (arg.starts_with("--debug=")) {
-                // H1.1 internal flag (D294): not in help until H1.3 adds the manifest setting.
-                const auto level = arg.substr(8);
-                if (level == "none") {
-                    debug_level = LoweringOptions::Debug::None;
-                } else if (level == "lines") {
-                    debug_level = LoweringOptions::Debug::Lines;
-                } else if (level == "full") {
-                    debug_level = LoweringOptions::Debug::Full;
-                } else {
-                    source.fail("E0005", "--debug must be none, lines or full", {0, 0});
-                }
-            } else if (arg.starts_with("--sanitize=")) {
-                // H1.5 (D508): the set names; which ones build is checked per target below.
-                const auto set = sanitizer_set(std::string_view(arg).substr(11));
-                if (!set) {
-                    source.fail("E0005", "--sanitize must be " + sanitizer_choices(false, false),
-                                {0, 0});
-                }
-                sanitize = *set;
-            } else if (arg.starts_with("--link-lib=")) {
-                // R6a.8 (D988): a bare system library name (never a flag or path); repeats
-                // collapse, at most max_link_libraries.
-                const auto library = arg.substr(11);
-                if (!valid_link_library(library)) {
-                    source.fail("E0005",
-                                "--link-lib takes a bare library name: ASCII letters, digits, '_', "
-                                "'.', '+' or '-', not starting with '-' or '.'",
-                                {0, 0});
-                }
-                if (std::find(link_libraries.begin(), link_libraries.end(), library) ==
-                    link_libraries.end()) {
-                    link_libraries.push_back(library);
-                }
-                if (link_libraries.size() > max_link_libraries) {
-                    source.fail("E0005",
-                                "at most " + std::to_string(max_link_libraries) + " --link-lib",
-                                {0, 0});
-                }
-            } else if (arg.starts_with("--link-archive=")) {
-                const auto archive = arg.substr(15);
-                // CI.2: an absolute path only (the driver passes canonical ones), so the linker
-                // does not read it as an option (`-x`) or a response file (`@x`). On a Windows host
-                // a
-                // `//server/share` path is absolute too, yet lld-link reads a leading `/` as an
-                // option: refused there (the driver passes the `\\server\share` form). A cross-host
-                // COFF link of a POSIX `/path` relies on lld-link's own file fallback.
-                bool option_like = false;
-#ifdef _WIN32
-                option_like = archive.starts_with('/');
-#endif
-                if (archive.empty() || option_like || !fs::path(archive).is_absolute()) {
-                    source.fail("E0005", "--link-archive requires an absolute file path", {0, 0});
-                }
-                if (std::find(link_archives.begin(), link_archives.end(), archive) ==
-                    link_archives.end()) {
-                    link_archives.push_back(archive);
-                }
-                if (link_archives.size() > max_link_archives) {
-                    source.fail("E0005",
-                                "at most " + std::to_string(max_link_archives) +
-                                    " --link-archive entries",
-                                {0, 0});
-                }
-            } else if (arg == "--link-cpp") {
-                link_cpp = true;
-            } else if (arg.starts_with("--cpu=")) {
-                cpu = arg.substr(6);
-            } else if (arg.starts_with("--target-feature=")) {
-                for (size_t at = 17; at <= arg.size();) {
-                    const auto comma = std::min(arg.find(',', at), arg.size());
-                    target_feature_changes.push_back(arg.substr(at, comma - at));
-                    at = comma + 1;
-                    if (target_feature_changes.size() > max_target_feature_changes) {
-                        break; // reported by target_config_error
-                    }
-                }
-            } else if (arg.starts_with("--profile=")) {
-                profile = arg.substr(10);
-                if (!valid_build_name(profile)) {
-                    source.fail("E0005",
-                                "--profile takes a name of 1 to 64 lowercase ASCII letters, "
-                                "digits, '_' or '-'",
-                                {0, 0});
-                }
-            } else if (arg.starts_with("--feature=") || arg.starts_with("--declare-feature=")) {
-                const bool enable = arg.starts_with("--feature=");
-                auto& list = enable ? features : declared_features;
-                auto feature = arg.substr(enable ? 10 : 18);
-                if (!valid_build_name(feature)) {
-                    source.fail("E0005",
-                                "--feature takes a name of 1 to 64 lowercase ASCII letters, "
-                                "digits, '_' or '-'",
-                                {0, 0});
-                }
-                if (std::find(list.begin(), list.end(), feature) == list.end()) {
-                    list.push_back(std::move(feature));
-                }
-                if (list.size() > max_build_features) {
-                    source.fail("E0005",
-                                "at most " + std::to_string(max_build_features) + " --feature",
-                                {0, 0});
-                }
-            } else if (arg.starts_with("--opt-level=")) {
-                const auto level = arg.substr(12);
-                if (level != "0" && level != "1" && level != "2" && level != "3") {
-                    source.fail("E0005", "--opt-level must be 0, 1, 2 or 3", {0, 0});
-                }
-                opt_level = level[0] - '0';
-            } else if (arg.starts_with("--lto=")) {
-                lto = arg.substr(6);
-                if (lto != "off" && lto != "full" && lto != "thin") {
-                    source.fail("E0005", "--lto must be off or full", {0, 0});
-                }
-            } else if (arg.starts_with("--backend=")) {
-                backend = arg.substr(10);
-                backend_flag_set = true;
-                if (backend != "auto" && backend != "fast" && backend != "llvm") {
-                    source.fail("E0005", "--backend must be auto, fast or llvm", {0, 0});
-                }
-            } else if (arg.starts_with("--unsafe-checks=")) {
-                const auto setting = arg.substr(16);
-                if (setting != "on" && setting != "off") {
-                    source.fail("E0005", "--unsafe-checks must be on or off", {0, 0});
-                }
-                unsafe_checks_flag = setting == "on";
-            } else if (arg.starts_with("--deny-panic-from=")) {
-                auto& entries = panic_gate.entries;
-                for (size_t at = 18; at <= arg.size();) {
-                    const auto comma = std::min(arg.find(',', at), arg.size());
-                    auto entry = arg.substr(at, comma - at);
-                    at = comma + 1;
-                    if (entry.empty()) {
-                        source.fail("E0005", "--deny-panic-from takes `export C fn` symbols",
-                                    {0, 0});
-                    }
-                    if (std::find(entries.begin(), entries.end(), entry) == entries.end()) {
-                        entries.push_back(std::move(entry));
-                    }
-                }
-            } else if (arg.starts_with("--panic-allowlist=")) {
-                panic_gate.allowlist_path = arg.substr(18);
-                if (panic_gate.allowlist_path.empty()) {
-                    source.fail("E0005", "--panic-allowlist takes a file", {0, 0});
-                }
-            } else if (arg.starts_with("--fuzz-target=")) {
-                fuzz_target = arg.substr(14);
-                if (fuzz_target.empty()) {
-                    source.fail("E0005", "--fuzz-target takes a function name", {0, 0});
-                }
-            } else if (arg.starts_with("--remap-path-prefix=")) {
-                const auto pair = arg.substr(20);
-                const auto split = pair.find('=');
-                if (split == std::string::npos || split == 0) {
-                    source.fail("E0005", "--remap-path-prefix takes FROM=TO", {0, 0});
-                }
-                remap.emplace_back(pair.substr(0, split), pair.substr(split + 1));
-            } else if (arg == "--lib") {
-                library_kind = value();
-                if (library_kind != "shared" && library_kind != "static" &&
-                    library_kind != "reloadable") {
-                    source.fail("E0005", "--lib takes shared, static, or reloadable", {0, 0});
-                }
-            } else if (arg == "--emit-header") {
-                header_path = fs::absolute(value()).lexically_normal();
-            } else if (arg == "--test") {
-                test_build = true;
-            } else if (arg == "--bench") {
-                bench_build = true;
-            } else if (arg == "--no-incremental") {
-                no_incremental = true;
-            } else if (arg == "--verify-incremental") {
-                // main() takes it off a build's arguments (verify_incremental.hpp).
-                source.fail("E0005", "--verify-incremental works with build only", {0, 0});
-            } else if (arg == "--test-modules") {
-                test_modules_path = value();
-            } else if (arg == "-o" || arg == "--output") {
-                output = value();
-            } else if (arg == "--timings") {
-                timings_path = value();
-            } else if (arg == "--emit-deps") {
-                emit_deps_path = value();
-            } else if (arg.starts_with("--emit-deps=")) {
-                emit_deps_path = arg.substr(12);
-                if (emit_deps_path.empty()) {
-                    source.fail("E0005", "missing value after --emit-deps=", {0, 0});
-                }
-            } else if (auto* path = file_export.Destination(arg)) {
-                if (!path->empty()) {
-                    source.fail("E0005", arg + " requires exactly one path", {0, 0});
-                }
-                *path = value();
-                if (path->empty()) {
-                    source.fail("E0005", arg + " requires exactly one path", {0, 0});
-                }
-            } else if (arg == "--emit-layout") {
-                layout_path = value(); // H3.1b3 (D703): layout oracle input (D-C54)
-            } else if (arg == "--module-root") {
-                module_root = value();
-            } else if (arg == "--std-root") {
-                std_root = value();
-            } else if (arg == "--source-plan") {
-                source_plan_path = value();
-            } else if (arg == "--cache-root") {
-                cache_root = value();
-            } else if (arg == "--target") {
-                target = value();
-            } else if (arg == "--error-limit") {
-                const auto limit = parse_count(value());
-                if (!limit) {
-                    source.fail("E0005", "--error-limit takes a decimal count (0 = unlimited)",
-                                {0, 0});
-                }
-                set_error_limit(*limit);
-            } else if (arg == "--borrow-work-scale") {
-                const auto scale = parse_count(value());
-                if (!scale) {
-                    source.fail("E0005",
-                                "--borrow-work-scale takes a decimal multiplier (0 = unlimited)",
-                                {0, 0});
-                }
-                set_borrow_work_scale(*scale);
-            } else if (arg == "-j") {
-                const auto count = parse_count(value());
-                if (!count || *count == 0) {
-                    source.fail("E0005", "-j takes a positive decimal thread count", {0, 0});
-                }
-                jobs = *count;
-                set_frontend_jobs(jobs); // P2 b3: the loader's prefetch too
-            } else if (arg.starts_with("--progress=")) {
-                progress_flag = arg.substr(11);
-                if (!progress::valid_value(progress_flag)) {
-                    source.fail("E0005", "--progress takes auto, always or never", {0, 0});
-                }
-            } else if (arg.starts_with("--color=")) {
-                color_flag = arg.substr(8);
-                if (!valid_color_value(color_flag)) {
-                    source.fail("E0005", "--color takes auto, always or never", {0, 0});
-                }
-            } else if (arg.starts_with("--diagnostic-style=")) {
-                diagnostic_style_flag = arg.substr(19);
-                if (!valid_diagnostic_style(diagnostic_style_flag)) {
-                    source.fail("E0005", "--diagnostic-style takes auto, short, plain or rich",
-                                {0, 0});
-                }
-            } else if (arg.starts_with("--priority=")) {
-                priority_flag = arg.substr(11);
-                if (!ValidProcessPriority(priority_flag)) {
-                    source.fail("E0005", "--priority takes below-normal, normal or high", {0, 0});
-                }
-            } else if (arg == "-v" || arg == "--verbose") {
-                verbose = true;
-            } else if (arg == "--explain-cache") {
-                explain_cache = true;
-            } else if (arg == "--daemon" || arg == "--no-daemon") {
-                // Handled in main() before run_compiler; accepted here for fallback/bypass paths.
-            } else if (arg == "--dev-shared-deps") {
-                dev_shared_deps_flag = true;
-            } else if (arg == "--no-dev-shared-deps") {
-                dev_shared_deps_flag = false;
-            } else if (arg.starts_with('-')) {
-                source.fail("E0005", "unknown option '" + arg + "'", {0, 0});
-            } else if (input.empty()) {
-                input = arg;
-            } else {
-                source.fail("E0005", "only one source input is supported", {0, 0});
-            }
-        }
-        if (file_export.Validate(source, command == "check" && !module_root.empty() &&
-                                             source_plan_path.empty() &&
-                                             test_modules_path.empty())) {
-            // An export must validate the selector and reproduce every artifact on each check.
-            no_incremental = true;
-        }
-        if (version_seen && (!json || (command != "check" && command != "build"))) {
-            source.fail("E0005", "--diagnostics-version needs check or build with --format json",
-                        {0, 0});
-        }
-        if (command == "help" || command == "--help" || command == "-h") {
-            crux::print_cli_help(json ? "never" : color_flag);
+        file_request.ParseOptions(argc, argv, source);
+        if (file_request.command == "help" || file_request.command == "--help" || file_request.command == "-h") {
+            crux::print_cli_help(file_request.json ? "never" : file_request.color_flag);
             return 0;
         }
-        if (command == "--version") {
+        if (file_request.command == "--version") {
             std::cout << "agni " CRUX_COMPILER_VERSION "\n";
             return 0;
         }
-        if (command == "capabilities") {
-            if (!input.empty()) {
+        if (file_request.command == "capabilities") {
+            if (!file_request.input.empty()) {
                 source.fail("E0005", "capabilities takes no source input", {0, 0});
             }
-            const auto* selected = find_target(target);
+            const auto* selected = find_target(file_request.target);
             if (!selected) {
-                source.fail("E0901", "unknown target profile '" + target + "'", {0, 0});
+                source.fail("E0901", "unknown target profile '" + file_request.target + "'", {0, 0});
             }
             capabilities(*selected);
             return 0;
         }
-        SetProcessPriority(ResolveProcessPriority(priority_flag));
-        if (command == "doc") {
+        SetProcessPriority(ResolveProcessPriority(file_request.priority_flag));
+        if (file_request.command == "doc") {
             // `doc` = check + doc checks (always on, D309), then the doc JSON (history.md#crux-doc
             // "Model + JSON"). `--format` names the doc output; diagnostics go to stderr as
             // human text so stdout carries only the JSON (D318).
-            if (human_format || !output.empty()) {
+            if (file_request.human_format || !file_request.output.empty()) {
                 source.fail("E0005",
                             "doc writes JSON (--format json, --out PATH) or a site (--format "
                             "html --out DIR)",
                             {0, 0});
             }
-            if (html_format && doc_out.empty()) {
+            if (file_request.html_format && file_request.doc_out.empty()) {
                 source.fail("E0005", "--format html needs --out DIR", {0, 0});
             }
-            doc_command = doc_check = true;
-            json = false;
-            command = "check";
-        } else if (!doc_out.empty()) {
+            file_request.doc_command = file_request.doc_check = true;
+            file_request.json = false;
+            file_request.command = "check";
+        } else if (!file_request.doc_out.empty()) {
             source.fail("E0005",
                         "--out is a doc option (" + std::string(tool_name) +
                             " doc FILE --out PATH.json)",
                         {0, 0});
-        } else if (html_format) {
+        } else if (file_request.html_format) {
             source.fail("E0005",
                         "--format html is a doc option (" + std::string(tool_name) +
                             " doc FILE --format html)",
                         {0, 0});
         }
-        if (command != "check" && command != "build" && command != "run") {
-            source.fail("E0901", "command '" + command + "' is not implemented; use capabilities",
+        if (file_request.command != "check" && file_request.command != "build" && file_request.command != "run") {
+            source.fail("E0901", "command '" + file_request.command + "' is not implemented; use capabilities",
                         {0, 0});
         }
-        if (doc_check && command != "check") {
+        if (file_request.doc_check && file_request.command != "check") {
             source.fail("E0005",
                         "--doc-check is a check option (" + std::string(tool_name) +
                             " check FILE --doc-check)",
                         {0, 0});
         }
-        if (check_conventions && command != "check") {
+        if (file_request.check_conventions && file_request.command != "check") {
             source.fail("E0005",
                         "--check-conventions is a doc/check option (" + std::string(tool_name) +
                             " doc|check FILE --check-conventions)",
                         {0, 0});
         }
-        if (strict_build &&
-            (source_plan_path.empty() || (command != "check" && command != "build"))) {
+        if (file_request.strict_build &&
+            (file_request.source_plan_path.empty() || (file_request.command != "check" && file_request.command != "build"))) {
             source.fail("E0005", "--strict-build requires a project build", {0, 0});
         }
-        if (lint_check && !strict_build && command != "check") {
+        if (file_request.lint_check && !file_request.strict_build && file_request.command != "check") {
             source.fail("E0005",
                         "--lint is a check option (" + std::string(tool_name) +
                             " check FILE --lint)",
                         {0, 0});
         }
-        if (deny_warnings && command != "check") {
+        if (file_request.deny_warnings && file_request.command != "check") {
             source.fail("E0005",
                         "--deny-warnings is a check option (" + std::string(tool_name) +
                             " check FILE --deny-warnings)",
                         {0, 0});
         }
-        if (explain_cache && command != "build" && command != "run") {
+        if (file_request.explain_cache && file_request.command != "build" && file_request.command != "run") {
             source.fail("E0005", "--explain-cache is a build/run option", {0, 0});
         }
-        if (command == "check" && debug_level != LoweringOptions::Debug::None) {
+        if (file_request.command == "check" && file_request.debug_level != LoweringOptions::Debug::None) {
             source.fail("E0005", "--debug is a build option (check emits no code)", {0, 0});
         }
-        if (command == "check" && opt_level >= 0) {
+        if (file_request.command == "check" && file_request.opt_level >= 0) {
             source.fail("E0005", "--opt-level is a build option (check emits no code)", {0, 0});
         }
-        if (command == "check" && !lto.empty()) {
+        if (file_request.command == "check" && !file_request.lto.empty()) {
             source.fail("E0005", "--lto is a build option (check emits no code)", {0, 0});
         }
-        if (command == "check" && backend_flag_set) {
+        if (file_request.command == "check" && file_request.backend_flag_set) {
             source.fail("E0005", "--backend is a build option (check emits no code)", {0, 0});
         }
-        if (command == "check" && dev_shared_deps_flag.has_value()) {
+        if (file_request.command == "check" && file_request.dev_shared_deps_flag.has_value()) {
             source.fail("E0005", "--dev-shared-deps is a build option (check links nothing)",
                         {0, 0});
         }
-        if (backend != "auto" && backend != "fast" && backend != "llvm") {
+        if (file_request.backend != "auto" && file_request.backend != "fast" && file_request.backend != "llvm") {
             source.fail("E0005", "--backend / AGNI_BACKEND must be auto, fast or llvm", {0, 0});
         }
-        if (command == "check" && !sanitize.empty()) {
+        if (file_request.command == "check" && !file_request.sanitize.empty()) {
             source.fail("E0005", "--sanitize is a build option (check emits no code)", {0, 0});
         }
-        if (command == "check" && (!link_libraries.empty() || !link_archives.empty() || link_cpp)) {
+        if (file_request.command == "check" && (!file_request.link_libraries.empty() || !file_request.link_archives.empty() || file_request.link_cpp)) {
             source.fail("E0005",
                         "--link-lib/--link-archive are build options (check links nothing)",
                         {0, 0});
         }
         // H7.0b (D919): objects only, so the commands that link or run refuse it.
-        if (emit_obj && command != "build") {
+        if (file_request.emit_obj && file_request.command != "build") {
             source.fail("E0005", "--emit-obj is a build option (objects, no link or run)", {0, 0});
         }
-        if (test_build && bench_build) {
+        if (file_request.test_build && file_request.bench_build) {
             source.fail("E0005", "--test and --bench cannot be combined", {0, 0});
         }
         // RF2.a1 (D-C379): a library is a build mode; nothing to run, no test / fuzz entry.
-        const bool library = !library_kind.empty();
+        const bool library = !file_request.library_kind.empty();
         if (library &&
-            (command != "build" || emit_obj || test_build || bench_build || !sanitize.empty())) {
+            (file_request.command != "build" || file_request.emit_obj || file_request.test_build || file_request.bench_build || !file_request.sanitize.empty())) {
             source.fail("E0005",
                         "--lib is a build option and takes no --emit-obj, --test, --bench or "
                         "--sanitize",
                         {0, 0});
         }
-        if (!header_path.empty() && !library) {
+        if (!file_request.header_path.empty() && !library) {
             source.fail("E0005", "--emit-header needs --lib shared|static|reloadable", {0, 0});
         }
-        if (library_kind == "reloadable" && release) {
+        if (file_request.library_kind == "reloadable" && file_request.release) {
             source.fail("E0005", "--lib reloadable is dev-only and cannot be used with --release",
                         {0, 0});
         }
-        if (emit_obj && (emit_llvm || !sanitize.empty() || test_build || bench_build)) {
+        if (file_request.emit_obj && (file_request.emit_llvm || !file_request.sanitize.empty() || file_request.test_build || file_request.bench_build)) {
             source.fail(
                 "E0005",
                 "--emit-obj takes no --emit-llvm, --sanitize, --test or --bench (objects only)",
                 {0, 0});
         }
-        if (command == "run" && json) {
+        if (file_request.command == "run" && file_request.json) {
             source.fail(
                 "E0005",
                 "run has process output; use build --format json followed by the executable",
                 {0, 0});
         }
-        if (input.empty()) {
+        if (file_request.input.empty()) {
             source.fail("E0005",
                         "provide an .agni source file; use " + std::string(tool_name) +
                             " for manifest builds",
                         {0, 0});
         }
-        if (fs::path(input).extension() == ".cx") {
+        if (fs::path(file_request.input).extension() == ".cx") {
             source.fail("E0005", "rename the source to use the .agni extension", {0, 0});
         }
         // Under the project driver (stderr captured) the driver decides: AGNI_PROGRESS=always plus
         // AGNI_INTERNAL_PROGRESS_CONSOLE=1 = draw on the terminal itself. Test-only: =stderr =
         // draw the terminal line on stderr anyway, at every stage start.
-        if (const auto mode = progress::resolve(progress_flag, json)) {
+        if (const auto mode = progress::resolve(file_request.progress_flag, file_request.json)) {
             const auto console_value = EnvironmentValue("AGNI_INTERNAL_PROGRESS_CONSOLE");
             const bool plain = *mode == progress::Mode::plain;
             const bool console = plain && console_value.value_or("") == "1";
@@ -1138,73 +717,73 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             progress::draw_at_begin(on_stderr);
             progress::start(console || on_stderr ? progress::Mode::tty : *mode, console);
         }
-        set_diagnostic_color(resolve_color(color_flag, json));
-        set_diagnostic_style(resolve_diagnostic_style(diagnostic_style_flag, color_flag, json));
-        source.path = fs::absolute(input).lexically_normal().string();
-        const auto* selected = find_target(target);
+        set_diagnostic_color(resolve_color(file_request.color_flag, file_request.json));
+        set_diagnostic_style(resolve_diagnostic_style(file_request.diagnostic_style_flag, file_request.color_flag, file_request.json));
+        source.path = fs::absolute(file_request.input).lexically_normal().string();
+        const auto* selected = find_target(file_request.target);
         if (!selected) {
-            source.fail("E0901", "unknown target profile '" + target + "'", {0, 0});
+            source.fail("E0901", "unknown target profile '" + file_request.target + "'", {0, 0});
         }
-        if (profile == "release") {
-            release = true;
+        if (file_request.profile == "release") {
+            file_request.release = true;
         }
-        if (opt_level < 0) {
-            opt_level = release ? 2 : 0;
+        if (file_request.opt_level < 0) {
+            file_request.opt_level = file_request.release ? 2 : 0;
         }
         // P2 a6: every code-generation choice (CGU strategy + copies, runtime variant, keys,
         // recipe) follows the level, not the profile.
-        const bool optimize = opt_level > 0;
-        if (lto == "thin" && !json) {
+        const bool optimize = file_request.opt_level > 0;
+        if (file_request.lto == "thin" && !file_request.json) {
             std::cerr << "warning: --lto=thin runs full LTO (alias for --lto=full until true "
                          "ThinLTO ships)\n";
         }
-        const bool thin_lto = (lto == "full" || lto == "thin") && optimize;
+        const bool thin_lto = (file_request.lto == "full" || file_request.lto == "thin") && optimize;
         const std::string lto_key = thin_lto ? std::string("full") : std::string();
         const bool dev_shared_deps_active =
-            resolve_dev_shared_deps(dev_shared_deps_flag, opt_level, library_kind, sanitize,
-                                    no_incremental, false, *selected);
-        if (const auto error = target_config_error(*selected, cpu, target_feature_changes);
+            resolve_dev_shared_deps(file_request.dev_shared_deps_flag, file_request.opt_level, file_request.library_kind, file_request.sanitize,
+                                    file_request.no_incremental, false, *selected);
+        if (const auto error = target_config_error(*selected, file_request.cpu, file_request.target_feature_changes);
             !error.empty()) {
             source.fail("E0005", "--cpu / --target-feature: " + error, {0, 0});
         }
         // H5.3a slice 2: a project plan carries the profile chain and every package's features
         // (schema 2); the single-file flags would contradict it.
-        if (!source_plan_path.empty() &&
-            (!profile.empty() || !features.empty() || !declared_features.empty())) {
+        if (!file_request.source_plan_path.empty() &&
+            (!file_request.profile.empty() || !file_request.features.empty() || !file_request.declared_features.empty())) {
             source.fail("E0005",
                         "--profile / --feature / --declare-feature are single-file options; a "
                         "source plan carries the profile and package features",
                         {0, 0});
         }
-        BuildConfig build = build_config(*selected, profile, release, features, declared_features,
-                                         !source_plan_path.empty(), cpu, target_feature_changes);
-        build.test_build = test_build;
+        BuildConfig build = build_config(*selected, file_request.profile, file_request.release, file_request.features, file_request.declared_features,
+                                         !file_request.source_plan_path.empty(), file_request.cpu, file_request.target_feature_changes);
+        build.test_build = file_request.test_build;
         // H7.0b: every profile has a code generator (`codegen_only`); only the host links.
-        if (command != "check" && !emit_obj && !native_target_available(*selected)) {
+        if (file_request.command != "check" && !file_request.emit_obj && !native_target_available(*selected)) {
             source.fail("E0901",
-                        "native build backend for target '" + target +
+                        "native build backend for target '" + file_request.target +
                             "' is unavailable; use check for cross-target analysis or build "
                             "--emit-obj for its objects",
                         {0, 0});
         }
         // H1.5 slice 5d (D516): a fuzzer build needs its target; only a fuzzer build takes one.
-        const bool fuzzer = sanitize.find("fuzzer") != std::string::npos;
-        if (fuzzer != !fuzz_target.empty()) {
+        const bool fuzzer = file_request.sanitize.find("fuzzer") != std::string::npos;
+        if (fuzzer != !file_request.fuzz_target.empty()) {
             source.fail("E0005",
-                        fuzzer ? "--sanitize=" + sanitize + " needs --fuzz-target=FN"
+                        fuzzer ? "--sanitize=" + file_request.sanitize + " needs --fuzz-target=FN"
                                : std::string("--fuzz-target needs --sanitize=fuzzer or "
                                              "--sanitize=address,fuzzer"),
                         {0, 0});
         }
-        const bool address_sanitizer = sanitize.find("address") != std::string::npos;
+        const bool address_sanitizer = file_request.sanitize.find("address") != std::string::npos;
         // R8.2 (D-R8.11): `thread` builds only where buildable_sanitizers lists it (Linux).
-        const bool thread_sanitizer = sanitize == "thread";
+        const bool thread_sanitizer = file_request.sanitize == "thread";
         // Windows links the ASan DLL (D510); Linux links the static runtime (slice 5b, D512).
-        if (!sanitize.empty()) {
+        if (!file_request.sanitize.empty()) {
             const auto buildable = buildable_sanitizers(*selected);
-            if (std::find(buildable.begin(), buildable.end(), sanitize) == buildable.end()) {
+            if (std::find(buildable.begin(), buildable.end(), file_request.sanitize) == buildable.end()) {
                 source.fail("E0816",
-                            "--sanitize=" + sanitize + " is not available for target '" + target +
+                            "--sanitize=" + file_request.sanitize + " is not available for target '" + file_request.target +
                                 "' on this compiler",
                             {0, 0});
             }
@@ -1212,13 +791,13 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         // The set as it enters keys, slot, link identity and the no-op context (D509): a fuzzer
         // build's shim calls its target, so the target is part of it (D516).
         std::string sanitize_key =
-            fuzz_target.empty() ? sanitize : sanitize + " target=" + fuzz_target;
+            file_request.fuzz_target.empty() ? file_request.sanitize : file_request.sanitize + " target=" + file_request.fuzz_target;
         // L3 (D639): a test build lowers the tests and its own entry: keyed apart.
-        if (!test_modules_path.empty()) {
-            if (!test_build && !bench_build) {
+        if (!file_request.test_modules_path.empty()) {
+            if (!file_request.test_build && !file_request.bench_build) {
                 source.fail("E0005", "--test-modules needs --test or --bench", {0, 0});
             }
-            auto listed = ReadBounded(test_modules_path, metadata_size_limit());
+            auto listed = ReadBounded(file_request.test_modules_path, metadata_size_limit());
             if (listed.status != BoundedRead::kOk || listed.text.size() > metadata_size_limit()) {
                 source.fail("E0005", "cannot read the --test-modules list", {0, 0});
             }
@@ -1232,8 +811,8 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 }
             }
         }
-        if (test_build || bench_build) {
-            const std::string tag = bench_build ? "bench" : "test";
+        if (file_request.test_build || file_request.bench_build) {
+            const std::string tag = file_request.bench_build ? "bench" : "test";
             sanitize_key += sanitize_key.empty() ? tag : " " + tag;
             if (!test_modules.empty()) {
                 // The extra modules change what is built, and a new file is no logged input.
@@ -1246,7 +825,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         }
         // R6a.8 (D988): the libraries shape the link; keyed like the driver (project_main)
         // keys them for its in-process no-op check. None -> keys unchanged.
-        if (const auto key = link_libraries_key(link_libraries); !key.empty()) {
+        if (const auto key = link_libraries_key(file_request.link_libraries); !key.empty()) {
             sanitize_key += (sanitize_key.empty() ? "" : " ") + key;
         }
         // H5.2: a CPU / feature change shapes every object (CGU keys, slot, no-op). H5.3a
@@ -1260,21 +839,21 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         // as the driver keys it for its in-process check). Executables keep their keys.
         if (library) {
             sanitize_key +=
-                (sanitize_key.empty() ? "" : " ") + library_key(library_kind, header_path.string());
+                (sanitize_key.empty() ? "" : " ") + library_key(file_request.library_kind, file_request.header_path.string());
         }
-        if (error_traces) {
+        if (file_request.error_traces) {
             sanitize_key += (sanitize_key.empty() ? "" : " ") + std::string("error-traces");
         }
         // H2.4a (D581): the checks shape every CGU's object, so a setting other than the
         // optimization level's default is keyed (CGU keys + no-op manifest); the default keeps
         // the keys it always had.
-        const bool unsafe_checks = unsafe_checks_flag.value_or(!release);
+        const bool unsafe_checks = file_request.unsafe_checks_flag.value_or(!file_request.release);
         const std::string unsafe_checks_key =
-            unsafe_checks == !release ? std::string() : (unsafe_checks ? "on" : "off");
+            unsafe_checks == !file_request.release ? std::string() : (unsafe_checks ? "on" : "off");
         std::string_view runtime_bytes, int128_bytes;
         // --emit-obj links nothing, so it needs no embedded runtime (any profile, D919).
-        if (command != "check" && !emit_obj) {
-            runtime_bytes = embedded_runtime(selected->llvm_triple, optimize, trace_resources,
+        if (file_request.command != "check" && !file_request.emit_obj) {
+            runtime_bytes = embedded_runtime(selected->llvm_triple, optimize, file_request.trace_resources,
                                              address_sanitizer, thread_sanitizer);
             int128_bytes = embedded_int128(selected->llvm_triple);
             if (runtime_bytes.empty() || int128_bytes.empty()) {
@@ -1283,7 +862,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                                             : runtime_bytes.empty() ? "panic runtime"
                                                                     : "int128 helpers";
                 source.fail("E9000",
-                            "this compiler embeds no " + missing + " for target '" + target +
+                            "this compiler embeds no " + missing + " for target '" + file_request.target +
                                 "'; rebuild the compiler on that host",
                             {0, 0});
             }
@@ -1293,17 +872,17 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         // before the frontend: the no-op fast path (D42) needs them, and a hit skips the
         // frontend entirely. Failures that used to be reported after the frontend still are.
         std::unique_ptr<SourcePlan> source_plan;
-        if (!source_plan_path.empty()) {
-            if (!module_root.empty()) {
+        if (!file_request.source_plan_path.empty()) {
+            if (!file_request.module_root.empty()) {
                 source.fail("E0005", "--source-plan and --module-root cannot be combined", {0, 0});
             }
-            source_plan = read_source_plan(source, source_plan_path);
+            source_plan = read_source_plan(source, file_request.source_plan_path);
             if (!source_plan->profiles.empty()) {
                 // The chain base picks the optimization level the driver passes as --release; a
                 // plan whose base disagrees with the flag would key and build the wrong mode.
-                if ((source_plan->profiles.back() == "release") != release) {
+                if ((source_plan->profiles.back() == "release") != file_request.release) {
                     source.fail("E0005",
-                                release
+                                file_request.release
                                     ? "--release contradicts the source plan's dev profile chain"
                                     : "the source plan's release profile chain needs --release",
                                 {0, 0});
@@ -1317,17 +896,17 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                       [](const BuildConfig::PackageFeatures& left,
                          const BuildConfig::PackageFeatures& right) { return left.id < right.id; });
         }
-        if (module_root.empty()) {
-            module_root = fs::path(source.path).parent_path();
+        if (file_request.module_root.empty()) {
+            file_request.module_root = fs::path(source.path).parent_path();
         }
-        const std::string option = opt_option(opt_level);
-        const std::string debug_name = debug_level == LoweringOptions::Debug::Full    ? "full"
-                                       : debug_level == LoweringOptions::Debug::Lines ? "lines"
+        const std::string option = opt_option(file_request.opt_level);
+        const std::string debug_name = file_request.debug_level == LoweringOptions::Debug::Full    ? "full"
+                                       : file_request.debug_level == LoweringOptions::Debug::Lines ? "lines"
                                                                                       : "none";
         const std::string backend_key = resolve_backend_key(
-            backend, option, debug_name, !sanitize.empty(), library_kind, *selected, emit_llvm);
+            file_request.backend, option, debug_name, !file_request.sanitize.empty(), file_request.library_kind, *selected, file_request.emit_llvm);
         std::string remap_text;
-        for (const auto& [from, to] : remap) {
+        for (const auto& [from, to] : file_request.remap) {
             remap_text += from;
             remap_text += '=';
             remap_text += to;
@@ -1339,9 +918,9 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         // The build environment seen by the project driver before compilation (D70 / D71).
         NoopRequest request;
         request.toolchain = noop_toolchain(ExecutablePath(), CRUX_BUILD_ID);
-        const bool llvm_missing = command != "check" && request.toolchain.llvm_missing;
-        const bool linker_missing = command != "check" && request.toolchain.linker_missing;
-        if (command != "check") {
+        const bool llvm_missing = file_request.command != "check" && request.toolchain.llvm_missing;
+        const bool linker_missing = file_request.command != "check" && request.toolchain.linker_missing;
+        if (file_request.command != "check") {
             // D41: the code generator's identity keys every CGU object; the link-side toolchain
             // below (environment, linker, runtime) only the executable record.
             llvm_identity = request.toolchain.llvm;
@@ -1372,7 +951,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 link_identity += "\nstd_bundle=off";
             }
             if (library) {
-                link_identity += "\nlibrary=" + library_kind; // RF2.a1: another link line
+                link_identity += "\nlibrary=" + file_request.library_kind; // RF2.a1: another link line
             }
             // D-C37: the test-only vendored metadata / root overrides change what is linked.
             for (const char* name : {"AGNI_INTERNAL_VENDOR_LINKS", "AGNI_INTERNAL_VENDOR_ROOT"}) {
@@ -1380,14 +959,14 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     link_identity += std::string("\n") + name + "=" + *value;
                 }
             }
-            if (!sanitize.empty()) {
+            if (!file_request.sanitize.empty()) {
                 // H1.5 (D509): the ASan link arguments + runtime DLL shape the executable.
                 link_identity += "\nsanitize=" + sanitize_key + "\n" + asan_runtime_dll().string();
             }
-            if (!link_libraries.empty()) {
-                link_identity += "\n" + link_libraries_key(link_libraries); // R6a.8
+            if (!file_request.link_libraries.empty()) {
+                link_identity += "\n" + link_libraries_key(file_request.link_libraries); // R6a.8
             }
-            for (const auto& archive : link_archives) {
+            for (const auto& archive : file_request.link_archives) {
                 std::error_code ec;
                 const auto abs = fs::weakly_canonical(fs::path(archive), ec);
                 if (ec || !fs::is_regular_file(abs, ec)) {
@@ -1395,7 +974,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 }
                 link_identity += "\narchive=" + archive + ":" + file_fingerprint(abs);
             }
-            if (link_cpp) {
+            if (file_request.link_cpp) {
                 link_identity += "\ncpp=1";
             }
             if (!lto_key.empty()) {
@@ -1406,7 +985,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             }
         }
         const auto slot_for = [&](const fs::path& destination) {
-            return cache_slot(source.path, destination, option, trace_resources, sanitize_key,
+            return cache_slot(source.path, destination, option, file_request.trace_resources, sanitize_key,
                               lto_key);
         };
         std::optional<FileLock> output_lock;
@@ -1414,17 +993,17 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         // D42 / D64: the request's input manifest: per source, explicit output (none = the
         // default output, recorded in the manifest), options. With -o it shares the CGU slot.
         request.source_path = source.path;
-        request.module_root = module_root;
+        request.module_root = file_request.module_root;
         request.requested_output =
-            output.empty() ? fs::path{} : fs::absolute(output).lexically_normal();
-        request.cache_root = cache_root;
-        request.timings_path = timings_path;
-        request.emit_deps_path = emit_deps_path;
-        request.source_plan_path = source_plan_path;
+            file_request.output.empty() ? fs::path{} : fs::absolute(file_request.output).lexically_normal();
+        request.cache_root = file_request.cache_root;
+        request.timings_path = file_request.timings_path;
+        request.emit_deps_path = file_request.emit_deps_path;
+        request.source_plan_path = file_request.source_plan_path;
         request.source_plan = source_plan.get();
         request.target = selected;
         request.option = option;
-        request.trace = trace_resources;
+        request.trace = file_request.trace_resources;
         request.debug = debug_name;
         request.remap = remap_text;
         request.sanitize = sanitize_key;
@@ -1432,7 +1011,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         if (!source_plan) {
             request.conditions = build_conditions_key(build); // with a plan: in its identity
         }
-        request.jobs = jobs;
+        request.jobs = file_request.jobs;
         request.borrow_work_scale = borrow_work_scale();
         // H1.3a: debug level + remap are input-manifest context fields (crux-input-3), so debug
         // builds take the no-op too and a level change is a miss.
@@ -1442,10 +1021,10 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         // the fast path (a hit would skip the gate the previous, ungated build never ran).
         // RF2.a2: a library build keys its kind (sanitize_key); its side products are checked
         // by kind (library_products_missing).
-        request.library = library_kind;
-        request.header = header_path.string();
-        request.link_archives = link_archives;
-        request.link_cpp = link_cpp;
+        request.library = file_request.library_kind;
+        request.header = file_request.header_path.string();
+        request.link_archives = file_request.link_archives;
+        request.link_cpp = file_request.link_cpp;
         request.lto = lto_key;
         request.backend = backend_key;
         request.dev_shared_deps = dev_shared_deps_active;
@@ -1463,64 +1042,64 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
 #endif
         }
         const bool input_fast_path =
-            !noop_checked && !no_incremental && command != "check" && !emit_llvm && !emit_obj &&
-            layout_path.empty() && panic_gate.entries.empty() &&
-            panic_gate.allowlist_path.empty() && fault == IrFault::None && noop_allowed(request);
+            !noop_checked && !file_request.no_incremental && file_request.command != "check" && !file_request.emit_llvm && !file_request.emit_obj &&
+            file_request.layout_path.empty() && file_request.panic_gate.entries.empty() &&
+            file_request.panic_gate.allowlist_path.empty() && fault == IrFault::None && noop_allowed(request);
         std::string noop_explain;
         const auto input_hit = input_fast_path
                                    ? check_noop(request, timings, secret_value, entry_read,
-                                                explain_cache ? &noop_explain : nullptr)
+                                                file_request.explain_cache ? &noop_explain : nullptr)
                                    : std::nullopt;
-        if (explain_cache && !noop_explain.empty()) {
+        if (file_request.explain_cache && !noop_explain.empty()) {
             const progress::Hold quiet;
             std::cerr << noop_explain;
-        } else if (explain_cache && !input_fast_path && !noop_checked &&
-                   (command == "build" || command == "run")) {
+        } else if (file_request.explain_cache && !input_fast_path && !noop_checked &&
+                   (file_request.command == "build" || file_request.command == "run")) {
             const progress::Hold quiet;
-            std::cerr << (no_incremental
+            std::cerr << (file_request.no_incremental
                               ? "[cache] noop skipped: --no-incremental\n"
                               : "[cache] noop skipped: fast path disabled by build options or "
                                 "environment\n");
         }
         auto write_depfile = [&](std::string_view dep_target,
                                  const std::vector<std::string>& deps) {
-            if (emit_deps_path.empty()) {
+            if (file_request.emit_deps_path.empty()) {
                 return;
             }
-            if (!emit_deps_path.parent_path().empty()) {
-                fs::create_directories(emit_deps_path.parent_path());
+            if (!file_request.emit_deps_path.parent_path().empty()) {
+                fs::create_directories(file_request.emit_deps_path.parent_path());
             }
-            WriteWholeFile(emit_deps_path, format_depfile(dep_target, deps));
+            WriteWholeFile(file_request.emit_deps_path, format_depfile(dep_target, deps));
         };
         const auto use_existing_output = [&]() {
             // D42: nothing ran, nothing is rewritten (metadata.json untouched, LLVM never
             // loaded); every check passed when the manifest was written and its inputs are equal.
-            if (!timings_path.empty()) {
-                WriteWholeFile(timings_path, timings.json(llvm_loaded()));
+            if (!file_request.timings_path.empty()) {
+                WriteWholeFile(file_request.timings_path, timings.json(llvm_loaded()));
             }
             write_depfile(input_hit->output.string(), input_hit->dep_inputs);
             if (const auto record = EnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
                 record && !record->empty()) {
                 WriteWholeFile(*record, build_record_header(fs::absolute(input_hit->output), true));
             }
-            if (strict_build) {
-                source.report(json, checks, "build", target, std::cout, std::cerr, false, version);
+            if (file_request.strict_build) {
+                source.report(file_request.json, checks, "build", file_request.target, std::cout, std::cerr, false, file_request.version);
                 return 0;
             }
             const auto [out, err] =
-                noop_hit_report(request, json, target, input_hit->output, version);
+                noop_hit_report(request, file_request.json, file_request.target, input_hit->output, file_request.version);
             std::cout << out;
             std::cerr << err;
-            if (command == "run") {
+            if (file_request.command == "run") {
                 return RunProcess({input_hit->output.string()});
             }
             return 0;
         };
         // Policy edits never invalidate native products. Validate before returning a cached build.
-        if (input_hit && !strict_build) {
+        if (input_hit && !file_request.strict_build) {
             return use_existing_output();
         }
-        const WorkScope work_scope(timings_path.empty() ? nullptr : &timings.counters.work);
+        const WorkScope work_scope(file_request.timings_path.empty() ? nullptr : &timings.counters.work);
         if (build.cpu == "native") {
             const auto& api = llvm_api();
             if (char* name = api.LLVMGetHostCPUName()) {
@@ -1536,7 +1115,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             }
         }
         auto entry = timings.measure("read", [&] {
-            return entry_read ? std::move(*entry_read) : ReadBounded(input, source_size_limit());
+            return entry_read ? std::move(*entry_read) : ReadBounded(file_request.input, source_size_limit());
         });
         if (entry.status == BoundedRead::kTooLarge) {
             source.fail("E0002", "source exceeds " + source_size_limit_text(), {0, 0});
@@ -1545,7 +1124,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             source.fail("E0005", "source input must be a regular file", {0, 0});
         }
         if (entry.status != BoundedRead::kOk) {
-            throw std::runtime_error("cannot read " + input.string());
+            throw std::runtime_error("cannot read " + file_request.input.string());
         }
         source.text = std::move(entry.text);
         active = "syntax";
@@ -1573,7 +1152,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         Digest std_ctx_key{};
         auto ensure_std_cache = [&](const Digest& sec) {
             if (!std_cache) {
-                std_cache.emplace(resolve_stdlib_cache_dir(no_incremental, false), sec);
+                std_cache.emplace(resolve_stdlib_cache_dir(file_request.no_incremental, false), sec);
             }
         };
         auto make_std_summary_context = [&]() {
@@ -1584,8 +1163,8 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 "\nfeatures=" + build.resolved_features +
                 "\ntarget-config=" + target_config_key(build) +
                 "\nconditions=" + build_conditions_key(build) +
-                "\nerror-limit=" + std::to_string(error_limit()) + "\ncommand=" + command +
-                (test_build ? " test" : "") + (bench_build ? " bench" : "") + "\nprofiles=";
+                "\nerror-limit=" + std::to_string(error_limit()) + "\ncommand=" + file_request.command +
+                (file_request.test_build ? " test" : "") + (file_request.bench_build ? " bench" : "") + "\nprofiles=";
             for (const auto& p : build.profiles) {
                 ctx += p;
                 ctx += ',';
@@ -1594,7 +1173,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                    "\nrelease=" + (optimize ? o2_cgus_name(o2_cgus()) : "0") + "\nopt=" + option +
                    (lto_key.empty() ? std::string() : "\nlto=" + lto_key) +
                    "\ndebug=" + debug_name + "\nremap=" + std::to_string(remap_text.size()) + ':' +
-                   remap_text + "\ntrace=" + (trace_resources ? "1" : "0") + "\ninstances=" +
+                   remap_text + "\ntrace=" + (file_request.trace_resources ? "1" : "0") + "\ninstances=" +
                    (instance_placement() == InstancePlacement::owned ? "owned" : "copies") +
                    "\nborrow-work-scale=" + std::to_string(request.borrow_work_scale);
             for (const auto* name :
@@ -1614,14 +1193,14 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             !module.target_conditions.empty() || !module.condition_blocks.empty() ||
             std::any_of(module.imports.begin(), module.imports.end(),
                         [](const Import& imp) { return !imp.target_conditions.empty(); });
-        const bool is_exec = command != "check" && !test_build && !bench_build && !library;
+        const bool is_exec = file_request.command != "check" && !file_request.test_build && !file_request.bench_build && !library;
         const bool warm_program_eligible =
-            daemon_is_server_process() && (command == "build" || command == "check") &&
-            !syntax_failed && !no_incremental && !summaries_retry() && fault == IrFault::None &&
-            !library && !test_build && !bench_build && !emit_llvm && !emit_obj &&
-            layout_path.empty() && !lint_check && !doc_check && !check_conventions &&
-            !doc_command && !fuzzer && panic_gate.entries.empty() &&
-            panic_gate.allowlist_path.empty() && test_modules_path.empty() &&
+            daemon_is_server_process() && (file_request.command == "build" || file_request.command == "check") &&
+            !syntax_failed && !file_request.no_incremental && !summaries_retry() && fault == IrFault::None &&
+            !library && !file_request.test_build && !file_request.bench_build && !file_request.emit_llvm && !file_request.emit_obj &&
+            file_request.layout_path.empty() && !file_request.lint_check && !file_request.doc_check && !file_request.check_conventions &&
+            !file_request.doc_command && !fuzzer && file_request.panic_gate.entries.empty() &&
+            file_request.panic_gate.allowlist_path.empty() && file_request.test_modules_path.empty() &&
             !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS") && module.embeds.empty() &&
             !root_has_async && !root_has_conds;
         std::string warm_program_key;
@@ -1633,8 +1212,8 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             };
             add_field(backend_key);
             add_field(source.path);
-            add_field(module_root.string());
-            add_field(std_root.string());
+            add_field(file_request.module_root.string());
+            add_field(file_request.std_root.string());
             add_field(selected->name);
             add_field(target_description_json(*selected));
             add_field(build_conditions_key(build));
@@ -1647,7 +1226,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             add_field(build.resolved_cpu);
             add_field(build.resolved_features);
             add_field(source_plan ? source_plan->identity : std::string());
-            add_field(command);
+            add_field(file_request.command);
             add_field(std::to_string(request.borrow_work_scale));
             add_field(std::to_string(error_limit()));
             add_field(option);
@@ -1655,11 +1234,11 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             add_field(instance_placement() == InstancePlacement::owned ? "owned" : "copies");
             add_field(debug_name);
             add_field(remap_text);
-            add_field(trace_resources ? "1" : "0");
+            add_field(file_request.trace_resources ? "1" : "0");
             add_field(sanitize_key);
             add_field(unsafe_checks_key);
             add_field(lto_key);
-            add_field(fs::absolute(cache_root).lexically_normal().string());
+            add_field(fs::absolute(file_request.cache_root).lexically_normal().string());
             add_field(AgniEnv("STD_CACHE").value_or(""));
             add_field(EnvironmentValue("AGNI_INTERNAL_SUMMARIES").value_or(""));
             add_field(EnvironmentValue("AGNI_INTERNAL_BORROW_SMALL").value_or(""));
@@ -1774,7 +1353,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                         cand.reset();
                     }
                 };
-                const size_t val_workers = jobs ? jobs : default_workers(64);
+                const size_t val_workers = file_request.jobs ? file_request.jobs : default_workers(64);
                 WarmProgramDiff diff;
                 bool blocker_clear = true;
                 timings.measure("load_modules", [&] {
@@ -2012,9 +1591,9 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         // `AGNI_STD_CACHE` (eliminates redundant stdlib parse, check, and borrow-check on
         // cold and direct non-daemon builds).
         const bool std_snapshot_want =
-            !used_warm_program && std_snapshot_enabled() && !no_incremental && !summaries_retry() &&
-            !syntax_failed && fault == IrFault::None && layout_path.empty() && !lint_check &&
-            !doc_check && !check_conventions && !doc_command &&
+            !used_warm_program && std_snapshot_enabled() && !file_request.no_incremental && !summaries_retry() &&
+            !syntax_failed && fault == IrFault::None && file_request.layout_path.empty() && !file_request.lint_check &&
+            !file_request.doc_check && !file_request.check_conventions && !file_request.doc_command &&
             !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
         const auto& std_root_canon = shipped_std_root();
         Digest std_snap_ctx_digest{};
@@ -2051,17 +1630,17 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         std::unordered_map<std::string, Digest> pkg_surface_keys;
         const bool pkg_snapshot_want =
             source_plan && source_plan->packages.size() > 1 && pkg_snapshot_enabled() &&
-            std_root.empty() && !std_root_canon.empty() && !used_warm_program && !no_incremental &&
-            !summaries_retry() && !syntax_failed && fault == IrFault::None && layout_path.empty() &&
-            !lint_check && !doc_check && !check_conventions && !doc_command &&
-            panic_gate.entries.empty() && panic_gate.allowlist_path.empty() &&
-            test_modules_path.empty() && !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
+            file_request.std_root.empty() && !std_root_canon.empty() && !used_warm_program && !file_request.no_incremental &&
+            !summaries_retry() && !syntax_failed && fault == IrFault::None && file_request.layout_path.empty() &&
+            !file_request.lint_check && !file_request.doc_check && !file_request.check_conventions && !file_request.doc_command &&
+            file_request.panic_gate.entries.empty() && file_request.panic_gate.allowlist_path.empty() &&
+            file_request.test_modules_path.empty() && !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
         if (pkg_snapshot_want) {
             StageScope load_scope("load_modules");
             timings.measure("load_modules.pkg_snapshot", [&] {
                 const Digest sec = secret_value ? *secret_value : cache_secret();
                 secret_value = sec;
-                const fs::path pkg_cache_dir = fs::absolute(cache_root / "packages");
+                const fs::path pkg_cache_dir = fs::absolute(file_request.cache_root / "packages");
                 pkg_topo_order = compute_pkg_topo_order(*source_plan);
                 const int64_t now_ns = std_snapshot_now_ns();
                 std::unordered_map<std::string, Digest> verified_package_std;
@@ -2305,28 +1884,28 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         // panic gate / borrow facts / O2's whole-program CGU) runs without them. P2 a4b
         // (D-P2.32): --release too, keeping the bodies O2 per-module CGUs copied checked.
         std::optional<BodySummaries> summaries;
-        const auto summary_file = fs::absolute(cache_root / request_slot / "summaries");
-        const auto summary_size_file = fs::absolute(cache_root / request_slot / "summaries.size");
-        if (!used_warm_program && command != "check" && !(optimize && o2_cgus() == O2Cgus::whole) &&
-            !emit_obj && !emit_llvm && fault == IrFault::None && !library && header_path.empty() &&
-            layout_path.empty() && !lint_check && !doc_check && !check_conventions &&
-            !doc_command && !fuzzer && panic_gate.entries.empty() &&
-            panic_gate.allowlist_path.empty() && test_modules_path.empty() &&
+        const auto summary_file = fs::absolute(file_request.cache_root / request_slot / "summaries");
+        const auto summary_size_file = fs::absolute(file_request.cache_root / request_slot / "summaries.size");
+        if (!used_warm_program && file_request.command != "check" && !(optimize && o2_cgus() == O2Cgus::whole) &&
+            !file_request.emit_obj && !file_request.emit_llvm && fault == IrFault::None && !library && file_request.header_path.empty() &&
+            file_request.layout_path.empty() && !file_request.lint_check && !file_request.doc_check && !file_request.check_conventions &&
+            !file_request.doc_command && !fuzzer && file_request.panic_gate.entries.empty() &&
+            file_request.panic_gate.allowlist_path.empty() && file_request.test_modules_path.empty() &&
             !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS") &&
             EnvironmentValue("AGNI_INTERNAL_SUMMARIES") != "off") {
             summaries.emplace();
-            summaries->read = !summaries_retry() && !no_incremental; // still recorded
-            summaries->trace = explain_cache || !timings_path.empty();
+            summaries->read = !summaries_retry() && !file_request.no_incremental; // still recorded
+            summaries->trace = file_request.explain_cache || !file_request.timings_path.empty();
             if (!summaries->read) {
                 summaries->miss = summaries_retry() ? "stale_retry" : "bypassed";
             }
             summaries->context =
                 compiler_identity + "\n" + target_description_json(*selected) +
-                "\ncommand=" + command + (test_build ? " test" : "") +
-                (bench_build ? " bench" : "") + "\nconditions=" + build_conditions_key(build) +
+                "\ncommand=" + file_request.command + (file_request.test_build ? " test" : "") +
+                (file_request.bench_build ? " bench" : "") + "\nconditions=" + build_conditions_key(build) +
                 "\nsanitize=" + sanitize_key + "\nunsafe=" + unsafe_checks_key +
                 "\nrelease=" + (optimize ? o2_cgus_name(o2_cgus()) : "0") +
-                (opt_level == 1 || opt_level == 3 ? "\nopt=" + option : std::string()) +
+                (file_request.opt_level == 1 || file_request.opt_level == 3 ? "\nopt=" + option : std::string()) +
                 (lto_key.empty() ? std::string() : "\nlto=" + lto_key);
             // Every input-manifest context field too (borrow-work-scale, limits, stack size):
             // what can change a check's outcome must change the prediction.
@@ -2341,7 +1920,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             // Slice 2: read before the load, so recorded body spans can skip lexing.
             if (summaries->read) {
                 timings.measure("summary_read", [&] {
-                    check_cache_links(cache_root, request_slot);
+                    check_cache_links(file_request.cache_root, request_slot);
                     if (auto cached_sum =
                             daemon_lookup_summary_file(summary_file, summaries->secret)) {
                         summaries->loaded = std::move(*cached_sum);
@@ -2366,26 +1945,26 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             }
             summaries->index();
         }
-        if (!file_export.selector.empty()) {
-            models = exporter.open(source, file_export.selector);
+        if (!file_request.file_export.selector.empty()) {
+            models = exporter.open(source, file_request.file_export.selector);
         }
         Program program;
         size_t std_hydrated_units = 0;
         size_t pkg_hydrated_units = 0;
-        const bool decl_only_std = command == "check" && !doc_check && !doc_command &&
-                                   !check_conventions && !lint_check && std_root.empty() &&
-                                   layout_path.empty() && panic_gate.entries.empty() &&
-                                   panic_gate.allowlist_path.empty();
+        const bool decl_only_std = file_request.command == "check" && !file_request.doc_check && !file_request.doc_command &&
+                                   !file_request.check_conventions && !file_request.lint_check && file_request.std_root.empty() &&
+                                   file_request.layout_path.empty() && file_request.panic_gate.entries.empty() &&
+                                   file_request.panic_gate.allowlist_path.empty();
         if (used_warm_program) {
             timings.counters.daemon_program_hit = 1;
             program = std::move(*warm_entry->program);
         } else {
             program = timings.measure("load_modules", [&] {
                 if (models) {
-                    return models->Load(source, std::move(module), module_root, build);
+                    return models->Load(source, std::move(module), file_request.module_root, build);
                 }
                 Program loaded = load_program_with_pkg_snapshots(
-                    source, std::move(module), module_root, source_plan ? &*source_plan : nullptr,
+                    source, std::move(module), file_request.module_root, source_plan ? &*source_plan : nullptr,
                     build, summaries ? &*summaries : nullptr,
                     std_snapshot ? &*std_snapshot : nullptr,
                     active_pkg_snapshots.empty() ? nullptr : &active_pkg_snapshots,
@@ -2450,7 +2029,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                         fresh_root.imports.push_back(std::move(imp));
                     }
                     loaded = load_program_with_pkg_snapshots(
-                        source, std::move(fresh_root), module_root,
+                        source, std::move(fresh_root), file_request.module_root,
                         source_plan ? &*source_plan : nullptr, build,
                         summaries ? &*summaries : nullptr, std_snapshot ? &*std_snapshot : nullptr,
                         nullptr, nullptr, decl_only_std);
@@ -2464,7 +2043,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 timings.counters.pkg_snapshot_hydrated_modules = pkg_hydrated_units;
                 return loaded;
             });
-            if (explain_cache && std_snapshot_want && std_cache && std_cache->enabled()) {
+            if (file_request.explain_cache && std_snapshot_want && std_cache && std_cache->enabled()) {
                 const progress::Hold quiet;
                 if (std_hydrated_units > 0) {
                     std::cerr << "[cache] std snapshot hit: " << std_hydrated_units
@@ -2507,8 +2086,8 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                             GuardEntry{path, false, false, std::nullopt, std::nullopt});
                     }
                 };
-                add_always(source_plan_path);
-                add_always(file_export.selector);
+                add_always(file_request.source_plan_path);
+                add_always(file_request.file_export.selector);
                 if (source_plan) {
                     for (const auto& [id, package] : source_plan->packages) {
                         (void)id;
@@ -2599,23 +2178,23 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             }
             return false;
         };
-        if (!timings_path.empty() && protects_input(timings_path)) {
+        if (!file_request.timings_path.empty() && protects_input(file_request.timings_path)) {
             source.fail("E0005", "timings must not overwrite an input source", {0, 0});
         }
-        if (!emit_deps_path.empty() && protects_input(emit_deps_path)) {
+        if (!file_request.emit_deps_path.empty() && protects_input(file_request.emit_deps_path)) {
             source.fail("E0005", "depfile must not overwrite an input source", {0, 0});
         }
         auto collect_program_deps = [&](const std::vector<InputFile>& extra_files = {},
                                         const fs::path& extra_runtime = {}) {
             std::vector<std::string> deps;
-            deps.reserve(program.units.size() + extra_files.size() + link_archives.size() + 3);
+            deps.reserve(program.units.size() + extra_files.size() + file_request.link_archives.size() + 3);
             for (const auto& unit : program.units) {
                 deps.push_back(unit->source->path);
                 for (const auto& file : unit->embedded) {
                     deps.push_back(file.path);
                 }
             }
-            const auto notices_path = third_party_notices_path(output);
+            const auto notices_path = third_party_notices_path(file_request.output);
             for (const auto& file : extra_files) {
                 if (file.path != notices_path) {
                     deps.push_back(file.path);
@@ -2624,21 +2203,21 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             if (!extra_runtime.empty()) {
                 deps.push_back(extra_runtime.string());
             }
-            if (!source_plan_path.empty()) {
-                deps.push_back(fs::absolute(source_plan_path).lexically_normal().string());
+            if (!file_request.source_plan_path.empty()) {
+                deps.push_back(fs::absolute(file_request.source_plan_path).lexically_normal().string());
             }
-            if (!test_modules_path.empty()) {
-                deps.push_back(fs::absolute(test_modules_path).lexically_normal().string());
+            if (!file_request.test_modules_path.empty()) {
+                deps.push_back(fs::absolute(file_request.test_modules_path).lexically_normal().string());
             }
             if (models) {
-                deps.push_back(fs::absolute(file_export.selector).lexically_normal().string());
+                deps.push_back(fs::absolute(file_request.file_export.selector).lexically_normal().string());
             }
-            for (const auto& archive : link_archives) {
+            for (const auto& archive : file_request.link_archives) {
                 deps.push_back(archive);
             }
             return deps;
         };
-        if (!layout_path.empty() && protects_input(layout_path)) {
+        if (!file_request.layout_path.empty() && protects_input(file_request.layout_path)) {
             source.fail("E0005", "layout report must not overwrite an input source", {0, 0});
         }
         if (!used_warm_program) {
@@ -2651,7 +2230,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 recheck_val != "fault" && !program.units.empty()) {
                 if (const auto dir = instance_verdict_cache_directory()) {
                     const bool wp = optimize && o2_cgus() == O2Cgus::whole;
-                    const bool cui = opt_level >= 2 && o2_cgus() == O2Cgus::module;
+                    const bool cui = file_request.opt_level >= 2 && o2_cgus() == O2Cgus::module;
                     const bool recheck = !recheck_val.empty();
                     const Digest slot_key = compute_instance_verdict_slot_key(
                         summaries->secret, program, wp, cui, recheck);
@@ -2736,7 +2315,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     fresh_root.imports.push_back(std::move(imp));
                 }
                 program = timings.measure("load_modules", [&] {
-                    return load_program(source, std::move(fresh_root), module_root,
+                    return load_program(source, std::move(fresh_root), file_request.module_root,
                                         source_plan ? &*source_plan : nullptr, build,
                                         summaries ? &*summaries : nullptr, nullptr, decl_only_std);
                 });
@@ -2768,9 +2347,9 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     }
                 }
                 // RF2.b1 (D-C382): generated from the checked program; written after the link.
-                if (!header_path.empty()) {
+                if (!file_request.header_path.empty()) {
                     auto header = c_header(
-                        program, {header_path.filename().string(), library_kind == "shared"});
+                        program, {file_request.header_path.filename().string(), file_request.library_kind == "shared"});
                     header_text = std::move(header.text);
                     header_abi_symbol = std::move(header.abi_symbol);
                 }
@@ -2830,14 +2409,14 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             checks[active] = "passed";
             active.clear();
         }
-        if (!layout_path.empty()) {
-            WriteWholeFile(layout_path, layout_report(program));
+        if (!file_request.layout_path.empty()) {
+            WriteWholeFile(file_request.layout_path, layout_report(program));
         }
-        if (lint_check) {
+        if (file_request.lint_check) {
             active = "lint";
             try {
                 for (auto& d :
-                     lint_with_policy(program, nullptr, strict_build, source_plan.get(),
+                     lint_with_policy(program, nullptr, file_request.strict_build, source_plan.get(),
                                       exporter.generated_tree)) {
                     (d.lint_level >= LintLevel::Error ? source.diagnostics : source.warnings)
                         .push_back(std::move(d));
@@ -2850,26 +2429,26 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             }
             checks[active] = "passed";
             active.clear();
-            if (input_hit && strict_build) {
+            if (input_hit && file_request.strict_build) {
                 return use_existing_output();
             }
         }
-        if (!panic_gate.entries.empty() || !panic_gate.allowlist_path.empty()) {
+        if (!file_request.panic_gate.entries.empty() || !file_request.panic_gate.allowlist_path.empty()) {
             // R6a-5 (D1009): opt-in; plain checks and builds never lower for it.
-            if (panic_gate.entries.empty()) {
+            if (file_request.panic_gate.entries.empty()) {
                 source.fail("E0005", "--panic-allowlist needs --deny-panic-from", {0, 0});
             }
             active = "panics";
-            panic_gate.release = optimize;
-            panic_gate.unsafe_checks = unsafe_checks;
-            check_panic_reachability(program, source, panic_gate);
+            file_request.panic_gate.release = optimize;
+            file_request.panic_gate.unsafe_checks = unsafe_checks;
+            check_panic_reachability(program, source, file_request.panic_gate);
             checks[active] = "passed";
             active.clear();
         }
-        if (doc_check) {
+        if (file_request.doc_check) {
             // Opt-in (D309): plain checks and builds never build doc data.
             active = "docs";
-            for (auto& d : doc::check_docs(program, std_root)) {
+            for (auto& d : doc::check_docs(program, file_request.std_root)) {
                 (d.code.starts_with('W') ? source.warnings : source.diagnostics)
                     .push_back(std::move(d));
             }
@@ -2879,9 +2458,9 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             checks[active] = "passed";
             active.clear();
         }
-        if (check_conventions) {
+        if (file_request.check_conventions) {
             active = "conventions";
-            for (auto& d : doc::check_conventions(program, std_root)) {
+            for (auto& d : doc::check_conventions(program, file_request.std_root)) {
                 (d.code.starts_with('W') ? source.warnings : source.diagnostics)
                     .push_back(std::move(d));
             }
@@ -2891,18 +2470,18 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             checks[active] = "passed";
             active.clear();
         }
-        if (doc_command) {
+        if (file_request.doc_command) {
             doc::SourceTexts sources;
             const auto text =
-                doc::doc_json(program, source_plan.get(), html_format ? &sources : nullptr);
-            source.report(false, checks, "check", target); // warnings, stderr
-            if (html_format) {
+                doc::doc_json(program, source_plan.get(), file_request.html_format ? &sources : nullptr);
+            source.report(false, checks, "check", file_request.target); // warnings, stderr
+            if (file_request.html_format) {
                 // Site pages from the same JSON (one source of truth, history.md#crux-doc step 6).
                 auto site = doc::render_site(text, sources);
                 if (site.error) {
                     source.fail("E0005", *site.error, {0, 0});
                 }
-                const auto root = fs::absolute(doc_out).lexically_normal();
+                const auto root = fs::absolute(file_request.doc_out).lexically_normal();
                 for (const auto& page : site.pages) { // check every page before writing any
                     const auto place = (root / fs::path(page.path)).lexically_normal();
                     const auto inside =
@@ -2923,38 +2502,38 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 }
                 return 0;
             }
-            if (doc_out.empty()) {
+            if (file_request.doc_out.empty()) {
                 std::cout << text;
             } else {
-                doc_out = fs::absolute(doc_out).lexically_normal();
-                if (protects_input(doc_out)) {
+                file_request.doc_out = fs::absolute(file_request.doc_out).lexically_normal();
+                if (protects_input(file_request.doc_out)) {
                     source.fail("E0005", "doc output must not overwrite an input source", {0, 0});
                 }
-                WriteWholeFile(doc_out, text);
+                WriteWholeFile(file_request.doc_out, text);
             }
             return 0;
         }
-        if (command == "check") {
+        if (file_request.command == "check") {
             // Parametric check only: generic function bodies are instantiated on demand during
             // `build` for reachable instances (matching Rust monomorphization).
             const bool denied_warnings =
-                deny_warnings &&
+                file_request.deny_warnings &&
                 std::any_of(source.warnings.begin(), source.warnings.end(),
                             [](const auto& d) { return d.lint_level != LintLevel::Info; });
             if (models && !denied_warnings) {
                 const auto artifacts = models->Render(program);
                 for (const auto& [name, bytes] : artifacts) {
-                    const auto path = file_export.output / name;
+                    const auto path = file_request.file_export.output / name;
                     if (protects_input(path) ||
-                        (!timings_path.empty() && SamePath(path, timings_path)) ||
-                        (!emit_deps_path.empty() && SamePath(path, emit_deps_path)) ||
-                        (!layout_path.empty() && SamePath(path, layout_path))) {
+                        (!file_request.timings_path.empty() && SamePath(path, file_request.timings_path)) ||
+                        (!file_request.emit_deps_path.empty() && SamePath(path, file_request.emit_deps_path)) ||
+                        (!file_request.layout_path.empty() && SamePath(path, file_request.layout_path))) {
                         source.fail("E0005", exporter.conflict + path.string(), {0, 0});
                     }
                 }
-                fs::create_directories(file_export.output);
+                fs::create_directories(file_request.file_export.output);
                 for (const auto& [name, bytes] : artifacts) {
-                    const auto path = file_export.output / name;
+                    const auto path = file_request.file_export.output / name;
                     std::error_code ec;
                     if (!fs::is_regular_file(path, ec) || fs::file_size(path, ec) != bytes.size() ||
                         ReadWholeFile(path) != bytes) {
@@ -2962,14 +2541,14 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     }
                 }
             }
-            source.report(json, checks, "check", target, std::cout, std::cerr, deny_warnings,
-                          version);
+            source.report(file_request.json, checks, "check", file_request.target, std::cout, std::cerr, file_request.deny_warnings,
+                          file_request.version);
             for (const auto& unit : program.units) {
                 for (const auto& f : unit->module.functions) {
                     timings.counters.bodies_unparsed += f.lazy_body.end != 0 ? 1 : 0;
                 }
             }
-            if (!timings_path.empty()) {
+            if (!file_request.timings_path.empty()) {
                 timings.counters.instance_verdict_hits = program.instance_verdict_checker_hits;
                 timings.counters.instance_verdict_misses = program.instance_verdict_checker_misses;
                 timings.counters.split_surface_cutoffs =
@@ -2977,10 +2556,10 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 timings.counters.split_surface_invalidations =
                     summaries ? summaries->split_surface_invalidations : 0;
                 timings.counters.summary_view_edges = program.summary_view_edges;
-                WriteWholeFile(timings_path, timings.json(llvm_loaded()));
+                WriteWholeFile(file_request.timings_path, timings.json(llvm_loaded()));
             }
-            if (!emit_deps_path.empty()) {
-                write_depfile(emit_deps_path.string(), collect_program_deps());
+            if (!file_request.emit_deps_path.empty()) {
+                write_depfile(file_request.emit_deps_path.string(), collect_program_deps());
             }
             // Phase 4A: cache the checked Program for warm daemon `check` root-rechecks too
             // (happens before `partition()`, so zero post-partition mutations!).
@@ -3053,22 +2632,22 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         checks["code_generation"] = "not_run";
         checks["link"] = "not_run";
         const auto state_root = fs::path(".agni");
-        if (emit_obj && output.empty()) {
+        if (file_request.emit_obj && file_request.output.empty()) {
             // D919: a directory of objects, one per CGU, beside the default executables.
-            output = state_root / "build" / (program.units[0]->module.name + "-" + target + "-obj");
-            RequireNoLinks({}, output.parent_path(), "build output directory");
+            file_request.output = state_root / "build" / (program.units[0]->module.name + "-" + file_request.target + "-obj");
+            RequireNoLinks({}, file_request.output.parent_path(), "build output directory");
         }
-        if (output.empty() && library) {
+        if (file_request.output.empty() && library) {
             // RF2.a1: `<name>.dll` / `<name>.lib` on Windows, `lib<name>.so` / `lib<name>.a`.
             const bool windows = std::string_view(selected->os) == "windows";
-            const bool shared = library_kind == "shared" || library_kind == "reloadable";
-            output = state_root / "build" /
+            const bool shared = file_request.library_kind == "shared" || file_request.library_kind == "reloadable";
+            file_request.output = state_root / "build" /
                      ((windows ? "" : "lib") + program.units[0]->module.name +
                       (windows ? (shared ? ".dll" : ".lib") : (shared ? ".so" : ".a")));
-            RequireNoLinks({}, output.parent_path(), "build output directory");
+            RequireNoLinks({}, file_request.output.parent_path(), "build output directory");
         }
-        if (output.empty()) {
-            output = state_root / "build" /
+        if (file_request.output.empty()) {
+            file_request.output = state_root / "build" /
                      (program.units[0]->module.name +
 #ifdef _WIN32
                       ".exe"
@@ -3078,20 +2657,20 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                      );
             // The working directory may be an untrusted checkout: a planted `.agni` link
             // must not redirect the output, its lock or staged link products elsewhere.
-            RequireNoLinks({}, output.parent_path(), "build output directory");
+            RequireNoLinks({}, file_request.output.parent_path(), "build output directory");
         }
-        output = fs::absolute(output).lexically_normal();
-        if (protects_input(output)) {
+        file_request.output = fs::absolute(file_request.output).lexically_normal();
+        if (protects_input(file_request.output)) {
             source.fail("E0005", "output must not overwrite an input source", {0, 0});
         }
-        if (!timings_path.empty() && SamePath(output, timings_path)) {
+        if (!file_request.timings_path.empty() && SamePath(file_request.output, file_request.timings_path)) {
             source.fail("E0005", "executable and timings destinations must differ", {0, 0});
         }
-        if (!emit_deps_path.empty() && SamePath(output, emit_deps_path)) {
+        if (!file_request.emit_deps_path.empty() && SamePath(file_request.output, file_request.emit_deps_path)) {
             source.fail("E0005", "executable and depfile destinations must differ", {0, 0});
         }
-        if (!output.parent_path().empty()) {
-            fs::create_directories(output.parent_path());
+        if (!file_request.output.parent_path().empty()) {
+            fs::create_directories(file_request.output.parent_path());
         }
         // Reported here, after the frontend and the output checks, as before the fast path
         // existed: the probes above only set the flags (a missing one also disables the fast
@@ -3102,33 +2681,33 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                         "LLVM " CRUX_LLVM_VERSION " or set AGNI_LLVM_LIBRARY to an absolute path",
                         {0, 0});
         }
-        if (linker_missing && !emit_obj) {
+        if (linker_missing && !file_request.emit_obj) {
             source.fail("E9000",
                         "configured linker is missing; reconfigure the compiler or set "
                         "AGNI_LLD and AGNI_CLANG to absolute paths",
                         {0, 0});
         }
-        if (fuzzer && !fuzz_target_function(program, fuzz_target)) {
+        if (fuzzer && !fuzz_target_function(program, file_request.fuzz_target)) {
             // D83: the shim passes libFuzzer's bytes as one shared view and ignores no result.
             source.fail("E0005",
-                        "--fuzz-target names no `fn " + fuzz_target +
+                        "--fuzz-target names no `fn " + file_request.fuzz_target +
                             "(data: Slice<u8>)` in the root module",
                         {0, 0});
         }
-        if (emit_obj) {
+        if (file_request.emit_obj) {
             // H7.0b (D919): `build --emit-obj` lowers and emits every CGU for the selected
             // profile into the `output` directory as `cgu-<i>.o` (COFF / ELF / Mach-O per the
             // triple) and stops: no store, no runtime object, no link, no no-op manifest. The
             // objects reference the runtime (`crux_panic` ..) undefined; linking them is the
             // caller's (H8 owns cross links). Sequential, one LLVM context per CGU.
             active = "code_generation";
-            const lowering::ErrorTraceScope error_trace_scope(error_traces);
-            const auto cgus = partition(program, opt_level);
+            const lowering::ErrorTraceScope error_trace_scope(file_request.error_traces);
+            const auto cgus = partition(program, file_request.opt_level);
             const LoweringOptions lowering_options{
-                trace_resources, false, false, false, false,
-                debug_level,     remap, false, false, std::string(),
+                file_request.trace_resources, false, false, false, false,
+                file_request.debug_level,     file_request.remap, false, false, std::string(),
                 unsafe_checks,   false, false, false, {}};
-            fs::create_directories(output);
+            fs::create_directories(file_request.output);
             settle_lowering_memos(program);
             const bool allow_fast_obj = backend_key == "fast";
             // Same backend choice as the linking build, which sends every CGU through LLVM
@@ -3154,11 +2733,11 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             for (size_t cgu = 0; cgu < cgus.cgus.size(); ++cgu) {
                 const progress::Step step(nullptr);
                 if (allow_fast_obj &&
-                    fast_x64_eligible(*selected, opt_level, lowering_options, cgus.cgus[cgu], false,
+                    fast_x64_eligible(*selected, file_request.opt_level, lowering_options, cgus.cgus[cgu], false,
                                       thin_lto, check_sinks_obj)) {
                     auto fast = emit_cgu_fast_x64(program, cgus, cgu, lowering_options);
                     if (fast.supported) {
-                        WriteWholeFile(output / ("cgu-" + std::to_string(cgu) + ".o"), fast.object);
+                        WriteWholeFile(file_request.output / ("cgu-" + std::to_string(cgu) + ".o"), fast.object);
                         timings.counters.functions_lowered += fast.counts.functions;
                         timings.counters.ir_instructions += fast.counts.instructions;
                         ++timings.counters.cgus_built;
@@ -3182,16 +2761,16 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 const auto emitted =
                     emit_object(built.module, {triple, optimize, true, check_sinks_obj, false,
                                                false, false, llvm_target_cpu(build),
-                                               llvm_target_features(build), opt_level, thin_lto});
+                                               llvm_target_features(build), file_request.opt_level, thin_lto});
                 if (!emitted.error.empty()) {
                     source.fail("E9001", "LLVM object generation failed: " + emitted.error, {0, 0});
                 }
-                WriteWholeFile(output / ("cgu-" + std::to_string(cgu) + ".o"), emitted.object);
+                WriteWholeFile(file_request.output / ("cgu-" + std::to_string(cgu) + ".o"), emitted.object);
                 ++timings.counters.cgus_built;
                 ++timings.counters.llvm_cgus;
             }
             checks["code_generation"] = "passed";
-            if (!timings_path.empty()) {
+            if (!file_request.timings_path.empty()) {
                 timings.counters.instance_verdict_hits = program.instance_verdict_checker_hits;
                 timings.counters.instance_verdict_misses = program.instance_verdict_checker_misses;
                 timings.counters.split_surface_cutoffs =
@@ -3199,14 +2778,14 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 timings.counters.split_surface_invalidations =
                     summaries ? summaries->split_surface_invalidations : 0;
                 timings.counters.summary_view_edges = program.summary_view_edges;
-                WriteWholeFile(timings_path, timings.json(llvm_loaded()));
+                WriteWholeFile(file_request.timings_path, timings.json(llvm_loaded()));
             }
-            if (!emit_deps_path.empty()) {
-                write_depfile(output.string(), collect_program_deps());
+            if (!file_request.emit_deps_path.empty()) {
+                write_depfile(file_request.output.string(), collect_program_deps());
             }
-            source.report(json, checks, "build", target, std::cout, std::cerr, false, version);
-            if (!json) {
-                std::cout << "Emitted " << cgus.cgus.size() << " object(s) to " << output.string()
+            source.report(file_request.json, checks, "build", file_request.target, std::cout, std::cerr, false, file_request.version);
+            if (!file_request.json) {
+                std::cout << "Emitted " << cgus.cgus.size() << " object(s) to " << file_request.output.string()
                           << '\n';
             }
             return 0;
@@ -3219,19 +2798,19 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         // crux-cache-5 (P1c 14b): the slot holds the CGU manifest (D40), metadata.json, ir/ and
         // staging; objects live in the shared store `objects/`. Slots of crux-cache-4 (one
         // whole-program key, cgu-<i>.o per slot) are orphaned by the new name.
-        const auto slot = slot_for(output);
-        check_cache_links(cache_root, slot);
-        output_lock.emplace(fs::absolute(output).parent_path() /
-                            ("." + output.filename().string() + (".agni-lock")));
-        auto cache = fs::absolute(cache_root / slot);
+        const auto slot = slot_for(file_request.output);
+        check_cache_links(file_request.cache_root, slot);
+        output_lock.emplace(fs::absolute(file_request.output).parent_path() /
+                            ("." + file_request.output.filename().string() + (".agni-lock")));
+        auto cache = fs::absolute(file_request.cache_root / slot);
         fs::create_directories(cache);
-        const auto object_directory = fs::absolute(cache_root / "objects");
+        const auto object_directory = fs::absolute(file_request.cache_root / "objects");
         fs::create_directories(object_directory);
         // P2 b4: each unit's CGU input after the borrow check (memos dropped: the summary
         // predictions filled them before the bodies' bits existed); a skipped unit's must equal
         // the one its summary recorded, else the build reruns without summaries.
         std::vector<std::string> unit_inputs;
-        const auto summary_reach_file = fs::absolute(cache_root / request_slot / "summaries.reach");
+        const auto summary_reach_file = fs::absolute(file_request.cache_root / request_slot / "summaries.reach");
         std::optional<SummaryReachMap> summary_reach;
         std::optional<SummaryReachMap> std_reach;
         const Digest build_secret = secret_value ? *secret_value : cache_secret();
@@ -3267,7 +2846,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 // P2 b1: on the pool (-j), one task per unit.
                 const size_t units = program.units.size();
                 unit_inputs = unit_input_digests(
-                    program, jobs ? std::min(jobs, units) : default_workers(units),
+                    program, file_request.jobs ? std::min(file_request.jobs, units) : default_workers(units),
                     &timings.counters.bytes_hashed);
                 for (size_t u = 0; u < units; ++u) {
                     if (summaries->skips(u) &&
@@ -3281,7 +2860,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             });
         }
         if (summaries && summaries->skipped_units > 0) {
-            check_cache_links(cache_root, request_slot);
+            check_cache_links(file_request.cache_root, request_slot);
             uint64_t total_source_bytes = 0;
             for (const auto& u : program.units) {
                 total_source_bytes += u->source->text.size();
@@ -3322,7 +2901,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                             }
                         }
                     }
-                    if (explain_cache && hydrated_reach > 0) {
+                    if (file_request.explain_cache && hydrated_reach > 0) {
                         const progress::Hold quiet;
                         std::cerr << "[cache] stdlib cache hydrated " << hydrated_reach
                                   << " stdlib module summaries\n";
@@ -3355,17 +2934,17 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             opts.disabled = false;
             opts.is_exec = !library;
             opts.library = library;
-            opts.test_build = test_build;
-            opts.bench_build = bench_build;
+            opts.test_build = file_request.test_build;
+            opts.bench_build = file_request.bench_build;
             opts.whole_program = optimize && o2_cgus() == O2Cgus::whole;
             if (fuzzer) {
-                opts.fuzz_target = fuzz_target_function(program, fuzz_target)->link_name;
+                opts.fuzz_target = fuzz_target_function(program, file_request.fuzz_target)->link_name;
             }
             return opts;
         };
         // D33: one object per CGU, and under --emit-llvm one `ir/<i>.ll` each (D35).
         const auto cgus = timings.measure("partition", [&] {
-            return partition(program, opt_level, make_reach_options(),
+            return partition(program, file_request.opt_level, make_reach_options(),
                              summary_reach ? &*summary_reach : nullptr,
                              &timings.counters.borrow_work);
         });
@@ -3394,13 +2973,13 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         // D41: fault-injected builds never read or write the store (a cached success can never
         // hide a fault). D59: --emit-llvm builds neither: the IR text comes from lowering, so
         // every CGU is rebuilt.
-        const bool use_store = fault == IrFault::None && !emit_llvm;
+        const bool use_store = fault == IrFault::None && !file_request.emit_llvm;
         const auto secret = secret_value ? *secret_value : cache_secret();
         if (use_store) {
             ensure_std_cache(secret);
         }
-        StatIndex stat_index(secret, fs::absolute(cache_root / "stat-index.v1"),
-                             no_incremental || !use_store || stat_index_bypassed());
+        StatIndex stat_index(secret, fs::absolute(file_request.cache_root / "stat-index.v1"),
+                             file_request.no_incremental || !use_store || stat_index_bypassed());
         const ObjectStore store(object_directory, secret);
         std::vector<Digest> keys, digests(cgu_count);
         std::vector<uint64_t> sizes(cgu_count, 0);
@@ -3428,12 +3007,12 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             const auto vendor_dir = vendor_root();
             const auto link = vendor_link_inputs(vendor_needed, vendor_dir);
             link_identity += "\nvendor-inputs";
-            const auto notices = third_party_notices_path(output);
+            const auto notices = third_party_notices_path(file_request.output);
             const auto is_vendor_archive = [&](const fs::path& file) {
                 return std::find(link.archives.begin(), link.archives.end(), file) !=
                        link.archives.end();
             };
-            for (const auto& file : vendor_noop_inputs(link, vendor_dir, output)) {
+            for (const auto& file : vendor_noop_inputs(link, vendor_dir, file_request.output)) {
                 if (file == notices) {
                     continue;
                 }
@@ -3468,19 +3047,19 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             keys = cgu_keys(
                 secret,
                 {compiler_identity, llvm_identity, target_description_json(*selected), triple,
-                 option, trace_resources, emit_llvm, debug_name, remap_text, sanitize_key,
+                 option, file_request.trace_resources, file_request.emit_llvm, debug_name, remap_text, sanitize_key,
                  unsafe_checks_key,
-                 header_abi_symbol.empty() ? library_kind : library_kind + " " + header_abi_symbol,
-                 o2_cgus_name(o2_cgus()), test_build, bench_build, lto_key, backend_key},
+                 header_abi_symbol.empty() ? file_request.library_kind : file_request.library_kind + " " + header_abi_symbol,
+                 o2_cgus_name(o2_cgus()), file_request.test_build, file_request.bench_build, lto_key, backend_key},
                 program, cgus, unit_input);
             // P2 b8: no manifest = no reuse and no early cutoff (its interface-keyed entries are
             // what a cutoff hits); the one this build writes starts fresh, as a clean build's.
-            if (use_store && !no_incremental) {
+            if (use_store && !file_request.no_incremental) {
                 manifest = read_manifest(secret, manifest_file, manifest_read_entries(cgu_count));
             }
             if (copying) {
                 base_keys = keys;
-                if (use_store && !no_incremental) { // P2 b8: as the manifest
+                if (use_store && !file_request.no_incremental) { // P2 b8: as the manifest
                     copy_records = read_copies(secret, copies_file, copies_size_bound(cgu_count));
                 }
                 std::map<Digest, const CopyRecord*> by_base;
@@ -3498,7 +3077,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                                 : cgus.cgus[i].unit;
                         keys[i] = copy_key(secret, base_keys[i], program, cgus, *callees[i],
                                            unit_input, cgu_unit);
-                    } else if (use_store && !no_incremental && std_cache && std_cache->enabled() &&
+                    } else if (use_store && !file_request.no_incremental && std_cache && std_cache->enabled() &&
                                is_std_cache_eligible(program, cgus, i)) {
                         if (auto std_callees = std_cache->get_callees(base_keys[i])) {
                             callees[i] = std::move(*std_callees);
@@ -3531,7 +3110,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             // Each worker writes only its own slot. A global std lookup can follow a local miss.
             std::vector<ObjectReads> reads(cgu_count);
             const auto escaped =
-                run_pool(jobs ? std::min(jobs, cgu_count) : default_workers(cgu_count), cgu_count,
+                run_pool(file_request.jobs ? std::min(file_request.jobs, cgu_count) : default_workers(cgu_count), cgu_count,
                          [&](size_t i) {
                              present[i] =
                                  entries[i] && store.get(keys[i], entries[i]->digest,
@@ -3547,7 +3126,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             }
             // Phase 3A: on local miss for a `shipped_std` CGU, check the global stdlib cache.
             std::vector<std::optional<FileDigest>> std_hits(cgu_count);
-            if (use_store && !no_incremental && std_cache && std_cache->enabled()) {
+            if (use_store && !file_request.no_incremental && std_cache && std_cache->enabled()) {
                 std::vector<size_t> std_candidates;
                 for (size_t i = 0; i < cgu_count; ++i) {
                     if (present[i] == 0 && (!copying || callees[i]) &&
@@ -3556,7 +3135,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     }
                 }
                 if (!std_candidates.empty()) {
-                    const size_t std_workers = jobs ? std::min(jobs, std_candidates.size())
+                    const size_t std_workers = file_request.jobs ? std::min(file_request.jobs, std_candidates.size())
                                                     : default_workers(std_candidates.size());
                     const auto std_escaped =
                         run_pool(std_workers, std_candidates.size(), [&](size_t idx) {
@@ -3620,14 +3199,14 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 return name;
             };
             if (!misses.empty() || !manifest) {
-                if (explain_cache) {
+                if (file_request.explain_cache) {
                     for (size_t i = 0; i < cgu_count; ++i) {
                         if (std_reused[i]) {
                             cgu_explain += "[cache] cgu " + std::to_string(i) + " (" +
                                            cgu_label(i) + ") reused from global stdlib cache\n";
                         }
                     }
-                    if (no_incremental) {
+                    if (file_request.no_incremental) {
                         cgu_explain += "[cache] cgu cache bypassed (--no-incremental)\n";
                     } else if (!use_store) {
                         cgu_explain +=
@@ -3659,13 +3238,13 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             // identity, these keys in link order, its bytes) is the one the manifest vouches for.
             // A deleted PDB of a Windows debug build relinks (H1.3a), as does a deleted import
             // library of a Windows DLL (RF2.a2).
-            const auto record = executable_record(secret, link_identity, keys, output);
+            const auto record = executable_record(secret, link_identity, keys, file_request.output);
             const bool exe_match = record && digest_equal(*record, manifest->executable);
             const bool lib_missing =
-                library_products_missing(*selected, library_kind, "", debug_name, output);
-            const bool san_missing = sanitizer_runtime_missing(*selected, sanitize, output);
+                library_products_missing(*selected, file_request.library_kind, "", debug_name, file_request.output);
+            const bool san_missing = sanitizer_runtime_missing(*selected, file_request.sanitize, file_request.output);
             const bool notices_missing =
-                !vendor_needed.empty() && !fs::is_regular_file(third_party_notices_path(output));
+                !vendor_needed.empty() && !fs::is_regular_file(third_party_notices_path(file_request.output));
             bool dev_deps_missing = false;
             if (dev_shared_deps_active) {
                 RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
@@ -3677,7 +3256,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                             if (!parsed->has_runtime) {
                                 dev_deps_missing = false;
                             } else {
-                                const fs::path rt_file = output.parent_path() / parsed->filename;
+                                const fs::path rt_file = file_request.output.parent_path() / parsed->filename;
                                 std::error_code rt_ec;
                                 const auto st = fs::symlink_status(rt_file, rt_ec);
                                 if (!rt_ec && fs::is_regular_file(st) && !fs::is_symlink(st)) {
@@ -3697,7 +3276,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             }
             const bool full_hit =
                 exe_match && !lib_missing && !san_missing && !notices_missing && !dev_deps_missing;
-            if (explain_cache) {
+            if (file_request.explain_cache) {
                 if (full_hit) {
                     cgu_explain += "[cache] all " + std::to_string(cgu_count) + " cgus reused\n";
                 } else if (!exe_match) {
@@ -3739,7 +3318,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 }
             }
         }
-        if (explain_cache) {
+        if (file_request.explain_cache) {
             const progress::Hold quiet;
             std::cerr << cgu_explain << timings.counters.explain_objects();
         }
@@ -3748,26 +3327,26 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         // P2 b1: the linked executable's file_product_digest, read with its record from the
         // staged file published unchanged (rename), so the input manifest need not re-read it.
         std::optional<FileDigest> linked_product;
-        if (verbose && !json) {
+        if (file_request.verbose && !file_request.json) {
             const progress::Hold quiet;
-            std::cerr << '[' << tool_name << "] target=" << target << " opt=" << opt_level
+            std::cerr << '[' << tool_name << "] target=" << file_request.target << " opt=" << file_request.opt_level
                       << " debug=" << debug_name << " lto=" << (lto_key.empty() ? "off" : lto_key)
                       << " cgus=" << misses.size() << '/' << cgu_count << " rebuilt\n";
         }
         if (!hit) {
             active = "code_generation";
-            const lowering::ErrorTraceScope error_trace_scope(error_traces);
+            const lowering::ErrorTraceScope error_trace_scope(file_request.error_traces);
             // staged_ir: scratch for a rejected CGU's text (reject); the --emit-llvm texts go
             // to staging/ir/<i>.ll, the objects to staging/cgu-<i>.o.
             const auto staged_ir = staging.path / "module.ll", staged_irs = staging.path / "ir",
                        staged_runtime = staging.path / "panic.o",
                        staged_int128 = staging.path / "builtins.a";
-            if (emit_llvm) {
+            if (file_request.emit_llvm) {
                 fs::create_directories(staged_irs);
             }
             // Linked beside the output so the final rename stays on one volume, at a fixed name
             // (reproducible debug PDB + exe, D507) unless a foreign entry holds it.
-            const auto staged_link = staged_link_output(output);
+            const auto staged_link = staged_link_output(file_request.output);
             const RemoveOnExit staged_output(staged_link.executable);
             // H1.2a: a Windows debug link writes its PDB beside the staged executable and both
             // are published together, so a failed link leaves no partial PDB and the published
@@ -3778,20 +3357,20 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             implib_name.replace_extension(".implib.lib");
             const RemoveOnExit staged_implib(implib_name);
             const LoweringOptions lowering_options{
-                trace_resources,
+                file_request.trace_resources,
                 fault == IrFault::Type,
                 fault == IrFault::Width,
                 fault == IrFault::Verify,
                 llvm_fatal_fault(fault),
-                debug_level,
-                remap,
+                file_request.debug_level,
+                file_request.remap,
                 address_sanitizer,
                 thread_sanitizer,
-                fuzzer ? fuzz_target_function(program, fuzz_target)->link_name : std::string(),
+                fuzzer ? fuzz_target_function(program, file_request.fuzz_target)->link_name : std::string(),
                 unsafe_checks,
-                test_build,
-                bench_build,
-                (library_kind == "shared" || library_kind == "reloadable") &&
+                file_request.test_build,
+                file_request.bench_build,
+                (file_request.library_kind == "shared" || file_request.library_kind == "reloadable") &&
                     std::string_view(selected->os) == "windows",
                 header_abi_symbol};
             const bool check_sinks_enabled =
@@ -3824,13 +3403,13 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 failed[active] = "failed";
                 source.diagnostics.push_back({"E9001", message, {0, 0}, std::nullopt});
                 std::ostringstream text;
-                source.report(json, failed, "build", target, text, text, false, version);
+                source.report(file_request.json, failed, "build", file_request.target, text, text, false, file_request.version);
                 source.diagnostics.pop_back();
                 return text.str();
             };
             CrashEnvelope envelope;
-            envelope.fd = json ? 1 : 2;
-            envelope.json = json;
+            envelope.fd = file_request.json ? 1 : 2;
+            envelope.json = file_request.json;
             envelope.refault_for_test = fault == IrFault::LlvmFatalRefault;
             envelope.crash = report_text(
                 "internal compiler error: compiler crashed during code generation; please report");
@@ -3924,7 +3503,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                             api.LLVMDisposeMessage(message);
                         }
                     }
-                    if (emit_llvm && outcome.parse_error.empty() && outcome.verify_error.empty()) {
+                    if (file_request.emit_llvm && outcome.parse_error.empty() && outcome.verify_error.empty()) {
                         if (address_sanitizer || thread_sanitizer) {
                             // H1.5 (D513): the kept IR is the module the asan pass gets, with
                             // its `sanitize_address` attributes (the TextSink prints them
@@ -3975,7 +3554,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 const auto emitted = emit_object(
                     built->module, {triple, optimize, true, check_sinks_enabled, address_sanitizer,
                                     fuzzer, thread_sanitizer, llvm_target_cpu(build),
-                                    llvm_target_features(build), opt_level, thin_lto});
+                                    llvm_target_features(build), file_request.opt_level, thin_lto});
                 outcome.llvm_passes_ms = emitted.llvm_passes_ms;
                 outcome.llvm_mc_emit_ms = emitted.llvm_mc_emit_ms;
                 if (emitted.error.empty()) {
@@ -3997,7 +3576,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     uint64_t weight = 0;
                     for (const auto& entry : cgus.cgus[cgu_index].fns) {
                         const Function& f = *entry.function;
-                        if ((f.test && !test_build) || (f.bench && !bench_build && !test_build) ||
+                        if ((f.test && !file_request.test_build) || (f.bench && !file_request.bench_build && !file_request.test_build) ||
                             f.c_abi == Function::CAbi::Extern || f.builtin) {
                             continue;
                         }
@@ -4024,8 +3603,8 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 std::vector<size_t> llvm_misses;
                 for (const size_t cgu : misses) {
                     if (allow_fast &&
-                        fast_x64_eligible(*selected, opt_level, options_for(cgu), cgus.cgus[cgu],
-                                          emit_llvm, thin_lto, check_sinks_enabled)) {
+                        fast_x64_eligible(*selected, file_request.opt_level, options_for(cgu), cgus.cgus[cgu],
+                                          file_request.emit_llvm, thin_lto, check_sinks_enabled)) {
                         fast_candidates.push_back(cgu);
                     } else {
                         llvm_misses.push_back(cgu);
@@ -4036,7 +3615,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 timings.measure("cgu_codegen", [&] {
                     if (!fast_candidates.empty()) {
                         const size_t fast_workers =
-                            default_codegen_workers(fast_candidates.size(), opt_level, jobs);
+                            default_codegen_workers(fast_candidates.size(), file_request.opt_level, file_request.jobs);
                         const auto fast_escaped = run_frontend_pool(
                             fast_workers, fast_candidates.size(), [&](size_t idx) {
                                 const size_t cgu = fast_candidates[idx];
@@ -4091,12 +3670,12 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                             llvm_misses.begin(), llvm_misses.end(),
                             [&](size_t a, size_t b) { return miss_weights[a] > miss_weights[b]; });
                         const size_t workers =
-                            default_codegen_workers(llvm_misses.size(), opt_level, jobs);
+                            default_codegen_workers(llvm_misses.size(), file_request.opt_level, file_request.jobs);
                         if (workers > 1) {
                             warm_llvm_parallel_emit(
                                 {triple, optimize, true, false, address_sanitizer, fuzzer,
                                  thread_sanitizer, llvm_target_cpu(build),
-                                 llvm_target_features(build), opt_level, thin_lto});
+                                 llvm_target_features(build), file_request.opt_level, thin_lto});
                         }
                         // Codegen lowers recursive AST/ConstEval/Borrow/Type graphs sized for the
                         // 256 MiB frontend stack (matching `-j 1`); use run_frontend_pool so
@@ -4184,7 +3763,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                                              unit_input, cgu_unit);
                     }
                 }
-                if (explain_cache) {
+                if (file_request.explain_cache) {
                     const progress::Hold quiet;
                     std::cerr << "[cache] codegen backend=" << backend_key
                               << " fast_cgus=" << timings.counters.fast_cgus
@@ -4248,7 +3827,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                         }
                     }
                     if (!std_built.empty()) {
-                        const size_t pub_workers = jobs ? std::min(jobs, std_built.size())
+                        const size_t pub_workers = file_request.jobs ? std::min(file_request.jobs, std_built.size())
                                                         : default_workers(std_built.size());
                         (void)run_pool(pub_workers, std_built.size(), [&](size_t idx) {
                             const size_t cgu = std_built[idx];
@@ -4264,7 +3843,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             timings.counters.cgus_reused += cgu_count - misses.size();
             checks[active] = "passed";
             active = "link";
-            const bool use_persistent_link_cache = use_store && !no_incremental;
+            const bool use_persistent_link_cache = use_store && !file_request.no_incremental;
             const bool windows_os = std::string_view(selected->os) == "windows";
             const bool coff_indexed_bundle = windows_os;
             // The embedded runtime + builtins archive: reused content-addressed from
@@ -4279,9 +3858,9 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     fs::path tmp;
                     std::error_code ec;
                     try {
-                        RequireNoLinks(cache_root, fs::path("embedded-runtime"),
+                        RequireNoLinks(file_request.cache_root, fs::path("embedded-runtime"),
                                        "embedded runtime cache directory");
-                        const fs::path rt_dir = cache_root / "embedded-runtime";
+                        const fs::path rt_dir = file_request.cache_root / "embedded-runtime";
                         const auto dir_st = fs::symlink_status(rt_dir, ec);
                         if (!ec && fs::exists(dir_st) && !fs::is_directory(dir_st)) {
                             throw std::runtime_error(
@@ -4292,7 +3871,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                             fs::create_directories(rt_dir, ec);
                         }
                         if (!ec) {
-                            RequireNoLinks(cache_root, fs::path("embedded-runtime"),
+                            RequireNoLinks(file_request.cache_root, fs::path("embedded-runtime"),
                                            "embedded runtime cache directory");
                             RequireNoLinks(rt_dir, fs::path(cached_name),
                                            "embedded runtime cache file");
@@ -4355,8 +3934,8 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             std::vector<std::string> system_links;
             std::vector<std::string> system_link_args;
             auto add_system_link = [&](std::string_view system) {
-                if (std::find(link_libraries.begin(), link_libraries.end(), system) ==
-                        link_libraries.end() &&
+                if (std::find(file_request.link_libraries.begin(), file_request.link_libraries.end(), system) ==
+                        file_request.link_libraries.end() &&
                     std::find(system_links.begin(), system_links.end(), system) ==
                         system_links.end()) {
                     system_links.emplace_back(system);
@@ -4378,11 +3957,11 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             // linked; eligible stdlib CGUs + vendored C archives + runtime are cached as a single
             // MAC-verified `dev-deps-<key32>.dll` + `.lib`. On Linux, caches vendored C archives
             // into `libdevdeps-<key32>.so` with `-rpath=$ORIGIN`.
-            const size_t link_threads = default_codegen_workers(SIZE_MAX, opt_level, jobs);
+            const size_t link_threads = default_codegen_workers(SIZE_MAX, file_request.opt_level, file_request.jobs);
             std::optional<DevDepsResult> dev_deps_result;
             std::vector<bool> in_dev_deps_cgu(cgu_count, false);
             std::vector<bool> in_dev_deps_vendor(vendored.archives.size(), false);
-            if (dev_shared_deps_active && use_persistent_link_cache && !(windows_os && link_cpp)) {
+            if (dev_shared_deps_active && use_persistent_link_cache && !(windows_os && file_request.link_cpp)) {
                 StageScope dev_deps_stage("dev_deps");
                 if (windows_os) {
                     std::vector<CoffSymbolSummary> exe_summaries;
@@ -4400,7 +3979,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                             exe_summaries.push_back(std::move(sum));
                         }
                     }
-                    for (const auto& archive : link_archives) {
+                    for (const auto& archive : file_request.link_archives) {
                         if (!exe_ok) {
                             break;
                         }
@@ -4452,7 +4031,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                         }
                         if (all_vendor_digests_ok) {
                             dev_deps_result = try_dev_deps_fast_hit_windows(
-                                secret, all_cand_key, exe_summaries, cache_root, &stat_index);
+                                secret, all_cand_key, exe_summaries, file_request.cache_root, &stat_index);
                         }
                         if (dev_deps_result) {
                             for (const size_t cgu_i : cand_cgu_idx) {
@@ -4535,7 +4114,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                                 bool spawned_dll_linker = false;
                                 dev_deps_result = prepare_dev_deps(
                                     secret, key_in, export_syms, linked_runtime, linked_int128,
-                                    system_link_args, cache_root, staging.path, &stat_index,
+                                    system_link_args, file_request.cache_root, staging.path, &stat_index,
                                     /*windows_os=*/true, link_threads, &spawned_dll_linker);
                                 if (spawned_dll_linker) {
                                     ++timings.counters.processes_spawned;
@@ -4553,7 +4132,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                                     }
                                     if (all_in_dll) {
                                         write_dev_deps_fast_index_windows(secret, all_cand_key,
-                                                                          candidates, cache_root);
+                                                                          candidates, file_request.cache_root);
                                     }
                                 }
                             }
@@ -4587,7 +4166,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     if (all_digests_ok) {
                         bool spawned_so_linker = false;
                         dev_deps_result = prepare_dev_deps(
-                            secret, key_in, {}, {}, linked_int128, system_link_args, cache_root,
+                            secret, key_in, {}, {}, linked_int128, system_link_args, file_request.cache_root,
                             staging.path, &stat_index, /*windows_os=*/false, link_threads,
                             &spawned_so_linker);
                         if (spawned_so_linker) {
@@ -4608,7 +4187,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             // under `--no-incremental` so `--verify-incremental` stays byte-identical).
             std::optional<fs::path> std_bundle_path;
             std::vector<bool> bundled_cgu(cgu_count, false);
-            if (!optimize && library_kind.empty() && sanitize.empty()) {
+            if (!optimize && file_request.library_kind.empty() && file_request.sanitize.empty()) {
                 std::vector<StdBundleMember> std_members;
                 for (size_t i = 0; i < cgu_count; ++i) {
                     if (is_std_cache_eligible(program, cgus, i) && !in_dev_deps_cgu[i]) {
@@ -4619,7 +4198,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     StageScope bundle_stage("std_bundle");
                     std_bundle_path = prepare_std_bundle(
                         secret, triple, selected->arch, std::move(std_members),
-                        use_persistent_link_cache ? cache_root : fs::path{},
+                        use_persistent_link_cache ? file_request.cache_root : fs::path{},
                         staging.path / (coff_indexed_bundle ? "std-bundle.lib" : "std-bundle.a"),
                         use_persistent_link_cache ? &stat_index : nullptr, coff_indexed_bundle);
                     if (std_bundle_path) {
@@ -4660,7 +4239,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 }
             }
             // VG G3a (PK.2): compiled host C / C++ archives from [c-source.*].
-            for (const auto& archive : link_archives) {
+            for (const auto& archive : file_request.link_archives) {
                 link_inputs.push_back(archive);
             }
             if (dev_deps_result) {
@@ -4675,15 +4254,15 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             // then moves it to a response file in staging (link-checked, under the output lock).
             // H1.1: a debug build on Windows links its CodeView into `<output>.pdb` (ELF keeps
             // DWARF in the executable). H1.3 makes the PDB a recorded product (D76).
-            const bool is_reloadable = library_kind == "reloadable";
+            const bool is_reloadable = file_request.library_kind == "reloadable";
             const std::string reload_nonce = is_reloadable ? unique_suffix() : std::string();
             std::vector<std::string> link_extra;
-            if (debug_level != LoweringOptions::Debug::None &&
+            if (file_request.debug_level != LoweringOptions::Debug::None &&
                 std::string_view(selected->os) == "windows") {
                 // The executable records the published PDB name, not the staged one.
-                auto pdb_name = output.filename();
+                auto pdb_name = file_request.output.filename();
                 if (is_reloadable) {
-                    pdb_name = fs::path(output.stem().string() + "-" + reload_nonce + ".pdb");
+                    pdb_name = fs::path(file_request.output.stem().string() + "-" + reload_nonce + ".pdb");
                 } else {
                     pdb_name.replace_extension(".pdb");
                 }
@@ -4706,17 +4285,17 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                                          ? "/MAP:" + *map_file
                                          : "-Map=" + *map_file);
             }
-            if (!sanitize.empty()) {
+            if (!file_request.sanitize.empty()) {
                 // H1.5 (D82): the runtime libs the driver's -fsanitize=<set> line would add.
-                const auto extra = sanitizer_link_arguments(sanitize);
+                const auto extra = sanitizer_link_arguments(file_request.sanitize);
                 link_extra.insert(link_extra.end(), extra.begin(), extra.end());
             }
             // R6a.8 (D988): validated bare names -> `name.lib` / `-lname`, resolved by the
             // linker's own SDK / toolchain search paths only.
-            for (const auto& named : link_libraries) {
+            for (const auto& named : file_request.link_libraries) {
                 link_extra.push_back(link_library_argument(*selected, named));
             }
-            if (link_cpp) {
+            if (file_request.link_cpp) {
                 if (std::string_view(selected->os) == "windows") {
                     link_extra.emplace_back("libcpmt.lib");
                 } else if (std::string_view(selected->os) == "macos") {
@@ -4763,25 +4342,25 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             // RF2.a1 (history.md#library-output): a shared library links the captured -shared line
             // (+ a Windows import library, a Linux soname and an export list of exactly the `export
             // C fn`s); a static one archives the same inputs (objects, runtime, helpers).
-            if (library_kind == "shared" && !shared_link_available()) {
+            if (file_request.library_kind == "shared" && !shared_link_available()) {
                 source.fail("E9002",
                             "shared libraries are unavailable: the compiler captured "
                             "no -shared link line; reconfigure the compiler",
                             {0, 0});
             }
-            if (library_kind == "static" && !archive_available()) {
+            if (file_request.library_kind == "static" && !archive_available()) {
                 source.fail("E9002",
                             "static libraries are unavailable: no archiver (llvm-ar) "
                             "was found when the compiler was configured",
                             {0, 0});
             }
-            if (library_kind == "shared" || library_kind == "reloadable") {
+            if (file_request.library_kind == "shared" || file_request.library_kind == "reloadable") {
                 if (windows_os) {
                     // The DLL links under its staged name; a name-only module definition makes
                     // the export table and import library name the published file (exports
                     // still come from dllexport, D-C380).
                     const auto definition = staging.path / "library.def";
-                    std::string def_text = "LIBRARY \"" + output.filename().string() + "\"\n";
+                    std::string def_text = "LIBRARY \"" + file_request.output.filename().string() + "\"\n";
                     if (is_reloadable) {
                         def_text += "EXPORTS\n  crux_rt_bind_host\n";
                     }
@@ -4807,19 +4386,19 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     script += "  local: *;\n};\n";
                     const auto exports = staging.path / "exports.map";
                     WriteWholeFile(exports, script);
-                    link_extra.push_back("-soname=" + output.filename().string());
+                    link_extra.push_back("-soname=" + file_request.output.filename().string());
                     link_extra.push_back("--version-script=" + exports.string());
                 }
             }
             size_t linker_cpu_budget = 0;
-            if (library_kind != "static") {
+            if (file_request.library_kind != "static") {
                 auto final_link_threads = link_threads;
 #ifdef _WIN32
                 // lld-link records all expanded options in the PDB. A variable /threads or
                 // /opt:lldltojobs changes its GUID and the executable even with /Brepro.
                 // LLVM honors the linker's affinity on single-group hosts. Otherwise only
                 // a constant 1 fits every -j budget, including -j 1.
-                if (windows_os && debug_level != LoweringOptions::Debug::None) {
+                if (windows_os && file_request.debug_level != LoweringOptions::Debug::None) {
                     if (GetActiveProcessorGroupCount() == 1) {
                         linker_cpu_budget = link_threads;
                         final_link_threads = 0;
@@ -4828,10 +4407,10 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     }
                 }
 #endif
-                const auto tuned = release_link_arguments(opt_level);
+                const auto tuned = release_link_arguments(file_request.opt_level);
                 link_extra.insert(link_extra.end(), tuned.begin(), tuned.end());
                 const auto gc_args = dead_strip_link_arguments(
-                    selected->os, debug_level != LoweringOptions::Debug::None);
+                    selected->os, file_request.debug_level != LoweringOptions::Debug::None);
                 link_extra.insert(link_extra.end(), gc_args.begin(), gc_args.end());
                 const auto thread_args = linker_thread_arguments(selected->os, final_link_threads);
                 link_extra.insert(link_extra.end(), thread_args.begin(), thread_args.end());
@@ -4839,14 +4418,14 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     const auto thinlto_cache = cache / "thinlto-cache";
                     fs::create_directories(thinlto_cache);
                     const auto lto_args = thin_lto_link_arguments(selected->os, thinlto_cache,
-                                                                  opt_level, final_link_threads);
+                                                                  file_request.opt_level, final_link_threads);
                     link_extra.insert(link_extra.end(), lto_args.begin(), lto_args.end());
                 }
             }
             const auto link_args =
-                library_kind == "static"
+                file_request.library_kind == "static"
                     ? archive_command(link_inputs, staged_output.path, staging.path / "link.rsp")
-                : (library_kind == "shared" || library_kind == "reloadable")
+                : (file_request.library_kind == "shared" || file_request.library_kind == "reloadable")
                     ? shared_link_command(link_inputs, staged_output.path,
                                           staging.path / "link.rsp", link_extra)
                     : link_command(link_inputs, staged_output.path, staging.path / "link.rsp",
@@ -4860,7 +4439,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 }
                 WriteWholeFile(*line_file, line);
             }
-            if (verbose && !json) {
+            if (file_request.verbose && !file_request.json) {
                 const progress::Hold quiet;
                 std::cerr << '[' << tool_name << "] link:";
                 for (const auto& argument : link_args) {
@@ -4939,7 +4518,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     fs::remove(file, ignored);
                 }
             };
-            if (emit_llvm) {
+            if (file_request.emit_llvm) {
                 fs::create_directories(ir_directory);
                 for (size_t i = 0; i < cgu_count; ++i) {
                     PublishFile(staged_irs / ir_name(i), ir_directory / ir_name(i));
@@ -4964,9 +4543,9 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 }
             }
             {
-                auto pdb = is_reloadable ? output.parent_path() / (output.stem().string() + "-" +
+                auto pdb = is_reloadable ? file_request.output.parent_path() / (file_request.output.stem().string() + "-" +
                                                                    reload_nonce + ".pdb")
-                                         : output;
+                                         : file_request.output;
                 if (!is_reloadable) {
                     pdb.replace_extension(".pdb");
                 }
@@ -4977,23 +4556,23 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     fs::remove(pdb, ignored);
                 }
             }
-            if (sanitizer_runtime_missing(*selected, sanitize, output)) {
+            if (sanitizer_runtime_missing(*selected, file_request.sanitize, file_request.output)) {
                 // H1.5 (D510): the ASan DLL beside the executable (the loader's first search
                 // dir), copied from the configured absolute path, never found on PATH; before
                 // the executable, so a published sanitized exe always has its runtime.
                 const auto dll = asan_runtime_dll();
                 const RemoveOnExit staged_dll(
-                    output.parent_path() /
+                    file_request.output.parent_path() /
                     ("." + dll.filename().string() + (".agni-staged-") + unique_suffix()));
                 fs::copy_file(dll, staged_dll.path, fs::copy_options::overwrite_existing);
-                const auto dst_dll = output.parent_path() / dll.filename();
+                const auto dst_dll = file_request.output.parent_path() / dll.filename();
                 try {
                     PublishFile(staged_dll.path, dst_dll);
                 } catch (const std::runtime_error&) {
                     // A concurrent sibling build (e.g. parallel `tests/*.agni`) may have already
                     // published the identical DLL and started a test process holding it open.
                     // Verify exact BLAKE3 content match before accepting the existing DLL.
-                    if (sanitizer_runtime_missing(*selected, sanitize, output)) {
+                    if (sanitizer_runtime_missing(*selected, file_request.sanitize, file_request.output)) {
                         throw;
                     }
                     std::error_code ec;
@@ -5009,13 +4588,13 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 }
             }
             if (fs::exists(staged_implib.path, ignored)) {
-                auto implib = output;
+                auto implib = file_request.output;
                 implib.replace_extension(".lib");
                 PublishFile(staged_implib.path, implib);
             }
             if (dev_deps_result) {
                 const fs::path dst_rt =
-                    output.parent_path() / dev_deps_result->runtime_lib.filename();
+                    file_request.output.parent_path() / dev_deps_result->runtime_lib.filename();
                 bool need_place = true;
                 if (query_file_stat(dst_rt)) {
                     const auto existing = stat_index.product_digest_of(dst_rt, dev_deps_max_bytes);
@@ -5026,7 +4605,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 }
                 if (need_place) {
                     const RemoveOnExit staged_rt_lib(
-                        output.parent_path() /
+                        file_request.output.parent_path() /
                         ("." + dst_rt.filename().string() + (".agni-staged-") + unique_suffix()));
                     fs::copy_file(dev_deps_result->runtime_lib, staged_rt_lib.path,
                                   fs::copy_options::overwrite_existing);
@@ -5061,17 +4640,17 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     fs::remove(dev_deps_sidecar_file, ignored);
                 }
             }
-            PublishFile(staged_output.path, output);
+            PublishFile(staged_output.path, file_request.output);
             if (is_reloadable) {
                 const auto staged_stamp = staging.path / "reload.stamp";
                 WriteWholeFile(staged_stamp,
-                               reload_nonce + "\n" + output.filename().string() + "\n");
-                PublishFile(staged_stamp, fs::path(output.string() + ".reload"));
+                               reload_nonce + "\n" + file_request.output.filename().string() + "\n");
+                PublishFile(staged_stamp, fs::path(file_request.output.string() + ".reload"));
             }
             // D-C8 / D-C34: `<output>.THIRD_PARTY_NOTICES.txt` when vendored C linked; a build
             // without it retires the one an earlier build wrote.
             if (std::string notices_error;
-                !write_third_party_notices(output, vendored.libs, vendor_dir, notices_error)) {
+                !write_third_party_notices(file_request.output, vendored.libs, vendor_dir, notices_error)) {
                 source.fail("E9000", notices_error, {0, 0});
             }
             // A good build retires the slot's earlier failed module.
@@ -5094,7 +4673,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         const auto build_record_file = EnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
         std::optional<std::string> build_record;
         if (build_record_file && !build_record_file->empty()) {
-            build_record = build_record_header(fs::absolute(output), false);
+            build_record = build_record_header(fs::absolute(file_request.output), false);
         }
         // Content hashes (sources, interfaces) count toward the bytes_hashed counter.
         auto content_fingerprint = [&](const std::string& text) {
@@ -5114,7 +4693,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         metadata += ",\"optimization\":";
         metadata += json_string(option);
         metadata += ",\"llvm_version\":\"" CRUX_LLVM_VERSION "\",\"output\":";
-        metadata += json_string(output.string());
+        metadata += json_string(file_request.output.string());
         metadata += ",\"modules\":[";
         // P2 b1: the source fingerprints on the pool (-j); each interface fingerprint taken from
         // the interface-surface memo when the cache keys computed it (else computed on the pool).
@@ -5130,7 +4709,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             }
         } else {
             for (const auto& error :
-                 run_pool(jobs ? std::min(jobs, unit_count) : default_workers(unit_count),
+                 run_pool(file_request.jobs ? std::min(file_request.jobs, unit_count) : default_workers(unit_count),
                           unit_count, [&](size_t i) {
                               source_fingerprints[i] = fingerprint(program.units[i]->source->text);
                               return true;
@@ -5152,7 +4731,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         }
         if (need_iface.size() >= 4) {
             const size_t w =
-                jobs ? std::min(jobs, need_iface.size()) : default_workers(need_iface.size());
+                file_request.jobs ? std::min(file_request.jobs, need_iface.size()) : default_workers(need_iface.size());
             for (const auto& error : run_pool(w, need_iface.size(), [&](size_t idx) {
                      const size_t u = need_iface[idx];
                      const std::string text = interface_text(program.units[u]->module);
@@ -5305,27 +4884,27 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         }
         // RF2.b1: the header after the library it describes (CGU-hit builds too); unchanged
         // bytes are left alone so a host build does not see a newer header.
-        if (!header_path.empty()) {
-            const auto current = ReadBounded(header_path, header_text.size() + 1);
+        if (!file_request.header_path.empty()) {
+            const auto current = ReadBounded(file_request.header_path, header_text.size() + 1);
             if (current.status != BoundedRead::kOk || current.text != header_text) {
-                fs::create_directories(header_path.parent_path());
-                ReplaceFileContents(header_path, header_text);
+                fs::create_directories(file_request.header_path.parent_path());
+                ReplaceFileContents(file_request.header_path, header_text);
             }
         }
         // P2 b4: this build's summaries (every unit no plain body tainted), beside the input
         // manifest's slot; unchanged bytes are left alone.
         if (summaries && !used_warm_program) {
             timings.measure("summary_write", [&] {
-                check_cache_links(cache_root, request_slot);
+                check_cache_links(file_request.cache_root, request_slot);
                 // a4b: what this build's O2 CGUs copied (built or recorded) stays checked.
                 const auto copied = summary_copies(program, cgus, callees);
                 const auto collected_sum = collect_summaries(program, unit_inputs, &copied);
                 if (summaries->trace) {
-                    auto report = summaries->report(program, explain_cache);
+                    auto report = summaries->report(program, file_request.explain_cache);
                     timings.counters.units_tainted = report.units_tainted;
                     timings.counters.fns_tainted = report.fns_tainted;
                     timings.summary_json = std::move(report.json);
-                    if (explain_cache) {
+                    if (file_request.explain_cache) {
                         const progress::Hold quiet;
                         std::cerr << report.explanation;
                     }
@@ -5373,13 +4952,13 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         std::vector<InputFile> vendor_files;
         {
             if (request_slot != slot) {
-                check_cache_links(cache_root, request_slot);
+                check_cache_links(file_request.cache_root, request_slot);
             }
             std::optional<std::string> text;
             const auto cgu_manifest =
                 ReadBounded(manifest_file, manifest_size_bound(manifest_read_entries(cgu_count)));
             const auto executable =
-                linked_product ? linked_product : file_product_digest(secret, output, UINT64_MAX);
+                linked_product ? linked_product : file_product_digest(secret, file_request.output, UINT64_MAX);
             // H1.3a: debug / remap builds record one too (their level is a context field).
             // D-C38 (D-C36 follow-up): a vendored build records the vendored install files, the
             // archives it linked and its notices file as inputs, so an unchanged vendored build
@@ -5393,7 +4972,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     return std::find(link.archives.begin(), link.archives.end(), file) !=
                            link.archives.end();
                 };
-                for (const auto& file : vendor_noop_inputs(link, vendor_dir, output)) {
+                for (const auto& file : vendor_noop_inputs(link, vendor_dir, file_request.output)) {
                     const auto limit = is_vendor_archive(file)
                                            ? object_size_limit
                                            : static_cast<uint64_t>(source_size_limit());
@@ -5410,7 +4989,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 executable) {
                 InputManifest record;
                 record.context = input_context(secret, noop_context_fields(request));
-                record.output = output.string();
+                record.output = file_request.output.string();
                 record.cgu_manifest = product_digest(secret, cgu_manifest.text);
                 record.cgu_count = cgu_count;
                 record.executable = executable->digest;
@@ -5428,7 +5007,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                     }
                 } else {
                     for (const auto& error :
-                         run_pool(jobs ? std::min(jobs, unit_count) : default_workers(unit_count),
+                         run_pool(file_request.jobs ? std::min(file_request.jobs, unit_count) : default_workers(unit_count),
                                   unit_count, [&](size_t i) {
                                       source_digests[i] =
                                           product_digest(secret, program.units[i]->source->text);
@@ -5487,19 +5066,19 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         // Scratch space belongs to the lock holder: remove it before releasing the lock.
         staging_scope.reset();
         output_lock.reset();
-        if (!timings_path.empty()) {
-            WriteWholeFile(timings_path, timings.json(llvm_loaded()));
+        if (!file_request.timings_path.empty()) {
+            WriteWholeFile(file_request.timings_path, timings.json(llvm_loaded()));
         }
-        if (!emit_deps_path.empty()) {
-            write_depfile(output.string(),
+        if (!file_request.emit_deps_path.empty()) {
+            write_depfile(file_request.output.string(),
                           collect_program_deps(vendor_files, placed_dev_deps_runtime));
         }
-        source.report(json, checks, "build", target, std::cout, std::cerr, false, version);
-        if (command == "run") {
-            return RunProcess({output.string()});
+        source.report(file_request.json, checks, "build", file_request.target, std::cout, std::cerr, false, file_request.version);
+        if (file_request.command == "run") {
+            return RunProcess({file_request.output.string()});
         }
-        if (!json) {
-            std::cout << "Built " << output.string() << (hit ? " (cache hit)" : "") << '\n';
+        if (!file_request.json) {
+            std::cout << "Built " << file_request.output.string() << (hit ? " (cache hit)" : "") << '\n';
         }
         // Phase 4A: preserve the cleanly checked & borrow-checked Program in the daemon's
         // WarmProgramCache so subsequent edits to the root module (`units[0]`) skip loading,
@@ -5659,8 +5238,8 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             checks[active] = "failed";
         }
     }
-    source.report(json, checks, command == "check" || command == "capabilities" ? command : "build",
-                  target, std::cout, std::cerr, false, version);
+    source.report(file_request.json, checks, file_request.command == "check" || file_request.command == "capabilities" ? file_request.command : "build",
+                  file_request.target, std::cout, std::cerr, false, file_request.version);
     return 1;
 }
 
