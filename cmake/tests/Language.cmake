@@ -1,3 +1,6 @@
+add_test(NAME file-request COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_file_request.py"
+  "$<TARGET_FILE:agni>" "$<TARGET_FILE:agni_bootstrap>")
+set_tests_properties(file-request PROPERTIES LABELS fast TIMEOUT 120)
 add_test(NAME lc4a-containers COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc4a_containers.py"
   "$<TARGET_FILE:agni>")
 set_tests_properties(lc4a-containers PROPERTIES LABELS fast TIMEOUT 180)
