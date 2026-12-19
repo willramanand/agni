@@ -4,6 +4,17 @@
 // gets an immutable Analysis back; nothing else is shared between the two.
 #include "workspace.hpp"
 
+#include <atomic>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+
 namespace crux::lsp {
 // Everything one analysis reads, copied or shared immutably at submission.
 struct AnalysisJob {
