@@ -1,5 +1,5 @@
-/// Immutable compact collections (`R5d.3`): `FrozenList<T>`, `FrozenMap<K, V>`, and `FrozenSet<K>`;
-/// users import them through `std::collection`: `import std::collection::FrozenMap;`.
+/// Read-only collections for shared lookups. Import `FrozenList`, `FrozenMap` or `FrozenSet` from
+/// `std::collection`.
 ///
 /// Lookup dispatch for `FrozenMap` / `FrozenSet`:
 /// - `len == 0`: zero heap allocations.

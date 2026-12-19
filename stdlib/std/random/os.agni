@@ -1,5 +1,5 @@
-/// Operating-system cryptographic randomness source (VG, G2b; D-GX.8, D-GX.9).
-/// Failure of the OS CSPRNG panics rather than falling back silently.
+/// Operating-system cryptographic randomness source. Failure of the OS CSPRNG panics rather than
+/// falling back silently.
 /// Layer: os.
 module std::random::os;
 

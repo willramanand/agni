@@ -1,4 +1,4 @@
-/// Bounded RFC 8536 / RFC 9636 TZif v1/v2/v3 and POSIX TZ rule parser + evaluator (G1.2).
+/// Bounded RFC 8536 / RFC 9636 TZif v1/v2/v3 and POSIX TZ rule parser + evaluator.
 /// Layer: coll.
 module std::time::zone::tzif;
 

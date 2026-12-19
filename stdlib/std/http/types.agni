@@ -532,8 +532,7 @@ pub struct QueryParam {
 
 /// Percent-decodes `raw` (treating `+` as space when `plus_as_space == true`), failing on invalid `%XX` or NUL.
 pub fn percent_decode(raw: Slice<u8>, plus_as_space: bool): String fails HttpError {
-    var out = ArrayList<u8>.new();
-    out.reserve(raw.len());
+    var out = ArrayList<u8>.with_capacity(raw.len());
     var i: usize = 0;
     while (i < raw.len()) {
         let b = raw[i];
@@ -762,10 +761,10 @@ fn seg_is(seg: Slice<u8>, lit: StringView): bool {
     return true;
 }
 
-/// Normalizes a raw origin-form path (design review M6): splits on raw `/` only, decodes each
-/// segment (keeping `%2F` / `%5C` / `%25` escaped), drops empty and `.` segments and resolves `..`
-/// (RFC 3986 §5.2.4, never above the root; `%2E` counts as `.`). A trailing `/` is kept. The
-/// router and any prefix check on the result therefore see the same segments.
+/// Normalizes a raw origin-form path: splits on raw `/` only, decodes each segment (keeping `%2F` /
+/// `%5C` / `%25` escaped), drops empty and `.` segments and resolves `..` (RFC 3986 §5.2.4, never
+/// above the root; `%2E` counts as `.`). A trailing `/` is kept. The router and any prefix check on
+/// the result therefore see the same segments.
 ///
 /// @fails Returns `HttpError` on an invalid or NUL escape, an unencoded `\`, or non-UTF-8 bytes.
 pub fn normalize_path(raw: Slice<u8>): String fails HttpError {
@@ -917,8 +916,7 @@ pub fn Uri.parse(target: StringView): Self fails HttpError {
             f_i += 1;
         }
         let q_bytes = bytes[(q_idx + 1)..end_q];
-        var rq_buf = ArrayList<u8>.new();
-        rq_buf.reserve(q_bytes.len());
+        var rq_buf = ArrayList<u8>.with_capacity(q_bytes.len());
         var qi: usize = 0;
         while (qi < q_bytes.len()) {
             rq_buf.push(q_bytes[qi]);

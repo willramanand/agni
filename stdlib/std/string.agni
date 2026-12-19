@@ -1,13 +1,13 @@
-/// Owned growable UTF-8 text (spec section 10). `String` owns its bytes in an `ArrayList<u8>`
-/// and keeps them well-formed UTF-8: every safe operation appends whole scalars or validated
-/// text, so `view()` never needs to re-check. Non-allocating `StringView` methods live in
-/// `std::string::view` (D780 / L-DX.8); allocating methods returning `String`, view iterators
-/// (`Split`, `Lines`, `Chars`), and `Parse` live here.
+/// Owned growable UTF-8 text (spec section 10). `String` owns its bytes in an `ArrayList<u8>` and
+/// keeps them well-formed UTF-8: every safe operation appends whole scalars or validated text, so
+/// `view()` never needs to re-check. Non-allocating `StringView` methods live in
+/// `std::string::view`; allocating methods returning `String`, view iterators (`Split`, `Lines`,
+/// `Chars`), and `Parse` live here.
 ///
-/// Allocation follows `ArrayList` (D952, D830): `new` / `from` use the global heap, `using(a)`
-/// takes an explicit allocator. Every growing operation has a `try_` twin that returns
-/// `AllocError` and leaves the string unchanged; the plain form is built on it and stops the
-/// program with `P0009` ("String: allocation failed") when the allocator fails.
+/// Allocation follows `ArrayList`: `new` / `from` use the global heap, `using(a)` takes an explicit
+/// allocator. Every growing operation has a `try_` twin that returns `AllocError` and leaves the
+/// string unchanged; the plain form is built on it and stops the program with `P0009` ("String:
+/// allocation failed") when the allocator fails.
 module std::string;
 
 import std::memory::core::AllocError;
@@ -55,15 +55,16 @@ pub fn String.try_with_capacity(bytes: usize): Self fails AllocError {
     return ok(made);
 }
 
-/// `try_with_capacity`; stops the program when the allocator fails.
+/// Reserves at least `bytes` bytes for UTF-8 text on the global heap. The string remains empty. Use
+/// `try_with_capacity` to handle allocation failure.
 pub fn String.with_capacity(bytes: usize): Self {
     var made = String.new();
     made.reserve(bytes);
     return made;
 }
 
-/// An owned copy of `text` (a `StringView`, `&String`: any `Text`, D938) on the global heap, or
-/// the allocator's error.
+/// An owned copy of `text` (a `StringView`, `&String`: any `Text`) on the global heap, or the
+/// allocator's error.
 pub fn String.try_from<ref T: Text>(text: T): Self fails AllocError {
     return try_from_view(text.view());
 }
@@ -122,8 +123,8 @@ pub fn String.from_utf8_lossy(bytes: Slice<u8>): Self {
     return made;
 }
 
-/// Takes ownership of `bytes` as text without copying, or fails with the first invalid
-/// sequence (its byte offset and kind); on failure `bytes` is dropped (D956).
+/// Takes ownership of `bytes` as text without copying, or fails with the first invalid sequence
+/// (its byte offset and kind); on failure `bytes` is dropped.
 pub fn String.from_utf8(bytes: ArrayList<u8>): Self fails Utf8Error {
     if let error = utf8::first_error(bytes.as_slice()) {
         return err(error);
@@ -261,7 +262,7 @@ pub fn String.push_byte(self: &mut Self, byte: u8) {
     self.bytes.push(byte);
 }
 
-/// Appends `text` (any `Text`, D938). On failure the string is unchanged.
+/// Appends `text` (any `Text`). On failure the string is unchanged.
 pub fn String.try_push_str<ref T: Text>(self: &mut Self, text: T) fails AllocError {
     return self.try_push_view(text.view());
 }
@@ -576,7 +577,7 @@ pub fn String.view(self: &Self): StringView {
     }
 }
 
-/// The text as is: what a `$"{s}"` hole prints (`fmt::Describe`, SA.7).
+/// The text as is: what a `$"{s}"` hole prints (`fmt::Describe`).
 pub fn String.description(self: &Self): StringView {
     return self.view();
 }
@@ -586,7 +587,7 @@ pub fn String.Eq<String>.eq(self: &Self, other: &Self): bool {
     return self.bytes.eq(&other.bytes);
 }
 
-/// Lexicographical comparison of UTF-8 bytes (Rust `String::cmp`).
+/// Lexicographical comparison of UTF-8 bytes.
 pub fn String.compare(self: &Self, other: &Self): ops::Ordering {
     let a = self.view();
     let b = other.view();
@@ -641,12 +642,11 @@ pub ref struct Split impl iter::Iterator, Copy {
 
 type Split.Item = StringView;
 
-/// The pieces of `self` between non-overlapping occurrences of `sep`, left to right (Rust
-/// `str::split` with a `&str` pattern): `"a,b,,c"` splits on `","` into `a`, `b`, empty, `c`;
-/// text without `sep` is one piece; empty text is one empty piece. An empty `sep` stops the
-/// program (Rust splits between scalars there, D777). Pieces borrow only the text (`next` is
-/// `from self.rest`); the iterator itself also holds `sep`, so it is `from self, sep` (one
-/// loan set per ref struct, no per-field lifetimes, D778).
+/// The pieces of `self` between non-overlapping occurrences of `sep`, left to right: `"a,b,,c"`
+/// splits on `","` into `a`, `b`, empty, `c`; text without `sep` is one piece; empty text is one
+/// empty piece. An empty `sep` stops the program. Pieces borrow only the text (`next` is `from
+/// self.rest`); the iterator itself also holds `sep`, so it is `from self, sep` (one loan set per
+/// ref struct, no per-field lifetimes).
 pub fn StringView.split(self: Self, sep: StringView): Split from self, sep {
     assert(sep.bytes().len() != 0, "split: empty separator");
     return Split { rest: self, sep: sep, done: false };
@@ -677,7 +677,7 @@ pub ref struct Lines impl iter::Iterator, Copy {
 
 type Lines.Item = StringView;
 
-/// Iterator over the lines of `self` (splitting on `\n` or `\r\n`, Rust `str::lines` semantics).
+/// Iterator over the lines of `self` (splitting on `\n` or `\r\n`).
 pub fn StringView.lines(self: Self): Lines {
     return Lines { rest: self };
 }
@@ -845,7 +845,7 @@ pub fn Chars.next(self: &mut Self): char? {
 }
 
 /// Returns a new `String` with every non-overlapping occurrence of `from` replaced by `to`
-/// (Rust `str::replace` semantics, including empty `from`), or `AllocError`.
+/// (including empty `from`), or `AllocError`.
 pub fn StringView.try_replace(
     self: Self,
     from: StringView,
@@ -922,7 +922,8 @@ pub fn StringView.try_to_ascii_lowercase(self: Self): String fails AllocError {
     return ok(out);
 }
 
-/// `try_to_ascii_lowercase`; stops the program when the allocator fails.
+/// Returns an owned copy with ASCII uppercase letters converted to lowercase. Non-ASCII bytes are
+/// unchanged. Use `try_to_ascii_lowercase` to handle allocation failure.
 pub fn StringView.to_ascii_lowercase(self: Self): String {
     match self.try_to_ascii_lowercase() {
         ok(s) => {
@@ -942,7 +943,8 @@ pub fn StringView.try_to_ascii_uppercase(self: Self): String fails AllocError {
     return ok(out);
 }
 
-/// `try_to_ascii_uppercase`; stops the program when the allocator fails.
+/// Returns an owned copy with ASCII lowercase letters converted to uppercase. Non-ASCII bytes are
+/// unchanged. Use `try_to_ascii_uppercase` to handle allocation failure.
 pub fn StringView.to_ascii_uppercase(self: Self): String {
     match self.try_to_ascii_uppercase() {
         ok(s) => {
@@ -1037,7 +1039,7 @@ pub fn join(parts: Slice<StringView>, sep: StringView): String {
     }
 }
 
-/// Why `StringView.parse` refused its text (Rust `IntErrorKind`).
+/// Why `StringView.parse` refused its text.
 pub enum ParseIntError impl fmt::Describe, Copy {
     /// The text is empty.
     empty,

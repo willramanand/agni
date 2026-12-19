@@ -12,6 +12,7 @@ namespace {
 struct Rule {
     std::string_view code, name, description;
     LintLevel recommended, strict;
+    LintLevel first_party = strict;
 };
 constexpr Rule rules[] = {
     {"W0922", "import.unused", "Unused explicit imports", LintLevel::Warn, LintLevel::Error},
@@ -21,9 +22,20 @@ constexpr Rule rules[] = {
     {"W0940", "recursion.direct", "Resolved calls to the enclosing function", LintLevel::Off,
      LintLevel::Off},
     {"W0941", "unsafe.explicit-block", "Explicit unsafe blocks", LintLevel::Off, LintLevel::Off},
+    {"W0921", "redundant_conversion", "Redundant cast in a conversion context", LintLevel::Warn,
+     LintLevel::Warn},
+    {"W0927", "unused_private_declaration",
+     "Private declaration with no reference outside its definition", LintLevel::Warn,
+     LintLevel::Warn},
+    {"W0928", "unexplained_error_discard", "Discarded result error without an explanation",
+     LintLevel::Warn, LintLevel::Warn},
 #define AGNI_IDIOM(name, code, severity, description)                                              \
     {#code, #name, description, LintLevel::severity, LintLevel::severity},
 #include "lint_idioms.def"
+#undef AGNI_IDIOM
+#define AGNI_IDIOM(name, code, severity, description)                                              \
+    {#code, #name, description, LintLevel::Off, LintLevel::Off, LintLevel::severity},
+#include "lint_quality.def"
 #undef AGNI_IDIOM
 };
 static_assert(std::size(rules) == std::tuple_size_v<decltype(LintPolicy::settings)>);
@@ -57,6 +69,17 @@ std::string LintPolicy::origin(std::string_view rule) const {
 }
 
 namespace {
+constexpr std::string_view profile_name(LintProfile profile) {
+    switch (profile) {
+    case LintProfile::Strict:
+        return "strict";
+    case LintProfile::FirstParty:
+        return "first-party";
+    case LintProfile::Recommended:
+        return "recommended";
+    }
+    return {};
+}
 constexpr auto policy_file = "agni-lint.toml";
 toml::table read_settings(const fs::path& path, size_t limit = 65536) {
     const auto data = read_bounded(path, limit);
@@ -135,7 +158,7 @@ struct Override {
 };
 struct Layer {
     fs::path directory;
-    std::optional<bool> strict;
+    std::optional<LintProfile> profile;
     Settings settings;
     std::vector<Override> overrides;
     std::vector<std::string> generated;
@@ -201,11 +224,16 @@ Layer read_layer(const fs::path& directory) {
     for (const auto& [key, value] : table) {
         if (key.str() == "profile") {
             const auto text = value.value<std::string>();
-            if (text != "strict" && text != "recommended") {
+            if (text == "first-party") {
+                layer.profile = LintProfile::FirstParty;
+            } else if (text == "strict") {
+                layer.profile = LintProfile::Strict;
+            } else if (text == "recommended") {
+                layer.profile = LintProfile::Recommended;
+            } else {
                 throw std::runtime_error(where(path, value) +
-                                         ": profile must be strict or recommended");
+                                         ": profile must be recommended, strict or first-party");
             }
-            layer.strict = text == "strict";
         } else if (key.str() == "rules") {
             layer.settings = parse_rules(path, value);
         } else if (key.str() == "generated") {
@@ -301,19 +329,23 @@ LintPolicy effective(const Scope& scope, const std::vector<Layer>& layers, const
     policy.configured = !layers.empty();
     std::string profile = "recommended (default)";
     for (const auto& layer : layers) {
-        if (layer.strict) {
+        if (layer.profile) {
             if (layer.directory != scope.root && layers.front().directory == scope.root) {
                 throw std::runtime_error((layer.directory / policy_file).string() +
                                          ": profile already selected at " +
                                          (scope.root / policy_file).string());
             }
-            policy.strict = *layer.strict;
-            profile = (layer.directory / policy_file).string() +
-                      (policy.strict ? " (strict)" : " (recommended)");
+            policy.profile = *layer.profile;
+            profile = (layer.directory / policy_file).string() + " (" +
+                      std::string(profile_name(policy.profile)) + ")";
         }
     }
     for (size_t i = 0; i < std::size(rules); ++i) {
-        policy.settings[i] = {policy.strict ? rules[i].strict : rules[i].recommended, profile};
+        const auto& rule = rules[i];
+        const auto level = policy.profile == LintProfile::FirstParty ? rule.first_party
+                           : policy.profile == LintProfile::Strict   ? rule.strict
+                                                                     : rule.recommended;
+        policy.settings[i] = {level, profile};
     }
     for (const auto& layer : layers) {
         apply_settings(policy, layer.settings);
@@ -427,10 +459,10 @@ void check_lint_format(const Source& source, const LintPolicy& policy,
 std::string describe_lint_policy(const LintPolicy& policy, const fs::path& file, bool json) {
     std::ostringstream out;
     const auto formatter = format_configuration(file).path;
-    const std::string profile = policy.strict ? "strict" : "recommended";
+    const std::string profile(profile_name(policy.profile));
     if (json) {
         out << "{\"profile\":" << json_string(profile)
-            << ",\"build_checks\":" << (policy.strict ? "true" : "false")
+            << ",\"build_checks\":" << (policy.build_checks() ? "true" : "false")
             << ",\"generated\":" << (policy.generated ? "true" : "false")
             << ",\"file\":" << json_string(file.generic_string())
             << ",\"root\":" << json_string(policy.root.generic_string())
@@ -438,7 +470,7 @@ std::string describe_lint_policy(const LintPolicy& policy, const fs::path& file,
             << (formatter.empty() ? "null" : json_string(formatter.generic_string()))
             << ",\"rules\":{";
     } else {
-        out << "Profile " << profile << "\nBuild checks " << (policy.strict ? "on" : "off")
+        out << "Profile " << profile << "\nBuild checks " << (policy.build_checks() ? "on" : "off")
             << "\nSource " << file.generic_string() << (policy.generated ? " (generated)" : "")
             << "\nFormatter " << (formatter.empty() ? "defaults" : formatter.generic_string())
             << '\n';

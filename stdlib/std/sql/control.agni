@@ -1,4 +1,4 @@
-/// Query timeout and cross-thread cancel (`std::context::Context`) for `std::sql` connections (docs/architecture/odbc-proof.md).
+/// Query timeout and cross-thread cancel (`std::context::Context`) for `std::sql` connections.
 ///
 /// One `QueryControl` per connection, created on first use (`set_query_timeout`,
 /// `set_context`) and shared across callbacks cleanly. SQLite: a statement-start trace arms a
@@ -44,8 +44,8 @@ pub struct ControlTarget impl Copy {
     /// Native wire driver: the context of the wait its owner thread blocks in during a call
     /// (the driver's interrupt target) ...
     pub wire_wait: usize;
-    /// ... and the `WireWakeFn` that wakes it. The woken owner sees `cancel_was_sent` and runs
-    /// the protocol's own cancel (A5); `cancel` never touches the socket itself.
+    /// ... and the `WireWakeFn` that wakes it. The woken owner sees `cancel_was_sent` and runs the
+    /// protocol's own cancel; `cancel` never touches the socket itself.
     pub wire_wake: usize;
 }
 

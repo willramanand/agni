@@ -1,4 +1,4 @@
-/// UTF-16 and WTF-8 (history.md#r6a-os-interop R6a.2b, D981): the text form of Windows `*W` calls.
+/// UTF-16 and WTF-8: the text form of Windows `*W` calls.
 ///
 /// Windows text is "potentially ill-formed UTF-16": any `u16` sequence, including unpaired
 /// surrogates. A raw `Slice<u16>` holds that; `Utf16View` is a `Slice<u16>` checked to be

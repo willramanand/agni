@@ -1,5 +1,5 @@
-/// The `stream` leaf of `std::io` (SO.1, docs/history.md#std-organization);
-/// users import it through the facade: `import std::io::Read;`.
+/// Byte stream interfaces in `std::io`. A successful `read` or `write` may transfer only part of
+/// the requested data. Use `write_all` to write every byte or report an error.
 ///
 /// Layer: core.
 module std::io::stream;

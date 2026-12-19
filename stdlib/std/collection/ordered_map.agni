@@ -1,6 +1,5 @@
-/// An ordered map backed by a cache-friendly B-tree (`B = 6`, up to 11 keys per node with keys
-/// stored separately from values, R5d.3, D-R5c.17); users import it through the facade:
-/// `import std::collection::OrderedMap;`.
+/// A map ordered by key. `std::collection::OrderedMap` stores keys separately from values in a
+/// B-tree with up to 11 keys per node.
 ///
 /// Keys must implement `ops::Eq` and `ops::Order`. Every mutation keeps the tree balanced (`len`
 /// in `5..=11` for non-root nodes); lookups, range iteration, and full drains preserve ascending
@@ -21,8 +20,7 @@ const MAX_CHILDREN: usize = 12;
 
 type BytePtr = u8*;
 
-/// An endpoint of a key range passed to `OrderedMap.range` or `OrderedSet.range` (Rust
-/// `std::ops::Bound`).
+/// An endpoint of a key range passed to `OrderedMap.range` or `OrderedSet.range`.
 pub ref enum Bound<ref T> {
     /// No bound on this side.
     unbounded,
@@ -1596,8 +1594,8 @@ pub fn OrderedMapValues.next(self: &mut Self): &V? from self.inner.map {
 
 /// Forward iterator yielding `(&K, &mut V)` pairs in ascending key order (`OrderedMap.iter_mut`).
 ///
-/// Splits a ZST token slice (`rest`) on each yielded slot (D774) so items from different calls
-/// are disjoint parts of the map's exclusive loan and may live simultaneously.
+/// Splits a ZST token slice (`rest`) on each yielded slot so items from different calls are
+/// disjoint parts of the map's exclusive loan and may live simultaneously.
 pub ref struct OrderedMapIterMut<K: ops::Eq + ops::Order, V> impl iter::Iterator {
     rest: SliceMut<IterToken>;
     node: u8*;

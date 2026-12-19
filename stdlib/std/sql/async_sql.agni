@@ -1,11 +1,10 @@
-/// Asynchronous native SQL client (`AsyncConnection`, `AsyncStatement`, `AsyncRows`,
-/// `AsyncRowRef`, `AsyncTx`, `AsyncSavepoint`, `AsyncPooledConn`,
-/// `docs/architecture/sql-native-drivers.md` A3).
+/// Asynchronous native SQL client (`AsyncConnection`, `AsyncStatement`, `AsyncRows`, `AsyncRowRef`,
+/// `AsyncTx`, `AsyncSavepoint`, `AsyncPooledConn`).
 ///
-/// Built on `std::sql::async_sql::{pg,mysql,driver}` over `AsyncTcpStream` /
-/// `AsyncTlsStream` and `task::timer` — never blocks the executor thread.
-/// Import directly as `std::sql::async_sql` or via `std::sql::Async*` re-exports
-/// (sync-only `std::sql` callers pay zero link cost, preserving invariant A6).
+/// Built on `std::sql::async_sql::{pg,mysql,driver}` over `AsyncTcpStream` / `AsyncTlsStream` and
+/// `task::timer` — never blocks the executor thread. Import directly as `std::sql::async_sql` or
+/// via `std::sql::Async*` re-exports (sync-only `std::sql` callers pay zero link cost, with no
+/// extra driver dependency).
 ///
 /// Layer: os.
 module std::sql::async_sql;

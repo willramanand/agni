@@ -1,8 +1,8 @@
-/// Readiness poller for sockets (docs/architecture/http-perf.md section 4.4, G1): one per event
-/// loop thread, no cap on registrations. Windows: IOCP + AFD poll (`IOCTL_AFD_POLL` on
-/// `\Device\Afd`, the mechanism wepoll / mio / libuv use); Linux: epoll. Level-triggered: a
-/// registration whose condition still holds is reported again on the next `wait`. A `PollWaker`
-/// interrupts `wait` from any thread (IOCP packet / eventfd). Opt-in: linked only by importers.
+/// Readiness poller for sockets: one per event loop thread, no cap on registrations. Windows: IOCP
+/// + AFD poll (`IOCTL_AFD_POLL` on `\Device\Afd`, the mechanism wepoll / mio / libuv use); Linux:
+/// epoll. Level-triggered: a registration whose condition still holds is reported again on the next
+/// `wait`. A `PollWaker` interrupts `wait` from any thread (IOCP packet / eventfd). Opt-in: linked
+/// only by importers.
 module std::task::poll;
 
 @target::os("windows")
@@ -451,10 +451,10 @@ const WAKE_TOKEN: u64 = 18446744073709551615;
 @link::library("ntdll")
 extern C fn NtSetTimerResolution(desired: u32, set: u8, current: u32*): i32;
 
-/// Asks the OS for 1 ms timer granularity in this process, so `Poller.wait` timeouts below
-/// the default 15.6 ms Windows tick end on time (a QUIC loop waits on ~1 ms ACK / pacing
-/// timers). Process-wide and kept until exit (costs some idle power, like Go's runtime and
-/// Chromium do while busy); a no-op on Linux, whose epoll timeouts are already fine-grained.
+/// Asks the OS for 1 ms timer granularity in this process, so `Poller.wait` timeouts below the
+/// default 15.6 ms Windows tick end on time (a QUIC loop waits on ~1 ms ACK / pacing timers).
+/// Process-wide and kept until exit (costs some idle power); a no-op on Linux, whose epoll timeouts
+/// are already fine-grained.
 pub fn request_fine_timer() {
     @target::os("windows") {
         var current: u32 = 0;

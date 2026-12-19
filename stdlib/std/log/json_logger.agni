@@ -304,6 +304,7 @@ pub fn JsonLogger.to_rotating_file(
         ok(meta) => {
             existing_size = meta.size;
         },
+        // Size discovery is best-effort. Start counting from the next successful write.
         err(_) => {},
     }
     return ok(
@@ -363,6 +364,7 @@ pub fn JsonLogger.log(
                     ok() => {
                         sink.bytes_written += bytes.len() as u64;
                     },
+                    // Logging is best-effort. Only a complete write advances the rotation counter.
                     err(_) => {},
                 }
             }

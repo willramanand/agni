@@ -1,4 +1,5 @@
-/// TOML v1.0.0 parser, DOM (`Document`, `Table`, `Value`), serializer, and `meta`-driven typed codecs (`docs/architecture/data-formats.md`).
+/// TOML v1.0.0 parser, DOM (`Document`, `Table`, `Value`), serializer, and `meta`-driven typed
+/// codecs.
 ///
 /// Layer: coll.
 module std::toml;

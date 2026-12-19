@@ -1,5 +1,5 @@
 /// Time zone database lookup helpers: embedded IANA snapshot, confined POSIX system loader
-/// (`TZDIR`, `/usr/share/zoneinfo`, `/etc/localtime`), and Windows local mapping (G1.2).
+/// (`TZDIR`, `/usr/share/zoneinfo`, `/etc/localtime`), and Windows local mapping.
 /// Layer: os.
 module std::time::zone::tzdb;
 
@@ -352,6 +352,7 @@ pub(pkg) fn load_system_zone(id: StringView): LoadedZone fails ZonedError {
                 }
             }
         },
+        // Use the system zoneinfo fallback when TZDIR cannot be read.
         err(_) => {},
     }
     if let lz = try load_confined_from_dir("/usr/share/zoneinfo", id) {
@@ -380,6 +381,7 @@ pub(pkg) fn load_zone_by_id(id: StringView): LoadedZone fails ZonedError {
                 }
             }
         },
+        // Use the embedded zone fallback when TZDIR cannot be read.
         err(_) => {},
     }
     if let embedded = try load_embedded_zone(id) {
@@ -402,6 +404,7 @@ pub(pkg) fn load_local_zone(): LoadedZone {
                     ok(lz) => {
                         return lz;
                     },
+                    // Use the Windows offset and transition rules as a fallback for a missing IANA zone.
                     err(_) => {},
                 }
             }
@@ -481,6 +484,7 @@ fn extract_zoneinfo_suffix(path_bytes: Slice<u8>): StringView? {
                         return sv;
                     }
                 },
+                // Ignore a non-UTF-8 suffix. The zone data can still be read without its name.
                 err(_) => {},
             }
         }
@@ -512,6 +516,7 @@ pub(pkg) fn load_local_zone(): LoadedZone {
                                 ok(lz) => {
                                     return lz;
                                 },
+                                // A missing zone leaves POSIX syntax and system local time as fallback choices.
                                 err(_) => {},
                             }
                         }
@@ -537,6 +542,7 @@ pub(pkg) fn load_local_zone(): LoadedZone {
                                         },
                                     };
                                 },
+                                // Use the system local time fallback if TZ is not a POSIX rule.
                                 err(_) => {},
                             }
                         }
@@ -544,6 +550,7 @@ pub(pkg) fn load_local_zone(): LoadedZone {
                 }
             }
         },
+        // Use the system local time fallback if TZ cannot be read.
         err(_) => {},
     }
 
@@ -561,6 +568,7 @@ pub(pkg) fn load_local_zone(): LoadedZone {
                         local_id = String.from(suffix);
                     }
                 },
+                // Keep the local label as a fallback. The zone file may still be readable.
                 err(_) => {},
             }
         },
@@ -578,12 +586,15 @@ pub(pkg) fn load_local_zone(): LoadedZone {
                                 tzif: move parsed,
                             };
                         },
+                        // Use the UTC fallback when the local zone data is malformed.
                         err(_) => {},
                     }
                 },
+                // Use the UTC fallback when the zone file exceeds the bound or cannot be read.
                 err(_) => {},
             }
         },
+        // Use the UTC fallback when no local zone file is available.
         err(_) => {},
     }
     return LoadedZone { id_str: String.from("UTC"), fixed_offset: 0, tzif: null };

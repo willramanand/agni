@@ -1,5 +1,6 @@
 /// Type-erased `Operation` handles (`ErasedOp`, `OpVtable`, `BoxedOp`, `boxed`) for placing
-/// arbitrary operations or future `.Op` frames into caller-owned buffers or heap storage (`std::task::erased`, D1138 / D1141).
+/// arbitrary operations or future `.Op` frames into caller-owned buffers or heap storage
+/// (`std::task::erased`).
 ///
 /// Layer: core.
 module std::task::erased;
@@ -187,9 +188,11 @@ pub fn ErasedOp.using<ref O: task::Operation>(
                         done: false,
                     };
                 },
+                // Allocation failure takes the same panic fallback as an invalid layout below.
                 err(_) => {},
             }
         },
+        // The panic fallback below prevents returning an uninitialized operation.
         err(_) => {},
     }
     assert(false, "ErasedOp.using: allocation failed");
@@ -260,6 +263,7 @@ drop fn ErasedOp(self: &mut ErasedOp<T>) {
                 ok(layout) => {
                     self.alloc.free(ptr, layout);
                 },
+                // Cleanup reuses the layout accepted when this operation was allocated.
                 err(_) => {},
             }
         }

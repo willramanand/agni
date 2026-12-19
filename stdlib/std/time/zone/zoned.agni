@@ -1,5 +1,5 @@
-/// Time zone (`TimeZone`), zoned date-time (`ZonedDateTime`), DST-correct civil/instant
-/// arithmetic, and RFC 3339 / RFC 9557 parsing and formatting (G1.2).
+/// Time zone (`TimeZone`), zoned date-time (`ZonedDateTime`), DST-correct civil/instant arithmetic,
+/// and RFC 3339 / RFC 9557 parsing and formatting.
 /// Layer: os.
 module std::time::zone::zoned;
 

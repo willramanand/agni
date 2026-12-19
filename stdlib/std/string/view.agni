@@ -1,8 +1,8 @@
 /// The read-only borrowed UTF-8 text view, the type of every text literal (spec section 10).
 ///
-/// A leaf module: no allocator, no collections. The compiler loads it with any unit that has a
-/// text literal or names `StringView` (D780), so non-allocating `StringView` methods work without
-/// `import std::string;`; allocating helpers returning `String` (`to_ascii_lowercase`, `replace`,
+/// A leaf module: no allocator, no collections. The compiler loads it with any unit that has a text
+/// literal or names `StringView`, so non-allocating `StringView` methods work without `import
+/// std::string;`; allocating helpers returning `String` (`to_ascii_lowercase`, `replace`,
 /// `repeat`), iterators (`split`, `lines`, `chars`), and `parse` remain in `std::string`.
 module std::string::view;
 
@@ -21,8 +21,8 @@ pub fn StringView.bytes(self: Self): Slice<u8> {
     return self.data;
 }
 
-/// The UTF-8 byte at byte offset `i` (bounds-checked: past the end panics). SO.2 D936:
-/// `src.byte(i)` for `src.bytes()[i]`; a scalar walk uses `chars`.
+/// The UTF-8 byte at byte offset `i` (bounds-checked: past the end panics). Use `src.byte(i)` for
+/// `src.bytes()[i]`; a scalar walk uses `chars`.
 pub fn StringView.byte(self: Self, i: usize): u8 {
     return self.data[i];
 }
@@ -37,10 +37,10 @@ pub fn StringView.is_empty(self: Self): bool {
     return self.data.len() == 0;
 }
 
-/// Anything that reads as borrowed UTF-8 text: `StringView` and `std::string::String` (D938).
-/// A parameter that only reads text takes `<ref T: Text>`, so `f("lit")`, `f(view)` and
-/// `f(&string)` all work without `.view()` (a `&T` meets the bound, D-B8). Such a fn is a
-/// one-line generic shim over a private non-generic `StringView` fn (fix 7: one copy of the work).
+/// Anything that reads as borrowed UTF-8 text: `StringView` and `std::string::String`. A parameter
+/// that only reads text takes `<ref T: Text>`, so `f("lit")`, `f(view)` and `f(&string)` all work
+/// without `.view()` (a `&T` meets the bound). Such a fn is a one-line generic shim over a private
+/// non-generic `StringView` fn (fix 7: one copy of the work).
 pub interface Text {
     /// This value as a text view.
     fn view(self: &Self): StringView from self;
@@ -101,7 +101,7 @@ fn decode_scalar_at(bytes: Slice<u8>, at: usize): (u32, usize) {
     return (0, 0);
 }
 
-/// True when `self` begins with `prefix` (Rust `str::starts_with`, byte compare).
+/// True when `self` begins with `prefix` (byte comparison).
 pub fn StringView.starts_with(self: Self, prefix: StringView): bool {
     let hay = self.bytes();
     let want = prefix.bytes();
@@ -111,7 +111,7 @@ pub fn StringView.starts_with(self: Self, prefix: StringView): bool {
     return bytes_eq(hay[0..want.len()], want);
 }
 
-/// True when `self` ends with `suffix` (Rust `str::ends_with`, byte compare).
+/// True when `self` ends with `suffix` (byte comparison).
 pub fn StringView.ends_with(self: Self, suffix: StringView): bool {
     let hay = self.bytes();
     let want = suffix.bytes();
@@ -144,9 +144,8 @@ pub fn StringView.ends_with_ignore_ascii_case(self: Self, suffix: StringView): b
     );
 }
 
-/// The byte offset of the first occurrence of `needle` in `self`, or `null` (Rust `str::find`
-/// with a `&str` pattern); an empty needle is found at 0. Both are well-formed UTF-8, so a
-/// match always starts on a scalar boundary.
+/// The byte offset of the first occurrence of `needle` in `self`, or `null`; an empty needle is
+/// found at 0. Both are well-formed UTF-8, so a match always starts on a scalar boundary.
 pub fn StringView.find(self: Self, needle: StringView): usize? {
     let hay = self.bytes();
     let want = needle.bytes();
@@ -366,8 +365,8 @@ pub fn StringView.contains(self: Self, needle: StringView): bool {
     return self.find(needle) != null;
 }
 
-/// The byte offset of the last occurrence of `needle` in `self`, or `null` (Rust `str::rfind`);
-/// an empty needle is found at `byte_len()`.
+/// The byte offset of the last occurrence of `needle` in `self`, or `null`; an empty needle is
+/// found at `byte_len()`.
 pub fn StringView.rfind(self: Self, needle: StringView): usize? {
     let hay = self.bytes();
     let want = needle.bytes();
@@ -403,8 +402,8 @@ fn StringView.split_at_match(
     }
 }
 
-/// Splits `self` on the first occurrence of `sep`, returning `(before, after)`, or `null` if
-/// `sep` is not found (Rust `str::split_once`).
+/// Splits `self` on the first occurrence of `sep`, returning `(before, after)`, or `null` if `sep`
+/// is not found.
 pub fn StringView.split_once(self: Self, sep: StringView): (StringView, StringView)? {
     if let at = self.find(sep) {
         return self.split_at_match(at, sep.byte_len());
@@ -412,8 +411,8 @@ pub fn StringView.split_once(self: Self, sep: StringView): (StringView, StringVi
     return null;
 }
 
-/// Splits `self` on the last occurrence of `sep`, returning `(before, after)`, or `null` if
-/// `sep` is not found (Rust `str::rsplit_once`).
+/// Splits `self` on the last occurrence of `sep`, returning `(before, after)`, or `null` if `sep`
+/// is not found.
 pub fn StringView.rsplit_once(self: Self, sep: StringView): (StringView, StringView)? {
     if let at = self.rfind(sep) {
         return self.split_at_match(at, sep.byte_len());

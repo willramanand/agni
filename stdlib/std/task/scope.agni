@@ -1,4 +1,4 @@
-/// Structured task cancellation wrappers and `std::context::Context` bridge (`std::task::scope`, L10.7 / D6.5).
+/// Structured task cancellation wrappers and `std::context::Context` bridge (`std::task::scope`).
 ///
 /// Re-exports `std::task`'s cancellation primitives (`Scope`, `CancelScope`, `Canceller`, `CancelToken`,
 /// `CancelReason`, `timeout`, `shield`, `shield_for`, `cancel_scope`, `checkpoint`, `yield_now`,

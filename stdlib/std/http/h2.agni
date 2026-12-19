@@ -63,6 +63,7 @@ fn try_acquire_h2_ws_slot(): bool {
             ok(_) => {
                 return true;
             },
+            // Ignore a failed weak exchange and recheck the slot limit.
             err(_) => {},
         }
     }
@@ -415,8 +416,7 @@ fn emit_h2_event<E: Fn(&ServerEvent): void>(
 }
 
 unsafe fn string_from_c_slice(ptr: (const u8*)?, len: usize): String? {
-    var out = ArrayList<u8>.new();
-    out.reserve(len);
+    var out = ArrayList<u8>.with_capacity(len);
     if (len > 0) {
         if let p = ptr {
             /// SAFETY(raw-rw): caller `nghttp2` callback passes valid `(ptr, len)` byte slice for the duration of the callback.

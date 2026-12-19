@@ -6,14 +6,20 @@
 
 namespace crux {
 enum class Idiom : size_t {
-    LastCoreRule = 4,
+    LastCoreRule = 7,
 #define AGNI_IDIOM(name, code, severity, description) name,
 #include "lint_idioms.def"
+#include "lint_quality.def"
 #undef AGNI_IDIOM
     Count
 };
+enum class LintProfile { Recommended, Strict, FirstParty };
 struct LintPolicy {
-    bool strict = false, configured = false;
+    LintProfile profile = LintProfile::Recommended;
+    bool configured = false;
+    bool build_checks() const {
+        return profile != LintProfile::Recommended;
+    }
     std::filesystem::path root, member;
     bool generated = false;
     struct Setting {

@@ -1,5 +1,5 @@
-/// Fixed-capacity stack/inline list with zero heap allocations (R5c.6, D-R5c.15).
-/// Users import it through the facade: `import std::collection::InlineList;`.
+/// A fixed-capacity list. `std::collection::InlineList` stores its elements inline and never
+/// allocates a backing buffer.
 module std::collection::inline_list;
 
 import std::memory::core as memory_core;
@@ -91,7 +91,7 @@ pub fn InlineList.push(self: &mut Self, value: T) {
     self.length += 1;
 }
 
-/// Appends `value` if room remains, else drops `value` and returns `Full` (D-R5c.15).
+/// Appends `value` if room remains, else drops `value` and returns `Full`.
 pub fn InlineList<T, const N: usize>.try_push(self: &mut Self, value: T) fails Full {
     if (self.length >= N) {
         return err(Full {});

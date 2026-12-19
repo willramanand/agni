@@ -1,10 +1,9 @@
-/// The double-ended queue leaf of `std::collection` (R5c.4, D-R5c.13); users import it
-/// through the facade: `import std::collection::Deque;`.
+/// Use `std::collection::Deque` to push and pop at either end. A wrapped queue can expose its
+/// elements as two consecutive slices without copying.
 ///
-/// `Deque<T>` = contiguous growable ring buffer (Rust `VecDeque` layout: `ptr`, `head`, `count`,
-/// `room`, `alloc`). Pushing or popping at either end is amortized O(1); indexing `dq[i]` uses
-/// one branchless wrap compare without integer division. A zero-sized `T` never allocates
-/// (`capacity == usize::MAX`).
+/// `Deque<T>` = contiguous growable ring buffer. Pushing or popping at either end is amortized
+/// O(1); indexing `dq[i]` uses one branchless wrap compare without integer division. A zero-sized
+/// `T` never allocates (`capacity == usize::MAX`).
 module std::collection::deque;
 
 import std::iter;
@@ -84,7 +83,7 @@ pub fn Deque.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails A
     return ok(dq);
 }
 
-/// `try_with_capacity_in`; stops the program when the allocator fails (D830).
+/// `try_with_capacity_in`; stops the program when the allocator fails.
 pub fn Deque.with_capacity_in(cap: usize, allocator: AllocRef): Self {
     var dq = Deque<T>.using(move allocator);
     dq.reserve(cap);
@@ -96,7 +95,7 @@ pub fn Deque.try_with_capacity(cap: usize): Self fails AllocError {
     return Deque<T>.try_with_capacity_in(cap, AllocRef.heap());
 }
 
-/// `try_with_capacity`; stops the program when the allocator fails (D830).
+/// `try_with_capacity`; stops the program when the allocator fails.
 pub fn Deque.with_capacity(cap: usize): Self {
     return Deque<T>.with_capacity_in(cap, AllocRef.heap());
 }
@@ -203,7 +202,7 @@ pub fn Deque.try_reserve(self: &mut Self, additional: usize) fails AllocError {
     return ok();
 }
 
-/// `try_reserve`; stops the program when the allocator fails (D830).
+/// `try_reserve`; stops the program when the allocator fails.
 pub fn Deque.reserve(self: &mut Self, additional: usize) {
     let grown = match self.try_reserve(additional) {
         ok() => true,
@@ -226,7 +225,7 @@ pub fn Deque.try_push_back(self: &mut Self, value: T) fails AllocError {
     return ok();
 }
 
-/// Appends `value` to the back; stops the program when the allocator fails (D830).
+/// Appends `value` to the back; stops the program when the allocator fails.
 pub fn Deque.push_back(self: &mut Self, value: T) {
     if (self.count == self.room) {
         self.reserve(1);
@@ -259,7 +258,7 @@ pub fn Deque.try_push_front(self: &mut Self, value: T) fails AllocError {
     return ok();
 }
 
-/// Prepends `value` to the front; stops the program when the allocator fails (D830).
+/// Prepends `value` to the front; stops the program when the allocator fails.
 pub fn Deque.push_front(self: &mut Self, value: T) {
     if (self.count == self.room) {
         self.reserve(1);
@@ -554,7 +553,7 @@ pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> {
 }
 
 /// Rearranges the internal buffer in place (zero allocations) if wrapped so all elements are
-/// contiguous, returning a single writable slice over them (Rust `VecDeque::make_contiguous`).
+/// contiguous, returning a single writable slice over them.
 pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T> {
     if (self.count == 0 || memory_core::size_of<T>() == 0) {
         self.head = 0;
@@ -601,8 +600,8 @@ pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T> {
     }
 }
 
-/// Rotates elements left by `mid` in logical order (O(1) when full, else O(len); Rust
-/// `VecDeque::rotate_left`). Panics unless `mid <= len()`.
+/// Rotates elements left by `mid` in logical order (O(1) when full, else O(len)). Panics unless
+/// `mid <= len()`.
 pub fn Deque.rotate_left(self: &mut Self, mid: usize) {
     assert(mid <= self.count, "Deque::rotate_left: index out of bounds");
     if (mid == 0 || mid == self.count || self.count <= 1) {

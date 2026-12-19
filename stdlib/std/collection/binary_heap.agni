@@ -1,5 +1,5 @@
-/// The priority-queue leaf of `std::collection` (R5c.5, D-R5c.14); users import it through
-/// the facade: `import std::collection::BinaryHeap;`.
+/// Use `std::collection::BinaryHeap` to inspect the greatest element in O(1) and to insert or
+/// remove the greatest element in O(log n).
 ///
 /// `BinaryHeap<T: ops::Order>` = binary max-heap stored in a contiguous `ArrayList<T>` (wrap
 /// elements in `ops::Reverse<T>` for a min-heap). Uses Floyd's O(n) bottom-up heapify in
@@ -37,7 +37,7 @@ pub fn BinaryHeap.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fa
     return ok(BinaryHeap<T> { data: move data });
 }
 
-/// `try_with_capacity_in`; stops the program on allocation failure (D830).
+/// `try_with_capacity_in`; stops the program on allocation failure.
 pub fn BinaryHeap.with_capacity_in(cap: usize, allocator: AllocRef): Self {
     return BinaryHeap<T> { data: ArrayList<T>.with_capacity_in(cap, move allocator) };
 }
@@ -48,7 +48,7 @@ pub fn BinaryHeap.try_with_capacity(cap: usize): Self fails AllocError {
     return ok(BinaryHeap<T> { data: move data });
 }
 
-/// `try_with_capacity`; stops the program on allocation failure (D830).
+/// `try_with_capacity`; stops the program on allocation failure.
 pub fn BinaryHeap.with_capacity(cap: usize): Self {
     return BinaryHeap<T> { data: ArrayList<T>.with_capacity(cap) };
 }
@@ -103,12 +103,12 @@ pub fn BinaryHeap.try_reserve(self: &mut Self, additional: usize) fails AllocErr
     return self.data.try_reserve(additional);
 }
 
-/// `try_reserve`; stops the program on allocation failure (D830).
+/// `try_reserve`; stops the program on allocation failure.
 pub fn BinaryHeap.reserve(self: &mut Self, additional: usize) {
     self.data.reserve(additional);
 }
 
-/// Hole-based sift up from `pos` towards `start` (Rust `BinaryHeap::sift_up`).
+/// Hole-based sift up from `pos` towards `start`.
 fn BinaryHeap.sift_up(self: &mut Self, start: usize, var pos: usize) {
     if (memory_core::size_of<T>() == 0 || pos <= start) {
         return;
@@ -133,7 +133,7 @@ fn BinaryHeap.sift_up(self: &mut Self, start: usize, var pos: usize) {
     }
 }
 
-/// Hole-based sift down within `pos..end` (Rust `BinaryHeap::sift_down_range`).
+/// Hole-based sift down within `pos..end`.
 fn BinaryHeap.sift_down_range(self: &mut Self, var pos: usize, end: usize) {
     if (memory_core::size_of<T>() == 0 || end <= 1) {
         return;
@@ -173,7 +173,7 @@ pub fn BinaryHeap.try_push(self: &mut Self, value: T) fails AllocError {
     return ok();
 }
 
-/// Pushes `value` onto the heap; stops the program on allocation failure (D830).
+/// Pushes `value` onto the heap; stops the program on allocation failure.
 pub fn BinaryHeap.push(self: &mut Self, value: T) {
     let pos = self.data.len();
     self.data.push(move value);

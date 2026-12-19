@@ -1,4 +1,4 @@
-/// Compiler optimization barriers (VG, G1a): prevent constant folding and dead-code elimination.
+/// Compiler optimization barriers: prevent constant folding and dead-code elimination.
 /// Layer: core.
 module std::hint;
 

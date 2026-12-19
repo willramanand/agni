@@ -1,4 +1,5 @@
-/// Shared typed serialization vocabulary: annotations, support flags, limits, and error classification (`docs/architecture/data-formats.md`).
+/// Shared typed serialization vocabulary: annotations, support flags, limits, and error
+/// classification.
 ///
 /// Layer: core.
 module std::serial;

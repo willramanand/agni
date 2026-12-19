@@ -1,4 +1,4 @@
-/// TOML v1.0.0 error kinds, source positions, and trust-boundary options (`docs/architecture/data-formats.md`).
+/// TOML v1.0.0 error kinds, source positions, and trust-boundary options.
 ///
 /// Layer: core.
 module std::toml::error;

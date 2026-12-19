@@ -1,4 +1,4 @@
-/// XML 1.0 error kinds, source positions, and trust-boundary options (`docs/architecture/data-formats.md`).
+/// XML 1.0 error kinds, source positions, and trust-boundary options.
 ///
 /// Layer: core.
 module std::xml::error;

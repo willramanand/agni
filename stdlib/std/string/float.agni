@@ -1,6 +1,6 @@
-/// IEEE 754 `f64` / `f32` decimal parser (Clinger + Eisel-Lemire + exact BigInt fallback) and
-/// Ryu shortest round-trip `f64` / `f32` formatter (`docs/history.md#std-json`, J.1), and exact
-/// fixed notation (`format_f64_fixed`, the `{v:F3}` hole; history.md#string-format `## R5.9b`).
+/// IEEE 754 `f64` / `f32` decimal parser (Clinger + Eisel-Lemire + exact BigInt fallback) and Ryu
+/// shortest round-trip `f64` / `f32` formatter, and exact fixed notation (`format_f64_fixed`, the
+/// `{v:F3}` hole).
 ///
 /// Layer: core.
 module std::string::float;
@@ -147,7 +147,7 @@ fn BigInt.shl(self: &mut Self, bits: u32) {
         self.len = new_len;
         return;
     }
-    var top_carry = self.limbs[self.len - 1] >> (64 - bit_shift);
+    let top_carry = self.limbs[self.len - 1] >> (64 - bit_shift);
     if (top_carry != 0 && new_len < 160) {
         self.limbs[new_len] = top_carry;
         new_len += 1;
@@ -235,8 +235,6 @@ fn parse_big_decimal(
 ): (BigInt, i32) {
     var dec = BigInt.zero();
     var count: usize = 0;
-    var frac_seen = false;
-    var frac_after_cap: i32 = 0;
     var int_extra: i32 = 0;
     var truncated_nonzero = false;
 
@@ -269,7 +267,6 @@ fn parse_big_decimal(
         let ch = bytes[pos];
         if (ch == b'.') {
             before_dot = false;
-            frac_seen = true;
             pos += 1;
             continue;
         }
@@ -303,8 +300,6 @@ fn parse_big_decimal(
         dec.mul_add_small(10, 5);
         kept_frac += 1;
     }
-    frac_seen;
-    frac_after_cap;
     let q = raw_exp + exp_adjust - kept_frac + int_extra;
     return (dec, q);
 }
@@ -324,8 +319,8 @@ fn cmp_decimal_binary(dec_in: &BigInt, q: i32, mant: u64, e2: i32): i32 {
     var lhs = *dec_in;
     var rhs = BigInt.from_u64(mant);
 
-    var pow2_left: i32 = q;
-    var pow2_right: i32 = e2;
+    let pow2_left: i32 = q;
+    let pow2_right: i32 = e2;
     if (q >= 0) {
         lhs.mul_pow5(q);
     } else {
@@ -770,7 +765,7 @@ fn multiple_of_power_of_2(value: u64, p: u32): bool {
 fn mul_shift_64(m: u64, hi: u64, lo: u64, j: i32): u64 {
     let (h0, l0) = mul_wide_u64(m, lo);
     let (h1, l1) = mul_wide_u64(m, hi);
-    var sum_lo = h0 +% l1;
+    let sum_lo = h0 +% l1;
     var sum_hi = h1;
     if (sum_lo < h0) {
         sum_hi += 1;
@@ -1193,11 +1188,10 @@ fn BigInt.decimal_rev(self: &mut Self, out: SliceMut<u8>): usize {
     return count;
 }
 
-/// Formats finite `value` in fixed notation with exactly `digits` fraction digits (no point
-/// when `digits` is 0), rounded half to even on the exact binary value like C
-/// `printf("%.*f")`, Rust `{:.N}` and Python `format(x, ".Nf")`: `2.5` at 0 digits -> `"2"`,
-/// `0.125` at 2 -> `"0.12"`, `0.1` at 20 -> `"0.10000000000000000555"`. A negative value keeps
-/// its `-` when it rounds to zero (`-0.001` at 2 -> `"-0.00"`, `-0.0` -> `"-0.00"`). Caller
+/// Formats finite `value` in fixed notation with exactly `digits` fraction digits (no point when
+/// `digits` is 0), rounded half to even on the exact binary value for example, `2.5` at 0 digits ->
+/// `"2"`, `0.125` at 2 -> `"0.12"`, `0.1` at 20 -> `"0.10000000000000000555"`. A negative value
+/// keeps its `-` when it rounds to zero (`-0.001` at 2 -> `"-0.00"`, `-0.0` -> `"-0.00"`). Caller
 /// ensures `value` is finite and `out.len() >= fixed_len_bound(digits)`. Returns bytes written.
 pub fn format_f64_fixed(value: f64, digits: usize, out: SliceMut<u8>): usize {
     let bits = memory::bitcast<u64>(value);

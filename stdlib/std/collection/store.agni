@@ -1,15 +1,14 @@
-/// Generational arena / slot map (spec section 6 Handles and shared ownership, R5.11):
-/// `Store<T>` owns objects in a contiguous slot table and issues copyable `Handle<T>` tokens
-/// checked on every lookup by store identity (`u64`), slot index (`u32`), and generation
-/// (`u32`).
+/// Generational arena / slot map (spec section 6 Handles and shared ownership): `Store<T>` owns
+/// objects in a contiguous slot table and issues copyable `Handle<T>` tokens checked on every
+/// lookup by store identity (`u64`), slot index (`u32`), and generation (`u32`).
 ///
 /// - Lookup (`get`, `get_mut`, `checked_get_two_mut`) returns scoped borrows tied to the store;
 ///   removing or inserting while a reference is live is a borrow error (`E0202`).
 /// - Removal increments the slot's generation so stale handles return `null` (`contains` is
 ///   `false`). When a slot reaches `u32::MAX` (`MAX_GENERATION`), the slot is permanently retired
 ///   so generation wraparound never resurrects a stale handle.
-/// - Handles carry a process-unique `u64` store identity (D961), so a handle from another
-///   store is always rejected even if slot index and generation happen to match.
+/// - Handles carry a process-unique `u64` store identity, so a handle from another store is always
+///   rejected even if slot index and generation happen to match.
 ///
 /// @example run expect-exit=0
 /// ```agni
@@ -54,7 +53,7 @@ import std::memory::alloc_ref::AllocRef;
 import std::ops;
 import std::slice;
 
-/// Pointer spellings for `transmute` type arguments (`fmt-cx` parser rule).
+/// Pointer spellings for `transmute` type arguments.
 type SlotPtr<T> = Slot<T>*;
 type BytePtr = u8*;
 
@@ -213,7 +212,7 @@ pub fn Store.with_first_generation_in(generation: u32, allocator: AllocRef): Sel
 }
 
 /// An empty store on the global heap preallocated for at least `capacity` slots. Panics on
-/// allocation failure (D830).
+/// allocation failure.
 pub fn Store.with_capacity(capacity: usize): Self {
     return Store<T>.with_capacity_in(capacity, AllocRef.heap());
 }
@@ -321,7 +320,7 @@ pub fn Store.try_reserve(self: &mut Self, additional: usize) fails AllocError {
     return ok();
 }
 
-/// `try_reserve`; stops the program when the allocator fails (D830).
+/// `try_reserve`; stops the program when the allocator fails.
 pub fn Store.reserve(self: &mut Self, additional: usize) {
     let grown = match self.try_reserve(additional) {
         ok() => true,
@@ -404,7 +403,7 @@ pub fn Store.try_insert(self: &mut Self, value: T): Handle<T> fails AllocError {
     );
 }
 
-/// Inserts `value` and returns its `Handle<T>`; stops the program on allocation failure (D830).
+/// Inserts `value` and returns its `Handle<T>`; stops the program on allocation failure.
 pub fn Store.insert(self: &mut Self, value: T): Handle<T> {
     match self.try_insert(move value) {
         ok(h) => {

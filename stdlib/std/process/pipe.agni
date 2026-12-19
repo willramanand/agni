@@ -1,4 +1,4 @@
-/// Child stdio pipes (`ChildStdin`, `ChildStdout`, `ChildStderr`) (`docs/history.md#vortex-mid-gaps`, RO.2).
+/// Child stdio pipes (`ChildStdin`, `ChildStdout`, `ChildStderr`).
 ///
 /// Layer: os.
 module std::process::pipe;
@@ -28,30 +28,33 @@ pub(pkg) fn child_stdin_new(handle: usize): ChildStdin {
     return ChildStdin { open: true, handle: handle };
 }
 
-/// Writes bytes into the child's standard input pipe.
+fn pipe_count(result: Result<usize, i32>): usize fails io_error::IoError {
+    return match result {
+        ok(n) => ok(n),
+        err(code) => err(io_err(code)),
+    };
+}
+
+/// Writes up to `bytes.len()` bytes and returns the count accepted by the pipe.
+/// A closed input pipe fails with `broken_pipe`. The caller retains the bytes.
 pub fn ChildStdin.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::IoError {
     if (!self.open) {
         return err(io_error::IoError { kind: .broken_pipe, code: 0 });
     }
     @target::os("windows") {
-        match sys::pipe_write_overlapped(self.handle, bytes) {
-            ok(n) => {
-                return ok(n);
-            },
-            err(ec) => {
-                return err(io_err(ec));
-            },
-        }
+        return pipe_count(sys::pipe_write_overlapped(self.handle, bytes));
     }
     @target::family("posix") {
-        match sys::write_handle(self.handle, bytes) {
-            ok(n) => {
-                return ok(n);
-            },
-            err(ec) => {
-                return err(io_err(ec));
-            },
-        }
+        return pipe_count(sys::write_handle(self.handle, bytes));
+    }
+}
+
+fn read_pipe(handle: usize, buf: SliceMut<u8>): usize fails io_error::IoError {
+    @target::os("windows") {
+        return pipe_count(sys::pipe_read_overlapped(handle, buf));
+    }
+    @target::family("posix") {
+        return pipe_count(sys::read_handle(handle, buf));
     }
 }
 
@@ -73,31 +76,12 @@ pub(pkg) fn child_stdout_new(handle: usize): ChildStdout {
     return ChildStdout { open: true, handle: handle };
 }
 
-/// Reads bytes from the child's standard output pipe.
+/// Reads from the child's standard output into `buf`. A closed pipe returns zero.
 pub fn ChildStdout.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError {
     if (!self.open) {
         return ok(0);
     }
-    @target::os("windows") {
-        match sys::pipe_read_overlapped(self.handle, buf) {
-            ok(n) => {
-                return ok(n);
-            },
-            err(ec) => {
-                return err(io_err(ec));
-            },
-        }
-    }
-    @target::family("posix") {
-        match sys::read_handle(self.handle, buf) {
-            ok(n) => {
-                return ok(n);
-            },
-            err(ec) => {
-                return err(io_err(ec));
-            },
-        }
-    }
+    return read_pipe(self.handle, buf);
 }
 
 drop fn ChildStdout(self: &mut ChildStdout) {
@@ -118,31 +102,12 @@ pub(pkg) fn child_stderr_new(handle: usize): ChildStderr {
     return ChildStderr { open: true, handle: handle };
 }
 
-/// Reads bytes from the child's standard error pipe.
+/// Reads from the child's standard error into `buf`. A closed pipe returns zero.
 pub fn ChildStderr.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError {
     if (!self.open) {
         return ok(0);
     }
-    @target::os("windows") {
-        match sys::pipe_read_overlapped(self.handle, buf) {
-            ok(n) => {
-                return ok(n);
-            },
-            err(ec) => {
-                return err(io_err(ec));
-            },
-        }
-    }
-    @target::family("posix") {
-        match sys::read_handle(self.handle, buf) {
-            ok(n) => {
-                return ok(n);
-            },
-            err(ec) => {
-                return err(io_err(ec));
-            },
-        }
-    }
+    return read_pipe(self.handle, buf);
 }
 
 drop fn ChildStderr(self: &mut ChildStderr) {

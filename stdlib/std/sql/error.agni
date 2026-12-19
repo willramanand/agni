@@ -1,4 +1,4 @@
-/// SQL error types and diagnostic codes (`std::sql`, Design A).
+/// Portable SQL error categories and native diagnostic codes.
 ///
 /// Layer: os.
 module std::sql::error;

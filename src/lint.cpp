@@ -21,6 +21,13 @@
 #include <vector>
 
 namespace crux {
+namespace diagnostic_rules {
+inline constexpr Rule redundant_conversion{"W0921", "proven", "redundant_conversion"};
+inline constexpr Rule unused_private_declaration{"W0927", "conservative",
+                                                 "unused_private_declaration"};
+inline constexpr Rule unexplained_error_discard{"W0928", "conservative",
+                                                "unexplained_error_discard"};
+} // namespace diagnostic_rules
 namespace {
 
 bool word_byte(char c) {
@@ -75,6 +82,22 @@ size_t skip_quoted_literal(std::string_view text, size_t pos, char quote) {
     return n;
 }
 
+// Reuse the parser's bounded interpolation scanner. Literal text and format
+// specifiers cannot reference an item, but expressions inside holes can.
+size_t index_interpolation(Source& source, SourceIndex& index, size_t start) {
+    const auto holes = interpolation_holes(source, start);
+    for (const auto& hole : holes) {
+        for (const auto& token : lex_interpolation_hole(source, hole.open + 1, hole.split)) {
+            if (token.kind == Token::Word) {
+                index.code_words[text_of(source, token.span)].push_back(token.span);
+            } else if (token.kind == Token::Text && token.text.starts_with('$')) {
+                index_interpolation(source, index, token.span.start);
+            }
+        }
+    }
+    return holes.empty() ? start + 2 : holes.back().close + 1;
+}
+
 void scan_source(Source& source, SourceIndex& index) {
     const std::string_view text = source.text;
     const size_t n = text.size();
@@ -101,15 +124,9 @@ void scan_source(Source& source, SourceIndex& index) {
         }
         // Raw strings may contain entire comment lines. For interpolations, start the
         // closing-quote search after the last hole, whose expression can itself quote text.
-        if (index.structured && (text[i] == '"' || text.substr(i, 2) == "$\"")) {
+        if (text[i] == '"' || text.substr(i, 2) == "$\"") {
             const size_t opener = i + (text[i] == '$' ? 1u : 0u);
-            size_t after = opener + 1;
-            if (opener != i) {
-                const auto holes = interpolation_holes(source, i);
-                if (!holes.empty()) {
-                    after = holes.back().close + 1;
-                }
-            }
+            const size_t after = opener == i ? opener + 1 : index_interpolation(source, index, i);
             if (text.substr(opener, 3) == "\"\"\"") {
                 size_t end = opener + 3;
                 while (end < n && text[end] == '"') {
@@ -123,7 +140,7 @@ void scan_source(Source& source, SourceIndex& index) {
             }
             continue;
         }
-        if (text[i] == '"' || text[i] == '\'') {
+        if (text[i] == '\'') {
             i = skip_quoted_literal(text, i, text[i]);
             continue;
         }
@@ -355,7 +372,7 @@ Span find_ident_span(const Source& source, Span range, std::string_view name) {
             i = (i + 1 < range.end) ? i + 2 : range.end;
             continue;
         }
-        if (text[i] == '"' || text[i] == '\'') {
+        if (text[i] == '\'') {
             i = std::min(skip_quoted_literal(text, i, text[i]), range.end);
             continue;
         }
@@ -404,7 +421,7 @@ bool contains_as_keyword(std::string_view text) {
     size_t i = 0;
     const size_t n = text.size();
     while (i < n) {
-        if (text[i] == '"' || text[i] == '\'') {
+        if (text[i] == '\'') {
             i = skip_quoted_literal(text, i, text[i]);
             continue;
         }
@@ -568,11 +585,31 @@ bool expr_fits_integer(const Expr& expr, int dst_bits, bool dst_signed, int dept
     return false;
 }
 
-void collect_used_symbols_expr(const Expr* e, std::unordered_map<int, size_t>& used);
+struct LocalUse {
+    size_t last = 0;
+    bool needs_mutability = false;
+};
+struct LocalUses {
+    std::unordered_map<int, LocalUse> symbols;
+    bool track_mutations = false;
 
-void collect_used_symbols_stmt(const Stmt* st, std::unordered_map<int, size_t>& used) {
+    bool contains(int symbol) const {
+        return symbols.contains(symbol);
+    }
+    const LocalUse* lookup(int symbol) const {
+        const auto it = symbols.find(symbol);
+        return it == symbols.end() ? nullptr : &it->second;
+    }
+};
+void collect_used_symbols_expr(const Expr* e, LocalUses& used);
+
+void collect_used_symbols_stmt(const Stmt* st, LocalUses& used) {
     if (!st) {
         return;
+    }
+    if (used.track_mutations && st->kind == Stmt::Assign && st->place &&
+        st->place->kind == Expr::Name && st->place->symbol >= 0) {
+        used.symbols[st->place->symbol].needs_mutability = true;
     }
     collect_used_symbols_expr(st->expr.get(), used);
     collect_used_symbols_expr(st->condition.get(), used);
@@ -586,13 +623,21 @@ void collect_used_symbols_stmt(const Stmt* st, std::unordered_map<int, size_t>& 
     }
 }
 
-void collect_used_symbols_expr(const Expr* e, std::unordered_map<int, size_t>& used) {
+void collect_used_symbols_expr(const Expr* e, LocalUses& used) {
     if (!e) {
         return;
     }
     if (e->kind == Expr::Name && e->symbol >= 0) {
-        auto& last = used[e->symbol];
+        auto& last = used.symbols[e->symbol].last;
         last = std::max(last, e->span.end);
+    }
+    if (used.track_mutations &&
+        (e->kind == Expr::Borrow || e->kind == Expr::RawAddress || e->kind == Expr::MethodCall) &&
+        !e->args.empty()) {
+        const auto& place = *e->args.front();
+        if (place.kind == Expr::Name && place.symbol >= 0) {
+            used.symbols[place.symbol].needs_mutability = true;
+        }
     }
     if (e->count) {
         collect_used_symbols_expr(e->count.get(), used);
@@ -961,6 +1006,10 @@ struct UnitRules {
     const LintLevel unsafe = policy.level(diagnostic_rules::explicit_unsafe_block.name);
     const LintLevel imports = policy.level(diagnostic_rules::unused_import.name);
     const LintLevel discard = policy.level(diagnostic_rules::needless_discard.name);
+    const LintLevel unused_private =
+        policy.level(diagnostic_rules::unused_private_declaration.name);
+    const LintLevel conversion = policy.level(diagnostic_rules::redundant_conversion.name);
+    const LintLevel error_discard = policy.level(diagnostic_rules::unexplained_error_discard.name);
     const LintLevel move = policy.level(diagnostic_rules::redundant_return_move.name);
 
     std::vector<const Unit*> unused_modules = {};
@@ -1160,6 +1209,7 @@ const diagnostic_rules::Rule& idiom_rule(Idiom id) {
     static constexpr diagnostic_rules::Rule entries[] = {
 #define AGNI_IDIOM(name, code, severity, description) {#code, "conservative", #name},
 #include "lint_idioms.def"
+#include "lint_quality.def"
 #undef AGNI_IDIOM
     };
     return entries[static_cast<size_t>(id) - static_cast<size_t>(Idiom::LastCoreRule) - 1];
@@ -1220,13 +1270,18 @@ struct Linter {
     const std::unordered_set<const Function*>& conformance_fns;
     std::vector<Span> merged_inactive;
     std::vector<Diagnostic>& out;
-    std::unordered_map<int, size_t> used_symbols;
+    LocalUses used_symbols;
     Span current_fn_span = {};
     bool check_safety = false;
     const Function* enclosing = nullptr;
     Function* generic_function = nullptr;
     std::optional<borrow_results::Storage> result_storage = {};
     std::optional<const Function*> slice_empty = {}, option_ok_or = {};
+    size_t loop_depth = 0;
+    const bool quality_enabled = std::any_of(
+        rules.policy.settings.begin() + static_cast<size_t>(Idiom::unnecessary_mutability),
+        rules.policy.settings.end(),
+        [](const auto& setting) { return setting.level != LintLevel::Off; });
 
     bool is_inactive(Span s) const {
         if (s.start >= s.end || merged_inactive.empty()) {
@@ -1425,7 +1480,7 @@ struct Linter {
              e.span);
     }
 
-    void check_discarded_error(const Expr& e) {
+    void check_discarded_error(const Expr& e, Span statement) {
         if (e.args.empty()) {
             return;
         }
@@ -1506,11 +1561,13 @@ struct Linter {
                                         kDiscardErrWords)) {
                 continue;
             }
-            emit("W0928",
-                 "discarded error payload of type `" +
-                     display_diagnostic_type(program, *scrut.error) +
-                     "` without comment explaining why failure is safe to ignore",
-                 arm->span);
+            Diagnostic d;
+            d.span = arm->span;
+            d.message = "discarded error payload of type `" +
+                        display_diagnostic_type(program, *scrut.error) +
+                        "` without comment explaining why failure is safe to ignore";
+            rules.report(std::move(d), diagnostic_rules::unexplained_error_discard,
+                         rules.error_discard, arm->span, statement);
         }
     }
 
@@ -1655,6 +1712,7 @@ struct Linter {
     }
 
 #include "lint_idioms.inc"
+#include "lint_quality.inc"
     void stmt(const Stmt* st, bool restrictions_only = false) {
         if (!st) {
             return;
@@ -1748,6 +1806,9 @@ struct Linter {
                         next = nullptr;
                     }
                     idiom_statement(*s, next);
+                    if (quality_enabled) {
+                        quality_statement(*s, next);
+                    }
                 }
                 stmt(s.get());
                 if (stmt_terminates(source, *s)) {
@@ -1759,7 +1820,10 @@ struct Linter {
         for (const auto& s : st->statements) {
             stmt(s.get(), restrictions_only);
         }
+        const bool loop = quality_enabled && (st->kind == Stmt::While || st->kind == Stmt::For);
+        loop_depth += loop;
         stmt(st->body.get(), restrictions_only);
+        loop_depth -= loop;
         stmt(st->otherwise.get(), restrictions_only);
         stmt(st->init.get(), restrictions_only);
         stmt(st->increment.get(), restrictions_only);
@@ -1769,16 +1833,19 @@ struct Linter {
     }
     // SO.2 slice 2: W0921, `x as T` where the argument / returned value already converts to T
     // (same type or lossless widening, D935); the fix is the operand alone.
-    void redundant_cast(const Expr& e) {
+    void redundant_cast(const Expr& e, Span statement) {
         const auto operand = text_of(source, e.args[0]->span);
         const auto whole = text_of(source, e.span);
         if (operand.empty() || whole.empty()) {
             return;
         }
-        emit("W0921",
-             "redundant `as " + display_diagnostic_type(program, e.type) +
-                 "`: the value already converts here",
-             e.span, std::string(operand));
+        Diagnostic d;
+        d.span = e.span;
+        d.fix = std::string(operand);
+        d.message = "redundant `as " + display_diagnostic_type(program, e.type) +
+                    "`: the value already converts here";
+        rules.report(std::move(d), diagnostic_rules::redundant_conversion, rules.conversion,
+                     statement, current_fn_span);
     }
     // Match arms hold statement bodies and pattern bindings.
     void lambda(const Expr* e, Span statement, bool restrictions_only = false) {
@@ -1787,6 +1854,9 @@ struct Linter {
         }
         if (!restrictions_only && !rules.policy.generated && !is_inactive(e->span)) {
             length_test(*e, statement);
+            if (quality_enabled) {
+                quality_expression(*e, statement);
+            }
             if (e->kind == Expr::Call) {
                 boolean_runs(*e, statement);
             }
@@ -1814,11 +1884,15 @@ struct Linter {
             }
         }
         if (!restrictions_only && e->redundant_cast) {
-            redundant_cast(*e);
+            if (rules.conversion != LintLevel::Off) {
+                redundant_cast(*e, statement);
+            }
         } else if (!restrictions_only && e->kind == Expr::Cast) {
             check_lossy_cast(*e);
         } else if (!restrictions_only && e->kind == Expr::Match) {
-            check_discarded_error(*e);
+            if (rules.error_discard != LintLevel::Off) {
+                check_discarded_error(*e, statement);
+            }
         }
         if (e->count) {
             lambda(e->count.get(), statement, restrictions_only);
@@ -1912,7 +1986,12 @@ struct Linter {
         }
         current_fn_span = f.span;
         check_receiver_view(f);
-        used_symbols.clear();
+        if (!rules.policy.generated && enabled(Idiom::ambiguous_boolean_parameters)) {
+            boolean_parameters(f);
+        }
+        used_symbols.symbols.clear();
+        used_symbols.track_mutations =
+            !rules.policy.generated && enabled(Idiom::unnecessary_mutability);
         collect_used_symbols_stmt(f.body.get(), used_symbols);
 
         const bool skip_params =
@@ -1954,9 +2033,9 @@ struct Linter {
     }
 };
 
-void dead_items(const Unit& unit, const SourceIndex& index,
-                const std::unordered_set<const Function*>& conformance_fns,
-                std::vector<Diagnostic>& out) {
+void dead_items(const Unit& unit, UnitRules& rules,
+                const std::unordered_set<const Function*>& conformance_fns) {
+    const auto& index = rules.index;
     const Source& source = *unit.source;
     const auto has_external_use = [&](std::string_view name, Span item_span) {
         std::string_view short_name = name;
@@ -1980,6 +2059,19 @@ void dead_items(const Unit& unit, const SourceIndex& index,
         "helper", "diagnostic", "todo", "fixme", "test",   "ffi",     "abi",      "linker",
     };
 
+    const auto check = [&](const auto& item, std::string_view kind, std::string_view keyword) {
+        if (has_external_use(item.name, item.span) ||
+            has_intentional_comment(source, index, item.span, "W0927", "dead_code", kDeadWords,
+                                    item.doc)) {
+            return;
+        }
+        Diagnostic d;
+        d.message = "unused private " + std::string(kind) + " `" + item.name + "`";
+        d.span = find_decl_name_span(source, item.span, item.name, keyword);
+        rules.report(std::move(d), diagnostic_rules::unused_private_declaration,
+                     rules.unused_private, item.span);
+    };
+
     for (const auto& f : unit.module.functions) {
         if (f.public_symbol || f.package_only || f.name == "main" || f.name.empty() ||
             f.name[0] == '_' || f.name[0] == '$' || f.test || f.bench || f.panic_hook ||
@@ -1991,17 +2083,7 @@ void dead_items(const Unit& unit, const SourceIndex& index,
             unit.module.is_std_only(f.name) || unit.module.is_pkg_only(f.name)) {
             continue;
         }
-        if (has_external_use(f.name, f.span) ||
-            has_intentional_comment(source, index, f.span, "W0927", "dead_code", kDeadWords,
-                                    f.doc)) {
-            continue;
-        }
-        Diagnostic d;
-        d.code = "W0927";
-        d.message = "unused private function `" + f.name + "`";
-        d.span = find_decl_name_span(source, f.span, f.name, "fn");
-        d.location = source.locate(d.span);
-        out.push_back(std::move(d));
+        check(f, "function", "fn");
     }
 
     for (const auto& c : unit.module.constants) {
@@ -2010,17 +2092,7 @@ void dead_items(const Unit& unit, const SourceIndex& index,
             unit.module.is_pkg_only(c.name)) {
             continue;
         }
-        if (has_external_use(c.name, c.span) ||
-            has_intentional_comment(source, index, c.span, "W0927", "dead_code", kDeadWords,
-                                    c.doc)) {
-            continue;
-        }
-        Diagnostic d;
-        d.code = "W0927";
-        d.message = "unused private constant `" + c.name + "`";
-        d.span = find_decl_name_span(source, c.span, c.name, "const");
-        d.location = source.locate(d.span);
-        out.push_back(std::move(d));
+        check(c, "constant", "const");
     }
 
     for (const auto& g : unit.module.globals) {
@@ -2029,17 +2101,7 @@ void dead_items(const Unit& unit, const SourceIndex& index,
             unit.module.is_pkg_only(g.name)) {
             continue;
         }
-        if (has_external_use(g.name, g.span) ||
-            has_intentional_comment(source, index, g.span, "W0927", "dead_code", kDeadWords,
-                                    g.doc)) {
-            continue;
-        }
-        Diagnostic d;
-        d.code = "W0927";
-        d.message = "unused private global `" + g.name + "`";
-        d.span = find_decl_name_span(source, g.span, g.name, g.is_static ? "static" : "");
-        d.location = source.locate(d.span);
-        out.push_back(std::move(d));
+        check(g, "global", g.is_static ? "static" : "");
     }
 }
 
@@ -3502,13 +3564,16 @@ std::vector<Diagnostic> lint_with_policy(const Program& program, const Source* o
         for (const auto& g : unit->module.globals) {
             linter.lambda(g.initializer.get(), g.span);
         }
-        rules.finish();
+
         if ((unit->shipped_std || unit->module.name == "std" ||
              unit->module.name.starts_with("std.")) &&
             !facade_names.contains(unit->module.name)) {
             std_facade_imports(*unit, facade_names, unit_names, out);
         }
-        dead_items(*unit, index, conformance_fns, out);
+        if (rules.unused_private != LintLevel::Off) {
+            dead_items(*unit, rules, conformance_fns);
+        }
+        rules.finish();
         redundant_marker_overrides(*unit, out);
         check_redundant_from_unit(*unit, out);
         check_callable_hygiene_unit(program, *unit, out);

@@ -1,4 +1,4 @@
-/// Waker handles and raw vtable contract for scheduling polled async operations (L10.3 / D1131).
+/// Waker handles and raw vtable contract for scheduling polled async operations.
 ///
 /// Split into `std::task::waker` so wake sources, executors, and cancellation primitives can use
 /// `Waker` and `WakerVtable` without depending on `std::task` or `task::Cx`. Re-exported from
@@ -8,7 +8,7 @@ module std::task::waker;
 import std::memory::core as memory_core;
 
 /// The three entry points behind a `Waker`, all taking the waker's data word. `wake` must be
-/// callable from any thread (D1062) and must tolerate a stale data word (a no-op then).
+/// callable from any thread and must tolerate a stale data word (a no-op then).
 pub struct WakerVtable impl Copy {
     /// Schedules the task the data word names for another poll.
     pub wake: fn(usize);
@@ -19,12 +19,11 @@ pub struct WakerVtable impl Copy {
     pub release: fn(usize);
 }
 
-/// A handle that schedules one task for another poll: a data word plus its vtable, held by
-/// value (4 words, no allocation; D1080: a `static` cannot hold fn addresses yet, so no
-/// vtable pointer). Cloning and dropping run the vtable's `clone` / `release`.
+/// Schedules one task for another poll. A waker holds its data word and three callbacks inline,
+/// with no heap allocation. Cloning and dropping the handle invoke the corresponding callbacks.
 ///
-/// D1062: `Share + Transfer`, a waker is woken from any thread (an OS completion, a dialog
-/// thread); the `from_raw` contract makes its vtable entry points thread-safe.
+/// Any thread can wake a task. `from_raw` requires thread-safe callbacks so the handle can
+/// implement both `Share` and `Transfer`.
 pub struct Waker {
     data: usize;
     vtable: WakerVtable;

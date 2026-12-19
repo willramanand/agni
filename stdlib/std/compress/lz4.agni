@@ -1,4 +1,4 @@
-/// Safe wrappers over LZ4 1.10.0 (`docs/history.md#vortex-net-crypto`, NC.1).
+/// Safe wrappers over LZ4 1.10.0.
 ///
 /// Layer: os.
 module std::compress::lz4;

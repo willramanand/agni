@@ -1,4 +1,5 @@
-/// Typed TOML `decode` / `encode` via compile-time `const for` and shared `@serial::*` / `@toml::Rename` annotations (`docs/architecture/data-formats.md`).
+/// Typed TOML `decode` / `encode` via compile-time `const for` and shared `@serial::*` /
+/// `@toml::Rename` annotations.
 ///
 /// Layer: coll.
 module std::toml::typed;

@@ -1,6 +1,5 @@
-/// Context-bounded DNS wire resolver (`Resolver`): UDP + `std::net::wait`, TCP `TC=1`
-/// fallback, EDNS0 `FORMERR`/`NOTIMP`/`BADVERS` fallback, `hosts`, `search`/`ndots`, and
-/// CNAME chasing (`docs/architecture/std-net-dns.md`).
+/// Context-bounded DNS wire resolver (`Resolver`): UDP + `std::net::wait`, TCP `TC=1` fallback,
+/// EDNS0 `FORMERR`/`NOTIMP`/`BADVERS` fallback, `hosts`, `search`/`ndots`, and CNAME chasing.
 ///
 /// Layer: os.
 module std::net::dns::resolver;
@@ -470,18 +469,11 @@ fn clone_rdata(r: &RData): RData {
             return RData.ns { target: String.from(target.view()) };
         },
         .txt { chunks } => {
-            var out_chunks = ArrayList<ArrayList<u8>>.new();
-            out_chunks.reserve(chunks.len());
-            var i: usize = 0;
-            while (i < chunks.len()) {
-                var c = ArrayList<u8>.with_capacity(chunks[i].len());
-                var j: usize = 0;
-                while (j < chunks[i].len()) {
-                    c.push(chunks[i][j]);
-                    j += 1;
-                }
-                out_chunks.push(move c);
-                i += 1;
+            var out_chunks = ArrayList<ArrayList<u8>>.with_capacity(chunks.len());
+            for (chunk in chunks.as_slice()) {
+                var bytes = ArrayList<u8>.new();
+                bytes.extend_from_slice(chunk.as_slice());
+                out_chunks.push(move bytes);
             }
             return RData.txt { chunks: move out_chunks };
         },
@@ -819,6 +811,7 @@ fn Resolver.lookup_ip_view(
             out.push(ip);
             return ok(out);
         },
+        // A nonliteral host takes the DNS name lookup fallback below.
         err(_) => {},
     }
     let norm = try normalize_name(host);
@@ -951,6 +944,7 @@ fn Resolver.lookup_a_view(
                 },
             }
         },
+        // A nonliteral host takes the A record lookup fallback below.
         err(_) => {},
     }
     let norm = try normalize_name(host);
@@ -1028,6 +1022,7 @@ fn Resolver.lookup_aaaa_view(
                 },
             }
         },
+        // A nonliteral host takes the AAAA record lookup fallback below.
         err(_) => {},
     }
     let norm = try normalize_name(host);
@@ -1346,12 +1341,8 @@ pub fn Resolver.lookup_caa<ref T: Text>(
     while (i < recs.len()) {
         match &recs[i].rdata {
             .caa { value } => {
-                var val_copy = ArrayList<u8>.with_capacity(value.value.len());
-                var k: usize = 0;
-                while (k < value.value.len()) {
-                    val_copy.push(value.value[k]);
-                    k += 1;
-                }
+                var val_copy = ArrayList<u8>.new();
+                val_copy.extend_from_slice(value.value.as_slice());
                 out.push(
                     CaaRecord {
                         flags: value.flags,

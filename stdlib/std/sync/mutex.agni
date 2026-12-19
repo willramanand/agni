@@ -1,5 +1,5 @@
-/// The `mutex` leaf of `std::sync` (SO.1, docs/history.md#std-organization);
-/// users import it through the facade: `import std::sync::Mutex;`.
+/// Exclusive access to a shared value. A `std::sync::Mutex` guard keeps the lock held until the
+/// guard drops.
 module std::sync::mutex;
 
 @target::os("windows")
@@ -23,8 +23,7 @@ const CONTENDED: u32 = 2;
 // Relaxed re-reads of a held lock before sleeping (Rust's std uses the same bound).
 const SPINS: u32 = 100;
 
-/// `word`'s address as the OS wait / wake key.
-/// Std-internal (SO.1 D945: a sibling leaf calls it; `pub(pkg)`, D939).
+/// `word`'s address as the OS wait / wake key. Std-internal (a sibling leaf calls it; `pub(pkg)`).
 pub(pkg) fn key(word: &Atomic<u32>): const u32* {
     return word.as_ptr().cast_const();
 }
@@ -222,9 +221,8 @@ pub const fn Condvar.new(): Condvar {
     return Condvar { seq: Atomic<u32>.new(0) };
 }
 
-/// Unlocks `guard`'s mutex, sleeps until notified (or a spurious wake), then locks it again
-/// (the guard stays valid throughout, D874). A notify between the unlock and the sleep is not
-/// lost.
+/// Unlocks `guard`'s mutex, sleeps until notified (or a spurious wake), then locks it again (the
+/// guard stays valid throughout). A notify between the unlock and the sleep is not lost.
 pub fn Condvar.wait<linear T: Owned>(self: &Self, guard: &mut MutexGuard<T>) {
     self.sleep(guard, sys::FUTEX_FOREVER);
 }

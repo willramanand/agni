@@ -1,4 +1,5 @@
-/// Structured task groups (`Group<ref O>`, `Unobserved`, `join_results`, `collect`) (`std::task::group`, L10.6c / D6.4).
+/// Structured task groups (`Group<ref O>`, `Unobserved`, `join_results`, `collect`)
+/// (`std::task::group`).
 ///
 /// A `Group<ref O>` holds a fixed-capacity slot allocation (`new` / `using`) with stable slot
 /// addresses so `Group` itself can move while child tasks link into `Cx.spawner` (or run
@@ -89,6 +90,7 @@ fn GroupCore.acquire_lock(self: &Self): GroupLockGuard {
             ok(_) => {
                 return GroupLockGuard { core: self };
             },
+            // Ignore a failed weak exchange and retry before accessing the group.
             err(_) => {},
         }
     }
@@ -103,8 +105,8 @@ pub struct Unobserved<T> impl Copy {
     pub cancelled: usize;
 }
 
-/// Linear borrowing task group bounding `cap` concurrent child operations `O` (`L10.6c`).
-/// Must be consumed via `await (move g).close()` (or `group::collect_all` / `group::join_results`).
+/// Linear borrowing task group bounding `cap` concurrent child operations `O`. Must be consumed via
+/// `await (move g).close()` (or `group::collect_all` / `group::join_results`).
 pub linear ref struct Group<ref O: task::Operation> impl not Transfer {
     core: AtomicShared<GroupCore>;
     cap: usize;
@@ -213,9 +215,11 @@ pub fn Group.using(cap: usize, allocator: AllocRef): Group<O> {
                     ok(raw) => {
                         buf_addr = raw.expose_provenance();
                     },
+                    // Leave the address null so the allocation failure reaches the assertion below.
                     err(_) => {},
                 }
             },
+            // Leave the address null so the invalid layout reaches the assertion below.
             err(_) => {},
         }
         assert(buf_addr != 0, "task::Group: slot allocation failed");
@@ -835,6 +839,7 @@ fn cleanup_group_table<ref O: task::Operation>(c: &GroupCore) {
                     ok(layout) => {
                         a.free(raw, layout);
                     },
+                    // Cleanup reconstructs the original slot layout from its stored size and alignment.
                     err(_) => {},
                 }
             }

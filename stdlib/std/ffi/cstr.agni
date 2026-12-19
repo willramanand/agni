@@ -2,9 +2,9 @@
 /// `w"..."`, UTF-16 for Win32 `*W` calls), spec section 10.
 ///
 /// A leaf module: no allocator, no collections. The compiler loads it with any unit that has a
-/// `c"..."` / `w"..."` literal or names `CStr` / `WStr` (D785), so those programs pay for nothing
-/// else. `import std::ffi::CStr;` names the type without loading `std::ffi`; the owned
-/// `CString` / `WString` live there.
+/// `c"..."` / `w"..."` literal or names `CStr` / `WStr`, so those programs pay for nothing else.
+/// `import std::ffi::CStr;` names the type without loading `std::ffi`; the owned `CString` /
+/// `WString` live there.
 module std::ffi::cstr;
 
 import std::string::StringView;
@@ -17,8 +17,8 @@ pub ref struct CStr impl Copy {
     data: Slice<u8>;
 }
 
-/// A `CStr` over `bytes`, whose last byte is the NUL (R6a.9f slice 3); it borrows what `bytes`
-/// borrows. The caller ensures `bytes` is non-empty, ends in 0 and holds no other 0.
+/// A `CStr` over `bytes`, whose last byte is the NUL; it borrows what `bytes` borrows. The caller
+/// ensures `bytes` is non-empty, ends in 0 and holds no other 0.
 pub unsafe fn CStr.from_bytes_with_nul_unchecked(bytes: Slice<u8>): CStr {
     return CStr { data: bytes[0..bytes.len() - 1] };
 }
@@ -38,12 +38,11 @@ pub fn CStr.bytes(self: Self): Slice<u8> {
     return self.data;
 }
 
-/// The C string at `ptr` if a NUL lies within its first `max_len` bytes, else null (a C
-/// `char name[256]` field, a callback's `const char*`). Reads at most `max_len` bytes, never
-/// past them (Rust `CStr::from_ptr` reads until a NUL, unbounded). The view borrows `anchor`
-/// (the struct or callback data that owns the bytes), like `Slice.from_raw_parts(anchor, ..)`.
-/// The caller ensures the first `max_len` bytes (or those up to the NUL) are readable and stay
-/// unchanged while the view lives.
+/// The C string at `ptr` if a NUL lies within its first `max_len` bytes, else null (a C `char
+/// name[256]` field, a callback's `const char*`). Reads at most `max_len` bytes, never past them.
+/// The view borrows `anchor` (the struct or callback data that owns the bytes), like
+/// `Slice.from_raw_parts(anchor, ..)`. The caller ensures the first `max_len` bytes (or those up to
+/// the NUL) are readable and stay unchanged while the view lives.
 /// @example run expect-exit=0
 /// module ex::cstr_bounded;
 /// import std::ffi::CStr;
@@ -130,8 +129,8 @@ pub ref struct WStr impl Copy {
     data: Slice<u16>;
 }
 
-/// A `WStr` over `units`, whose last unit is the NUL (R6a.9f slice 3); it borrows what `units`
-/// borrows. The caller ensures `units` is non-empty, ends in 0 and holds no other 0.
+/// A `WStr` over `units`, whose last unit is the NUL; it borrows what `units` borrows. The caller
+/// ensures `units` is non-empty, ends in 0 and holds no other 0.
 pub unsafe fn WStr.from_units_with_nul_unchecked(units: Slice<u16>): WStr {
     return WStr { data: units[0..units.len() - 1] };
 }

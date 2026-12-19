@@ -1,6 +1,5 @@
-/// SQL dialect of a connection (`std::sql`, Design A). Its own leaf module so `std::sql::error`
-/// can classify per-dialect native error codes (`native_cause`) without an import cycle;
-/// `std::sql::value` re-exports it.
+/// The SQL dialect of a connection. `std::sql::error` uses the dialect to classify native error
+/// codes.
 ///
 /// Layer: os.
 module std::sql::dialect;

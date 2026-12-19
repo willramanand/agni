@@ -1,5 +1,5 @@
-/// The `mpsc` leaf of `std::sync` (SO.1, docs/history.md#std-organization);
-/// users import it through the facade: `import std::sync::Sender;`.
+/// A bounded queue with multiple senders and one receiver. `std::sync::channel` transfers ownership
+/// of each value. A failed `send` returns the undelivered value to the sender.
 module std::sync::mpsc;
 
 import std::fmt;
@@ -9,7 +9,7 @@ import std::sync::mutex::Mutex;
 import std::sync::mutex::Condvar;
 import std::sync::arc::AtomicShared;
 
-/// Pointer spelling for `transmute` type arguments (fmt-cx).
+/// Pointer spelling for `transmute` type arguments.
 type BytePtr = u8*;
 
 /// `isize::MAX`: the largest byte size one allocation may span (a channel ring stays below it).
@@ -99,9 +99,9 @@ fn Ring.pop(self: &mut Self): T {
     }
 }
 
-/// After a pop: wake a sender asleep on a full ring only once the ring is down to half (D885).
-/// Waking on every pop turns a full ring into one futex wake + wait per value (the sender
-/// refills the one slot and sleeps again); waiting for half lets it refill in a batch.
+/// After a pop: wake a sender asleep on a full ring only once the ring is down to half. Waking on
+/// every pop turns a full ring into one futex wake + wait per value (the sender refills the one
+/// slot and sleeps again); waiting for half lets it refill in a batch.
 fn Ring.wake_sender(self: &Self): bool {
     return self.full_waits != 0 && self.count <= self.room / 2;
 }

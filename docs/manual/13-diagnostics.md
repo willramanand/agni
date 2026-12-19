@@ -698,6 +698,15 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `W0957` | lint `manual_iterator_loop` reports an idiom. Use while let to consume one infallible iterator step at a time | [2](02-toolchain.md) |
 | `W0958` | lint `reserve_after_new` reports an idiom. Construct the empty standard list with the requested capacity | [2](02-toolchain.md) |
 | `W0959` | lint `adjacent_boolean_arguments` reports an idiom. Identify consecutive boolean literals by their resolved parameter names | [2](02-toolchain.md) |
+| `W0960` | lint `unnecessary_mutability`. Prefer let for scalar locals never mutated or borrowed for mutation | [2](02-toolchain.md) |
+| `W0961` | lint `redundant_binding`. Return a scalar expression instead of immediately returning a temporary name | [2](02-toolchain.md) |
+| `W0962` | lint `constant_boolean_condition`. Avoid literal boolean conditions in if statements | [2](02-toolchain.md) |
+| `W0963` | lint `identical_branch_bodies`. Both branches return the same scalar value | [2](02-toolchain.md) |
+| `W0964` | lint `shadowed_local`. An inner scalar local hides an enclosing parameter | [2](02-toolchain.md) |
+| `W0965` | lint `redundant_borrow`. Avoid immediately dereferencing a shared borrow of a scalar local | [2](02-toolchain.md) |
+| `W0966` | lint `ambiguous_boolean_parameters`. Consider named modes for adjacent public boolean parameters | [2](02-toolchain.md) |
+| `W0967` | lint `allocation_in_loop`. Review repeated standard collection capacity allocation in a loop | [2](02-toolchain.md) |
+| `W0968` | lint `unnecessary_clone`. Query a standard string directly instead of cloning it to read its length | [2](02-toolchain.md) |
 | `W0700` | doc check: `pub` item without a `///` doc comment | 13 |
 | `E0700` | doc check: `W0700` in a `std` module (an error there) | 13 |
 | `W0701` | doc check: `///` block not directly above an item (blank line, `import`, after code) | 13 |

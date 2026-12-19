@@ -272,7 +272,7 @@ pub fn scalar_count(bytes: Slice<u8>): usize? {
 /// `bytes` as a StringView, or the first invalid sequence when `bytes` is not well-formed UTF-8.
 /// No copy: the view shares `bytes`' storage.
 ///
-/// The view carries `bytes`' loans (D776): bind it or return it with their lifetime.
+/// The view carries `bytes`' loans: bind it or return it with their lifetime.
 ///
 /// @example run expect-exit=0
 /// ```agni

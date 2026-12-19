@@ -1,5 +1,5 @@
-/// The `buffered` leaf of `std::io` (SO.1, docs/history.md#std-organization);
-/// users import it through the facade: `import std::io::BufWriter;`.
+/// Buffered byte streams and whole-input helpers in `std::io`. Flush a `BufWriter` explicitly to
+/// observe errors from the final write.
 ///
 /// Layer: coll/os (`read_to_end`, `ByteWriter`, `BufReader`, `BufWriter`).
 module std::io::buffered;
@@ -519,9 +519,9 @@ pub fn BufWriter.with_capacity(size: usize, inner: W): Self {
     };
 }
 
-/// A writer over `inner` that writes every complete line through at once: a write holding a
-/// newline sends everything up to its last newline and keeps the tail after it (Rust's
-/// `LineWriter`), so output shows up line by line, as an interactive program wants.
+/// A writer over `inner` that writes every complete line through at once: a write holding a newline
+/// sends everything up to its last newline and keeps the tail after it, so output shows up line by
+/// line, as an interactive program wants.
 pub fn BufWriter.line_flushed(inner: W): Self {
     return BufWriter<W> {
         inner: move inner,
@@ -676,9 +676,9 @@ fn write_prefix<ref W: Write>(inner: &mut W, bytes: Slice<u8>): usize fails IoEr
 }
 
 /// Takes `bytes` (buffered or written through); returns the accepted prefix on a short write
-/// followed by an inner error so caller retry never duplicates already-written bytes.
-/// A `line_flushed` writer sends complete lines (up to the last newline) together and keeps the
-/// tail after it, as Rust's `LineWriter`.
+/// followed by an inner error so caller retry never duplicates already-written bytes. A
+/// `line_flushed` writer sends complete lines (up to the last newline) together and keeps the tail
+/// after it.
 pub fn BufWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     if (self.line) {
         let lines = after_last_newline(bytes);
@@ -740,7 +740,7 @@ fn BufWriter.hold_partial(self: &mut Self, bytes: Slice<u8>): usize fails IoErro
 }
 
 // Index just past the last `\n` in `bytes`, or 0 when there is none.
-/// Std-internal (SO.1 D945: a sibling leaf calls it; `pub(pkg)`, D939).
+/// Std-internal (a sibling leaf calls it; `pub(pkg)`).
 pub(pkg) fn after_last_newline(bytes: Slice<u8>): usize {
     var i = bytes.len();
     while (i > 0) {
@@ -752,7 +752,7 @@ pub(pkg) fn after_last_newline(bytes: Slice<u8>): usize {
     return 0;
 }
 
-/// Writes all of `text` (any `Text`, D938; into the buffer while it fits).
+/// Writes all of `text` (any `Text`, into the buffer while it fits).
 pub fn BufWriter.write_str<ref T: Text>(self: &mut Self, text: T) fails IoError {
     return write_all(self, text.view().bytes());
 }

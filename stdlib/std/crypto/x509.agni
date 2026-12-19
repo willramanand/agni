@@ -1,5 +1,5 @@
-/// X.509 certificate parsing, chain verification, CSR generation/verification, and
-/// self-signed certificate generation over AWS-LC (`docs/architecture/std-crypto-x509.md`).
+/// X.509 certificate parsing, chain verification, CSR generation/verification, and self-signed
+/// certificate generation over AWS-LC.
 ///
 /// Layer: os.
 module std::crypto::x509;

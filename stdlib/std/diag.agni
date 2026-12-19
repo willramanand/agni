@@ -1,7 +1,5 @@
-/// Vendor-neutral metrics and distributed tracing (`std::diag`, G1.5,
-/// `docs/architecture/std-diag.md`).
+/// Vendor-neutral metrics and distributed tracing (`std::diag`).
 ///
-/// Follows the `.NET System.Diagnostics` model:
 /// - **Zero-cost no-op default**: recording metrics with no `MetricListener` registered is a
 ///   single atomic check + return (zero heap allocations); starting a span with no `TraceListener`
 ///   returns an inert zero-allocation `Span`.

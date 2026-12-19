@@ -1,11 +1,11 @@
-/// The seam between `std::sql::Connection` and the native wire drivers (PostgreSQL, MySQL,
-/// SQL Server; docs/architecture/sql-native-drivers.md). A driver implements `WireDriver`; a
-/// `WireConn` owns one driver behind that interface, so `Connection`, `Statement`, `Rows`,
-/// `RowRef` and `Pool` each need one `wire` arm whatever the driver.
+/// The seam between `std::sql::Connection` and the native wire drivers (PostgreSQL, MySQL, SQL
+/// Server). A driver implements `WireDriver`; a `WireConn` owns one driver behind that interface,
+/// so `Connection`, `Statement`, `Rows`, `RowRef` and `Pool` each need one `wire` arm whatever the
+/// driver.
 ///
-/// Pay for what you use (A6): `WireConn` is a type-erased owner (heap block + `WireDriver`
-/// vtable + release thunk), not an enum of the drivers, so a driver's code is reached only from
-/// its own constructor. A program that never constructs one links none of it.
+/// Pay for what you use: `WireConn` is a type-erased owner (heap block + `WireDriver` vtable +
+/// release thunk), not an enum of the drivers, so a driver's code is reached only from its own
+/// constructor. A program that never constructs one links none of it.
 ///
 /// Layer: os.
 module std::sql::wire::driver;
@@ -147,10 +147,10 @@ fn wire_savepoint_rollback<ref D: WireDriver>(drv: &mut D) fails SqlError {
     return ok();
 }
 
-/// One native protocol or embedded connection (`pg`, `mysql`, `tds`, `sqlite`, `odbc`).
-/// Statements are prepared statements named by `u32` ids; at most one result cursor is open at a
-/// time (`open_cursor` .. `close_cursor`). Every call that waits on the server or engine honours
-/// the connection's query timeout and bound `std::context::Context` (`std::sql::control`, A5).
+/// One native protocol or embedded connection (`pg`, `mysql`, `tds`, `sqlite`, `odbc`). Statements
+/// are prepared statements named by `u32` ids; at most one result cursor is open at a time
+/// (`open_cursor` .. `close_cursor`). Every call that waits on the server or engine honours the
+/// connection's query timeout and bound `std::context::Context` (`std::sql::control`).
 pub interface WireDriver {
     /// Driver identity tag (`0` = test/other, `1` = pg, `2` = mysql, `3` = tds, `4` = sqlite, `5` = odbc).
     fn driver_tag(self: &Self): u32 {
@@ -458,7 +458,7 @@ pub interface WireDriver {
     }
 }
 
-/// Spellings for `transmute` type arguments (fmt-cx cannot parse reference type arguments yet).
+/// Spellings for `transmute` type arguments.
 type DynDriver = &WireDriver;
 type DynDriverMut = &mut WireDriver;
 type DynConnect = &WireConnect;

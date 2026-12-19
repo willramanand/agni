@@ -7,6 +7,7 @@ module std::http::async_client;
 import std::collection::array_list::ArrayList;
 import std::context::CancelSource;
 import std::context::Context;
+import std::http::client::AttemptProgress;
 import std::http::client::ClientConfig;
 import std::http::client::ClientRequest;
 import std::http::client::ClientResponse;
@@ -14,7 +15,6 @@ import std::http::client::ParsedUrl;
 import std::http::client::follow_redirect;
 import std::http::client::parse_url;
 import std::http::client::RequestWire;
-import std::http::client::retry_pooled;
 import std::http::core::h1 as h1_core;
 import std::http::core::h2 as h2_core;
 import std::http::types::Headers;
@@ -507,11 +507,10 @@ async fn run_h1_async_exchange(
     cfg: &ClientConfig,
     dl: Instant?,
     sc: &task::Scope,
-    saw_resp: &mut bool,
-    wrote_bytes: &mut bool
+    progress: &mut AttemptProgress
 ): H1ExchangeOut fails HttpError {
     let wto = effective_step_timeout((*cfg).read_timeout, dl);
-    *wrote_bytes = true;
+    progress.write_attempted = true;
     if let we = await write_all_wire_timed(&mut wire, req_bytes, wto) {
         return err(we);
     }
@@ -558,7 +557,7 @@ async fn run_h1_async_exchange(
                 HttpError.with_detail(.protocol, "unexpected EOF reading response headers")
             );
         }
-        *saw_resp = true;
+        progress.saw_response = true;
         core.feed(rx_buf.as_slice()[0..n]);
     }
 
@@ -682,7 +681,7 @@ fn h2_drain_events_sync(
     got_headers: &mut Headers,
     body: &mut ArrayList<u8>,
     done: &mut bool,
-    saw_resp: &mut bool
+    progress: &mut AttemptProgress
 ): HttpError? {
     while (true) {
         if let he = (*core).pop_head() {
@@ -700,14 +699,14 @@ fn h2_drain_events_sync(
                 err_detail,
             } = move he;
             if ((stream_id == sid || stream_id == 0) && err_status != 0) {
-                *saw_resp = true;
+                progress.saw_response = true;
                 if (err_status == 431) {
                     return HttpError.with_detail(.header_too_large, err_detail.view());
                 }
                 return HttpError.with_detail(.protocol, err_detail.view());
             }
             if (stream_id == sid) {
-                *saw_resp = true;
+                progress.saw_response = true;
                 if (*got_status == 0) {
                     if (status >= 200) {
                         *got_status = status;
@@ -730,7 +729,7 @@ fn h2_drain_events_sync(
     while (true) {
         if let de = (*core).pop_data() {
             if (de.stream_id == sid) {
-                *saw_resp = true;
+                progress.saw_response = true;
                 if (!de.data.is_empty()) {
                     let dlen = de.data.len();
                     if (dlen > max_resp_bytes || (*body).len() > max_resp_bytes - dlen) {
@@ -779,8 +778,7 @@ async fn run_h2_async_exchange(
     cfg: &ClientConfig,
     dl: Instant?,
     sc: &task::Scope,
-    saw_resp: &mut bool,
-    wrote_bytes: &mut bool
+    progress: &mut AttemptProgress
 ): H2ExchangeOut fails HttpError {
     var split = split_h2_conn(move conn);
     let split_tls = if let t = split.take_tls() {
@@ -822,7 +820,7 @@ async fn run_h2_async_exchange(
         discard core.drain_request_tx(tx_buf, h2_core::H2_DEFAULT_FLUSH_CAP, sensitive);
         if (!tx_buf.is_empty()) {
             let wto = effective_step_timeout((*cfg).read_timeout, dl);
-            *wrote_bytes = true;
+            progress.write_attempted = true;
             if let we = await write_all_wire_timed(&mut wire, tx_buf.as_slice(), wto) {
                 return err(we);
             }
@@ -839,7 +837,7 @@ async fn run_h2_async_exchange(
             &mut got_headers,
             &mut body,
             &mut done,
-            saw_resp
+            progress
         ) {
             return err(ev_err);
         }
@@ -851,7 +849,7 @@ async fn run_h2_async_exchange(
         discard core.drain_request_tx(tx_buf, h2_core::H2_DEFAULT_FLUSH_CAP, sensitive);
         if (!tx_buf.is_empty()) {
             let wto = effective_step_timeout((*cfg).read_timeout, dl);
-            *wrote_bytes = true;
+            progress.write_attempted = true;
             if let we = await write_all_wire_timed(&mut wire, tx_buf.as_slice(), wto) {
                 return err(we);
             }
@@ -1390,8 +1388,7 @@ async fn AsyncClient.send_single_attempt(
     transport: AsyncPooledTransport,
     dl: Instant?,
     sc: &task::Scope,
-    saw_resp: &mut bool,
-    wrote_bytes: &mut bool
+    progress: &mut AttemptProgress
 ): ClientResponse fails HttpError {
     var tr = move transport;
     let is_head = (*req).method == Method.head;
@@ -1422,8 +1419,7 @@ async fn AsyncClient.send_single_attempt(
             &self.config,
             dl,
             sc,
-            saw_resp,
-            wrote_bytes
+            progress
         );
         return ok(complete_h1_tcp_attempt(self, move key, move out));
     }
@@ -1437,8 +1433,7 @@ async fn AsyncClient.send_single_attempt(
             &self.config,
             dl,
             sc,
-            saw_resp,
-            wrote_bytes
+            progress
         );
         return ok(complete_h1_tls_attempt(self, move key, move out));
     }
@@ -1469,8 +1464,7 @@ async fn AsyncClient.send_single_attempt(
             &self.config,
             dl,
             sc,
-            saw_resp,
-            wrote_bytes
+            progress
         );
         return ok(complete_h2_attempt(self, move key, move out));
     }
@@ -1490,8 +1484,7 @@ async fn AsyncClient.send_once(
     let is_https = (*parsed).base.scheme() == "https";
 
     if let pooled = self.checkout_transport(&key, is_https) {
-        var saw_resp = false;
-        var wrote_bytes = false;
+        var progress = AttemptProgress.new();
         var attempt_err: HttpError? = null;
         match await self.send_single_attempt(
             req,
@@ -1499,8 +1492,7 @@ async fn AsyncClient.send_once(
             move pooled,
             dl,
             sc,
-            &mut saw_resp,
-            &mut wrote_bytes
+            &mut progress
         ) {
             ok(resp) => {
                 return ok(resp);
@@ -1510,7 +1502,7 @@ async fn AsyncClient.send_once(
             },
         }
         if let e = move attempt_err {
-            if (!retry_pooled((*req).method, saw_resp, wrote_bytes, e.kind)) {
+            if (!progress.retry_pooled((*req).method, e.kind)) {
                 return err(e);
             }
             try check_deadline_and_scope(dl, sc);
@@ -1519,16 +1511,14 @@ async fn AsyncClient.send_once(
 
     try check_deadline_and_scope(dl, sc);
     let fresh = try await self.open_transport(parsed, dl, sc);
-    var saw_resp_fresh = false;
-    var wrote_fresh = false;
+    var fresh_progress = AttemptProgress.new();
     return await self.send_single_attempt(
         req,
         parsed,
         move fresh,
         dl,
         sc,
-        &mut saw_resp_fresh,
-        &mut wrote_fresh
+        &mut fresh_progress
     );
 }
 

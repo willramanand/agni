@@ -1,5 +1,5 @@
-/// The `stdio` leaf of `std::io` (SO.1, docs/history.md#std-organization);
-/// users import it through the facade: `import std::io::Stdin;`.
+/// Standard input, output and error streams. `std::io::print` and `println` share a process-wide
+/// output buffer. Use `Stdout.flush` before waiting for input from a peer.
 module std::io::stdio;
 
 import std::atomic::Atomic;
@@ -173,7 +173,7 @@ fn write_console(
     text: &mut Utf8ToUtf16,
     bytes: Slice<u8>
 ): usize fails IoError {
-    if (bytes.len() == 0) {
+    if (bytes.is_empty()) {
         return ok(0);
     }
     var units: u16[4096] = [0; 4096];
@@ -252,9 +252,9 @@ pub fn eprintln(text: StringView) fails IoError {
     return p.finish();
 }
 
-/// The `$".."` handler behind `print` and friends (D850): the statement
-/// `try io::println($"a{x}")` formats into a `Printer` local, the one `fmt::Handler` type
-/// of this module (SA.6, D-C295). Not meant to be named directly.
+/// The `$".."` handler behind `print` and friends: the statement `try io::println($"a{x}")` formats
+/// into a `Printer` local, the one `fmt::Handler` type of this module. Not meant to be named
+/// directly.
 pub struct Printer impl fmt::Handler {
     handle: usize;
     console: bool;
@@ -860,9 +860,9 @@ fn utf8_tail(bytes: Slice<u8>): usize {
     return 0;
 }
 
-/// Writes out what `print` / `println` hold for standard output (R6a.4f). Needed only to show
-/// a partial line on a console before a long computation; exit, `eprint*`, `read_line` and
-/// `process::exit` flush on their own.
+/// Writes out what `print` / `println` hold for standard output. Needed only to show a partial line
+/// on a console before a long computation; exit, `eprint*`, `read_line` and `process::exit` flush
+/// on their own.
 pub fn Stdout.flush(self: &mut Self) fails IoError {
     let held = out_enter();
     let result = out_flush(true);
@@ -888,13 +888,12 @@ fn trail(align: i64, width: u64): u64 {
     return 0;
 }
 
-/// Writes all of `text` (any `Text`, D938: `out.write_str("..")` without `.bytes()`); see
-/// `write_all`.
+/// Writes all of `text` (any `Text`,: `out.write_str("..")` without `.bytes()`); see `write_all`.
 pub fn Stdout.write_str<ref T: Text>(self: &mut Self, text: T) fails IoError {
     return write_all(self, text.view().bytes());
 }
 
-/// Writes all of `text` (any `Text`, D938); see `write_all`.
+/// Writes all of `text` (any `Text`); see `write_all`.
 pub fn Stderr.write_str<ref T: Text>(self: &mut Self, text: T) fails IoError {
     return write_all(self, text.view().bytes());
 }
@@ -903,10 +902,10 @@ fn has_newline(bytes: Slice<u8>): bool {
     return after_last_newline(bytes) > 0;
 }
 
-/// Reads one line from standard input and appends it to `out`, the `\n` (or `\r\n`) kept, as
-/// in Rust. Returns how many bytes were appended: 0 only at end of input; the last line may
-/// lack its newline. Bytes that are not UTF-8 arrive as U+FFFD (D851). Reads one byte per OS
-/// call, so nothing past the line is taken from the stream (other readers see the rest).
+/// Reads one line from standard input and appends it to `out`, the `\n` (or `\r\n`) kept. Returns
+/// how many bytes were appended: 0 only at end of input; the last line may lack its newline. Bytes
+/// that are not UTF-8 arrive as U+FFFD. Reads one byte per OS call, so nothing past the line is
+/// taken from the stream (other readers see the rest).
 pub fn Stdin.read_line(self: &mut Self, out: &mut String): usize fails IoError {
     // A prompt printed without a newline shows before the program waits (R6a.4f).
     /// SAFETY(ffi): Flushes buffered stdout prompt before blocking on `Stdin.read`.

@@ -1,4 +1,4 @@
-/// Monotonic and wall-clock abstraction (`Clock`, `SystemClock`, `ManualClock`) (V30).
+/// Monotonic and wall-clock abstraction (`Clock`, `SystemClock`, `ManualClock`).
 /// Layer: os.
 module std::time::clock;
 

@@ -404,7 +404,7 @@ The independent producer command is `agni check src/app/types.agni --module-root
 
 ## Project policy
 
-Create `agni-lint.toml` next to `agni.toml`. This is the standard first-party policy.
+Create `agni-lint.toml` next to `agni.toml`. Select the strict profile for project builds.
 
 ```toml
 profile = "strict"
@@ -425,10 +425,31 @@ agni fmt --check
 
 The first command shows the package's base settings. The second includes overrides matching the named file. The report identifies the formatter file, effective rule levels, their origins, locked rules and generated sources. With a virtual workspace, run the checks in **each** member. Check examples, additional targets and generated code explicitly in CI. The editor checks the open document. It does not certify a complete CI run.
 
+### First-party checks
+
+The standard library and first-party packages select `profile = "first-party"`. This profile inherits strict build behavior, including formatting checks, rule locks, path overrides and scoped exceptions. It also activates these checked-source rules. Recommended and strict leave them off unless a project enables them by name. None edits source automatically. A warning calls for review and an error fails the build.
+
+| Rule | First-party level | Coverage |
+| --- | --- | --- |
+| W0960 `unnecessary_mutability` | warn | Used scalar locals with no assignment, address, receiver or borrow requiring caution. Inactive references prevent a suggestion. |
+| W0961 `redundant_binding` | warn | A single inferred scalar alias or literal followed immediately by a return of that name. Keeps comments and explicit type boundaries. |
+| W0962 `constant_boolean_condition` | error | An explicit true or false in an if statement. Loop sentinels are allowed. |
+| W0963 `identical_branch_bodies` | error | A simple local predicate with matching single scalar or bare returns on both sides. Calls and commented branches are outside this check. |
+| W0964 `shadowed_local` | warn | A scalar local hides a parameter with the same spelling and a different symbol. |
+| W0965 `redundant_borrow` | warn | An immediate explicit shared borrow and dereference of a scalar local. |
+| W0966 `ambiguous_boolean_parameters` | warn | A group of adjacent boolean parameters in a public function with a body, excluding tests, foreign ABI and required conformances. |
+| W0967 `allocation_in_loop` | info | A shipped ArrayList capacity constructor in a loop with a potentially nonzero capacity. Separate owners may be necessary. |
+| W0968 `unnecessary_clone` | warn | A shipped String clone queried directly for its length or emptiness. User methods are excluded. |
+
+The offline repository audit compares declaration documentation, unsafe justifications and empty error handlers, including platform branches absent from the active build. It also reports naming, typed API and complexity candidates. An individual build cannot certify that review.
+
 ### Configurable lint rules
 
 | Rule | Code | Recommended | Strict | Checked scope | Automatic fix |
 | --- | --- | --- | --- | --- | --- |
+| `redundant_conversion` | W0921 | warn | warn | Unnecessary cast in an argument or return | Drop the cast |
+| `unused_private_declaration` | W0927 | warn | warn | Private function, constant or global with no external reference or documented intent | None |
+| `unexplained_error_discard` | W0928 | warn | warn | Discarding a typed error payload without explaining why | None |
 | `import.unused` | W0922 | warn | error | Unused explicit import bindings | Where a safe edit is available |
 | `discard.needless` | W0938 | warn | error | Discards of expressions without a required result or resource obligation | Drop an unnecessary keyword |
 | `move.redundant-return` | W0939 | warn | error | Return moves the checker already performs | Remove a redundant move |
@@ -499,7 +520,7 @@ Use `forbid` at the workspace root if every member must reject explicit unsafe b
 
 ### Idiom checks
 
-The following levels apply to both profiles. These checks run on active, successfully checked code. Generated files skip idiom advice. Core lint rules and language checks still apply there. An entry marked **off** is available by name in `[rules]`. Use `agni lint --policy FILE --json` to check the selected level and origin.
+The following levels apply to all three profiles. These checks run on active, successfully checked code. Generated files skip idiom advice. Core lint rules and language checks still apply there. An entry marked **off** is available by name in `[rules]`. Use `agni lint --policy FILE --json` to check the selected level and origin.
 
 | Code and rule | Level | Before | Suggested form and limits |
 | --- | --- | --- | --- |

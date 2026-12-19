@@ -1,7 +1,5 @@
-/// Small-buffer-optimized growable list (`SmallList<T, const N: usize>`, R5d.6).
-/// Holds up to `N` elements inline (`Uninit<T[N]>`) with zero heap allocations, then spills
-/// to an `AllocRef` heap buffer once capacity must exceed `N`.
-/// Users import it through the facade: `import std::collection::SmallList;`.
+/// A growable list with space for `N` elements inline. `std::collection::SmallList` uses its
+/// allocator for a separate buffer only when the requested capacity exceeds `N`.
 module std::collection::small_list;
 
 import std::memory::core as memory_core;

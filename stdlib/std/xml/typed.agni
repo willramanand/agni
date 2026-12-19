@@ -1,4 +1,5 @@
-/// Typed XML `decode` / `encode` via compile-time `const for` and `@xml::*` / `@serial::*` annotations (`docs/architecture/data-formats.md`).
+/// Typed XML `decode` / `encode` via compile-time `const for` and `@xml::*` / `@serial::*`
+/// annotations.
 ///
 /// Layer: coll.
 module std::xml::typed;
@@ -72,7 +73,7 @@ const F64_POS_NAN_BITS: u64 = 0x7FF8000000000000;
 type BytePtr = u8*;
 type FieldPtr<T> = T*;
 
-/// Counts `@xml::Text` fields declared on `T` (checked at compile time once P1 lands).
+/// Counts `@xml::Text` fields declared on `T`.
 pub const fn text_field_count<T: meta::Record>(): usize {
     var count: usize = 0;
     const for (f in meta::fields<T>()) {

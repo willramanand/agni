@@ -1,8 +1,8 @@
 /// Asynchronous SQL transport, wake slot, and erased driver seam (`std::sql::async::driver`).
 ///
 /// Mirrors `std::sql::wire::{transport, driver}` for non-blocking `async fn` / `Operation`
-/// execution over `AsyncTcpStream` and `AsyncTlsStream<AsyncTcpStream>` without naming TLS
-/// directly in the transport type (preserving A6 pay-for-what-you-use).
+/// execution over `AsyncTcpStream` and `AsyncTlsStream<AsyncTcpStream>` without naming TLS directly
+/// in the transport type.
 ///
 /// Layer: os.
 module std::sql::async_sql::driver;
@@ -328,13 +328,7 @@ pub async fn AsyncTransport.write_all(
     var done: usize = 0;
     while (done < bytes.len()) {
         let rem = bytes.len() - done;
-        let res = await make_tr_write_op(&mut *self, bytes[done..bytes.len()]);
-        let n = match res {
-            ok(value) => value,
-            err(error) => {
-                return err(error);
-            },
-        };
+        let n = try await make_tr_write_op(&mut *self, bytes[done..]);
         if (n == 0) {
             return err(io_error::IoError { kind: .write_zero, code: 0 });
         }

@@ -1,7 +1,7 @@
 /// Type-erased owners for the native-driver seam: a value moved into a heap block plus the vtable
-/// of one interface it implements, released through a per-type thunk. `WireConn`,
-/// `WireConnector` and `Transport.stream` are built on it, so code that never names a native
-/// driver (or a TLS stream) links none of it (A6, docs/architecture/sql-native-drivers.md).
+/// of one interface it implements, released through a per-type thunk. `WireConn`, `WireConnector`
+/// and `Transport.stream` are built on it, so code that never names a native driver (or a TLS
+/// stream) links none of it.
 ///
 /// Layer: os.
 module std::sql::wire::boxed;
@@ -16,8 +16,7 @@ pub struct RawParts impl Copy {
     pub table: usize*;
 }
 
-/// Spellings for `transmute` type arguments (fmt-cx cannot parse pointer / function type
-/// arguments yet).
+/// Spellings for `transmute` type arguments.
 pub type BoxPtr<T> = T*;
 /// Drops and frees a block made by `box_value<T>`.
 type ReleaseFn = fn(u8*);

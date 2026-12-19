@@ -1,4 +1,4 @@
-/// Leaf operations, wakers and a minimal executor (R9, docs/history.md#async section 2.2).
+/// Leaf operations, wakers and a minimal executor.
 ///
 /// An operation is a value that finishes by being polled: `poll` returns `Poll.ready` with the
 /// result, or `Poll.pending` after registering the context's waker with whatever will make
@@ -166,6 +166,7 @@ fn CancelState.acquire_lock(self: &Self): CancelLockGuard {
             ok(_) => {
                 return CancelLockGuard { state: self };
             },
+            // Ignore contention or a spurious failure and retry before accessing cancellation state.
             err(_) => {},
         }
     }
@@ -819,8 +820,8 @@ pub interface Spawner {
 }
 
 /// What one `poll` sees: the waker of the task being polled, ambient cancellation `scope`, and
-/// under a reactor executor, the reactor native wake sources register with (D1059: reached through
-/// `Cx`, never a global; leaves never name a backend; LD-015 / D1126; L10.7).
+/// under a reactor executor, the reactor native wake sources register with (reached through `Cx`,
+/// never a global; leaves never name a backend; LD-015).
 @runtime::lang_item("Cx")
 pub ref struct Cx {
     current: &Waker;
@@ -1057,8 +1058,8 @@ pub(pkg) fn Cx.reactor_waker(self: &mut Cx): Waker? {
     return null;
 }
 
-/// Native wake sources for leaves (docs/history.md#async 2.3): a backend watches each
-/// registered handle / descriptor and wakes its waker once when it is signalled.
+/// Native wake sources for leaves: a backend watches each registered handle / descriptor and wakes
+/// its waker once when it is signalled.
 pub interface Reactor {
     /// Watches `source` until it is signalled, then wakes `waker` (once; a leaf still pending
     /// registers again). The registration deregisters when dropped.
@@ -1085,8 +1086,8 @@ pub interface Reactor {
     fn waker(self: &Self): Waker;
 }
 
-/// One reactor watch; dropping it deregisters (a no-op once it fired). Cancelling a leaf =
-/// dropping it = dropping its registration: no wake after drop (D1061).
+/// One reactor watch; dropping it deregisters (a no-op once it fired). Cancelling a leaf = dropping
+/// it = dropping its registration: no wake after drop.
 pub struct Registration {
     owner: usize;
     id: u64;
@@ -1481,6 +1482,7 @@ fn acquire_park_slot(): (usize, u32) {
                     ok(_) => {
                         return (i << 1, next_gen);
                     },
+                    // Ignore a lost race for this slot and continue searching for a free one.
                     err(_) => {},
                 }
             }
@@ -1921,7 +1923,7 @@ pub fn yield_check(): YieldCheck {
     return YieldCheck { yielded: false };
 }
 
-/// Synchronous checkpoint leaf checking `cx.reason()` without yielding (`L10.7`).
+/// Synchronous checkpoint leaf checking `cx.reason()` without yielding.
 pub struct Checkpoint impl Operation {
     done: bool;
 }
@@ -2244,8 +2246,8 @@ pub fn cancel_scope<ref O: Operation>(op: O): (CancelScoped<O>, Canceller) {
     return (move wrapped, move cancel);
 }
 
-/// Wrapper operation that shields `inner` from outer cancellation and outer deadlines
-/// while preserving any pending outer cancellation on exit (`L10.7`).
+/// Wrapper operation that shields `inner` from outer cancellation and outer deadlines while
+/// preserving any pending outer cancellation on exit.
 pub ref struct Shield<ref O: Operation> impl Operation {
     inner: O?;
     done: bool;
@@ -2425,6 +2427,7 @@ fn lock_local_box<O: Operation>(bp: LocalBox<O>*) {
                 ok(_) => {
                     return;
                 },
+                // Ignore a failed weak exchange and retry before accessing the local box.
                 err(_) => {},
             }
         }

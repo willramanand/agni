@@ -1068,34 +1068,48 @@ pub fn TcpListener.raw_socket(self: &Self): usize {
     }
 }
 
+@target::os("windows")
+fn win_local_addr(sock: usize, dual_stack: bool): SocketAddr fails io_error::IoError {
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
+    var len: c_int = 28;
+    /// SAFETY(ffi): `sock` is live and `sa.data[28]` with `len = 28` receives `getsockname`.
+    unsafe {
+        if (wsa_getsockname(sock, &raw mut sa.data[0], &raw mut len) != 0) {
+            return err(io_error::IoError.from_os(wsa_get_last_error()));
+        }
+    }
+    return ok(read_sockaddr(&sa, len, dual_stack));
+}
+
+@target::family("posix")
+fn posix_local_addr(
+    fd_handle: &wait::WaitHandle,
+    dual_stack: bool
+): SocketAddr fails io_error::IoError {
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
+    var len: u32 = 28;
+    /// SAFETY(ffi): `fd_handle` is live and `sa.data[28]` with `len = 28` receives `getsockname`.
+    unsafe {
+        if (sys_getsockname(
+            fd_handle.as_raw(),
+            &raw mut sa.data[0],
+            &raw mut len
+        ) != 0) {
+            return err(io_error::IoError.from_os(posix_errno()));
+        }
+    }
+    return ok(read_sockaddr(&sa, len as c_int, dual_stack)); // ffi: range checked for C ABI / wire boundary
+}
+
 /// Returns the local bound `SocketAddr` of this listener.
 ///
 /// @fails Returns `io::IoError` if querying the socket name fails.
 pub fn TcpListener.local_addr(self: &Self): SocketAddr fails io_error::IoError {
-    var sa = memory_core::c_zeroed<SockAddrRaw>();
     @target::os("windows") {
-        var len: c_int = 28;
-        /// SAFETY(ffi): `self.sock` is live and `sa.data[28]` with `len = 28` receives `getsockname`.
-        unsafe {
-            if (wsa_getsockname(self.sock, &raw mut sa.data[0], &raw mut len) != 0) {
-                return err(io_error::IoError.from_os(wsa_get_last_error()));
-            }
-        }
-        return ok(read_sockaddr(&sa, len, self.dual_stack));
+        return win_local_addr(self.sock, self.dual_stack);
     }
     @target::family("posix") {
-        var len: u32 = 28;
-        /// SAFETY(ffi): `self.fd_handle` is live and `sa.data[28]` with `len = 28` receives `getsockname`.
-        unsafe {
-            if (sys_getsockname(
-                self.fd_handle.as_raw(),
-                &raw mut sa.data[0],
-                &raw mut len
-            ) != 0) {
-                return err(io_error::IoError.from_os(posix_errno()));
-            }
-        }
-        return ok(read_sockaddr(&sa, len as c_int, self.dual_stack)); // ffi: range checked for C ABI / wire boundary
+        return posix_local_addr(&self.fd_handle, self.dual_stack);
     }
 }
 
@@ -1813,30 +1827,11 @@ pub fn TcpStream.raw_socket(self: &Self): usize {
 ///
 /// @fails Returns `io::IoError` if querying the socket name fails.
 pub fn TcpStream.local_addr(self: &Self): SocketAddr fails io_error::IoError {
-    var sa = memory_core::c_zeroed<SockAddrRaw>();
     @target::os("windows") {
-        var len: c_int = 28;
-        /// SAFETY(ffi): `self.sock` is live and `sa.data[28]` with `len = 28` receives `getsockname`.
-        unsafe {
-            if (wsa_getsockname(self.sock, &raw mut sa.data[0], &raw mut len) != 0) {
-                return err(io_error::IoError.from_os(wsa_get_last_error()));
-            }
-        }
-        return ok(read_sockaddr(&sa, len, self.dual_stack));
+        return win_local_addr(self.sock, self.dual_stack);
     }
     @target::family("posix") {
-        var len: u32 = 28;
-        /// SAFETY(ffi): `self.fd_handle` is live and `sa.data[28]` with `len = 28` receives `getsockname`.
-        unsafe {
-            if (sys_getsockname(
-                self.fd_handle.as_raw(),
-                &raw mut sa.data[0],
-                &raw mut len
-            ) != 0) {
-                return err(io_error::IoError.from_os(posix_errno()));
-            }
-        }
-        return ok(read_sockaddr(&sa, len as c_int, self.dual_stack)); // ffi: range checked for C ABI / wire boundary
+        return posix_local_addr(&self.fd_handle, self.dual_stack);
     }
 }
 
@@ -2031,7 +2026,7 @@ pub fn TcpStream.clear_context(self: &mut Self) {
 }
 
 /// Binds `ctx` for read-only cancellation (`read`, `peek`) without installing a destructive
-/// bidirectional `shutdown(2)` abort hook, preserving the write half cleanly (G3.5).
+/// bidirectional `shutdown(2)` abort hook, preserving the write half cleanly.
 ///
 /// @fails Returns `io::IoError` (`cancelled` / `timed_out`) if `ctx` is already done.
 pub fn TcpStream.set_read_context(self: &mut Self, ctx: &Context) fails io_error::IoError {

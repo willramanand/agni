@@ -1,5 +1,5 @@
-/// An ordered set of unique elements `T: ops::Eq + ops::Order` backed by `OrderedMap<T, u8>`
-/// (`R5d.3`); users import it through the facade: `import std::collection::OrderedSet;`.
+/// A set of unique elements in ascending order. `std::collection::OrderedSet` uses `OrderedMap<T,
+/// u8>` and requires `ops::Eq` and `ops::Order`.
 module std::collection::ordered_set;
 
 import std::collection::ordered_map::Bound;

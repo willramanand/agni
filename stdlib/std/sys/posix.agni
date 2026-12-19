@@ -1,12 +1,13 @@
-/// POSIX backend of the std OS layer (history.md#r6a-os-interop, D980; POSIX.1-2024 `read` / `write` /
-/// `exit`): libc syscall wrappers, never stdio. Private to std: `std::io` / `std::process`
-/// import it behind `@target::family("posix")`. A call interrupted by a signal (EINTR) is
-/// retried here, so callers never see it.
+/// POSIX backend of the std OS layer (POSIX.1-2024 `read` / `write` / `exit`): libc syscall
+/// wrappers, never stdio. Private to std: `std::io` / `std::process` import it behind
+/// `@target::family("posix")`. A call interrupted by a signal (EINTR) is retried here, so callers
+/// never see it.
 module std::sys::posix;
 
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
 import std::ffi::OsString;
+import std::time::duration::Duration;
 
 extern C fn read(fd: c_int, buffer: u8*, count: c_size): c_ptrdiff;
 extern C fn getenv(name: const u8*): (const u8*)?;
@@ -95,8 +96,8 @@ pub(pkg) fn std_handle(which: u32): usize {
     return which;
 }
 
-/// Whether `handle` (a file descriptor) is a terminal: std's stdout is line-buffered then
-/// (R6a.4f, the C stdio rule).
+/// Whether `handle` (a file descriptor) is a terminal: std's stdout is line-buffered then (the C
+/// stdio rule).
 pub(pkg) fn is_terminal(handle: usize): bool {
     var status: c_int = 0;
     /// SAFETY(ffi): `isatty` only inspects `handle` and safely returns 0 with `errno` on invalid descriptors.
@@ -156,8 +157,8 @@ pub(pkg) fn write_handle(handle: usize, bytes: Slice<u8>): usize fails i32 {
 /// Error code std reports for an allocation failure in the calls below (errno is positive).
 pub(pkg) const NO_MEMORY: i32 = -1;
 
-/// True when the OS can take `bytes` (a path or variable name) as they are: POSIX names are
-/// plain bytes, so always (R6a.5; the Windows backend refuses bytes that are not WTF-8).
+/// True when the OS can take `bytes` (a path or variable name) as they are: POSIX names are plain
+/// bytes, so always (the Windows backend refuses bytes that are not WTF-8).
 pub(pkg) fn os_bytes_ok(_bytes: Slice<u8>): bool {
     return true;
 }
@@ -187,7 +188,7 @@ fn copy_c_string(p: const u8*, out: &mut ArrayList<u8>): bool {
     return true;
 }
 
-/// Appends the process arguments (argv from the entry shim, D982) to `out`.
+/// Appends the process arguments (argv from the entry shim) to `out`.
 pub(pkg) fn args(out: &mut ArrayList<OsString>) fails i32 {
     var count: c_int = 0;
     /// SAFETY(ffi): `crux_rt_args_count` reads runtime `argc` initialized before `main`.
@@ -547,7 +548,7 @@ pub(pkg) fn remove_file(path: Slice<u8>) fails i32 {
     return ok();
 }
 
-/// Renames `from` to `to`, replacing a file at `to` (rename(2): atomic, not flushed, D986).
+/// Renames `from` to `to`, replacing a file at `to` (rename(2): atomic, not flushed).
 pub(pkg) fn rename_replace(from: Slice<u8>, to: Slice<u8>) fails i32 {
     var a = ArrayList<u8>.new();
     var b = ArrayList<u8>.new();
@@ -622,8 +623,8 @@ pub(pkg) fn sync_dir(path: Slice<u8>) fails i32 {
     return ok();
 }
 
-/// 64 bits for a temporary file name from getentropy(3) (`salt` mixed in; a failed call leaves
-/// the salt). Not a secret: `write_atomic` relies on O_EXCL (D847).
+/// 64 bits for a temporary file name from getentropy(3) (`salt` mixed in; a failed call leaves the
+/// salt). Not a secret: `write_atomic` relies on O_EXCL.
 pub(pkg) fn name_entropy(salt: u64): u64 {
     var bytes: u8[8] = [0; 8];
     let into: SliceMut<u8> = &mut bytes;
@@ -1906,10 +1907,10 @@ fn dl_message(message: &mut ArrayList<u8>) {
     }
 }
 
-/// True when `LD_LIBRARY_PATH` is unset, empty, or every element is an absolute path. glibc
-/// reads an empty element (`:/opt`, `/opt:`, `a::b`) or a relative one (`lib`, `$ORIGIN/x`
-/// unexpanded here) against the current directory, so a bare-name `dlopen` would search it
-/// (D-C68). Separators are `:` and `;`, as glibc splits them.
+/// True when `LD_LIBRARY_PATH` is unset, empty, or every element is an absolute path. glibc reads
+/// an empty element (`:/opt`, `/opt:`, `a::b`) or a relative one (`lib`, `$ORIGIN/x` unexpanded
+/// here) against the current directory, so a bare-name `dlopen` would search it. Separators are `:`
+/// and `;`, as glibc splits them.
 pub(pkg) fn dylib_search_path_safe(): bool {
     var value: (const u8*)? = null;
     /// SAFETY(ffi): Literal `LD_LIBRARY_PATH\0` is NUL-terminated and `getenv` returns null or a C string.
@@ -2134,7 +2135,7 @@ const TFD_CLOEXEC: c_int = 524288;
 const CLOCK_MONOTONIC: c_int = 1;
 
 /// The u32 words of one `struct epoll_event` (x86_64 packs it: events + u64 data = 3 words).
-/// D1081: aarch64 (4 words, unpacked) waits for the Linux arm64 target.
+/// This packed layout is specific to x86-64. The unpacked AArch64 layout uses four words.
 pub(pkg) const EPOLL_EVENT_WORDS: usize = 3;
 
 /// A new epoll instance (close-on-exec).
@@ -3209,19 +3210,14 @@ pub(pkg) fn unix_set_nonblocking(fd: i32, nonblocking: bool) fails i32 {
     return ok();
 }
 
-/// Sets `SO_RCVTIMEO` or `SO_SNDTIMEO` (`secs == 0 && nanos == 0` clears when `has_timeout == false`).
-pub(pkg) fn unix_set_timeout(
-    fd: i32,
-    is_recv: bool,
-    has_timeout: bool,
-    secs: u64,
-    nanos: u32
-) fails i32 {
+/// Sets the receive or send timeout. Passing `null` disables the timeout.
+/// A non-null duration requests at least one microsecond.
+pub(pkg) fn unix_set_timeout(fd: i32, is_recv: bool, timeout: Duration?) fails i32 {
     var tv_sec: i64 = 0;
     var tv_usec: i64 = 0;
-    if (has_timeout) {
-        tv_sec = secs as i64; // ffi: range checked for C ABI / wire boundary
-        tv_usec = (nanos / 1000) as i64;
+    if let duration = timeout {
+        tv_sec = duration.as_secs() as i64; // ffi: range checked for C ABI / wire boundary
+        tv_usec = (duration.subsec_nanos() / 1000) as i64;
         if (tv_sec == 0 && tv_usec == 0) {
             tv_usec = 1;
         }

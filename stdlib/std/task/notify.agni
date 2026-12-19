@@ -1,4 +1,4 @@
-/// Async task notification primitive (`std::task::notify`, D6.10).
+/// Async task notification primitive (`std::task::notify`).
 ///
 /// Supports one-shot permits (`notify_one`, storing up to one permit if no waiter is currently
 /// registered) and broadcast wakes (`notify_all`). Wakers are invoked outside internal locks and

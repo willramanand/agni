@@ -1,6 +1,6 @@
-/// Cross-platform non-blocking UDP socket, reactor readiness leaf (`Readable`), batch
-/// offload (`UDP_SEGMENT` GSO / `UDP_SEND_MSG_SIZE` USO), GRO/URO receive coalescing, ECN, and
-/// Path MTU DF options (`docs/history.md#vortex-net-crypto`).
+/// Cross-platform non-blocking UDP socket, reactor readiness leaf (`Readable`), batch offload
+/// (`UDP_SEGMENT` GSO / `UDP_SEND_MSG_SIZE` USO), GRO/URO receive coalescing, ECN, and Path MTU DF
+/// options.
 ///
 /// Layer: os.
 module std::net::udp;

@@ -1,4 +1,4 @@
-/// Owned TOML v1.0.0 `Document` wrapping the root `Table` (`docs/architecture/data-formats.md`).
+/// Owned TOML v1.0.0 `Document` wrapping the root `Table`.
 ///
 /// Layer: coll.
 module std::toml::document;

@@ -1,5 +1,5 @@
-/// The `once` leaf of `std::sync` (SO.1, docs/history.md#std-organization);
-/// users import it through the facade: `import std::sync::Once;`.
+/// Thread-safe lazy initialization. `std::sync::Once` stores the value in place and returns a
+/// shared borrow after initialization succeeds.
 module std::sync::once;
 
 @target::os("windows")
@@ -56,8 +56,8 @@ pub fn Once.get_or_init<F: FnOnce(): T>(self: &Self, f: F): &T {
     }
 }
 
-/// The value when one is made, else null; never blocks or runs anything (Rust
-/// `OnceLock::get`). What a C callback reads from a `static` cell another thread filled.
+/// The value when one is made, else null; never blocks or runs anything. What a C callback reads
+/// from a `static` cell another thread filled.
 /// @example run expect-exit=0
 /// module ex::once_get_set;
 /// import std::sync::Once;
@@ -136,9 +136,8 @@ pub fn Once.into_inner(self: Self): T? {
     return value;
 }
 
-/// Stores `value` when the cell is empty and returns null; else gives `value` back. A value
-/// another thread is making meanwhile is waited for, so `get()` is never null afterwards
-/// (Rust `OnceLock::set`).
+/// Stores `value` when the cell is empty and returns null; else gives `value` back. A value another
+/// thread is making meanwhile is waited for, so `get()` is never null afterwards.
 pub fn Once.set(self: &Self, value: T): T? {
     while (true) {
         let state = self.state.load_explicit(.acquire);

@@ -1,7 +1,6 @@
-/// `AtomicShared<T>` / `AtomicWeak<T>` (R8.6): `std::shared::Shared` / `Weak` with atomic
-/// counts, for values several threads hold at once. Re-exported by `std::sync`. Its own module
-/// (R8 D860 carry) so `std::memory::AllocRef` can hold one without importing the OS layer that
-/// `std::sync`'s locks need (no import cycle through `std::collection`).
+/// Shared ownership across threads. Clones of `std::sync::AtomicShared` share one allocation. The
+/// last strong reference drops the value, and any `AtomicWeak` handles keep only the allocation
+/// alive.
 module std::sync::arc;
 
 import std::atomic::Atomic;
@@ -15,13 +14,13 @@ struct AtomicBlock<linear T: Owned> {
     value: T;
 }
 
-/// Pointer spellings for `transmute` type arguments (fmt-cx, as `std::shared`).
+/// Pointer spellings for `transmute` type arguments.
 type BytePtr = u8*;
 type AtomicUsizePtr = Atomic<usize>*;
 type AtomicBlockPtr<linear T: Owned> = AtomicBlock<T>*;
 
-/// Counts stop the program at `isize::MAX` (Rust's bound): far above any reachable number of
-/// live references, and the gap to `usize::MAX` absorbs racing increments before the stop.
+/// Counts stop the program at `isize::MAX`: far above any reachable number of live references, and
+/// the gap to `usize::MAX` absorbs racing increments before the stop.
 const MAX_REFS: usize = 9223372036854775807;
 
 /// Increments the strong reference count of an erased `AtomicBlock<T>` pointer (`strong` is
@@ -148,9 +147,9 @@ pub fn AtomicShared.ptr_eq(self: &Self, other: &AtomicShared<T>): bool {
     return self.block == other.block;
 }
 
-/// Strong - 1 without dropping the value: the last strong reference gets it back, every other
-/// one gets `null` (Rust's `Arc::into_inner`). The way a linear `T` (F-044) leaves the block: an
-/// `AtomicShared` over one is linear, so each clone ends here (or the value is returned).
+/// Strong - 1 without dropping the value: the last strong reference gets it back, every other one
+/// gets `null`. The way a linear `T` leaves the block: an `AtomicShared` over one is linear, so
+/// each clone ends here (or the value is returned).
 pub fn AtomicShared.into_inner(self: Self): T? {
     let block = self.block;
     // The handle ends without its drop (that would drop the value); `forget` refuses a linear T.
@@ -222,8 +221,8 @@ pub fn AtomicWeak.strong_count(self: &Self): usize {
     return self.inner().strong.load_explicit(.acquire);
 }
 
-/// Ends this weak reference (weak - 1, as its drop): an `AtomicWeak` over a linear `T` is
-/// linear (D869), so it ends here.
+/// Ends this weak reference (weak - 1, as its drop): an `AtomicWeak` over a linear `T` is linear,
+/// so it ends here.
 pub fn AtomicWeak.release(self: Self) {}
 
 /// Weak - 1; the last reference of either kind frees the block.

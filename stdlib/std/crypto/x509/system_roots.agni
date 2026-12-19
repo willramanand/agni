@@ -126,6 +126,7 @@ pub(pkg) fn load_into_store(store: awslc::X509_STORE*): bool {
                     }
                 }
             },
+            // An unreadable file override leaves the directory and system fallback paths available.
             err(_) => {},
         }
         match env::var_str("SSL_CERT_DIR") {
@@ -136,6 +137,7 @@ pub(pkg) fn load_into_store(store: awslc::X509_STORE*): bool {
                     }
                 }
             },
+            // An unreadable directory override leaves the system fallback paths available.
             err(_) => {},
         }
         if (try_load_ca_file(store, "/etc/ssl/certs/ca-certificates.crt")) {

@@ -1,16 +1,13 @@
-/// The leaf of `std::memory` (R5.3d slice 2, D834): `swap`, `replace`,`Uninit<T>` (H2.3c),
-/// `InteriorMut<T>`, `AllocError`, `Layout`, `Allocator`, `Heap`. It imports nothing, so
-/// `std::cell` / `std::shared` / `std::memory::alloc_ref` build on it without an import cycle;
-/// users import these through the `std::memory` facade. The compiler-provided functions
-/// are declared below with `@runtime::builtin` (spec section 15 Raw memory).
+/// Memory layouts, allocator interfaces and value operations re-exported by `std::memory`. The
+/// compiler implements the declarations marked `@runtime::builtin`.
 module std::memory::core;
 
-/// Exchanges the values of two places (any `T`, moved bitwise; nothing is dropped). The two
-/// `&mut` borrows are already disjoint, so `memory::swap(&mut front, &mut back)` is safe;
-/// two elements of one array or view use `view.swap(i, j)`. A `T` that borrows (two
-/// local views) is checked as the two stores at the call: each place takes the other's loans
-/// (SA.12, spec section 6); through a parameter's reference only loans it already holds.
-/// A linear `T` is admitted (F-037, D1069): both values stay owned, only their places change.
+/// Exchanges the values of two places (any `T`, moved bitwise; nothing is dropped). The two `&mut`
+/// borrows are already disjoint, so `memory::swap(&mut front, &mut back)` is safe; two elements of
+/// one array or view use `view.swap(i, j)`. A `T` that borrows (two local views) is checked as the
+/// two stores at the call: each place takes the other's loans (spec section 6); through a
+/// parameter's reference only loans it already holds. A linear `T` is admitted: both values stay
+/// owned, only their places change.
 pub fn swap<linear ref T>(a: &mut T, b: &mut T) {
     /// SAFETY(raw-rw): `&mut T` parameters guarantee non-aliasing live `a` and `b` swapped bitwise without double-drop.
     unsafe {
@@ -68,7 +65,7 @@ pub fn c_zeroed<T>(): T;
 @runtime::builtin
 pub fn read_from<T>(bytes: Slice<u8>, offset: usize): T;
 
-/// Ends `value` without running its destructor (safe; rejects a Linear `T`, D584).
+/// Ends `value` without running its destructor (safe; rejects a Linear `T`).
 @runtime::builtin
 pub fn forget<T>(value: T);
 
@@ -110,17 +107,17 @@ pub unsafe fn realloc(p: u8*, old_size: usize, align: usize, new_size: usize): u
 @runtime::builtin
 fn uninit_value<T>(): T;
 
-/// Stores `value` in `dest` and returns the value that was there (any `T`, moved bitwise;
-/// nothing is dropped). It moves an element out of an array or view, which `move a[i]` cannot:
-/// `let old = memory::replace(&mut a[i], fresh);`. The caller owns `old` and drops it once.
-/// A `T` that borrows (a ref struct, a reference, a view) is checked as the store `*dest =
-/// value` at the call (SA.12, spec section 6): a local `dest` takes `value`'s loans; through a
-/// parameter's reference `value` may carry only loans `*dest` already holds (`null` takes an
-/// item out: `memory::replace(&mut self.it, null)`). `old` holds `*dest`'s old loans and also
-/// the loans `value` stored: the signature `T from dest` cannot tell `old` from the stored
-/// value, so a set-and-get (`replace(&mut d, v)` then using `old` past `v`'s source) is checked
-/// as if `old` were `value`. A linear `T` is admitted (F-037, D1069): `old` comes back to the
-/// caller, who must consume it (`memory::replace(&mut slot.item, null)` takes a `Token?` out).
+/// Stores `value` in `dest` and returns the value that was there (any `T`, moved bitwise; nothing
+/// is dropped). It moves an element out of an array or view, which `move a[i]` cannot: `let old =
+/// memory::replace(&mut a[i], fresh);`. The caller owns `old` and drops it once. A `T` that borrows
+/// (a ref struct, a reference, a view) is checked as the store `*dest = value` at the call (spec
+/// section 6): a local `dest` takes `value`'s loans; through a parameter's reference `value` may
+/// carry only loans `*dest` already holds (`null` takes an item out: `memory::replace(&mut self.it,
+/// null)`). `old` holds `*dest`'s old loans and also the loans `value` stored: the signature `T
+/// from dest` cannot tell `old` from the stored value, so a set-and-get (`replace(&mut d, v)` then
+/// using `old` past `v`'s source) is checked as if `old` were `value`. A linear `T` is admitted:
+/// `old` comes back to the caller, who must consume it (`memory::replace(&mut slot.item, null)`
+/// takes a `Token?` out).
 pub fn replace<linear ref T>(dest: &mut T, value: T): T from dest {
     /// SAFETY(raw-rw): Exclusive `&mut T` `dest` holds valid `T`, copied out before `write(move value)`.
     unsafe {
@@ -156,7 +153,7 @@ pub fn Uninit.as_mut_ptr(self: &mut Self): T* {
     return &raw mut self.value;
 }
 
-/// Stores `value` without dropping what was there before (unsafe when `T` is Linear, D589).
+/// Stores `value` without dropping what was there before (unsafe when `T` is Linear).
 pub fn Uninit.write(self: &mut Self, value: T) {
     /// SAFETY(init): Writes initialized `T` bitwise into exclusive `&mut Uninit<T>` slot without reading old bytes.
     unsafe {
@@ -164,8 +161,8 @@ pub fn Uninit.write(self: &mut Self, value: T) {
     }
 }
 
-/// Takes the value out (a bitwise move; the slot stays, still never dropped). Unsafe: the
-/// contents must be fully initialized, and taking a non-Copy value twice duplicates it (D679).
+/// Takes the value out (a bitwise move; the slot stays, still never dropped). Unsafe: the contents
+/// must be fully initialized, and taking a non-Copy value twice duplicates it.
 pub unsafe fn Uninit.assume_init(self: &mut Self): T {
     /// SAFETY(init): Caller guarantees `self.value` is initialized and moves it out once without duplicating non-`Copy` `T`.
     unsafe {
@@ -173,10 +170,10 @@ pub unsafe fn Uninit.assume_init(self: &mut Self): T {
     }
 }
 
-/// The one way to mutate through `&` (spec section 12 Atomics rule 6, GE.1b). A value whose type
-/// contains an `InteriorMut` is never given LLVM `noalias` / `readonly` (by-value parameter
-/// slots included), so a write through `get_ptr()` behind a shared `&` is defined. Single-thread
-/// core: it is not `Share` (H4.1). Safe wrappers (`std::cell::Cell<T>`) build on it.
+/// The one way to mutate through `&` (spec section 12 Atomics rule 6). A value whose type contains
+/// an `InteriorMut` is never given LLVM `noalias` / `readonly` (by-value parameter slots included),
+/// so a write through `get_ptr()` behind a shared `&` is defined. Single-thread core: it is not
+/// `Share`. Safe wrappers (`std::cell::Cell<T>`) build on it.
 @runtime::lang_item("InteriorMut")
 pub struct InteriorMut<linear T> {
     value: T;
@@ -187,9 +184,9 @@ pub const fn InteriorMut.new(value: T): Self {
     return InteriorMut<T> { value: move value };
 }
 
-/// A writable pointer to the contents, from a shared `&`. Getting it is safe; reading or
-/// writing through it is `unsafe`: the caller keeps no other live `&` / `&mut` into the
-/// contents across the access (D-C126).
+/// A writable pointer to the contents, from a shared `&`. Getting it is safe; reading or writing
+/// through it is `unsafe`: the caller keeps no other live `&` / `&mut` into the contents across the
+/// access.
 pub fn InteriorMut.get_ptr(self: &Self): T* {
     return (&raw self.value).cast_mut();
 }
@@ -208,7 +205,7 @@ pub fn InteriorMut.into_inner(self: Self): T {
     }
 }
 
-/// Why an allocation request failed (R5.2a, D819). Nothing is allocated when it is returned.
+/// Why an allocation request failed. Nothing is allocated when it is returned.
 @runtime::lang_item("AllocError")
 pub enum AllocError impl Copy {
     /// The allocator has no block for the request (the system heap returned null, or a
@@ -219,9 +216,9 @@ pub enum AllocError impl Copy {
     invalid_layout,
 }
 
-/// The size and alignment of one allocation request (R5.2a). Every `Layout` is valid: `align`
-/// is a power of two and `size` rounded up to `align` fits in `isize::MAX` bytes, so the
-/// allocator never needs to re-check it (an invalid request fails at construction instead).
+/// The size and alignment of one allocation request. Every `Layout` is valid: `align` is a power of
+/// two and `size` rounded up to `align` fits in `isize::MAX` bytes, so the allocator never needs to
+/// re-check it (an invalid request fails at construction instead).
 pub struct Layout impl Copy, Plain {
     bytes: usize;
     alignment: usize;
@@ -270,14 +267,14 @@ pub fn Layout.align(self: &Self): usize {
     return self.alignment;
 }
 
-/// A source of memory blocks (R5.2a, spec section 6). Receivers are `&Self` (D951): an
-/// allocator with state keeps it in `std::cell::Cell`. A block from `alloc` is freed or
-/// resized only through the same allocator, with the layout it was last given.
+/// A source of memory blocks (spec section 6). Receivers are `&Self`: an allocator with state keeps
+/// it in `std::cell::Cell`. A block from `alloc` is freed or resized only through the same
+/// allocator, with the layout it was last given.
 ///
-/// An `unsafe interface` (D840): containers write `layout.size()` bytes into what `alloc` /
-/// `realloc` return without checking, so every conformance is `impl unsafe Allocator` and
-/// promises the contract above (a live block of at least the requested size and alignment,
-/// not handed out twice). Calling the methods stays safe.
+/// An `unsafe interface`: containers write `layout.size()` bytes into what `alloc` / `realloc`
+/// return without checking, so every conformance is `impl unsafe Allocator` and promises the
+/// contract above (a live block of at least the requested size and alignment, not handed out
+/// twice). Calling the methods stays safe.
 pub unsafe interface Allocator {
     /// A new block of `layout.size()` bytes aligned to `layout.align()`; its contents are
     /// uninitialized. Size 0 still gives a unique block that must be freed.
@@ -298,7 +295,7 @@ pub unsafe interface Allocator {
     ): u8* fails AllocError;
 }
 
-/// The global system heap (the runtime `crux_rt_*` trio; zero-sized, D952 default).
+/// The global system heap (the runtime `crux_rt_*` trio; zero-sized, default).
 /// SAFETY(alloc): Delegates `alloc`/`free`/`realloc` directly to the C runtime heap (`crux_rt_*`).
 pub struct Heap impl unsafe Allocator, Copy {}
 
@@ -335,8 +332,8 @@ pub unsafe fn Heap.realloc(
     return err(AllocError.out_of_memory);
 }
 
-/// An owning non-null pointer wrapper (LC5, spec section 15). Represents exclusive ownership of
-/// a backing allocation for `T` without dropping or freeing automatically (`Unique` has no
+/// An owning non-null pointer wrapper (spec section 15). Represents exclusive ownership of a
+/// backing allocation for `T` without dropping or freeing automatically (`Unique` has no
 /// allocator/layout). Always `!Copy` and `!Plain`; conditionally propagates `Share`, `Transfer`,
 /// and `ReloadSafe` from `T`.
 @runtime::lang_item("Unique")
@@ -390,10 +387,10 @@ pub fn Unique.into_raw(self: Self): T* {
     return self.ptr;
 }
 
-/// Sealed contract shape for region allocators (`Arena`, user pools/slabs, LC5). Implementing
-/// `Region` is `unsafe`: implementers must ensure `alloc_raw` returns a fresh, non-aliasing,
-/// uninitialized block satisfying `layout` whose address stays valid and immovable for all
-/// shared `&self` loans, and no `&self` method invalidates previously allocated slots.
+/// Sealed contract shape for region allocators (`Arena`, user pools/slabs). Implementing `Region`
+/// is `unsafe`: implementers must ensure `alloc_raw` returns a fresh, non-aliasing, uninitialized
+/// block satisfying `layout` whose address stays valid and immovable for all shared `&self` loans,
+/// and no `&self` method invalidates previously allocated slots.
 @runtime::lang_item("Region")
 pub unsafe interface Region {
     unsafe fn alloc_raw(self: &Self, layout: Layout): u8* fails AllocError;
@@ -445,6 +442,6 @@ pub fn region_try_create<
 
 /// Sealed contract shape for append-only containers whose element slots never relocate or
 /// invalidate existing borrows across `&self` queries or `&mut self` appends until cleared or
-/// dropped (`ArenaList`, LC5).
+/// dropped (`ArenaList`).
 @runtime::lang_item("StableList")
 pub unsafe interface StableList {}

@@ -215,7 +215,7 @@ fn format_u128_with_scale(negative: bool, mag: u128, scale: usize): Decimal {
         n += 1;
         x /= (10 as u128);
     }
-    var total_len = if (n > scale) { n } else { scale + 1 };
+    let total_len = if (n > scale) { n } else { scale + 1 };
     var out = ArrayList<u8>.with_capacity(total_len + 2);
     if (negative) {
         out.push(b'-');
@@ -1075,11 +1075,8 @@ fn BigUint.div_mod(self: &Self, other: &Self): (BigUint, BigUint) {
     var i = self.limbs.len();
     while (i > 0) {
         i -= 1;
-        // Shift rem by one limb and add self.limbs[i].
-        var shifted = ArrayList<u32>.with_capacity(rem.limbs.len() + 1);
-        shifted.push(self.limbs[i]);
-        shifted.extend_from_slice(rem.limbs.as_slice());
-        rem = BigUint { limbs: move shifted };
+        // Shift the little-endian remainder in place, keeping spare capacity.
+        rem.limbs.insert(0, self.limbs[i]);
         rem.trim();
         if (rem.compare(other).is_lt()) {
             q_rev.push(0);

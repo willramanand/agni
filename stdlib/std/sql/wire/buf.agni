@@ -1,6 +1,6 @@
-/// Bounded framed buffers for the native SQL drivers (`docs/architecture/sql-native-drivers.md`,
-/// A3 / Security): `Reader` (checked cursor over received bytes), `RecvBuf` (receive buffer that
-/// grows only by bytes actually received) and `WriteBuf` (request buffer with a hard cap).
+/// Bounded framed buffers for the native SQL drivers: `Reader` (checked cursor over received
+/// bytes), `RecvBuf` (receive buffer that grows only by bytes actually received) and `WriteBuf`
+/// (request buffer with a hard cap).
 ///
 /// Every server-supplied length or count is checked against the bytes that are really there
 /// before use; a violation is a `BufError`, never a panic and never an over-read. An up-front

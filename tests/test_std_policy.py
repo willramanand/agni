@@ -50,7 +50,7 @@ def check_boundary(agni: Path, work: Path) -> None:
     probe.write_bytes(b"module std::probe;\npub fn value(): i32 { discard 7; return 2; }\n")
     errors = [d["code"] for d in check(binary, probe, 1)["diagnostics"] if d["severity"] == "error"]
     if errors != ["W0938"]:
-        raise RuntimeError(f"strict std source policy was not enforced: {errors}")
+        raise RuntimeError(f"first-party std source policy was not enforced: {errors}")
     app = work / "main.agni"
     app.write_bytes(b"module main;\nimport std::probe;\nfn main(): i32 { return probe::value(); }\n")
     if check(binary, app)["diagnostics"]:
@@ -59,7 +59,7 @@ def check_boundary(agni: Path, work: Path) -> None:
 
 def main(agni: Path) -> None:
     config = tomllib.loads((STDLIB / POLICY).read_text(encoding="utf-8"))
-    if config != {"profile": "strict", "generated": sorted(GENERATED)}:
+    if config != {"profile": "first-party", "generated": sorted(GENERATED)}:
         raise RuntimeError("standard library policy or generated source inventory changed")
     sources = sorted(STDLIB.rglob("*.agni"))
     paths = {p.relative_to(STDLIB).as_posix() for p in sources}

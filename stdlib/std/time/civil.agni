@@ -1,5 +1,5 @@
 /// Civil calendar and clock types (`Date`, `TimeOfDay`, `LocalDateTime`, `UtcOffset`, `Weekday`,
-/// `TimeParseError`) (V8).
+/// `TimeParseError`).
 /// Layer: coll.
 module std::time::civil;
 

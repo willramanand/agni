@@ -1,4 +1,4 @@
-/// Wall-clock timestamps (`SystemTime`) and calendar date-time (`DateTime`) (V-005).
+/// Wall-clock timestamps (`SystemTime`) and calendar date-time (`DateTime`).
 /// Layer: os.
 module std::time::system;
 

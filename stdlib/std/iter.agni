@@ -1,5 +1,5 @@
 /// Iteration protocol (`Iterator`, `DoubleEnded`), sources, lazy zero-allocation adaptors,
-/// consumers, and fluent chaining (`iter::from`), L1 / R5d.1 (D631, D-R5c.4).
+/// consumers, and fluent chaining (`iter::from`).
 ///
 /// Iterators over a container are `ref struct`s holding a loan on it; their items borrow the
 /// container (`&T from self.<field>`), so mutating the container while one lives is E0202.

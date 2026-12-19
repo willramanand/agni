@@ -74,6 +74,7 @@ fn slow_response(): http::Response {
 // Set by the h3 `/release` route; the h3 `/held` producer stays pending until then, like a
 // long-poll waiting on another request handled by the same server loop.
 static RELEASED: Atomic<u32> = Atomic.new(0);
+static HELD_PENDING: Atomic<u32> = Atomic.new(0);
 
 fn held_response(): http::Response {
     let t0 = Instant.now();
@@ -89,6 +90,7 @@ fn held_response(): http::Response {
                 push_str(buf, "timed-out");
                 return http::ChunkPoll.done;
             }
+            HELD_PENDING.store_explicit(1, .release);
             return http::ChunkPoll.pending;
         }
     );
@@ -406,15 +408,29 @@ fn check_h3(bad: &mut i32): bool {
             return false;
         },
     };
-    // Pump the client (start_request only queues) so `/held` reaches the server and its body is
-    // pending before `/release` is sent; it must not complete yet.
-    let early = match client.await_response(
-        &Context.none(),
-        s_held,
-        Duration.from_millis(300)
-    ) {
-        ok(_) => true,
-        err(_) => false,
+    // start_request only queues the request. Drive transport until the server has
+    // actually polled the producer. Timing out await_response would retire the stream.
+    let started = Instant.now();
+    while (HELD_PENDING.load_explicit(.acquire) == 0) {
+        if (started.elapsed() >= Duration.from_secs(2)) {
+            *bad = *bad | 32;
+            return false;
+        }
+        match client.endpoint().pump_once(Duration.from_millis(10)) {
+            ok(_) => {},
+            err(_) => {
+                return false;
+            },
+        }
+    }
+    // The stream must remain open. The later body check also catches a premature
+    // response whose bytes are still buffered here.
+    let conn = client.conn_id();
+    let early = match client.endpoint().engine().stream_finished(conn, s_held) {
+        ok(finished) => finished,
+        err(_) => {
+            return false;
+        },
     };
     if (early) {
         *bad = *bad | 32;

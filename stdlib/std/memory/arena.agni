@@ -1,15 +1,15 @@
 /// Region allocation: values created in an `Arena` live as long as the arena (spec section 6).
 ///
 /// `create` takes the arena by shared reference and still returns `&mut T`: it is on the sealed
-/// audited fresh-loan list (spec section 6, D838). Each result is a new place of its own, so
-/// several results can be mutated together, while a shared loan on the arena stays live as long
-/// as any result does: the arena cannot be reset, moved or dropped under a live result, and a
-/// result cannot leave the arena's scope.
+/// audited fresh-loan list (spec section 6). Each result is a new place of its own, so several
+/// results can be mutated together, while a shared loan on the arena stays live as long as any
+/// result does: the arena cannot be reset, moved or dropped under a live result, and a result
+/// cannot leave the arena's scope.
 ///
-/// Storage (R5.6b): chunks from the arena's `AllocRef`, bumped front to back. Each new chunk is
-/// twice the size of the one before; a request too big for the next chunk gets a chunk of its
-/// own. `reset` keeps the first chunk and frees the rest; dropping the arena frees them all.
-/// The arena runs no destructors, so `create` takes only types without one (D959: E0102).
+/// Storage: chunks from the arena's `AllocRef`, bumped front to back. Each new chunk is twice the
+/// size of the one before; a request too big for the next chunk gets a chunk of its own. `reset`
+/// keeps the first chunk and frees the rest; dropping the arena frees them all. The arena runs no
+/// destructors, so `create` takes only types without one (E0102).
 module std::memory::arena;
 
 import std::memory::core as memory;
@@ -214,11 +214,10 @@ pub unsafe fn Arena.alloc_raw(self: &Self, layout: Layout): u8* fails AllocError
     return self.bump(layout.size(), layout.align());
 }
 
-/// Moves `value` into the arena; the result lives as long as the arena. Stops the program
-/// (P0009) when the allocator fails (`try_create` returns the error instead). `T` must have no
-/// destructor (D959): the arena never runs one. `value` may borrow (a closure env that
-/// captures by reference, D1032): the result then carries those loans, so it cannot outlive
-/// what `value` borrowed.
+/// Moves `value` into the arena; the result lives as long as the arena. Stops the program (P0009)
+/// when the allocator fails (`try_create` returns the error instead). `T` must have no destructor:
+/// the arena never runs one. `value` may borrow (a closure env that captures by reference): the
+/// result then carries those loans, so it cannot outlive what `value` borrowed.
 @runtime::lang_item("arena_create")
 pub fn Arena.create<ref T: NoDrop>(self: &Arena, value: T): &mut T {
     let found: u8*? = match self.bump(memory::size_of<T>(), memory::align_of<T>()) {
@@ -307,15 +306,14 @@ drop fn Arena(self: &mut Arena) {
 /// A slot of an `ArenaList` block: an element, or `null` once `pop_front` moved it out.
 type ListSlot<ref T> = (T?)*;
 
-/// A growable list whose element block lives in an arena (Rhift R4-5, D1018-D1021). It may hold
-/// borrowed values (`ArenaList<&mut FnMut(..)>`: closures that borrow a scene, stored until a
-/// frame graph runs them). The list is a `ref struct` with a shared loan on its arena, so the
-/// arena cannot be reset, moved or dropped while the list is live, and the list cannot leave
-/// the arena's scope. `push` is on the sealed audited store list (D1018): each pushed value's
-/// loans join the list's own, so every borrow a stored value holds outlives the list. Growth
-/// takes a new block from the arena (twice the size) and leaves the old one to the arena.
-/// Elements left in the list are never dropped (D1019, as `Arena.create`): store values
-/// without a destructor, or take them out with `pop_front`.
+/// A growable list whose element block lives in an arena (Rhift -5). It may hold borrowed values
+/// (`ArenaList<&mut FnMut(..)>`: closures that borrow a scene, stored until a frame graph runs
+/// them). The list is a `ref struct` with a shared loan on its arena, so the arena cannot be reset,
+/// moved or dropped while the list is live, and the list cannot leave the arena's scope. `push` is
+/// on the sealed audited store list: each pushed value's loans join the list's own, so every borrow
+/// a stored value holds outlives the list. Growth takes a new block from the arena (twice the size)
+/// and leaves the old one to the arena. Elements left in the list are never dropped (as
+/// `Arena.create`): store values without a destructor, or take them out with `pop_front`.
 /// SAFETY(owner): ArenaList stores grow-only arena blocks and never moves or invalidates live slots across `&self` reads or `&mut self` pushes.
 pub ref struct ArenaList<ref T> impl Copy, unsafe StableList {
     arena: &Arena;
@@ -380,10 +378,10 @@ pub fn ArenaList.push(self: &mut Self, value: T) {
     self.count = self.count + 1;
 }
 
-/// The element `i` places after the oldest one not yet taken, or `null` past the end. Sealed
-/// like `push` (D1034): the result carries the list's loans, so it is usable only while every
-/// borrow the stored values hold is live. A frame graph runs its stored `&Fn` passes with
-/// `get(i)` in push order and keeps them for the next frame.
+/// The element `i` places after the oldest one not yet taken, or `null` past the end. Sealed like
+/// `push`: the result carries the list's loans, so it is usable only while every borrow the stored
+/// values hold is live. A frame graph runs its stored `&Fn` passes with `get(i)` in push order and
+/// keeps them for the next frame.
 @runtime::lang_item("stable_list_get")
 pub fn ArenaList.get(self: &Self, i: usize): &T? {
     if (i >= self.count - self.start) {

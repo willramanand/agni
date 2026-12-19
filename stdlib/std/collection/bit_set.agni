@@ -1,5 +1,5 @@
-/// The dense bitset leaf of `std::collection` (R5c.7, D-R5c.16); users import it through
-/// the facade: `import std::collection::BitSet;`.
+/// Use `std::collection::BitSet` for compact membership tests on dense integer indices. The highest
+/// index determines the storage cost.
 ///
 /// `BitSet` = growable dense set of unsigned integer indices (`usize`) backed by
 /// `ArrayList<u64>`, storing 1 bit per potential element plus header. Equality ignores trailing
@@ -47,7 +47,7 @@ pub fn BitSet.try_with_capacity_in(bits: usize, allocator: AllocRef): Self fails
     return ok(BitSet { words: move list });
 }
 
-/// `try_with_capacity_in`; stops the program on allocation failure (D830).
+/// `try_with_capacity_in`; stops the program on allocation failure.
 pub fn BitSet.with_capacity_in(bits: usize, allocator: AllocRef): Self {
     let words = if (bits == 0) { 0 as usize } else { (bits - 1) / 64 + 1 };
     return BitSet { words: ArrayList<u64>.with_capacity_in(words, move allocator) };
@@ -58,7 +58,7 @@ pub fn BitSet.try_with_capacity(bits: usize): Self fails AllocError {
     return BitSet.try_with_capacity_in(bits, AllocRef.heap());
 }
 
-/// `try_with_capacity`; stops the program on allocation failure (D830).
+/// `try_with_capacity`; stops the program on allocation failure.
 pub fn BitSet.with_capacity(bits: usize): Self {
     return BitSet.with_capacity_in(bits, AllocRef.heap());
 }
@@ -78,7 +78,7 @@ pub fn BitSet.bit_capacity(self: &Self): usize {
     return self.words.len() * 64;
 }
 
-/// Counts set bits via hardware `popcnt` per word (P2).
+/// Counts set bits via hardware `popcnt` per word.
 pub fn BitSet.len(self: &Self): usize {
     var total: usize = 0;
     var i: usize = 0;
@@ -113,7 +113,7 @@ pub fn BitSet.try_grow(self: &mut Self, bits: usize) fails AllocError {
     return ok();
 }
 
-/// `try_grow`; stops the program on allocation failure (D830).
+/// `try_grow`; stops the program on allocation failure.
 pub fn BitSet.grow(self: &mut Self, bits: usize) {
     let grown = match self.try_grow(bits) {
         ok() => true,
@@ -143,7 +143,7 @@ pub fn BitSet.try_insert(self: &mut Self, bit: usize): bool fails AllocError {
     return ok((prev & mask) == 0);
 }
 
-/// `try_insert`; stops the program when growing fails (D830).
+/// `try_insert`; stops the program when growing fails.
 pub fn BitSet.insert(self: &mut Self, bit: usize): bool {
     match self.try_insert(bit) {
         ok(was_new) => {
@@ -178,7 +178,7 @@ pub fn BitSet.try_set(self: &mut Self, bit: usize, value: bool) fails AllocError
     return ok();
 }
 
-/// `try_set`; stops the program on allocation failure (D830).
+/// `try_set`; stops the program on allocation failure.
 pub fn BitSet.set(self: &mut Self, bit: usize, value: bool) {
     if (value) {
         self.insert(bit);
@@ -198,7 +198,7 @@ pub fn BitSet.try_toggle(self: &mut Self, bit: usize): bool fails AllocError {
     return ok((next & mask) != 0);
 }
 
-/// `try_toggle`; stops the program on allocation failure (D830).
+/// `try_toggle`; stops the program on allocation failure.
 pub fn BitSet.toggle(self: &mut Self, bit: usize): bool {
     match self.try_toggle(bit) {
         ok(v) => {
@@ -345,7 +345,7 @@ pub fn BitSet.try_union_with(self: &mut Self, other: &BitSet) fails AllocError {
     return ok();
 }
 
-/// `try_union_with`; stops the program on allocation failure (D830).
+/// `try_union_with`; stops the program on allocation failure.
 pub fn BitSet.union_with(self: &mut Self, other: &BitSet) {
     let done = match self.try_union_with(other) {
         ok() => true,
@@ -406,7 +406,7 @@ pub fn BitSet.try_symmetric_difference_with(
     return ok();
 }
 
-/// `try_symmetric_difference_with`; stops the program on allocation failure (D830).
+/// `try_symmetric_difference_with`; stops the program on allocation failure.
 pub fn BitSet.symmetric_difference_with(self: &mut Self, other: &BitSet) {
     let done = match self.try_symmetric_difference_with(other) {
         ok() => true,

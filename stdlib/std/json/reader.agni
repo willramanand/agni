@@ -1,4 +1,4 @@
-/// Zero-allocation iterative RFC 8259 / JSONC / I-JSON streaming reader (`docs/architecture/data-formats.md`).
+/// Zero-allocation iterative RFC 8259 / JSONC / I-JSON streaming reader.
 ///
 /// Layer: core.
 module std::json::reader;

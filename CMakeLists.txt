@@ -1580,9 +1580,14 @@ if(BUILD_TESTING)
   add_test(NAME lint-restrictions COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lint_restrictions.py" "$<TARGET_FILE:agni>")
   add_test(NAME project-policy COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_project_policy.py" "$<TARGET_FILE:agni>")
   add_test(NAME lint-idioms COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lint_idioms.py" "$<TARGET_FILE:agni>")
-  set_tests_properties(lint-restrictions project-policy lint-idioms PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME first-party-audit COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_first_party_audit.py")
+  set_tests_properties(first-party-audit PROPERTIES LABELS fast)
+  add_test(NAME first-party COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_first_party.py" "$<TARGET_FILE:agni>")
+  set_tests_properties(lint-restrictions project-policy lint-idioms first-party PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME std-policy COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_std_policy.py" "$<TARGET_FILE:agni>")
   set_tests_properties(std-policy PROPERTIES LABELS slow TIMEOUT 1800 RUN_SERIAL TRUE)
+  add_test(NAME std-qpack-static COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_std_qpack_static.py" "$<TARGET_FILE:agni>")
+  set_tests_properties(std-qpack-static PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME as06-package-consumers COMMAND "${CMAKE_COMMAND}" -E env AGNI_TEST_NO_LOCALDB=1
     "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-as06-work"

@@ -1,27 +1,26 @@
-/// The hash map leaf of `std::collection` (R5.10b, D962, D963); users import it through the
-/// facade: `import std::collection::Map;`.
+/// Use `std::collection::Map` for key-based lookup when iteration order does not matter. Use
+/// `OrderedMap` to iterate in key order.
 ///
-/// `Map<K, V>` = unordered map from keys `K: hash::Hash + ops::Eq` to values `V` (Rust
-/// `HashMap`, C# `Dictionary`). Layout: SwissTable-style open addressing over one control byte
-/// per slot (`EMPTY`, `DELETED` or the 7-bit tag `h2` of a full slot's hash) beside one array of
-/// `KeyValue<K, V>` slots; the slot count is 0 or a power of two >= 8.
+/// `Map<K, V>` = unordered map from keys `K: hash::Hash + ops::Eq` to values `V`. Layout:
+/// SwissTable-style open addressing over one control byte per slot (`EMPTY`, `DELETED` or the 7-bit
+/// tag `h2` of a full slot's hash) beside one array of `KeyValue<K, V>` slots; the slot count is 0
+/// or a power of two >= 8.
 ///
-/// - Probing (D963): the control bytes form aligned 8-byte groups; a probe starts at group
-///   `h1 = hash >> 7` and steps triangularly over groups (+1, +2, +3, ..), which visits every
-///   group of a power-of-two table. One `u64` load per group matches all 8 tags at once
-///   (SWAR), and a key is compared only when its tag matches; a group holding an `EMPTY`
-///   byte ends the probe. SIMD 16-byte groups at H7.
+/// - Probing: the control bytes form aligned 8-byte groups; a probe starts at group `h1 = hash >>
+///   7` and steps triangularly over groups (+1, +2, +3, ..), which visits every group of a
+///   power-of-two table. One `u64` load per group matches all 8 tags at once (SWAR), and a key is
+///   compared only when its tag matches; a group holding an `EMPTY` byte ends the probe.
 /// - Load factor 7/8 counting tombstones: an insert that would pass it rebuilds the table
 ///   (double, or the same size when tombstones made most of the load).
 /// - `remove` leaves a tombstone unless the slot's group already holds an `EMPTY` byte (then no
 ///   probe passes that group).
-/// - Hash = keyed SipHash-1-3 (`std::hash`). `Map.new()` uses a per-process key from the OS
-///   CSPRNG (D962, D-GX.9); `with_seed(k0, k1)` picks the key. A fixed key lets a party that
-///   chooses the keys force long probe runs (HashDoS), so seed maps that hold untrusted keys.
-///   Only programs that build a default-keyed map reach the OS source (VG5).
-/// - Growth is visible at the call (rule 11): `insert` / `reserve` / `get_or_insert` stop the
-///   program when the allocator fails (D830); their `try_` twins return the `AllocError` and
-///   leave the map unchanged (the moved-in key and value are dropped).
+/// - Hash = keyed SipHash-1-3 (`std::hash`). `Map.new()` uses a per-process key from the OS CSPRNG;
+///   `with_seed(k0, k1)` picks the key. A fixed key lets a party that chooses the keys force long
+///   probe runs (HashDoS), so seed maps that hold untrusted keys. Only programs that build a
+///   default-keyed map reach the OS source.
+/// - Growth is visible at the call: `insert` / `reserve` / `get_or_insert` stop the program when
+///   the allocator fails; their `try_` twins return the `AllocError` and leave the map unchanged
+///   (the moved-in key and value are dropped).
 /// - `get` / `iter` borrow the map, so an insert while a reference lives is a borrow error.
 /// - `entry(k)` probes once for "add or update" (`*m.entry(k).or_insert(0) += 1`); `retain`,
 ///   `iter_mut` and `values_mut` change entries in place without allocating.
@@ -53,7 +52,7 @@ const EMPTY: u8 = 0x80;
 const DELETED: u8 = 0xfe;
 /// The smallest non-zero slot count.
 const MIN_SLOTS: usize = 8;
-/// The per-process default SipHash key (D962, D-GX.9): 0 = unset, 1 = being published, 2 = set.
+/// The per-process default SipHash key: 0 = unset, 1 = being published, 2 = set.
 static DEFAULT_KEY_STATE: Atomic<u32> = Atomic.new(0);
 static DEFAULT_K0: Atomic<u64> = Atomic.new(0);
 static DEFAULT_K1: Atomic<u64> = Atomic.new(0);
@@ -127,9 +126,8 @@ fn match_empty(word: u64): u64 {
     return word & ~(word << 1) & HI;
 }
 
-/// The slot index of the lowest set match bit of group `g` (bits only at 8j + 7). Byte index
-/// by multiply: `1 << 8j` times bytes 7..0 = 0..7 puts `j` in the top byte. The spec's
-/// `trailing_zeros` intrinsic is not implemented yet (friction-log 2026-11-24 R5.10b s2).
+/// The slot index of the lowest set match bit of group `g` (bits only at 8j + 7). Byte index by
+/// multiply: `1 << 8j` times bytes 7..0 = 0..7 puts `j` in the top byte.
 fn lowest(g: usize, bits: u64): usize {
     let low = (bits & (0 -% bits)) >> 7;
     return g * GROUP + ((low *% 0x0001020304050607) >> 56) as usize;
@@ -369,7 +367,7 @@ pub fn Map.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails All
     return ok(m);
 }
 
-/// `try_with_capacity_in`; stops the program when the allocator fails (D830).
+/// `try_with_capacity_in`; stops the program when the allocator fails.
 pub fn Map.with_capacity_in(cap: usize, allocator: AllocRef): Self {
     var m = Map<K, V>.using(move allocator);
     m.reserve(cap);
@@ -381,7 +379,7 @@ pub fn Map.try_with_capacity(cap: usize): Self fails AllocError {
     return Map<K, V>.try_with_capacity_in(cap, AllocRef.heap());
 }
 
-/// `try_with_capacity`; stops the program when the allocator fails (D830).
+/// `try_with_capacity`; stops the program when the allocator fails.
 pub fn Map.with_capacity(cap: usize): Self {
     return Map<K, V>.with_capacity_in(cap, AllocRef.heap());
 }
@@ -406,8 +404,8 @@ fn Map.default_keys(): (u64, u64) {
     );
 }
 
-/// An empty map on the global heap hashing with SipHash-1-3 key (`k0`, `k1`) (D962): pick a
-/// secret random key for maps that hold untrusted keys, a fixed one for reproducible output.
+/// An empty map on the global heap hashing with SipHash-1-3 key (`k0`, `k1`): pick a secret random
+/// key for maps that hold untrusted keys, a fixed one for reproducible output.
 pub fn Map.with_seed(k0: u64, k1: u64): Self {
     return Map<K, V>.with_alloc_and_seed(AllocRef.heap(), k0, k1);
 }
@@ -654,7 +652,7 @@ pub fn Map.try_reserve(self: &mut Self, additional: usize) fails AllocError {
     return self.rebuild(room);
 }
 
-/// `try_reserve`; stops the program when the allocator fails (D830).
+/// `try_reserve`; stops the program when the allocator fails.
 pub fn Map.reserve(self: &mut Self, additional: usize) {
     let grown = match self.try_reserve(additional) {
         ok() => true,
@@ -672,7 +670,7 @@ pub fn Map.get(self: &Self, key: &K): &V? {
 }
 
 /// A copy of the value for `key`, or `default` when absent (`V: Copy`; non-Copy types use
-/// `m.get(&k) ?? &fallback`, D-R5c.3).
+/// `m.get(&k) ?? &fallback`).
 pub fn Map<K, V: Copy>.get_or(self: &Self, key: &K, default: V): V {
     if let v = self.get(key) {
         /// SAFETY(raw-rw): `v` borrows a live `V: Copy` entry inside `self`, so bitwise read is valid and drop-free.
@@ -716,8 +714,8 @@ pub fn Map.try_insert(self: &mut Self, key: K, value: V): V? fails AllocError {
     return ok(null);
 }
 
-/// Maps `key` to `value`; returns the old value when `key` was present (the old key is kept,
-/// the new one dropped, like Rust). Stops the program when the allocator fails (D830).
+/// Maps `key` to `value`; returns the old value when `key` was present (the old key is kept, the
+/// new one dropped). Stops the program when the allocator fails.
 pub fn Map.insert(self: &mut Self, key: K, value: V): V? {
     match self.try_insert(move key, move value) {
         ok(old) => {
@@ -730,9 +728,9 @@ pub fn Map.insert(self: &mut Self, key: K, value: V): V? {
     }
 }
 
-/// The value for `key`, inserting `value` first when `key` is absent (entry API core: Rust
-/// `entry(k).or_insert(v)`; `value` is dropped when `key` is present). Stops the program when
-/// the allocator fails (D830); fallible form: `try m.try_reserve(1);` first.
+/// The value for `key`, inserting `value` first when `key` is absent (`value` is dropped when `key`
+/// is present). Stops the program when the allocator fails; fallible form: `try m.try_reserve(1);`
+/// first.
 pub fn Map.get_or_insert(self: &mut Self, key: K, value: V): &mut V {
     let h = self.hash_of(&key);
     if let i = self.find(h, &key) {
@@ -746,8 +744,8 @@ pub fn Map.get_or_insert(self: &mut Self, key: K, value: V): &mut V {
     return &mut self.slot_mut(at).value;
 }
 
-/// The entry for `key` after one probe (Rust `entry`, C# `CollectionsMarshal`
-/// `GetValueRefOrAddDefault`): `*m.entry(k).or_insert(0) += 1;`. The entry borrows the map.
+/// The entry for `key` after one probe: `*m.entry(k).or_insert(0) += 1;`. The entry borrows the
+/// map.
 pub fn Map.entry(self: &mut Self, key: K): Entry<K, V> {
     let h = self.hash_of(&key);
     let found = self.find(h, &key);
@@ -763,8 +761,8 @@ pub fn Map.entry(self: &mut Self, key: K): Entry<K, V> {
     };
 }
 
-/// Keeps only the entries for which `keep(&key, &mut value)` is true (Rust `retain`); the
-/// others are dropped in slot order. Never allocates.
+/// Keeps only the entries for which `keep(&key, &mut value)` is true; the others are dropped in
+/// slot order. Never allocates.
 pub fn Map.retain<F: Fn(&K, &mut V): bool>(self: &mut Self, keep: F) {
     var i: usize = 0;
     while (i < self.room) {
@@ -803,7 +801,7 @@ pub fn Map.remove(self: &mut Self, key: &K): V? {
     return null;
 }
 
-/// The stored entry for `key` (key and value), or `null` (Rust `get_key_value`).
+/// The stored entry for `key` (key and value), or `null`.
 pub fn Map.get_entry(self: &Self, key: &K): &KeyValue<K, V>? {
     if let i = self.find(self.hash_of(key), key) {
         return self.slot(i);
@@ -811,8 +809,7 @@ pub fn Map.get_entry(self: &Self, key: &K): &KeyValue<K, V>? {
     return null;
 }
 
-/// Removes `key`; returns the stored key and value, or `null` when absent (Rust
-/// `remove_entry`).
+/// Removes `key`; returns the stored key and value, or `null` when absent.
 pub fn Map.remove_entry(self: &mut Self, key: &K): KeyValue<K, V>? {
     if let i = self.find(self.hash_of(key), key) {
         return self.take_slot(i);
@@ -934,8 +931,8 @@ pub fn Map<
 }
 
 /// The value for borrowed `key`, inserting `(String.from(key), value)` on a miss without
-/// double-hashing or allocating a `String` on a hit (`value` is dropped on a hit).
-/// Stops the program when the allocator fails (D830).
+/// double-hashing or allocating a `String` on a hit (`value` is dropped on a hit). Stops the
+/// program when the allocator fails.
 pub fn Map<
     K: Text + FromStrKey,
     V
@@ -951,8 +948,8 @@ pub fn Map<
     }
 }
 
-/// The value for borrowed `key`, inserting `(String.from(key), make())` on a miss (`make` runs
-/// and `key` allocates only on a miss). Stops the program when the allocator fails (D830).
+/// The value for borrowed `key`, inserting `(String.from(key), make())` on a miss (`make` runs and
+/// `key` allocates only on a miss). Stops the program when the allocator fails.
 pub fn Map<
     K: Text + FromStrKey,
     V
@@ -1082,12 +1079,9 @@ fn Map.try_add(self: &mut Self, h: u64, key: K, value: V): usize fails AllocErro
     return ok(at);
 }
 
-/// One key's place in a map after one probe (`Map.entry`): occupied (the key is stored) or
-/// vacant. Holds the map's exclusive loan; a vacant entry owns the key until it is inserted.
-/// Methods take `&mut self` (a by-value ref struct cannot hand its `&mut` loan to a result
-/// yet, friction-log 2026-11-24 R5.10b s2), and their `&mut V` results borrow the entry, so
-/// two results of one entry never alias: name the entry to keep a result past its statement
-/// (`var e = m.entry(k); let v = e.or_insert(0);`, D-C293).
+/// A single lookup that borrows the map exclusively. A vacant entry owns the key until insertion. A
+/// returned `&mut V` borrows the entry, so keep the entry in a local variable while using that
+/// reference. For example, `var e = m.entry(k); let v = e.or_insert(0);`.
 pub ref struct Entry<K: hash::Hash + ops::Eq, V> {
     map: &mut Map<K, V>;
     wanted: K?;
@@ -1130,8 +1124,8 @@ fn Entry.try_fill(self: &mut Self, value: V) fails AllocError {
     return ok();
 }
 
-/// The stored value, inserting `value` first when vacant (`value` is dropped when occupied).
-/// Stops the program when the allocator fails (D830).
+/// The stored value, inserting `value` first when vacant (`value` is dropped when occupied). Stops
+/// the program when the allocator fails.
 pub fn Entry.or_insert(self: &mut Self, value: V): &mut V {
     let filled = match self.try_fill(move value) {
         ok() => true,
@@ -1156,7 +1150,7 @@ pub fn Entry.or_insert_with<F: Fn(): V>(self: &mut Self, make: F): &mut V {
     return self.stored();
 }
 
-/// The stored value when occupied, else `null` (Rust `OccupiedEntry::get_mut`).
+/// The stored value when occupied, else `null`.
 pub fn Entry.get_mut(self: &mut Self): &mut V? {
     if (self.occupied) {
         return self.stored();
@@ -1164,17 +1158,16 @@ pub fn Entry.get_mut(self: &mut Self): &mut V? {
     return null;
 }
 
-/// Runs `change` on the stored value when occupied. Rust chains `.and_modify(f).or_insert(v)`;
-/// returning `&mut Entry` is E0902 today, so write `var e = m.entry(k); e.and_modify(f);
-/// e.or_insert(v);` (friction-log 2026-11-24 R5.10b s2).
+/// Runs `change` only when the key is present. Keep the entry in a local variable to update it and
+/// then supply a fallback with `or_insert`.
 pub fn Entry.and_modify<F: Fn(&mut V)>(self: &mut Self, change: F) {
     if (self.occupied) {
         change(self.stored());
     }
 }
 
-/// Sets the value; returns the old one when occupied (the stored key stays, like
-/// `Map.insert`). Stops the program when the allocator fails (D830).
+/// Sets the value; returns the old one when occupied (the stored key stays, like `Map.insert`).
+/// Stops the program when the allocator fails.
 pub fn Entry.insert(self: &mut Self, value: V): V? {
     if (self.occupied) {
         return memory_core::replace(self.stored(), move value);
@@ -1256,9 +1249,9 @@ fn MapIterMut.advance(self: &Self): usize? {
     return null;
 }
 
-/// The next full slot's key and writable value, or `null` at the end. Moves the view out and
-/// splits off the slots up to and including the yielded one (D774), so each item is a
-/// disjoint part of the map's loan and items of different calls may live at once.
+/// The next full slot's key and writable value, or `null` at the end. Moves the view out and splits
+/// off the slots up to and including the yielded one, so each item is a disjoint part of the map's
+/// loan and items of different calls may live at once.
 pub fn MapIterMut.next(self: &mut Self): KeyValueMut<K, V>? from self.slots {
     if let j = self.advance() {
         let cut = (move self.slots).split_at_mut(j);
@@ -1285,18 +1278,17 @@ pub fn MapValuesMut.next(self: &mut Self): &mut V? from self.inner.slots {
     return null;
 }
 
-/// Takes every entry out in `iter` order, borrowing the map (Rust `drain`): `var d =
-/// m.drain(); for (kv in move d) { .. }` owns each `kv`. The map is empty once the drain is
-/// dropped, even when it stopped early (the rest are dropped then); the blocks stay for reuse.
-/// A drain ended by `memory::forget` leaks nothing: the map stays valid and keeps the entries
-/// not taken (taken slots stay tombstones until the next rebuild or `clear`).
+/// Takes every entry out in `iter` order, borrowing the map: `var d = m.drain(); for (kv in move d)
+/// { .. }` owns each `kv`. The map is empty once the drain is dropped, even when it stopped early
+/// (the rest are dropped then); the blocks stay for reuse. A drain ended by `memory::forget` leaks
+/// nothing: the map stays valid and keeps the entries not taken (taken slots stay tombstones until
+/// the next rebuild or `clear`).
 pub fn Map.drain(self: &mut Self): MapDrain<K, V> {
     return MapDrain<K, V> { map: &mut *self, at: 0 };
 }
 
-/// Moves every entry of `other` into the map (Rust `extend`); a key already present takes
-/// `other`'s value and keeps its stored key, like `insert`. Stops the program when the
-/// allocator fails (D830).
+/// Moves every entry of `other` into the map; a key already present takes `other`'s value and keeps
+/// its stored key, like `insert`. Stops the program when the allocator fails.
 pub fn Map.extend(self: &mut Self, other: Map<K, V>) {
     let grown = match self.try_extend(move other) {
         ok() => true,

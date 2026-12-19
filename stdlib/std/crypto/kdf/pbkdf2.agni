@@ -1,4 +1,4 @@
-/// PBKDF2-HMAC key derivation (RFC 8018 via AWS-LC) (`docs/history.md#vortex-net-crypto`).
+/// PBKDF2-HMAC key derivation (RFC 8018 via AWS-LC).
 ///
 /// Layer: os.
 module std::crypto::kdf::pbkdf2;

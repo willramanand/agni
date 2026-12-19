@@ -1,12 +1,11 @@
-/// The OS reactor (R9 step 2, docs/history.md#async section 2.3): a `task::Reactor` over
-/// native wake sources, sockets and a shared timer heap plus a single-thread executor
-/// (`block_on`, `run_local`).
+/// The OS reactor: a `task::Reactor` over native wake sources, sockets and a shared timer heap plus
+/// a single-thread executor (`block_on`, `run_local`).
 ///
 /// Socket readiness is backed by `std::task::poll::Poller` (Windows: IOCP + `\Device\Afd`, no
 /// 63-handle cap; Linux: epoll), while `WaitHandle`s use `WaitForMultipleObjectsEx` on Windows
 /// (bridged cleanly via `RegisterWaitForSingleObject` when both sockets and `WaitHandle`s are
 /// active) and epoll on Linux. Opt-in: nothing here is linked unless a program imports
-/// `std::task::reactor` (D1064).
+/// `std::task::reactor`.
 module std::task::reactor;
 
 @target::os("windows")

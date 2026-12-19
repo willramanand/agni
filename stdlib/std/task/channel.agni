@@ -1,4 +1,5 @@
-/// Async multi-producer, single-consumer (MPSC) bounded and unbounded channels (`std::task::channel`, D6.10).
+/// Async multi-producer, single-consumer (MPSC) bounded and unbounded channels
+/// (`std::task::channel`).
 ///
 /// Mirrors `std::sync::mpsc` error shapes (`ChannelSendError`, `ChannelTrySendError`, `ChannelTryRecvError`) while
 /// providing non-blocking `Operation` leaves (`SendOp`, `RecvOp`) that wake registered wakers

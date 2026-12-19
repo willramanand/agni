@@ -1,4 +1,4 @@
-/// RFC 4180 streaming CSV reader/writer, `Document` DOM, and `meta`-driven typed row codecs (`docs/architecture/data-formats.md`).
+/// RFC 4180 streaming CSV reader/writer, `Document` DOM, and `meta`-driven typed row codecs.
 ///
 /// Layer: coll.
 module std::csv;

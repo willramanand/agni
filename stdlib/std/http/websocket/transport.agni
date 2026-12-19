@@ -344,8 +344,7 @@ fn h2_ws_state_from_user(user_data: void*?): H2WsCliState*? {
 }
 
 unsafe fn h2_ws_string_from_c_slice(ptr: (const u8*)?, len: usize): String? {
-    var out = ArrayList<u8>.new();
-    out.reserve(len);
+    var out = ArrayList<u8>.with_capacity(len);
     if (len > 0) {
         if let p = ptr {
             /// SAFETY(raw-rw): caller `nghttp2` callback passes valid `(ptr, len)` byte slice for the callback duration.
@@ -1566,27 +1565,12 @@ fn try_h2_extended_connect(
         names.push(String.from("origin"));
         vals.push(String.from((*org).view()));
     }
-    let eh = (*extra_headers).as_slice();
-    var ei: usize = 0;
-    while (ei < eh.len()) {
-        let nb = eh[ei].name.view().bytes();
-        var lb = ArrayList<u8>.with_capacity(nb.len());
-        var lbi: usize = 0;
-        while (lbi < nb.len()) {
-            var c = nb[lbi];
-            if (c >= 65 && c <= 90) {
-                c = c + 32;
-            }
-            lb.push(c);
-            lbi += 1;
-        }
-        names.push(String.from_utf8_lossy(lb.as_slice()));
-        vals.push(String.from(eh[ei].value.view()));
-        ei += 1;
+    for (header in (*extra_headers).as_slice()) {
+        names.push(header.name.view().to_ascii_lowercase());
+        vals.push(String.from(header.value.view()));
     }
 
-    var nva = ArrayList<nghttp2::nghttp2_nv>.new();
-    nva.reserve(names.len());
+    var nva = ArrayList<nghttp2::nghttp2_nv>.with_capacity(names.len());
     var ni: usize = 0;
     while (ni < names.len()) {
         nva.push(clone_nv(&names[ni], &vals[ni]));

@@ -1,6 +1,6 @@
-/// Single async-native HTTP/1.1, HTTP/2, and WebSocket (`RFC 6455` + `RFC 8441`) server
-/// built over per-core shard event loops (`OsReactor` + `LocalExecutor`), `std::http::core::{h1, h2, ws}`,
-/// `std::net::{async_tcp, async_tls}`, and `std::task::blocking::Pool` (`G5.1` / `G3.5`).
+/// Single async-native HTTP/1.1, HTTP/2, and WebSocket (`RFC 6455` + `RFC 8441`) server built over
+/// per-core shard event loops (`OsReactor` + `LocalExecutor`), `std::http::core::{h1, h2, ws}`,
+/// `std::net::{async_tcp, async_tls}`, and `std::task::blocking::Pool`.
 ///
 /// Handlers implement `AsyncHandler` (`async fn handle(self: &Self, ex: &mut Exchange): Response`)
 /// or wrap plain `Fn(&mut Exchange): Response` callbacks through `SyncHandler` / `Server` (which
@@ -1186,8 +1186,8 @@ pub fn AsyncWsSender.close(self: &Self, code: u16, reason: StringView) fails WsE
 /// `await ex.upgrade_ws(cfg)`.
 ///
 /// Cancellation of `recv()` via `task::Scope` / `Context` leaves the underlying TCP/TLS/H2 write
-/// direction intact (`G3.5`) so `defer await task::shield_for(..., ws.close_if_open(1001, ...))`
-/// cleanly transmits `Close(1001)`.
+/// direction intact so `defer await task::shield_for(..., ws.close_if_open(1001, ...))` cleanly
+/// transmits `Close(1001)`.
 pub struct AsyncWebSocket impl not Transfer, not Share {
     wire: WsWire;
     subprotocol_val: String?;
@@ -1685,8 +1685,8 @@ fn AsyncWebSocket.encode_close_frame(
 }
 
 /// Receives the next WebSocket data message, returning `null` after a clean Close handshake.
-/// Control Pings are answered automatically. Cancellation (`Scope` / `Context`) leaves the
-/// outbound write half open (`G3.5`).
+/// Control Pings are answered automatically. Cancellation (`Scope` / `Context`) leaves the outbound
+/// write half open.
 ///
 /// @fails Returns `WsError` on protocol errors, limits exceeded, cancellation, or I/O failure.
 pub async fn AsyncWebSocket.recv(self: &mut Self): Message? fails WsError {
@@ -1739,6 +1739,7 @@ pub async fn AsyncWebSocket.recv(self: &mut Self): Message? fails WsError {
                                 self.close_sent = true;
                                 close_reply = move reply;
                             },
+                            // The close reply is best-effort. Leave close_sent clear if encoding failed.
                             err(_) => {},
                         }
                     }
@@ -6141,6 +6142,7 @@ fn SocketReadableOp.poll(
             ok(tr) => {
                 self.timer_reg = move tr;
             },
+            // Timer registration is best-effort. Readiness and cancellation still wake this poll.
             err(_) => {},
         }
     }
@@ -6797,7 +6799,7 @@ async fn shard_supervisor<H: AsyncHandler + Share + Transfer>(
 
         // Wait cleanly for new inbox arrival OR shutdown OR handed-off signal (zero idle wakeups!).
         if (stopping) {
-            var rem_ms: u64 = 10;
+            let rem_ms: u64 = 10;
             {
                 let dg = sc.drain_deadline.lock();
                 if let dl = *dg.get() {
@@ -7018,6 +7020,7 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(
                                 tg.get_mut().push(move th);
                             }
                         },
+                        // Ignore a lost or spurious handoff race. Only the winner may transfer a shard.
                         err(_) => {},
                     }
                 }

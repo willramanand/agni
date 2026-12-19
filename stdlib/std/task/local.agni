@@ -1,4 +1,4 @@
-/// A single-threaded executor over tasks that live in the caller's storage (R9 step 7, D1089).
+/// A single-threaded executor over tasks that live in the caller's storage.
 ///
 /// The executor owns one fixed table of entries, sized once (`new` / `using`), so spawning,
 /// waking and polling never allocate: a frame loop that spawns into reused `Task` slots runs
@@ -104,6 +104,7 @@ fn ExecCore.acquire_lock(self: &Self): ExecLockGuard {
             ok(_) => {
                 return ExecLockGuard { core: self };
             },
+            // Ignore a failed weak exchange and retry before accessing the executor.
             err(_) => {},
         }
     }
@@ -862,6 +863,7 @@ fn wake(data: usize) {
                     ok(_) => {
                         return;
                     },
+                    // Ignore a stale state and recheck the generation before marking the task woken.
                     err(_) => {},
                 }
             } else {
@@ -899,6 +901,7 @@ fn wake(data: usize) {
                         }
                         return;
                     },
+                    // Ignore a failed claim. Only the task that transitions to queued can enqueue.
                     err(_) => {},
                 }
             }

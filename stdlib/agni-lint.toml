@@ -1,4 +1,4 @@
-profile = "strict"
+profile = "first-party"
 
 # Reproducible tables and ABI declarations follow their generators' layout.
 # Mixed sources (notably math/linalg.agni) remain format checked.

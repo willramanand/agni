@@ -1,5 +1,5 @@
-/// DNS client configuration (`DnsConfig`), POSIX `/etc/resolv.conf` parser, and Windows
-/// System32 dynamic DNS discovery (`docs/architecture/std-net-dns.md`).
+/// DNS client configuration (`DnsConfig`), POSIX `/etc/resolv.conf` parser, and Windows System32
+/// dynamic DNS discovery.
 ///
 /// Layer: os.
 module std::net::dns::config;
@@ -112,6 +112,7 @@ pub fn DnsConfig.with_search(self: Self, domains: Slice<StringView>): Self {
                     cfg.search.push(move norm);
                 }
             },
+            // Ignore an invalid search suffix without losing the remaining domains.
             err(_) => {},
         }
         i += 1;
@@ -254,6 +255,7 @@ fn add_search_token(search: &mut ArrayList<String>, tok: Slice<u8>) {
             }
             search.push(move norm);
         },
+        // Ignore a malformed search token and continue parsing the resolver configuration.
         err(_) => {},
     }
 }
@@ -639,9 +641,12 @@ fn win_read_registry_search_list(search: &mut ArrayList<String>) {
         }
         let guard = RegKeyGuard { handle: hkey, close_fn: reg_close };
         let val_names: StringView[3] = ["SearchList", "Domain", "DhcpDomain"];
+        var vname_u16 = ArrayList<u16>.new();
+        var units = ArrayList<u16>.new();
+        var utf8_bytes = ArrayList<u8>.new();
         var vi: usize = 0;
         while (vi < 3 && search.len() < MAX_SEARCH_DOMAINS) {
-            var vname_u16 = ArrayList<u16>.new();
+            vname_u16.clear();
             discard utf16::from_wtf8(val_names[vi].bytes(), &mut vname_u16);
             vname_u16.push(0);
             var reg_type: u32 = 0;
@@ -660,7 +665,7 @@ fn win_read_registry_search_list(search: &mut ArrayList<String>) {
                     cb_data <= MAX_REG_VALUE_BYTES
             ) {
                 let unit_count = (cb_data as usize) / 2;
-                var units = ArrayList<u16>.new();
+                units.clear();
                 units.reserve(unit_count);
                 var ui: usize = 0;
                 while (ui < unit_count) {
@@ -673,7 +678,7 @@ fn win_read_registry_search_list(search: &mut ArrayList<String>) {
                     units.push(u);
                     ui += 1;
                 }
-                var utf8_bytes = ArrayList<u8>.new();
+                utf8_bytes.clear();
                 discard utf16::to_wtf8(units.as_slice(), &mut utf8_bytes);
                 win_parse_delimited_search(utf8_bytes.as_slice(), search);
             }

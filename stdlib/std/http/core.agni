@@ -1,5 +1,5 @@
-/// Shared sans-IO HTTP/1.1 (`h1`), HTTP/2 (`h2`), and WebSocket (`ws`) protocol state machines
-/// for the G5.1 async-native server, blocking `Client`, and `AsyncClient`.
+/// Shared sans-IO HTTP/1.1 (`h1`), HTTP/2 (`h2`), and WebSocket (`ws`) protocol state machines for
+/// the asynchronous server, blocking `Client`, and `AsyncClient`.
 ///
 /// Layer: os.
 module std::http::core;

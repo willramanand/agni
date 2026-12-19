@@ -86,7 +86,7 @@ fn push_usize_hex(dst: &mut ArrayList<u8>, value: usize) {
     }
 }
 
-/// Validated URL / transport scheme of an HTTP request (G3.6).
+/// Validated URL / transport scheme of an HTTP request.
 pub enum Scheme: u8 impl Copy, Eq {
     http = 0,
     https,
@@ -886,10 +886,13 @@ pub(pkg) fn http_date_now_string(): String {
 // Pause between polls of a `.pending` producer on the blocking HTTP/1.1 writer.
 const H1_PENDING_POLL_MS: u64 = 1;
 
-/// Serializes the HTTP/1.1 status line, sanitized headers, and response body (or headers-only for
-/// `HEAD`) to `w`. Streams `.file` payloads using a 64 KiB stack buffer and `.stream` payloads using HTTP/1.1 chunked transfer encoding.
+/// Writes an HTTP/1.1 response to `w`. `keep_alive` selects the Connection header unless the
+/// response upgrades the connection. Set `is_head` for a HEAD request to send only headers,
+/// without advancing the file or polling the stream producer.
 ///
-/// @fails Returns `io::IoError` if writing to `w` or reading the underlying `.file` fails.
+/// File bodies use a 64 KiB stack buffer. Stream bodies use chunked transfer encoding.
+/// @fails Returns `io::IoError` on read or write failure, including `unexpected_eof` if
+/// the file ends before its declared length. Earlier writes remain visible.
 pub fn Response.write_to<ref W: io_stream::Write>(
     self: &mut Self,
     w: &mut W,
@@ -1013,30 +1016,22 @@ pub fn Response.write_to<ref W: io_stream::Write>(
             var chunk_buf = ArrayList<u8>.new();
             while (true) {
                 let poll = next_stream_chunk(produce, &mut chunk_buf);
-                if (poll == ChunkPoll.done) {
-                    break;
-                }
                 if (!chunk_buf.is_empty()) {
-                    var chunk_head = ArrayList<u8>.new();
-                    push_usize_hex(&mut chunk_head, chunk_buf.len());
-                    append_bytes(&mut chunk_head, "\r\n".bytes());
-                    try io_stream::write_all(w, chunk_head.as_slice());
+                    // Reuse the header buffer. A producer can append its last bytes with .done.
+                    head.clear();
+                    push_usize_hex(&mut head, chunk_buf.len());
+                    append_bytes(&mut head, "\r\n".bytes());
+                    try io_stream::write_all(w, head.as_slice());
                     try io_stream::write_all(w, chunk_buf.as_slice());
                     try io_stream::write_all(w, "\r\n".bytes());
                     chunk_buf.clear();
-                } else {
-                    // Nothing ready: poll again without burning a core (h1 runs one blocking
-                    // writer per connection).
+                } else if (poll != ChunkPoll.done) {
+                    // Back off while this connection's blocking writer waits for bytes.
                     thread::sleep(Duration.from_millis(H1_PENDING_POLL_MS));
                 }
-            }
-            if (!chunk_buf.is_empty()) {
-                var tail_head = ArrayList<u8>.new();
-                push_usize_hex(&mut tail_head, chunk_buf.len());
-                append_bytes(&mut tail_head, "\r\n".bytes());
-                try io_stream::write_all(w, tail_head.as_slice());
-                try io_stream::write_all(w, chunk_buf.as_slice());
-                try io_stream::write_all(w, "\r\n".bytes());
+                if (poll == ChunkPoll.done) {
+                    break;
+                }
             }
             try io_stream::write_all(w, "0\r\n\r\n".bytes());
             return ok();

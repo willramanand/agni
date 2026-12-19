@@ -1,4 +1,4 @@
-/// Streaming XML 1.0 pull parser (`Reader<ref R: io::Read>`) (`docs/architecture/std-xml.md`).
+/// Streaming XML 1.0 pull parser (`Reader<ref R: io::Read>`).
 ///
 /// Layer: coll.
 module std::xml::reader;

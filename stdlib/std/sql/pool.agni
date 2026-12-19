@@ -97,7 +97,8 @@ pub struct PoolMetrics impl Copy, Plain {
 enum PoolBackend {
     /// A synchronous driver connector (`Pool.from_connector`, `Pool.connect_with`, `sqlite::open_pool`).
     wire { connector: WireConnector, single_conn: bool },
-    /// An async-capable pool (`Pool.from_async_connector`), isolating typed drivers under A6.
+    /// An async-capable pool (`Pool.from_async_connector`), keeping unrelated drivers out of the
+    /// program.
     async_boxed { connector: AsyncConnector, sync_connector: WireConnector? },
 }
 
@@ -108,7 +109,7 @@ struct IdleConn {
 }
 
 /// Erased idle `AsyncConnection` stored in `PoolState` so sync-only programs never link
-/// `std::sql::async_sql` destructors or drivers (preserving A6).
+/// `std::sql::async_sql` destructors or drivers.
 struct OpaqueAsyncIdle {
     ptr: u8*;
     has_ptr: bool;
@@ -343,8 +344,8 @@ pub fn Pool.connect_with<C: WireConfig>(drv_cfg: &C, cfg: PoolConfig): Pool fail
     return Pool.from_connector(move connector, cfg);
 }
 
-/// Opens a synchronous connection pool to MySQL using `mysql_cfg` (or any `WireConfig`),
-/// preserving A6 link isolation for callers that do not use other drivers or compression.
+/// Opens a synchronous connection pool to MySQL using `mysql_cfg` (or any `WireConfig`), preserving
+/// link isolation for callers that do not use other drivers or compression.
 /// @fails SqlError when connecting fails.
 pub fn Pool.connect_mysql<C: WireConfig>(mysql_cfg: &C, cfg: PoolConfig): Pool fails SqlError {
     return Pool.connect_with(mysql_cfg, cfg);
@@ -1041,6 +1042,7 @@ fn PoolAcquireWaitOp.poll(
                 }
             ) {
                 ok(_) => {},
+                // Spawn failure drops the captured connections inline as a cleanup fallback.
                 err(_) => {},
             }
         } else {

@@ -1,4 +1,4 @@
-/// SplitMix64 fast 64-bit PRNG and seed mixer (VG, G2a; Steele, Lea, Flood 2014).
+/// SplitMix64 fast 64-bit PRNG and seed mixer (Steele, Lea, Flood 2014).
 /// Layer: core.
 module std::random::splitmix;
 

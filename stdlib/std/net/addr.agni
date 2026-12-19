@@ -1,5 +1,5 @@
-/// IPv4, IPv6, and socket address types with RFC 4291 parsing and RFC 5952 canonical
-/// formatting (`docs/history.md#vortex-net-crypto`). Pure Agni: no OS imports.
+/// IPv4, IPv6, and socket address types with RFC 4291 parsing and RFC 5952 canonical formatting.
+/// Pure Agni: no OS imports.
 ///
 /// Layer: core.
 module std::net::addr;
@@ -423,7 +423,7 @@ fn parse_v6_half(
     return ok();
 }
 
-/// Parses an IPv6 address per RFC 4291 section 2.2 (strict syntax matching Rust `std::net`).
+/// Parses an IPv6 address per RFC 4291 section 2.2.
 pub fn Ipv6Addr.parse<ref T: Text>(text: T): Self fails AddrParseError {
     return ipv6_parse_view(text.view());
 }

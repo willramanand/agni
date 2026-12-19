@@ -1,4 +1,4 @@
-/// Allocators for tests (R5.2b). Both wrap another allocator and pass every request on to it.
+/// Allocators for tests. Both wrap another allocator and pass every request on to it.
 ///
 /// - `Failing<A>` makes exactly one request fail: the `k`-th call to `alloc` or
 ///   `realloc` (0-based, counted together) returns `AllocError.out_of_memory` without
@@ -7,8 +7,8 @@
 /// - `Counting<A>` tracks live blocks, live bytes and the peak of live bytes, so a test can
 ///   assert that nothing leaks (`live_blocks() == 0` once all owners are gone).
 ///
-/// Both are `Share` + `Transfer` when `A` is (state in relaxed `Atomic<usize>` counters, R8 D860
-/// carry), so a test can hand one to `AllocRef.shared` through an `AtomicShared`.
+/// Both are `Share` + `Transfer` when `A` is (state in relaxed `Atomic<usize>` counters, carry), so
+/// a test can hand one to `AllocRef.shared` through an `AtomicShared`.
 module std::memory::testing;
 
 import std::atomic::Atomic;

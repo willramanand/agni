@@ -1,9 +1,8 @@
-/// One cancel + deadline type for every blocking std op (G1.1,
-/// agni-packages/docs/architecture/std-context.md section 4).
+/// One cancel + deadline type for every blocking std op.
 ///
-/// Read side `Context` (pass it as `&Context`), write side `CancelSource` (Go `context` + .NET
-/// `CancellationTokenSource`). Cancel is permanent (one-shot). The deadline lives in the `Context`
-/// value, so narrowing (`with_timeout`) allocates nothing and shares the parent's cancel state.
+/// Read side `Context` (pass it as `&Context`), write side `CancelSource`. Cancel is permanent
+/// (one-shot). The deadline lives in the `Context` value, so narrowing (`with_timeout`) allocates
+/// nothing and shares the parent's cancel state.
 ///
 /// ```agni
 /// let src = CancelSource.new();
@@ -67,7 +66,7 @@ pub fn Reason.to_io_error(self: Reason): io_error::IoError {
 
 /// What a registration runs once its state is cancelled.
 enum Hook {
-    /// Async: wake the task (`Done`, step 1.3).
+    /// Wake the task waiting on `Done`.
     waker { w: waker::Waker, reactor: waker::Waker? },
     /// Std-internal: `f(data)` (wake objects, poller wakers, stream aborts).
     raw { f: fn(usize), data: usize },
@@ -562,7 +561,7 @@ pub(pkg) fn Context.has_wake(self: &Self): bool {
 }
 
 /// Std-internal: true for a context that can never be done (no deadline and no cancel state,
-/// like `none()`), so a blocking op may take its plain blocking path (std-context section 4.4).
+/// like `none()`), so a blocking op may take its plain blocking path.
 pub(pkg) fn Context.never_done(self: &Self): bool {
     return self.state == null && self.due == null;
 }
@@ -587,9 +586,9 @@ pub fn Context.done(self: &Self): Done {
 // ---------------------------------------------------------------- DoneHook
 
 /// One registration (`on_done`, std seams). Drop deregisters and returns only after a callback
-/// running on another thread has finished: no call after drop (like `task::Registration`,
-/// D1061). A callback that drops its own hook does not wait (same thread). `detach` keeps the
-/// registration for the state's lifetime.
+/// running on another thread has finished: no call after drop (like `task::Registration`). A
+/// callback that drops its own hook does not wait (same thread). `detach` keeps the registration
+/// for the state's lifetime.
 ///
 /// Deadlocks inherent to the wait (caller's job to avoid): dropping a hook while holding a lock
 /// its running callback takes, and two callbacks on different threads (two scopes cancelled
@@ -634,8 +633,8 @@ drop fn DoneHook(self: &mut DoneHook) {
 
 // ---------------------------------------------------------------- CancelSource / Canceller
 
-/// Owns one cancel scope. Drop = cancel + unlink from the parent (Go `defer cancel()`); hand
-/// `context()` to the work and `canceller()` to other threads.
+/// Owns one cancel scope. Drop = cancel + unlink from the parent; hand `context()` to the work and
+/// `canceller()` to other threads.
 pub struct CancelSource {
     state: AtomicShared<State>;
     due: Instant?;

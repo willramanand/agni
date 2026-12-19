@@ -1,6 +1,6 @@
-/// Runtime struct descriptors (spec section 13, L-7 slice 1, D1052-D1054, D1065-D1067):
-/// `reflect struct T { .. }` lets a program list `T`'s public fields at run time and read or
-/// write them by name, for editor property panels and serializers.
+/// Runtime struct descriptors (spec section 13): `reflect struct T { .. }` lets a program list
+/// `T`'s public fields at run time and read or write them by name, for editor property panels and
+/// serializers.
 ///
 /// ```agni
 /// reflect struct Params { pub gain: f32; pub taps: i32; secret: i32; }
@@ -17,9 +17,9 @@
 /// ```
 ///
 /// The compiler emits one static read-only descriptor per reflected type, and only for types a
-/// query names (D1052): an unused `reflect` costs nothing. Private fields are absent. Access is
-/// checked at run time (D1054): `get` / `set` answer null / false when `V` is not the field's
-/// scalar kind, so user code needs no `unsafe`; the loan is the caller's `&` / `&mut`.
+/// query names: an unused `reflect` costs nothing. Private fields are absent. Access is checked at
+/// run time: `get` / `set` answer null / false when `V` is not the field's scalar kind, so user
+/// code needs no `unsafe`; the loan is the caller's `&` / `&mut`.
 module std::reflect;
 
 import std::collection::array_list::ArrayList;
@@ -383,8 +383,8 @@ pub fn FieldInfo.link_name(self: &Self): StringView {
     return self.name();
 }
 
-/// The bytes of `link_name` followed by their terminating NUL (a C string; std::dylib's
-/// symbol tables, L-7 slice 2).
+/// The bytes of `link_name` followed by their terminating NUL (a C string; std::dylib's symbol
+/// tables).
 pub fn FieldInfo.link_name_c(self: &Self): Slice<u8> {
     let spec = reflect_descriptor<T>().bytes();
     if (self.link_end > self.link_at) {
@@ -401,7 +401,7 @@ fn accepts<V>(code: u32, size: usize): bool {
     return want <= 10 && want == code && memory_core::size_of<V>() == size;
 }
 
-/// The field's value in `value` when `V` is its kind, else null (D1054).
+/// The field's value in `value` when `V` is its kind, else null.
 pub fn FieldInfo.get<V>(self: &Self, value: &T): V? {
     if (!accepts<V>(self.code, self.size)) {
         return null;
@@ -414,7 +414,7 @@ pub fn FieldInfo.get<V>(self: &Self, value: &T): V? {
 }
 
 /// Stores `v` into the field of `value` when `V` is its kind and answers true, else false and
-/// `value` is unchanged (D1054).
+/// `value` is unchanged.
 pub fn FieldInfo.set<V>(self: &Self, value: &mut T, v: V): bool {
     if (!accepts<V>(self.code, self.size)) {
         return false;
@@ -427,8 +427,8 @@ pub fn FieldInfo.set<V>(self: &Self, value: &mut T, v: V): bool {
     return true;
 }
 
-/// Runtime type identifier: first 128 bits of BLAKE3 over canonical type spelling (VG, G11).
-/// Deterministic across builds and targets for a given compiler version; not a durable wire format.
+/// Runtime type identifier: first 128 bits of BLAKE3 over canonical type spelling. Deterministic
+/// across builds and targets for a given compiler version; not a durable wire format.
 @runtime::lang_item("TypeId")
 pub struct TypeId impl ops::Eq, ops::Order, hash::Hash, Copy, Plain {
     /// High 64 bits of the type identity.
@@ -483,8 +483,8 @@ struct TypeMapSlot<V> {
     state: u8;
 }
 
-/// Fast open-addressed map keyed by `TypeId` using direct `id.lo` indexing (no SipHash; VG, G11).
-/// Suited for ECS component stores, asset registries, and event buses.
+/// Fast open-addressed map keyed by `TypeId` using direct `id.lo` indexing (no SipHash). Suited for
+/// ECS component stores, asset registries, and event buses.
 pub struct TypeMap<V> {
     slots: ArrayList<TypeMapSlot<V>>;
     count: usize;
@@ -507,8 +507,7 @@ pub fn TypeMap.is_empty(self: &Self): bool {
 }
 
 fn TypeMap.rehash(self: &mut Self, new_cap: usize) {
-    var fresh: ArrayList<TypeMapSlot<V>> = ArrayList.new();
-    fresh.reserve(new_cap);
+    var fresh: ArrayList<TypeMapSlot<V>> = ArrayList.with_capacity(new_cap);
     var k: usize = 0;
     while (k < new_cap) {
         fresh.push(

@@ -1,5 +1,5 @@
 /// Explicit elastic blocking thread pool for offloading blocking work (DNS, blocking I/O, CPU
-/// helpers) from async executor polling threads (`std::task::blocking`, D1145).
+/// helpers) from async executor polling threads (`std::task::blocking`).
 ///
 /// No global background threads are spawned on import or `Pool.new`; worker threads are created
 /// on demand up to `max_threads` and joined deterministically when `Pool` drops.
@@ -65,7 +65,7 @@ struct PoolState {
     cv: Condvar;
 }
 
-/// An explicit blocking thread pool (`D1145`): elastic worker count up to `max_threads`.
+/// An explicit blocking thread pool: elastic worker count up to `max_threads`.
 pub struct Pool {
     state: usize;
 }

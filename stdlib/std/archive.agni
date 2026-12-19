@@ -1,5 +1,5 @@
 /// Safe archive reading, writing, and extraction facade (`tar`, `tar.gz`, `zip`) with zip-slip
-/// prevention and archive-bomb bounds (`docs/architecture/std-archive.md`).
+/// prevention and archive-bomb bounds.
 ///
 /// Import `std::archive::tar` directly when working solely with plain `.tar` archives to avoid
 /// linking `zlib-ng`.

@@ -1,5 +1,5 @@
-/// Cross-platform Unix domain stream sockets (`UnixAddr`, `UnixListener`, `UnixStream`)
-/// and `std::io::{Read, Write, Flush}` integration (`docs/architecture/sql-native-drivers.md`, P3.6).
+/// Cross-platform Unix domain stream sockets (`UnixAddr`, `UnixListener`, `UnixStream`) and
+/// `std::io::{Read, Write, Flush}` integration.
 ///
 /// Layer: os.
 module std::net::unix;
@@ -580,28 +580,38 @@ pub fn UnixListener.accept(self: &Self): (UnixStream, UnixAddr) fails io_error::
     }
 }
 
+@target::os("windows")
+fn win_local_addr(sock: usize): UnixAddr fails io_error::IoError {
+    var sa = memory_core::c_zeroed<WinSockAddrUn>();
+    var len: c_int = 110;
+    /// SAFETY(ffi): `sock` is live and `sa.data[110]` with `len = 110` receives `getsockname`.
+    unsafe {
+        if (wsa_getsockname(sock, &raw mut sa.data[0], &raw mut len) != 0) {
+            return err(io_error::IoError.from_os(wsa_get_last_error()));
+        }
+    }
+    return ok(win_decode_sockaddr_un(&sa, len));
+}
+
+@target::family("posix")
+fn posix_local_addr(fd_handle: &wait::WaitHandle): UnixAddr fails io_error::IoError {
+    var out = ArrayList<u8>.new();
+    match posix::unix_local_addr(fd_handle.as_raw(), &mut out) {
+        ok() => {},
+        err(code) => {
+            return err(io_error::IoError.from_os(code));
+        },
+    }
+    return ok(addr_from_raw_bytes(out.as_slice()));
+}
+
 /// Returns the local bound `UnixAddr` of this listener.
 pub fn UnixListener.local_addr(self: &Self): UnixAddr fails io_error::IoError {
     @target::os("windows") {
-        var sa = memory_core::c_zeroed<WinSockAddrUn>();
-        var len: c_int = 110;
-        /// SAFETY(ffi): `self.sock` is live and `sa.data[110]` with `len = 110` receives `getsockname`.
-        unsafe {
-            if (wsa_getsockname(self.sock, &raw mut sa.data[0], &raw mut len) != 0) {
-                return err(io_error::IoError.from_os(wsa_get_last_error()));
-            }
-        }
-        return ok(win_decode_sockaddr_un(&sa, len));
+        return win_local_addr(self.sock);
     }
     @target::family("posix") {
-        var out = ArrayList<u8>.new();
-        match posix::unix_local_addr(self.fd_handle.as_raw(), &mut out) {
-            ok() => {},
-            err(code) => {
-                return err(io_error::IoError.from_os(code));
-            },
-        }
-        return ok(addr_from_raw_bytes(out.as_slice()));
+        return posix_local_addr(&self.fd_handle);
     }
 }
 
@@ -1003,25 +1013,10 @@ pub fn UnixStream.raw_socket(self: &Self): usize {
 /// Returns the local bound `UnixAddr` of this stream.
 pub fn UnixStream.local_addr(self: &Self): UnixAddr fails io_error::IoError {
     @target::os("windows") {
-        var sa = memory_core::c_zeroed<WinSockAddrUn>();
-        var len: c_int = 110;
-        /// SAFETY(ffi): `self.sock` is live and `sa.data[110]` with `len = 110` receives `getsockname`.
-        unsafe {
-            if (wsa_getsockname(self.sock, &raw mut sa.data[0], &raw mut len) != 0) {
-                return err(io_error::IoError.from_os(wsa_get_last_error()));
-            }
-        }
-        return ok(win_decode_sockaddr_un(&sa, len));
+        return win_local_addr(self.sock);
     }
     @target::family("posix") {
-        var out = ArrayList<u8>.new();
-        match posix::unix_local_addr(self.fd_handle.as_raw(), &mut out) {
-            ok() => {},
-            err(code) => {
-                return err(io_error::IoError.from_os(code));
-            },
-        }
-        return ok(addr_from_raw_bytes(out.as_slice()));
+        return posix_local_addr(&self.fd_handle);
     }
 }
 
@@ -1060,21 +1055,7 @@ fn UnixStream.apply_timeout_os(
         return win_set_timeout(self.sock, opt, timeout);
     }
     @target::family("posix") {
-        var has = false;
-        var secs: u64 = 0;
-        var nanos: u32 = 0;
-        if let d = timeout {
-            has = true;
-            secs = d.as_secs();
-            nanos = d.subsec_nanos();
-        }
-        match posix::unix_set_timeout(
-            self.fd_handle.as_raw(),
-            is_read,
-            has,
-            secs,
-            nanos
-        ) {
+        match posix::unix_set_timeout(self.fd_handle.as_raw(), is_read, timeout) {
             ok() => {
                 return ok();
             },

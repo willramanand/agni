@@ -77,11 +77,11 @@ fn validate_wire_header(name: StringView, value: StringView) fails HttpError {
 
 /// Encodes an HTTP/1.1 response status line and headers into `dst`.
 ///
-/// Automatically emits `Content-Length` (when `content_len != null` and not chunked) or
-/// `Transfer-Encoding: chunked` (when `chunked == true`), plus `Connection: keep-alive` / `close`
-/// unless emitting a `1xx` interim status (such as `101 Switching Protocols`).
+/// When `chunked` is true, chunked transfer encoding takes precedence over `content_len`.
+/// Status codes 1xx, 204 and 304 omit both framing headers. `keep_alive` selects the
+/// connection policy except for status 101, which preserves the supplied `Connection` header.
 ///
-/// @fails Returns `HttpError` if any header name or value is invalid.
+/// @fails Returns `HttpError` on an invalid header. A prefix may already be in `dst`.
 pub fn encode_response_head(
     dst: &mut ArrayList<u8>,
     status: Status,
@@ -177,7 +177,11 @@ fn is_valid_token_ascii_bytes(s: StringView): bool {
 
 /// Encodes an HTTP/1.1 request head (`METHOD target HTTP/1.1\r\nHost: ...\r\n...`) into `dst`.
 ///
-/// @fails Returns `HttpError` if `host` or any header name/value is invalid.
+/// An empty `target` becomes `/`, and `host` supplies the Host header. `chunked` takes
+/// precedence over `content_len`. `keep_alive` selects the Connection header independently
+/// of body framing. These arguments override the corresponding entries in `headers`.
+///
+/// @fails Returns `HttpError` on an invalid host, target or header. A prefix may already be in `dst`.
 pub fn encode_request_head(
     dst: &mut ArrayList<u8>,
     method: Method,
@@ -682,6 +686,7 @@ fn resp_err_to_http(st: &RespParseState, parser: &llhttp::llhttp_t): HttpError {
                 ok(s) => {
                     return HttpError.with_detail(.protocol, s.view());
                 },
+                // Use the generic protocol error as a fallback for invalid UTF-8.
                 err(_) => {},
             }
         }

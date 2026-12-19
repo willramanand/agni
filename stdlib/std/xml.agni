@@ -1,4 +1,5 @@
-/// XML 1.0 streaming pull parser (`Reader`), well-formedness-checked `Writer`, DOM `Document`, and `meta`-driven typed codecs (`docs/architecture/data-formats.md`).
+/// XML 1.0 streaming pull parser (`Reader`), well-formedness-checked `Writer`, DOM `Document`, and
+/// `meta`-driven typed codecs.
 ///
 /// Layer: coll.
 module std::xml;

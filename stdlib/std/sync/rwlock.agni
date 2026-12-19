@@ -1,5 +1,5 @@
-/// The `rwlock` leaf of `std::sync` (SO.1, docs/history.md#std-organization);
-/// users import it through the facade: `import std::sync::RwLock;`.
+/// Shared read access or exclusive write access. `std::sync::RwLock` guards release their locks on
+/// drop.
 module std::sync::rwlock;
 
 @target::os("windows")

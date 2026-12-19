@@ -207,8 +207,7 @@ fn state_from_user(user_data: void*?): CoreState*? {
 }
 
 unsafe fn string_from_ptr(ptr: (const u8*)?, len: usize): String? {
-    var out = ArrayList<u8>.new();
-    out.reserve(len);
+    var out = ArrayList<u8>.with_capacity(len);
     if (len > 0) {
         if let p = ptr {
             /// SAFETY(raw-rw): callback `nghttp2` passes valid `(ptr, len)` slice for duration of call.

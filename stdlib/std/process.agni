@@ -1,4 +1,4 @@
-/// Process lifecycle, CPU time, and child spawning (`docs/history.md#vortex-mid-gaps`, RO.1).
+/// Process lifecycle, CPU time, and child spawning.
 ///
 /// Layer: os.
 module std::process;
@@ -22,11 +22,11 @@ pub import std::process::pipe::ChildStderr;
 pub import std::process::pipe::ChildStdin;
 pub import std::process::pipe::ChildStdout;
 
-/// Ends the process at once with exit status `code`. Nothing after the call runs, cleanup
-/// (`drop`) of live values included: a live `io::BufWriter` loses the bytes it holds without
-/// retrying writes (call `(move writer).finish()` first). What `print` / `println` buffered is written out first (R6a.4f). On POSIX
-/// the parent sees `code & 0xFF`, on Windows the low 32 bits. Any integer up to `i64` (or
-/// `u32`) passes without `as` (SO.2 D-B5, lossless widening D935): `process::exit(count)`.
+/// Ends the process at once with exit status `code`. Nothing after the call runs, cleanup (`drop`)
+/// of live values included: a live `io::BufWriter` loses the bytes it holds without retrying writes
+/// (call `(move writer).finish()` first). What `print` / `println` buffered is written out first.
+/// On POSIX the parent sees `code & 0xFF`, on Windows the low 32 bits. Any integer up to `i64` (or
+/// `u32`) passes without `as` (lossless widening): `process::exit(count)`.
 pub fn exit(code: i64): never {
     /// SAFETY(ffi): Flushes buffered runtime stdout prior to terminating process.
     unsafe {

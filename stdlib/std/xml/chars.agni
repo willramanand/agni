@@ -1,4 +1,4 @@
-/// XML 1.0 Fifth Edition character class, Name, whitespace, and UTF-8 validators (`docs/architecture/std-xml.md`).
+/// XML 1.0 Fifth Edition character class, Name, whitespace, and UTF-8 validators.
 ///
 /// Layer: core.
 module std::xml::chars;

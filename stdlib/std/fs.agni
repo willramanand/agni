@@ -1,12 +1,11 @@
-/// Files and directories (history.md#r6a-os-interop R6a.4b / 4c): `File` (open / read / write, closed on
-/// drop), whole-file helpers `read_file`, `write_file`, `write_atomic`, `remove_file`, and
-/// `metadata` / `symlink_metadata` / `exists`, `canonical` / `absolute`, `create_dir` /
-/// `create_dir_all` / `remove_dir`, `read_dir`. Paths are
-/// `std::path::PathView`s; a NUL byte in one is `invalid_input` before any OS call (the OS
-/// would read a shorter path). On Windows std uses `CreateFileW` with UTF-16 from the WTF-8
-/// bytes, and an absolute path of 248 bytes or more takes the verbatim `\\?\` form, so long
-/// paths work without the process-wide opt-in (D980). Handles are never inherited by child
-/// processes (Windows: no inheritable security attributes; POSIX: O_CLOEXEC).
+/// Files and directories: `File` (open / read / write, closed on drop), whole-file helpers
+/// `read_file`, `write_file`, `write_atomic`, `remove_file`, and `metadata` / `symlink_metadata` /
+/// `exists`, `canonical` / `absolute`, `create_dir` / `create_dir_all` / `remove_dir`, `read_dir`.
+/// Paths are `std::path::PathView`s; a NUL byte in one is `invalid_input` before any OS call (the
+/// OS would read a shorter path). On Windows std uses `CreateFileW` with UTF-16 from the WTF-8
+/// bytes, and an absolute path of 248 bytes or more takes the verbatim `\\?\` form, so long paths
+/// work without the process-wide opt-in. Handles are never inherited by child processes (Windows:
+/// no inheritable security attributes; POSIX: O_CLOEXEC).
 module std::fs;
 
 import std::collection::array_list::ArrayList;
@@ -618,21 +617,21 @@ fn sync_dir_view(path: PathView) fails io_error::IoError {
     }
 }
 
-/// Replaces the file at `path` with `bytes` so readers see the old or the new content, never a
-/// mix: writes a new file beside it (`.<name>.<random>.tmp`, created exclusively: CREATE_NEW /
-/// O_EXCL, so an existing file or symlink there is never followed or overwritten), then renames
-/// it over `path` (MoveFileExW REPLACE_EXISTING / rename(2)). On any failure the temporary file
-/// is removed and the old file stays as it was. Atomic, not durable: nothing is flushed to disk
-/// (D986), so a power cut may lose the new content (never mix it); use `write_atomic_durable`
-/// when crash durability is required. `path` must name a file (`invalid_input` when it has no
-/// file name). When a file is at `path`, the new one gets its permissions before any byte is
-/// written, through the open handle (never by name, so a swapped temporary cannot redirect it):
-/// POSIX the 0777 bits (setuid / setgid / sticky dropped), Windows the hidden / system / archive
-/// / not-content-indexed attributes. Not carried over: owner / group, the Windows ACL (the new
-/// file takes the directory's inherited ACL) and read-only (a read-only file cannot be replaced:
-/// `permission_denied`). A new path gets the defaults (0666 minus umask / inherited ACL).
-/// Copying the permissions is best effort: a file system that refuses the change (CIFS, FUSE,
-/// vfat) leaves the new file at the defaults and the write still succeeds.
+/// Replaces the file at `path` with `bytes` so readers see the old or the new content, never a mix:
+/// writes a new file beside it (`.<name>.<random>.tmp`, created exclusively: CREATE_NEW / O_EXCL,
+/// so an existing file or symlink there is never followed or overwritten), then renames it over
+/// `path` (MoveFileExW REPLACE_EXISTING / rename(2)). On any failure the temporary file is removed
+/// and the old file stays as it was. Atomic, not durable: nothing is flushed to disk, so a power
+/// cut may lose the new content (never mix it); use `write_atomic_durable` when crash durability is
+/// required. `path` must name a file (`invalid_input` when it has no file name). When a file is at
+/// `path`, the new one gets its permissions before any byte is written, through the open handle
+/// (never by name, so a swapped temporary cannot redirect it): POSIX the 0777 bits (setuid / setgid
+/// / sticky dropped), Windows the hidden / system / archive / not-content-indexed attributes. Not
+/// carried over: owner / group, the Windows ACL (the new file takes the directory's inherited ACL)
+/// and read-only (a read-only file cannot be replaced: `permission_denied`). A new path gets the
+/// defaults (0666 minus umask / inherited ACL). Copying the permissions is best effort: a file
+/// system that refuses the change (CIFS, FUSE, vfat) leaves the new file at the defaults and the
+/// write still succeeds.
 pub fn write_atomic<ref P: PathLike>(path: P, bytes: Slice<u8>) fails io_error::IoError {
     return write_atomic_impl(path.as_path_view(), bytes, false);
 }
@@ -883,12 +882,12 @@ fn is_dir_now(path: PathView): bool {
 
 /// The absolute path of `path` with every symlink / junction resolved and `.` / `..` gone
 /// (realpath(3) / GetFinalPathNameByHandleW). `path` must exist. Windows folds `..` in a
-/// non-verbatim path before the lookup (`missing/..` works); POSIX resolves each step (it
-/// fails). The result describes the moment of the call: a symlink changed afterwards can point
-/// elsewhere, so it is no access check. On Windows the OS answer is
-/// verbatim (`\\?\C:\..`); the prefix is dropped when the plain form names the same file
-/// (D849: drive or UNC form, under 260 bytes, no reserved device name such as `CON` / `nul.txt`,
-/// no name ending in `.` or space, no character Win32 paths forbid), else it is kept.
+/// non-verbatim path before the lookup (`missing/..` works); POSIX resolves each step (it fails).
+/// The result describes the moment of the call: a symlink changed afterwards can point elsewhere,
+/// so it is no access check. On Windows the OS answer is verbatim (`\\?\C:\..`); the prefix is
+/// dropped when the plain form names the same file (drive or UNC form, under 260 bytes, no reserved
+/// device name such as `CON` / `nul.txt`, no name ending in `.` or space, no character Win32 paths
+/// forbid), else it is kept.
 pub fn canonical<ref P: PathLike>(path: P): Path fails io_error::IoError {
     return canonical_view(path.as_path_view());
 }
@@ -990,11 +989,11 @@ fn simplify_verbatim(bytes: Slice<u8>): ArrayList<u8> {
     return out;
 }
 
-/// `path` made absolute without touching the file system beyond the current directory
-/// (symlinks are not resolved; `path` need not exist). Windows: GetFullPathNameW (joined to
-/// the drive's current directory, `.` / `..` folded, `/` -> `\`); a verbatim path comes back
-/// unchanged. POSIX (Rust's rule): joined to the current directory, `.` and repeated `/`
-/// dropped, `..` kept (it may cross a symlink), a leading `//` kept. Empty = `invalid_input`.
+/// `path` made absolute without touching the file system beyond the current directory (symlinks are
+/// not resolved; `path` need not exist). Windows: GetFullPathNameW (joined to the drive's current
+/// directory, `.` / `..` folded, `/` -> `\`); a verbatim path comes back unchanged. POSIX: joined
+/// to the current directory, `.` and repeated `/` dropped, `..` kept (it may cross a symlink), a
+/// leading `//` kept. Empty = `invalid_input`.
 pub fn absolute<ref P: PathLike>(path: P): Path fails io_error::IoError {
     return absolute_view(path.as_path_view());
 }
@@ -1088,9 +1087,9 @@ fn create_dir_view(path: PathView) fails io_error::IoError {
     }
 }
 
-/// Creates `path` and every missing parent. A directory that is already there (made by
-/// someone else meanwhile too: create_dir_all racing itself is fine) counts as success; a
-/// file in the way fails. Rust's rule: empty `path` = ok.
+/// Creates `path` and every missing parent. A directory that is already there (made by someone else
+/// meanwhile too: create_dir_all racing itself is fine) counts as success; a file in the way fails.
+/// An empty `path` succeeds.
 pub fn create_dir_all<ref P: PathLike>(path: P) fails io_error::IoError {
     return create_dir_all_view(path.as_path_view());
 }

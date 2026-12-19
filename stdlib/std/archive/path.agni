@@ -523,6 +523,7 @@ pub(pkg) fn create_confined_symlink(
                     is_dir_target = true;
                 }
             },
+            // The target may not exist yet. Keep the file-link fallback.
             err(_) => {},
         }
     }

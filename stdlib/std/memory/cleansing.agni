@@ -1,5 +1,5 @@
-/// Zeroing allocator wrapper (`Cleansing<A>`, N0.3b): wipes every freed or relocated block with
-/// volatile zero writes and a compiler fence before handing it back to `A`.
+/// Zeroing allocator wrapper (`Cleansing<A>`): wipes every freed or relocated block with volatile
+/// zero writes and a compiler fence before handing it back to `A`.
 ///
 /// Use this to back `AllocRef` for secrets, password buffers, and stringprep / normalization
 /// working storage (for example `crypto::saslprep::prepare_in`) so intermediate copies and

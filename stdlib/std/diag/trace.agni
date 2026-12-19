@@ -715,7 +715,7 @@ struct TracerInfo {
     version: String;
 }
 
-/// Factory for `Span`s scoped to a library or component name and version (`.NET ActivitySource`).
+/// Factory for `Span`s scoped to a library or component name and version.
 ///
 /// Cloneable (`Share + Transfer`). When no `TraceListener` is attached, `start_span` returns an
 /// inert zero-allocation `Span`.
@@ -754,7 +754,7 @@ pub fn Tracer.version(self: &Self): StringView {
 type SpanRecordPtr = SpanRecord*;
 type BytePtr = u8*;
 
-/// RAII trace span / activity (`.NET Activity`).
+/// RAII trace span / activity.
 ///
 /// Automatically ends on scope exit (`drop fn Span`) and notifies registered `TraceListener`s
 /// with start/end `Instant`, duration, tags, events, and status. When no `TraceListener` is

@@ -1,5 +1,5 @@
-/// Native flag sets (L-6, D1045-D1048): `Flags<E>` is a set of the variants of a fieldless
-/// enum `E`, one bit per variant in declaration order.
+/// A set of variants from a fieldless enum `E`. Each bit of `Flags<E>` represents one variant in
+/// declaration order.
 ///
 /// Where a `Flags<E>` is expected, a variant literal `.v` (or `E.v`) is the one-bit set, so
 /// `let usage: Flags<BufferUsage> = .vertex | .copy_dst;` and `usage.contains(.vertex)` read

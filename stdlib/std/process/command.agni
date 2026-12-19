@@ -1,4 +1,4 @@
-/// Child process builder and explicit PATH lookup (`docs/history.md#vortex-mid-gaps`, RO.1).
+/// Child process builder and explicit PATH lookup.
 ///
 /// Layer: os.
 module std::process::command;

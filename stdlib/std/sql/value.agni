@@ -1,5 +1,4 @@
-/// SQL dialects, bound parameters, decoded row values, annotations, and `decode_row<T>`
-/// (`std::sql`, Design A).
+/// Values for SQL parameters and result rows. Use `decode_row<T>` for typed row decoding.
 ///
 /// Layer: os.
 module std::sql::value;
@@ -1273,10 +1272,9 @@ pub interface ParamSink {
     }
 }
 
-/// An exact integer written as text: optional `-`, digits, optionally `.` + only zeros
-/// (`"42"`, `"-7"`, `"12.000"`). How PostgreSQL / MySQL NUMERIC / DECIMAL results (`SUM` of an
-/// integer column) reach the ODBC backend, which keeps them as exact text; integer decoding
-/// accepts them, as the drivers' own C-type conversion and Go's `database/sql` do.
+/// An exact integer written as text: optional `-`, digits, optionally `.` + only zeros (`"42"`,
+/// `"-7"`, `"12.000"`). How PostgreSQL / MySQL NUMERIC / DECIMAL results (`SUM` of an integer
+/// column) reach the ODBC backend, which keeps them as exact text; integer decoding accepts them.
 struct IntText {
     neg: bool;
     mag: u64;

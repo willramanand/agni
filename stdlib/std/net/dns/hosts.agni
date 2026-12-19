@@ -1,4 +1,4 @@
-/// Bounded OS `hosts` table parser and lookup helpers (`docs/architecture/std-net-dns.md`).
+/// Bounded OS `hosts` table parser and lookup helpers.
 ///
 /// Layer: os.
 module std::net::dns::hosts;
@@ -103,8 +103,7 @@ fn tok_to_lower_name(tok: Slice<u8>): String? {
     if (end == 0 || utf8::first_error(tok[0..end]) != null) {
         return null;
     }
-    var out = ArrayList<u8>.new();
-    out.reserve(end);
+    var out = ArrayList<u8>.with_capacity(end);
     var i: usize = 0;
     while (i < end) {
         out.push(tok[i].to_ascii_lowercase());
@@ -155,6 +154,7 @@ pub fn parse_hosts(raw: Slice<u8>): ArrayList<HostEntry> fails DnsError {
                                 entries.push(HostEntry { ip: ip, names: move names });
                             }
                         },
+                        // Ignore a row without a valid address. Later rows can still resolve this name.
                         err(_) => {},
                     }
                 }
@@ -225,10 +225,12 @@ pub fn load_system_hosts(): ArrayList<HostEntry> fails DnsError {
                                 root = String.from(s);
                             }
                         },
+                        // Keep the default Windows root as a fallback for a non-text path.
                         err(_) => {},
                     }
                 }
             },
+            // Keep the default Windows root as a fallback if the environment is unavailable.
             err(_) => {},
         }
         var full = String.from(root.view());

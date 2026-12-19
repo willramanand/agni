@@ -1,4 +1,4 @@
-/// Owned flat-arena XML 1.0 DOM (`Document`, `Element`, `Node`, `parse`, `write_document`) (`docs/architecture/data-formats.md`).
+/// Owned flat-arena XML 1.0 DOM (`Document`, `Element`, `Node`, `parse`, `write_document`).
 ///
 /// Layer: coll.
 module std::xml::document;

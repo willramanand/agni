@@ -4962,7 +4962,7 @@ int run_project(int argc, char** argv) {
               fs::exists(fs::symlink_status(report.graph->root / "agni-lint.toml"))))) {
             try {
                 crux::LintResolver resolver;
-                strict_build = resolver.resolve(root / "agni.toml").strict;
+                strict_build = resolver.resolve(root / "agni.toml").build_checks();
             } catch (const std::runtime_error& error) {
                 throw cp::Error("PKG0001", "invalid lint policy: " + std::string(error.what()));
             }

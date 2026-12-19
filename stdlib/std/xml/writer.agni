@@ -1,4 +1,4 @@
-/// Streaming XML 1.0 writer (`Writer<ref W: io::Write>`) with well-formedness validation (`docs/architecture/std-xml.md`).
+/// Streaming XML 1.0 writer (`Writer<ref W: io::Write>`) with well-formedness validation.
 ///
 /// Layer: coll.
 module std::xml::writer;

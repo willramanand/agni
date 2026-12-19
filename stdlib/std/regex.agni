@@ -1158,7 +1158,7 @@ fn Compiler.apply_quantifier(
         var cur_base = base;
         var cur_end = end;
         var cur = move frag;
-        var acc_start = cur.start;
+        let acc_start = cur.start;
         var i: usize = 1;
         while (i < q.min) {
             let (nb, ne, nxt) = try self.clone_frag(cur_base, cur_end, &cur);

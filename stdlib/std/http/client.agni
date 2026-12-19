@@ -874,6 +874,7 @@ fn h1_error_to_http(st: &H1RespState, parser: &llhttp::llhttp_t): HttpError {
                 ok(s) => {
                     return HttpError.with_detail(.protocol, s.view());
                 },
+                // Use the generic protocol error as a fallback for invalid UTF-8.
                 err(_) => {},
             }
         }
@@ -1000,8 +1001,7 @@ fn run_h1_exchange<
     is_head: bool,
     cfg: &ClientConfig,
     ctx: &Context,
-    saw_any_resp_byte: &mut bool,
-    write_attempted: &mut bool
+    progress: &mut AttemptProgress
 ): H1ExchangeResult fails HttpError {
     {
         let eff = try min_timeout((*cfg).read_timeout, ctx);
@@ -1009,7 +1009,7 @@ fn run_h1_exchange<
             return err(te);
         }
     }
-    *write_attempted = true;
+    progress.write_attempted = true;
     match io_stream::write_all(stream, wire_req) {
         ok() => {},
         err(e) => {
@@ -1144,7 +1144,7 @@ fn run_h1_exchange<
                 )
             );
         }
-        *saw_any_resp_byte = true;
+        progress.saw_response = true;
         buf.extend_from_slice((&rbuf)[0..n]);
     }
 
@@ -1241,8 +1241,7 @@ fn h2_state_from_user(user_data: void*?): H2ClientState*? {
 }
 
 unsafe fn h2_string_from_c_slice(ptr: (const u8*)?, len: usize): String? {
-    var out = ArrayList<u8>.new();
-    out.reserve(len);
+    var out = ArrayList<u8>.with_capacity(len);
     if (len > 0) {
         if let p = ptr {
             /// SAFETY(raw-rw): caller `nghttp2` callback passes valid `(ptr, len)` byte slice for the callback duration.
@@ -1819,8 +1818,7 @@ fn H2Conn.send_request(
     parsed: &ParsedUrl,
     cfg: &ClientConfig,
     ctx: &Context,
-    saw_any_resp_byte: &mut bool,
-    write_attempted: &mut bool
+    progress: &mut AttemptProgress
 ): ClientResponse fails HttpError {
     try check_http_ctx(ctx);
     if (self.state.saw_goaway) {
@@ -1913,7 +1911,7 @@ fn H2Conn.send_request(
     var rbuf: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
     while (true) {
         try apply_socket_timeouts(self.tls.get_ref(), (*cfg).read_timeout, ctx);
-        *write_attempted = true;
+        progress.write_attempted = true;
         try h2_flush_send(self.session, &mut self.tls, sensitive);
 
         if let ek = self.state.err_kind {
@@ -1963,7 +1961,7 @@ fn H2Conn.send_request(
             let ci = consumed as isize;
             if (ci < 0) {
                 if (self.state.saw_stream_progress) {
-                    *saw_any_resp_byte = true;
+                    progress.saw_response = true;
                 }
                 self.state.req_body.clear();
                 return err(HttpError.with_detail(.protocol, "HTTP/2 protocol error"));
@@ -1974,7 +1972,7 @@ fn H2Conn.send_request(
             off += ci as usize; // ffi: range checked for C ABI / wire boundary
         }
         if (self.state.saw_stream_progress) {
-            *saw_any_resp_byte = true;
+            progress.saw_response = true;
         }
         if let ek = self.state.err_kind {
             self.state.req_body.clear();
@@ -2362,8 +2360,7 @@ fn Client.send_single_attempt(
     req: &ClientRequest,
     parsed: &ParsedUrl,
     transport: PooledTransport,
-    saw_any_resp_byte: &mut bool,
-    write_attempted: &mut bool
+    progress: &mut AttemptProgress
 ): ClientResponse fails HttpError {
     var tr = move transport;
     let is_head = (*req).method == Method.head;
@@ -2389,8 +2386,7 @@ fn Client.send_single_attempt(
                 is_head,
                 &self.config,
                 ctx,
-                saw_any_resp_byte,
-                write_attempted
+                progress
             ) {
                 ok(r) => move r,
                 err(e) => {
@@ -2422,8 +2418,7 @@ fn Client.send_single_attempt(
                 is_head,
                 &self.config,
                 ctx,
-                saw_any_resp_byte,
-                write_attempted
+                progress
             ) {
                 ok(r) => move r,
                 err(e) => {
@@ -2445,14 +2440,7 @@ fn Client.send_single_attempt(
                     return err(io_err_to_http(e));
                 },
             }
-            let resp = match c.send_request(
-                req,
-                parsed,
-                &self.config,
-                ctx,
-                saw_any_resp_byte,
-                write_attempted
-            ) {
+            let resp = match c.send_request(req, parsed, &self.config, ctx, progress) {
                 ok(r) => move r,
                 err(e) => {
                     // `c` is dropped (closing the socket) and never returned to the pool.
@@ -2479,15 +2467,28 @@ fn is_idempotent_method(m: Method): bool {
     };
 }
 
-/// A missing response does not tell us whether the server processed a write.
-/// At most one fresh connection is tried, and only for a failed pooled attempt.
-pub(pkg) fn retry_pooled(
+/// Tracks observable progress on one connection. A write can still have reached the
+/// server when the transport reports an error before returning a response.
+pub(pkg) struct AttemptProgress {
+    /// A response byte or a stream event has arrived.
+    pub saw_response: bool;
+    /// The transport may have sent request bytes.
+    pub write_attempted: bool;
+}
+
+/// Starts tracking a request before any network I/O.
+pub(pkg) fn AttemptProgress.new(): Self {
+    return AttemptProgress { saw_response: false, write_attempted: false };
+}
+
+/// A pooled attempt may retry once on a fresh connection, never after response progress.
+/// Once a write starts, only an idempotent request is eligible.
+pub(pkg) fn AttemptProgress.retry_pooled(
+    self: &Self,
     method: Method,
-    saw_response: bool,
-    write_attempted: bool,
     kind: HttpErrorKind
 ): bool {
-    if (saw_response || (write_attempted && !is_idempotent_method(method))) {
+    if (self.saw_response || (self.write_attempted && !is_idempotent_method(method))) {
         return false;
     }
     return match kind {
@@ -2509,21 +2510,13 @@ fn Client.send_once(
     let is_https = (*parsed).base.scheme() == "https";
 
     if let pooled = self.checkout_transport(&key, is_https) {
-        var saw_resp = false;
-        var write_attempted = false;
-        match self.send_single_attempt(
-            ctx,
-            req,
-            parsed,
-            move pooled,
-            &mut saw_resp,
-            &mut write_attempted
-        ) {
+        var progress = AttemptProgress.new();
+        match self.send_single_attempt(ctx, req, parsed, move pooled, &mut progress) {
             ok(resp) => {
                 return ok(resp);
             },
             err(e) => {
-                if (!retry_pooled((*req).method, saw_resp, write_attempted, e.kind)) {
+                if (!progress.retry_pooled((*req).method, e.kind)) {
                     return err(e);
                 }
                 try check_http_ctx(ctx);
@@ -2533,16 +2526,8 @@ fn Client.send_once(
 
     try check_http_ctx(ctx);
     let fresh = try self.open_transport(ctx, parsed);
-    var saw_resp_fresh = false;
-    var wrote_fresh = false;
-    return self.send_single_attempt(
-        ctx,
-        req,
-        parsed,
-        move fresh,
-        &mut saw_resp_fresh,
-        &mut wrote_fresh
-    );
+    var fresh_progress = AttemptProgress.new();
+    return self.send_single_attempt(ctx, req, parsed, move fresh, &mut fresh_progress);
 }
 
 /// Sends `req` under `ctx`, following redirects per `ClientConfig.redirect` and enforcing

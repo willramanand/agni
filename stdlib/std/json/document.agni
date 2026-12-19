@@ -1,4 +1,4 @@
-/// Flat-tape JSON DOM (`Document`, `Value`, RFC 6901 `pointer`, duplicate policies) (`docs/architecture/data-formats.md`).
+/// Flat-tape JSON DOM (`Document`, `Value`, RFC 6901 `pointer`, duplicate policies).
 ///
 /// Layer: coll.
 module std::json::document;

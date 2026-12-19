@@ -464,12 +464,12 @@ void while_range(const Stmt& counter, const Stmt& loop) {
     const auto& limit = *loop.condition->args[1];
     const auto& first = loop.body->statements.front();
     const auto& last = loop.body->statements.back();
-    const auto use = used_symbols.find(counter.symbol);
+    const auto use = used_symbols.lookup(counter.symbol);
     if (limit.kind != Expr::Name || limit.symbol < 0 || limit.type != counter.type ||
         limit.symbol == counter.symbol || !bound_value(addend(first.get()), counter.symbol) ||
         first->place->symbol == limit.symbol || first->place->symbol == counter.symbol ||
-        !unit_step(last.get(), counter.symbol) || use == used_symbols.end() ||
-        use->second > loop.span.end || used_in_inactive_block(counter.name.str())) {
+        !unit_step(last.get(), counter.symbol) || !use || use->last > loop.span.end ||
+        used_in_inactive_block(counter.name.str())) {
         return;
     }
     suggest(Idiom::manual_while_range, loop.span, counter.span,
@@ -512,8 +512,8 @@ void iterator_loop(const Stmt& st) {
         // The guarded binding can replace both tests only if the body neither advances
         // the iterator again nor retains a separate reference to the old optional.
         const auto last_in_loop = [&](int symbol, Span at) {
-            auto it = used_symbols.find(symbol);
-            return it != used_symbols.end() && it->second <= at.end;
+            auto it = used_symbols.lookup(symbol);
+            return it && it->last <= at.end;
         };
         if (!last_in_loop(step.symbol, final.condition->span) ||
             !last_in_loop(borrow.args[0]->symbol, step.expr->span) ||

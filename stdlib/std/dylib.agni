@@ -1,5 +1,4 @@
-/// Dynamic libraries (spec §14, history.md#native-interop `std::dylib`, H9.2): load a shared library at
-/// run time and look up its symbols.
+/// Dynamic libraries (spec §14): load a shared library at run time and look up its symbols.
 ///
 /// ```agni
 /// // SAFETY: the library's initializers run here; `cl_add` has this C signature.
@@ -10,29 +9,28 @@
 /// }
 /// ```
 ///
-/// Search (D-C68): a path with a separator must be absolute (`./x.so` is `relative_path`, so
-/// the current directory is never searched by accident). A bare name loads from the system
-/// directories only: Windows System32 (`LoadLibraryExW` search flags, never the current
-/// directory or PATH; an absolute path's dependencies come from its own directory and
-/// System32); Linux the dynamic loader's search (rpath, `LD_LIBRARY_PATH`, cache, system
-/// directories), refused with `unsafe_search_path` while `LD_LIBRARY_PATH` holds an empty or
-/// relative element (glibc reads those as the current directory); macOS `/usr/lib/<name>`, then
-/// `/System/Library/Frameworks/<name>.framework/<name>`. Libraries shipped with the program
-/// load with `open_beside_exe`.
+/// Search: a path with a separator must be absolute (`./x.so` is `relative_path`, so the current
+/// directory is never searched by accident). A bare name loads from the system directories only:
+/// Windows System32 (`LoadLibraryExW` search flags, never the current directory or PATH; an
+/// absolute path's dependencies come from its own directory and System32); Linux the dynamic
+/// loader's search (rpath, `LD_LIBRARY_PATH`, cache, system directories), refused with
+/// `unsafe_search_path` while `LD_LIBRARY_PATH` holds an empty or relative element (glibc reads
+/// those as the current directory); macOS `/usr/lib/<name>`, then
+/// `/System/Library/Frameworks/<name>.framework/<name>`. Libraries shipped with the program load
+/// with `open_beside_exe`.
 ///
-/// Windows dependencies: a library's own dependencies load only from its directory and
-/// System32, so a DLL built against the dynamic MSVC runtime fails on machines without the
-/// VC++ redistributable, and the `missing` error names the DLL opened, not the runtime it
-/// lacked. Build it with the static CRT (Rust `-C target-feature=+crt-static`, MSVC `/MT`) or
-/// ship its dependencies beside it.
+/// Windows dependencies: a library's own dependencies load only from its directory and System32, so
+/// a DLL built against the dynamic MSVC runtime fails on machines without the VC++ redistributable,
+/// and the `missing` error names the DLL opened, not the runtime it lacked. Build it with the
+/// static CRT or ship its dependencies beside it.
 ///
 /// Nothing checks a symbol's type or a record's size: allocate and free on the same side,
 /// bound lengths before reading, and catch panics / exceptions inside the library's exports
 /// (manual chapter 17, "Calling a runtime-loaded library safely").
 ///
-/// A `Symbol<F>` borrows its `Library`, so it cannot outlive it; `get` copies the address out
-/// and from then on keeping the library loaded is the caller's obligation. Dropping a `Library`
-/// unloads it (`FreeLibrary` / `dlclose`, D-C70).
+/// A `Symbol<F>` borrows its `Library`, so it cannot outlive it; `get` copies the address out and
+/// from then on keeping the library loaded is the caller's obligation. Dropping a `Library` unloads
+/// it (`FreeLibrary` / `dlclose`).
 module std::dylib;
 
 import std::collection::array_list::ArrayList;
@@ -237,8 +235,8 @@ fn load_bare(bytes: Slice<u8>): Library fails DylibError {
 }
 
 /// Loads the shared library at `path`: an absolute path, or a bare name searched in the system
-/// directories only (module doc, D-C68). Unsafe: the library's initializers run now, with no
-/// check of what they do.
+/// directories only (module doc). Unsafe: the library's initializers run now, with no check of what
+/// they do.
 pub unsafe fn Library.open<ref P: PathLike>(path: P): Library fails DylibError {
     return open_view(path.as_path_view());
 }
@@ -261,7 +259,7 @@ fn open_view(path: PathView): Library fails DylibError {
 /// libraries shipped with the program and plugins. Unsafe like `open` (initializers run).
 /// On Windows its dependencies load from that directory and System32 only: a DLL linked to the
 /// dynamic MSVC runtime fails without the VC++ redistributable (`missing` names this DLL);
-/// prefer the static CRT (`-C target-feature=+crt-static`, `/MT`) or ship its dependencies
+/// prefer the static CRT (MSVC `/MT`) or ship its dependencies
 /// in the same directory.
 pub unsafe fn Library.open_beside_exe<ref T: Text>(name: T): Library fails DylibError {
     /// SAFETY(ffi): Caller upholds `open_beside_exe_view` dynamic library loading contract.

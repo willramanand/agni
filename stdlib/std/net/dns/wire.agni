@@ -1,5 +1,5 @@
-/// Pure RFC 1035 / 2782 / 3596 / 6844 / 8659 / 6891 DNS wire encoder and decoder
-/// (`docs/architecture/std-net-dns.md`). Pure Agni: no OS or socket imports.
+/// Pure RFC 1035 / 2782 / 3596 / 6844 / 8659 / 6891 DNS wire encoder and decoder. Pure Agni: no OS
+/// or socket imports.
 ///
 /// Layer: coll.
 module std::net::dns::wire;
@@ -297,8 +297,7 @@ pub fn encode_query(
     rtype: RecordType,
     edns_udp_payload: u16?
 ): ArrayList<u8> fails DnsError {
-    var out = ArrayList<u8>.new();
-    out.reserve(64);
+    var out = ArrayList<u8>.with_capacity(64);
     push_u16_be(&mut out, id);
     push_u16_be(&mut out, 0x0100); // RD=1
     push_u16_be(&mut out, 1); // QDCOUNT
@@ -571,8 +570,7 @@ fn decode_rdata(
                     DnsError.with_detail(.malformed_packet, "invalid CAA tag length")
                 );
             }
-            var tag_bytes = ArrayList<u8>.new();
-            tag_bytes.reserve(tag_len);
+            var tag_bytes = ArrayList<u8>.with_capacity(tag_len);
             var i: usize = 0;
             while (i < tag_len) {
                 let tb = pkt[rdata_start + 2 + i];
@@ -611,8 +609,7 @@ fn decode_rr_section(
     seen_opt: &mut bool,
     ext_rcode_hi: &mut u16
 ): ArrayList<Record> fails DnsError {
-    var out = ArrayList<Record>.new();
-    out.reserve(count);
+    var out = ArrayList<Record>.with_capacity(count);
     var i: usize = 0;
     while (i < count) {
         var name = try decode_name(pkt, pos);
@@ -713,8 +710,7 @@ pub fn decode_response(pkt: Slice<u8>): Response fails DnsError {
         );
     }
     var pos: usize = 12;
-    var questions = ArrayList<Question>.new();
-    questions.reserve(qdcount);
+    var questions = ArrayList<Question>.with_capacity(qdcount);
     var qi: usize = 0;
     while (qi < qdcount) {
         var qname = try decode_name(pkt, &mut pos);

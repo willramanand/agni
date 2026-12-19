@@ -1,15 +1,12 @@
-/// Blocking wait on one socket bounded by a `context::Context`
-/// (agni-packages/docs/architecture/std-context.md section 4.5, step 1.2):
-/// `wait(sock, interest, &ctx)` blocks
-/// until the socket is ready, the context's deadline passes, or the context is cancelled from
-/// any thread. Blocking-shell simple: no reactor, one socket per call.
+/// Blocking wait on one socket bounded by a `context::Context`: `wait(sock, interest, &ctx)` blocks
+/// until the socket is ready, the context's deadline passes, or the context is cancelled from any
+/// thread. Blocking-shell simple: no reactor, one socket per call.
 ///
 /// The cancel wakes the poll through the context's lazy wake object (Windows: a connected
 /// loopback UDP socket; Linux: an eventfd; macOS: a pipe, compile-only so far), polled beside
 /// the socket. A context that can never be cancelled polls the socket alone.
 ///
-/// `Waiter` / `Interrupter` (sql-native-drivers A5: a re-armable interrupt) are std-internal
-/// wrappers over it, kept until the sql split (std-context C11).
+/// SQL drivers use the internal `Waiter` and `Interrupter` types to rearm interrupts.
 ///
 /// Windows note: before Windows 10 2004, `WSAPoll` does not report a failed non-blocking
 /// `connect`; there the wait ends by deadline / cancel instead of `ready`.
@@ -305,10 +302,8 @@ pub fn diagnostic_wake_signalled(ctx: &Context): bool fails io_error::IoError {
 /// `take_interrupt`) swaps in a fresh scope, so the next wait blocks again. Interrupts fired
 /// before a wait are not lost and merge into one.
 ///
-/// Cost: each consumed interrupt drops the old scope's wake object, and the next wait makes a
-/// new one (Windows: 2 sockets + bind / connect / getsockname, about 8 syscalls; can fail with
-/// `io::IoError` under handle exhaustion). The old Waiter reused one pair. Accepted: interrupts
-/// are rare, and this wrapper goes away with the sql split (phase 4).
+/// Consuming an interrupt drops the old scope’s wake object. The next wait creates a new one and
+/// can fail with `io::IoError` if the process is out of handles.
 pub struct Waiter {
     cur: AtomicShared<Mutex<CancelSource>>;
 }
@@ -390,10 +385,8 @@ pub fn Interrupter.clone(self: &Self): Interrupter {
 
 // ---------------------------------------------------------------- Waiter diagnostics
 
-/// Diagnostics only, not a stable API (goes away with `Waiter`, std-context C11): forwards to
-/// the std-internal `Waiter` the sql drivers use, so tests outside std can prove its re-armable
-/// interrupt (pending interrupts kept and merged, consumed by a wait or `take_interrupt`, the
-/// next wait blocks again).
+/// Exposes the SQL driver wait mechanism for diagnostics. Repeated interrupts coalesce until a wait
+/// or `take_interrupt` consumes them. The next wait can block again.
 pub struct DiagnosticWaiter {
     w: Waiter;
 }

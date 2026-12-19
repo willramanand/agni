@@ -1,5 +1,5 @@
-/// The `wait` leaf of `std::os` (SO.1, docs/history.md#std-organization);
-/// users import it through the facade: `import std::os::WaitResult;`.
+/// Waits on operating-system handles. `std::os::WaitResult` distinguishes a signalled handle from a
+/// timeout.
 module std::os::wait;
 
 @target::os("windows")

@@ -1,14 +1,13 @@
-/// OS threads (R8.1, docs/history.md#concurrency section 1). `start(f)` runs the closure `f`
-/// on a new thread and hands back a `JoinHandle<R>`; `join` waits and returns what `f`
-/// returned. The closure and its result cross threads, so both must be `Transfer`
-/// (`E0863` otherwise, naming the capture that is not).
+/// OS threads. `start(f)` runs the closure `f` on a new thread and hands back a `JoinHandle<R>`;
+/// `join` waits and returns what `f` returned. The closure and its result cross threads, so both
+/// must be `Transfer` (`E0863` otherwise, naming the capture that is not).
 ///
 /// - Spawn happens before the child starts; the child's end happens before `join` returns.
-/// - Dropping a `JoinHandle` detaches the thread (D-R8.2); a detached thread still running when
-///   `main` returns ends with the process.
-/// - An OS refusal (no memory, too many threads) panics (D-R8.3); `Builder.start` returns it
-///   as an `io::IoError` instead.
-/// - `Builder` names a thread and sets its stack size (2 MiB by default, D-R8.14).
+/// - Dropping a `JoinHandle` detaches the thread; a detached thread still running when `main`
+///   returns ends with the process.
+/// - An OS refusal (no memory, too many threads) panics; `Builder.start` returns it as an
+///   `io::IoError` instead.
+/// - `Builder` names a thread and sets its stack size (2 MiB by default).
 module std::thread;
 
 @target::os("windows")
@@ -26,7 +25,7 @@ import std::string::String;
 import std::string::view::Text;
 import std::time::duration::Duration;
 
-/// The default thread stack (D-R8.14).
+/// The default thread stack.
 const STACK_SIZE: usize = 2097152;
 /// The smallest stack a thread gets, and the grain stack sizes round up to.
 const MIN_STACK: usize = 65536;
@@ -462,7 +461,7 @@ pub fn JoinHandle.join(self: Self): R {
     while (true) {}
 }
 
-/// Detaches the thread (D-R8.2): it runs on; its result is dropped when it ends.
+/// Detaches the thread: it runs on; its result is dropped when it ends.
 drop fn JoinHandle(self: &mut Self) {
     sys::thread_detach(self.os);
     release(self.packet);
@@ -597,15 +596,15 @@ pub fn available_parallelism(): usize {
     return sys::processor_count();
 }
 
-/// A thread scope (R8.3, history.md#concurrency section 2): `scope(f)` hands `f` a `&Scope`; every
-/// thread `Scope.start` starts inside it has ended before `scope` returns, so those threads may
-/// borrow what lives outside `f`. Only `scope` makes one.
+/// A thread scope: `scope(f)` hands `f` a `&Scope`; every thread `Scope.start` starts inside it has
+/// ended before `scope` returns, so those threads may borrow what lives outside `f`. Only `scope`
+/// makes one.
 pub struct Scope {
     // Threads started and not ended yet; a 32-bit futex word (`scope` waits on it).
     running: Atomic<u32>;
 }
 
-/// Spellings for `transmute` type arguments (fmt-cx cannot parse a pointer type argument).
+/// Spellings for `transmute` type arguments.
 type SlotPtr<ref F> = (F?)*;
 type ConstSlotPtr<ref F> = const (F?)*;
 type ScopePtr = const Scope*;
@@ -613,11 +612,11 @@ type ScopePtr = const Scope*;
 /// Runs `f` with a fresh scope, then waits for every thread started in it (also those its
 /// threads started), and returns what `f` returned.
 ///
-/// Compiler-checked (S1-S4): a closure given to `Scope.start` in `f`'s body may borrow only
-/// what `f` captured (what lives outside the scope) or move values in; those borrows last until
-/// `f` returns, so the body cannot use the place in a conflicting way meanwhile (two `&mut`
-/// starts of one place conflict); a shared borrow needs a `Share` referent, `&mut` a
-/// `Transfer` one; the `&Scope` cannot leave `f`.
+/// Compiler-checked: a closure given to `Scope.start` in `f`'s body may borrow only what `f`
+/// captured (what lives outside the scope) or move values in; those borrows last until `f` returns,
+/// so the body cannot use the place in a conflicting way meanwhile (two `&mut` starts of one place
+/// conflict); a shared borrow needs a `Share` referent, `&mut` a `Transfer` one; the `&Scope`
+/// cannot leave `f`.
 @runtime::lang_item("scope_entry")
 pub fn scope<linear R, F: FnOnce(&Scope): R>(f: F): R {
     let s = Scope { running: Atomic<u32>.new(0) };
@@ -626,8 +625,8 @@ pub fn scope<linear R, F: FnOnce(&Scope): R>(f: F): R {
     return result;
 }
 
-/// Blocks until no thread of the scope is running: a futex wait on the count (R8.4, replaces
-/// the D873 yield / sleep loop); the child that drops it to 0 wakes this thread.
+/// Blocks until no thread of the scope is running: a futex wait on the count (replaces the yield /
+/// sleep loop); the child that drops it to 0 wakes this thread.
 fn Scope.wait_all(self: &Self) {
     let word = self.running.as_ptr().cast_const();
     while (true) {
@@ -706,12 +705,11 @@ pub fn Scope.start<
     while (true) {}
 }
 
-/// State only the main thread may touch (R8.5, D-C128 / D-C129, history.md#game-ergonomics GE.1): a
-/// `static UI: MainThread<Ui> = MainThread.new(..)` holds a `T` that need not be `Share` or
-/// `Transfer` (a window, a GPU context). `with` is the only access: it hands the closure
-/// `&mut T` on the main thread and panics anywhere else, or when re-entered on the same value.
-/// The main thread is the one that ran `main`; in a library build (no Agni entry) it is the
-/// first thread that calls `with` on any `MainThread`.
+/// State only the main thread may touch: a `static UI: MainThread<Ui> = MainThread.new(..)` holds a
+/// `T` that need not be `Share` or `Transfer` (a window, a GPU context). `with` is the only access:
+/// it hands the closure `&mut T` on the main thread and panics anywhere else, or when re-entered on
+/// the same value. The main thread is the one that ran `main`; in a library build (no Agni entry)
+/// it is the first thread that calls `with` on any `MainThread`.
 @task::not_across_await
 pub struct MainThread<T: Owned> {
     busy: Atomic<u32>;
@@ -730,8 +728,8 @@ pub const fn MainThread.new(value: T): Self {
     };
 }
 
-/// Runs `f` with `&mut T`. Panics off the main thread (D-C129: before anything else) and when
-/// called again from inside `f` on the same value (D-C128: one exclusive flag).
+/// Runs `f` with `&mut T`. Panics off the main thread (before anything else) and when called again
+/// from inside `f` on the same value (one exclusive flag).
 pub fn MainThread.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R {
     assert(on_main_thread(), "MainThread.with called off the main thread");
     assert(
@@ -765,7 +763,7 @@ fn on_main_thread(): bool {
 
 /// Adopts a foreign-created OS thread into Agni runtime diagnostics: sets OS thread name (when
 /// non-empty) and initializes per-thread stack guard / sigaltstack if `std::crash` is active.
-/// Idempotent and allocation-free (RO.4).
+/// Idempotent and allocation-free.
 pub fn adopt_current<ref T: Text>(name: T) {
     let view = name.view();
     if (view.bytes().len() > 0) {

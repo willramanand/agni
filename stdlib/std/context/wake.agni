@@ -1,6 +1,6 @@
-/// Lazy per-scope wake object of `std::context` (agni-packages/docs/architecture/std-context.md
-/// section 4.5, step 1.2): one pollable OS object a cancel makes readable for good, so any number
-/// of threads blocked in a socket poll on one context wake on one cancel syscall.
+/// Lazy per-scope wake object of `std::context`: one pollable OS object a cancel makes readable for
+/// good, so any number of threads blocked in a socket poll on one context wake on one cancel
+/// syscall.
 ///
 /// Windows: a loopback UDP socket pair, each end connected to the other (the OS drops datagrams
 /// from any other sender); the cancel sends one datagram that is never read. Linux: an eventfd.

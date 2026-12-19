@@ -1,5 +1,4 @@
-/// `BSTR` (Windows, `oleaut32`; H9.3, history.md#native-interop `### COM`): COM's length-prefixed
-/// UTF-16 string, owned.
+/// `BSTR` (Windows, `oleaut32`): COM's length-prefixed UTF-16 string, owned.
 ///
 /// A `Bstr` owns one string from `SysAllocStringLen`; drop = `SysFreeString`. Null is the empty
 /// string (COM treats a null `BSTR` as `""`), and embedded NULs are kept: the length is the

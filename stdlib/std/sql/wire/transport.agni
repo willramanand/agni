@@ -1,4 +1,4 @@
-/// The byte stream under a native SQL driver (A3 / A6, docs/architecture/sql-native-drivers.md).
+/// The byte stream under a native SQL driver.
 ///
 /// `Transport` is plain TCP or an opaque `WireStream`: the stream arm holds an erased owner whose
 /// vtable is the fn table its constructor supplies (a TLS session over TCP from the TLS
@@ -34,7 +34,7 @@ pub interface WireStream {
     }
 }
 
-/// Spelling for `transmute` type arguments (fmt-cx cannot parse reference type arguments yet).
+/// Spelling for `transmute` type arguments.
 type DynStream = &WireStream;
 type DynStreamMut = &mut WireStream;
 
@@ -94,8 +94,8 @@ pub fn Transport.of_stream<S: WireStream + Transfer>(stream: S): Transport {
     return Transport.stream { b: StreamBox.new(move stream) };
 }
 
-/// `WireStream` adapter over `UnixStream` so PG & MySQL `Transport` wrap Unix sockets
-/// transparently without adding a `unix` arm to `Transport` (preserves A6 pay-for-what-you-use).
+/// `WireStream` adapter over `UnixStream` so PG & MySQL `Transport` wrap Unix sockets transparently
+/// without adding a `unix` arm to `Transport`.
 pub struct UnixWireStream impl WireStream {
     /// Unix domain socket carrying SQL protocol bytes.
     pub inner: UnixStream;

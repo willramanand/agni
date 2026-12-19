@@ -4,6 +4,19 @@
 
 The API work has a released baseline at Agni 0.6.0 and packages 0.3.0. The project policy follow-up is under review.
 
+## First-party code quality
+
+The [first-party style guide](../first-party-style.md) explains the conventions. Compare with Agni at `fead129b5` and packages at `b2d13536`. The compiler, standard library and package repositories have separate gates.
+
+1. Publish conventions and check their examples with the compiler.
+2. Inventory every authored module and every generated exclusion. Keep the findings with the CI run.
+3. Implement checks on resolved code with negative cases and explicit severity controls.
+4. Review public names, boolean arguments, closed choices, open wire values and resource lifetimes. Migrate consumers alongside breaking changes.
+5. Split responsibilities and share repeated algorithms. Preserve intentional differences such as independent ownership and scheduling.
+6. Document contracts, safety invariants, cleanup failures and allocation behavior at their owner. Count historical gaps separately from new ones.
+7. Enforce the first-party profile without writing source. Fail CI when public documentation, safety justification or empty error handling regresses.
+8. Verify diagnostics, compiled examples, generators, native tests, public surface and machine code. Keep timing evidence separate from deterministic checks.
+
 ## Project policy follow-up
 
 See the [project policy guide](../manual/02-toolchain.md#project-policy) for the rule table and a two-member workspace. This extends API-12 and AS-04. Use a bounded, optional `agni-lint.toml` beside the manifest so that a severity change is independent of dependency resolution, lockfiles, target flags and native product identity. Keep the established `agni-fmt.toml` and formatter defaults.
@@ -11,7 +24,7 @@ See the [project policy guide](../manual/02-toolchain.md#project-policy) for the
 1. Record the released compiler and package inventory, existing suppressions, platform targets, generated sources and lockfile exceptions.
 2. Route the three high-confidence existing checks and two explicit restrictions through one rule catalog. Keep mandatory compiler diagnostics outside this policy. Test workspace locks, paths, scoped exceptions, safe edits and editor refresh.
 3. Check lint and formatting without writes on strict project builds, including cache hits. Keep the default build, plain check and run free of optional lint analysis. Require a separate inventory check for tests, additional targets, generated artifacts and packages.
-4. Apply the strict profile consistently to the first-party inventory. Regenerate derived sources from their actual generators. Preserve generation receipts and verify a second formatting and fix pass.
+4. Apply the first-party profile, which inherits strict checks, consistently to the inventory. Regenerate derived sources from their actual generators. Preserve generation receipts and verify a second formatting and fix pass.
 5. Compare semantic errors, cache work, output bytes, explicit lint cost, formatting and editor latency separately. Run timing comparisons only in an approved quiet window. Require a pinned candidate and green package checks before enabling the new CI gate for publication.
 
 The compiler follow-up starts from Agni `51d4dab7` and packages `a294f0b8`. It adds [seventeen checked idioms](../manual/02-toolchain.md#idiom-checks) in four stages. The stages cover local expressions and guards, result and optional handling, iteration and allocation, and boolean call sites. Each rule has a positive case, a near miss and a compiling preferred form in `tests/test_lint_idioms.py`. The same suite exercises all five levels, exceptions, edit eligibility and precedence. The shared strict profile retains the idiom defaults. Team leads can promote individual rules after reviewing findings in their own corpus.

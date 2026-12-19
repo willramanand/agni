@@ -1,4 +1,4 @@
-/// Fast `f32` math (spec section 15 "SIMD and numeric hardware", history.md#simd H7.8).
+/// Fast `f32` math (spec section 15 "SIMD and numeric hardware").
 ///
 /// `fast::sin(x)` .. are compiler builtins over `f32` and `Simd<f32, N>`: one inline sequence
 /// of IEEE adds, multiplies, divides, compares and bit tricks (Cephes polynomials, Cody-Waite
@@ -6,12 +6,12 @@
 /// optimization level, and lane `i` of `fast::sin(v)` equals `fast::sin(v[i])`. A program that
 /// names none pays nothing.
 ///
-/// Use them where a few ulp buy speed (graphics, audio, physics). `x.sin()` on `f32` / `f64`
-/// stays correctly rounded (D-H7.10); a `Simd` gets the correctly rounded per-lane methods
-/// (`v.sin()`, `v.exp()` .. one scalar call per lane).
+/// Use them where a few ulp buy speed (graphics, audio, physics). `x.sin()` on `f32` / `f64` stays
+/// correctly rounded; a `Simd` gets the correctly rounded per-lane methods (`v.sin()`, `v.exp()` ..
+/// one scalar call per lane).
 ///
 /// Max error vs the correctly rounded `f32` method (every 61st `f32` bit pattern in the domain,
-/// measured at H7.8; tests/test_compiler.py test_fast_math_* pin values and Simd == scalar):
+/// measured at, tests/test_compiler.py test_fast_math_* pin values and Simd == scalar):
 ///
 /// | function      | domain                  | max error | notes                               |
 /// |---------------|-------------------------|-----------|-------------------------------------|

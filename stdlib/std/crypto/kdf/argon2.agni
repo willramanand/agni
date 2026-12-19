@@ -1,4 +1,4 @@
-/// Argon2 key derivation (RFC 9106 via vendored libargon2) (`docs/history.md#vortex-net-crypto`).
+/// Argon2 key derivation (RFC 9106 via vendored libargon2).
 ///
 /// Layer: os.
 module std::crypto::kdf::argon2;

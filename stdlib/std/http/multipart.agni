@@ -960,8 +960,7 @@ fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
     if let r = hdr_end_rel {
         rel_len = r;
     }
-    var hdr_bytes = ArrayList<u8>.new();
-    hdr_bytes.reserve(rel_len);
+    var hdr_bytes = ArrayList<u8>.with_capacity(rel_len);
     hdr_bytes.extend_from_slice(
         self.buf.as_slice()[self.pos..(self.pos + rel_len)]
     );
@@ -1109,8 +1108,7 @@ pub fn MultipartReader.new(
     crlf_b.push(45);
     crlf_b.extend_from_slice(b_bytes);
 
-    var buf = ArrayList<u8>.new();
-    buf.reserve(MULTIPART_BUF_CAP);
+    var buf = ArrayList<u8>.with_capacity(MULTIPART_BUF_CAP);
 
     return MultipartReader<R> {
         state: MultipartState {

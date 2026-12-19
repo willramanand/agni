@@ -1,4 +1,4 @@
-/// COM apartments and object creation (Windows, `ole32`; H9.3c, history.md#native-interop `### COM`).
+/// COM apartments and object creation (Windows, `ole32`).
 ///
 /// Split from `std::os::windows::com` so only programs that create objects link `ole32`: importing this
 /// module links it (no `--link-lib` needed). `Com<T>` itself needs no library.
@@ -23,8 +23,8 @@ import std::os::windows::com;
 /// Neither `Share` nor `Transfer`: `CoUninitialize` must run on the thread that called
 /// `CoInitializeEx`, so moving it to another thread would unbalance both threads' COM init (the
 /// zero-sized `thread_bound` field states that to the marker rule: its element is a raw pointer).
-/// Hazard (hardening-debt): nothing ties a `Com<T>` to this `Apartment`; one that outlives it is
-/// released after `CoUninitialize` (an in-process server may already be unloaded).
+/// Nothing ties a `Com<T>` to this `Apartment`; one that outlives it is released after
+/// `CoUninitialize` (an in-process server may already be unloaded).
 pub struct Apartment {
     live: bool;
     thread_bound: u8*[0];

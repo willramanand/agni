@@ -1,4 +1,4 @@
-/// Streaming JSON writer (`Writer`, `Format`) and `Document.to_string` (`docs/architecture/data-formats.md`).
+/// Streaming JSON writer (`Writer`, `Format`) and `Document.to_string`.
 ///
 /// Layer: coll.
 module std::json::writer;
