@@ -15,8 +15,8 @@
 #             Steps: configure + incremental build (generates build_id.hpp and refreshes
 #             compile_commands.json, which clang-tidy needs); check-cpp (clang-format on every file,
 #             clang-tidy on the C++ sources changed in the range plus includers of changed headers,
-#             every source when a global tidy input changed); the 22-test core smoke set
-#             (PRE_PUSH_TESTS, ~65 s on Windows Debug at -j 8; serial 171 s, dominated by
+#             every source when a global tidy input changed); the 26-test core smoke set
+#             (original 22 tests ~65 s on Windows Debug at -j 8; serial 171 s, dominated by
 #             fuzz-replay-borrow 45 s, borrow-model 44 s (PROCESSORS 4, so -j 4 ran it alone:
 #             ~105 s), fuzz-replay-checker 34 s, formatter 22 s);
 #             the perf counter gate (ctest perf-gate = scripts/perf_gate.py: exact --timings counters
@@ -26,7 +26,7 @@
 #   cheap     everything else (other docs/, editors/, tests/*.agni, other test drivers, other scripts):
 #             scripts/gen_std_index.py --check when docs/std-index.md or the generator changed
 #             (< 1 s), nothing otherwise. A stdlib/ push runs the C++ gate plus the std index check
-#             (no C++ changed -> clang-tidy scope 0 sources; the incremental build reruns fmt-cx).
+#             (the incremental build reruns fmt-cx, so tidy checks its generated header's consumers).
 #             std semantics beyond that: full suite (scripts/gates.ps1).
 #
 # Every check runs against the pushed commit, never uncommitted edits: in place only when HEAD is the
@@ -41,7 +41,7 @@ set -eu
 remote_name=${1:-origin}
 root=$(git rev-parse --show-toplevel)
 start=$(date +%s)
-PRE_PUSH_TESTS='^(type-parser|doc-comment|resolution-spans|doc-markdown|utf8-core|borrow-regions|lsp-interval-index|target-model|analysis-cancel|arch-table|hash|ir-builder|llvm-smoke|diagnostic-index|formatter|fmt-cx-cli|fuzz-replay-lexer|fuzz-replay-parser|fuzz-replay-checker|fuzz-replay-borrow|fuzz-replay-formatter|borrow-model)$'
+PRE_PUSH_TESTS='^(type-parser|doc-comment|resolution-spans|doc-markdown|utf8-core|borrow-regions|lsp-interval-index|target-model|analysis-cancel|arch-table|hash|ir-builder|llvm-smoke|diagnostic-index|formatter|fmt-cx-cli|fuzz-replay-lexer|fuzz-replay-parser|fuzz-replay-checker|fuzz-replay-borrow|fuzz-replay-formatter|borrow-model|check-cpp-tests|lowering-escapes|lowering-escapes-selftest|cpp-source-tests)$'
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) windows=1 ;;
   *) windows=0 ;;
@@ -57,10 +57,13 @@ cpp_gate_path() {
     # Build inputs (stdlib/: CRUX_CXFRONT_STD + CRUX_FMT_CX_STD in CMakeLists.txt).
     src/*|include/*|cmake/*|runtime/*|third_party/*|tools/*|stdlib/*) return 0 ;;
     CMakeLists.txt|*/CMakeLists.txt|*.cmake) return 0 ;;
-    .clang-format|.clang-tidy|.githooks/pre-push) return 0 ;;
+    .clang-format|*/.clang-format|.clang-tidy|*/.clang-tidy|.githooks/pre-push) return 0 ;;
     scripts/build.ps1|scripts/build-linux.sh|scripts/check_cpp.py|scripts/check-cpp.ps1) return 0 ;;
+    features.toml|scripts/gen_features.py|scripts/gen_arch_intrinsics.py|scripts/gen_nonprintable.py) return 0 ;;
+    tests/test_check_cpp.py|scripts/check_lowering_escapes.py|tests/test_lowering_escapes.py) return 0 ;;
+    tests/cpp_source.py|tests/test_cpp_source.py|tests/test_build_identity.py|tests/test_lang_item_inventory.py) return 0 ;;
     # C++ test executables (type-parser .. llvm-smoke, crux-hash-tests, fuzz harnesses).
-    tests/*.c|tests/*.cc|tests/*.cpp|tests/*.cxx|tests/*.h|tests/*.hh|tests/*.hpp|tests/*.hxx|tests/*.in|tests/*.def) return 0 ;;
+    tests/*.c|tests/*.cc|tests/*.cpp|tests/*.cxx|tests/*.h|tests/*.hh|tests/*.hpp|tests/*.hxx|tests/*.in|tests/*.def|tests/*.inc) return 0 ;;
     # Non-C++ inputs of the smoke set, per test (audit when PRE_PUSH_TESTS or a driver changes):
     # fuzz-replay-*: examples/ + tests/fuzz/ corpora; doc-comment, doc-markdown: tests/doc/.
     examples/*|tests/fuzz/*|tests/doc/*) return 0 ;;
@@ -172,7 +175,7 @@ cpp_gate() {
       python3 "$dir/scripts/check_cpp.py" --build-dir "$build" --require-committed
     fi
   fi
-  progress "core smoke (22 tests)"
+  progress "core smoke (26 tests)"
   ctest --test-dir "$build" -R "$PRE_PUSH_TESTS" -j 8 --no-tests=error --output-on-failure
   progress "perf-gate"
   ctest --test-dir "$build" -C Fast -L '^perf-gate$' --no-tests=error --output-on-failure

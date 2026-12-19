@@ -804,6 +804,11 @@ if(BUILD_TESTING)
     set_tests_properties(stack-reserve PROPERTIES LABELS fast)
   endif()
   add_test(NAME lowering-escapes COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_lowering_escapes.py" "${CMAKE_CURRENT_SOURCE_DIR}/src/lowering")
+  add_test(NAME lowering-escapes-selftest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lowering_escapes.py")
+  add_test(NAME cpp-source-tests COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cpp_source.py")
+  add_test(NAME arch-generator-schema COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_arch_generator.py")
+  add_test(NAME compiler-graph-tests COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler_graph.py")
+  set_tests_properties(lowering-escapes-selftest cpp-source-tests arch-generator-schema compiler-graph-tests PROPERTIES LABELS fast)
   # Vendored LLVM C API headers match third_party/llvm/MANIFEST (fast-builds P1b 8a, D20).
   add_test(NAME llvm-vendor COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scripts/vendor_llvm_headers.py"
     --check "${CMAKE_CURRENT_SOURCE_DIR}/third_party/llvm")
@@ -1103,12 +1108,21 @@ if(BUILD_TESTING)
            "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/test-find-libclang"
            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/find_libclang_test.cmake")
   add_custom_target(format-check COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_cpp.py" --build-dir "${CMAKE_CURRENT_BINARY_DIR}" --format-only VERBATIM)
-  # tidy/quality need the generated build_id.hpp: build it first rather than letting check_cpp.py
-  # start a nested build inside this one.
-  add_custom_target(tidy COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_cpp.py" --build-dir "${CMAKE_CURRENT_BINARY_DIR}" --tidy-only
-    DEPENDS ${CRUX_BUILD_ID_HEADERS} VERBATIM)
-  add_custom_target(quality COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_cpp.py" --build-dir "${CMAKE_CURRENT_BINARY_DIR}"
-    DEPENDS ${CRUX_BUILD_ID_HEADERS} VERBATIM)
+  # Resolve generated includes through the build graph before launching Clang.
+  add_custom_target(quality-inputs DEPENDS ${CRUX_BUILD_ID_HEADERS} "${CRUX_RUNTIME_INC}" "${CRUX_NATVIS_INC}")
+  add_dependencies(quality-inputs agni_formatter_objects)
+  foreach(gate IN ITEMS tidy quality)
+    set(gate_args)
+    if(gate STREQUAL "tidy")
+      list(APPEND gate_args --tidy-only)
+    endif()
+    add_custom_target(${gate}
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_cpp.py"
+        --build-dir "${CMAKE_CURRENT_BINARY_DIR}" --config "$<CONFIG>"
+        --coverage-report "${CMAKE_CURRENT_BINARY_DIR}/${gate}-coverage-$<CONFIG>.json"
+        ${gate_args} VERBATIM)
+    add_dependencies(${gate} quality-inputs)
+  endforeach()
   # T2 (history.md#gate-speed-t1 `### T2`, D-T2.2): the suite runs as ctest shards (CRUX_TEST_SHARD=i/n, every test
   # exactly once), each with CRUX_SUITE_SHARD_JOBS workers and PROCESSORS to match, so `ctest -j` packs them
   # beside the other tests instead of one 8-worker test that holds every slot (G3 was 576 s + 951 s serial).
