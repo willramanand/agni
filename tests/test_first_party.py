@@ -113,6 +113,15 @@ class FirstParty(unittest.TestCase):
             with self.subTest(limit=limit):
                 self.assertEqual(len(self.check("W0925", body, PROFILE)), count)
 
+    def test_dispatch_chain_preserves_inner_guard(self):
+        constants = "".join(f"const K{i}: u32 = {i}; " for i in range(12))
+        branches = "".join(f"if (kind == K{i}) {{ return 0; }} else " for i in range(12))
+        for limit, count in [(3, 0), (256, 1)]:
+            body = (constants + "pub fn sample(kind: u32, n: u32): u8 { " + branches +
+                    f"{{ if (n == 0 || n > {limit}) {{ return 0; }} return n as u8; }} }}")
+            with self.subTest(limit=limit):
+                self.assertEqual(len(self.check("W0925", body, PROFILE)), count)
+
     def test_range_bounds(self):
         for bounds, count in [("0..256", 0), ("0..=255", 0), ("0..=256", 1),
                               ("0..257", 1), ("0..n", 1)]:

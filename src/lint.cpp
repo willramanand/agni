@@ -785,6 +785,14 @@ struct IntegerGuards {
     size_t size = 0;
 
     void add(const Expr& condition, bool truth) {
+        // IntegerInterval represents one contiguous range. Excluding one value
+        // or taking a disjunction provides no interval refinement. In particular,
+        // failed equality tests in a dispatch chain must not crowd out inner bounds.
+        const std::string_view op = condition.text;
+        if (condition.kind != Expr::Binary || op == (truth ? "!=" : "==") ||
+            op == (truth ? "||" : "&&")) {
+            return;
+        }
         if (size < predicates.size()) {
             predicates[size++] = {&condition, truth, immutable_guard(condition)};
         }
