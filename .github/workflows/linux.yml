@@ -42,7 +42,7 @@ jobs:
       - name: Audit first-party stdlib contracts and review candidates
         if: matrix.clang == '23.1.7'
         run: |
-          python3 -IB scripts/audit_first_party.py --scope stdlib --enforce \
+          python3 -IB scripts/audit_first_party.py --scope stdlib --enforce --limits scripts/first_party_limits.json \
             --json "$RUNNER_TEMP/quality-stdlib.json"
       - name: Save first-party stdlib audit
         if: always() && matrix.clang == '23.1.7'

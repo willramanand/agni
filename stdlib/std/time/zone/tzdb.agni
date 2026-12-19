@@ -147,10 +147,15 @@ pub(pkg) fn embedded_zone_name(zidx: usize): StringView {
     let off = read_le_u32(zindex, rec) as usize;
     let nlen = read_le_u32(zindex, rec + 4) as usize;
     let slice = data::zone_names()[off..(off + nlen)];
-    return match utf8::view(slice) {
-        ok(s) => s,
-        err(_) => "",
-    };
+    match utf8::view(slice) {
+        ok(s) => {
+            return s;
+        },
+        err(_) => {
+            assert(false, "embedded zone name is not UTF-8");
+        },
+    }
+    return "";
 }
 
 /// Returns total embedded IANA zone count.
@@ -435,6 +440,7 @@ pub(pkg) fn load_local_zone(): LoadedZone {
         let zone_name = if (key_buf.len() > 0) {
             match String.from_utf8(move key_buf) {
                 ok(s) => move s,
+                // An undecodable OS label leaves the known local offsets usable.
                 err(_) => String.from("local"),
             }
         } else {
@@ -518,10 +524,7 @@ pub(pkg) fn load_local_zone(): LoadedZone {
                     var has_colon = false;
                     if (bytes[0] == b':') {
                         has_colon = true;
-                        spec = match utf8::view(bytes[1..bytes.len()]) {
-                            ok(s) => s,
-                            err(_) => "",
-                        };
+                        spec = spec.slice(1, bytes.len());
                     }
                     if (spec.bytes().len() > 0) {
                         if (validate_zone_id(spec)) {

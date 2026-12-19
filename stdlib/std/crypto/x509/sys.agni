@@ -429,6 +429,29 @@ pub(pkg) fn extract_cn_from_name(name: awslc::X509_NAME*?): String? fails X509Er
     return ok(null);
 }
 
+// Each DNS entry owns its text after the provider frees the names stack.
+unsafe fn read_dns_name(data: const c_uchar*, len: usize): String fails X509Error {
+    var buf = ArrayList<u8>.with_capacity(len);
+    /// SAFETY(ffi): the caller keeps the ASN.1 string live for exactly len readable bytes.
+    unsafe {
+        for (k in 0..len) {
+            let byte = *data.add(k);
+            if (byte == 0) {
+                return err(X509Error.invalid_der);
+            }
+            buf.push(byte);
+        }
+    }
+    match String.from_utf8(move buf) {
+        ok(name) => {
+            return ok(name);
+        },
+        err(_) => {
+            return err(X509Error.invalid_der);
+        },
+    }
+}
+
 /// Collects DNS names and IP addresses from a decoded `GENERAL_NAMES*` list.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
@@ -458,30 +481,11 @@ pub(pkg) fn collect_sans_from_gens(
                 if let val = val_opt {
                     if (gtype == GEN_DNS && want_dns) {
                         let astr = val.cast<awslc::ASN1_STRING>().cast_const();
-                        let dptr = awslc::ASN1_STRING_get0_data(astr);
-                        let dlen = awslc::ASN1_STRING_length(astr);
-                        if (dptr != null && dlen > 0) {
-                            if let p = dptr {
-                                let n = dlen as usize; // ffi: checked > 0
-                                var buf = ArrayList<u8>.new();
-                                buf.reserve(n);
-                                var k: usize = 0;
-                                while (k < n) {
-                                    let b = *p.add(k);
-                                    if (b == 0) {
-                                        return err(X509Error.invalid_der);
-                                    }
-                                    buf.push(b);
-                                    k += 1;
-                                }
-                                match String.from_utf8(move buf) {
-                                    ok(s) => {
-                                        out_dns.push(move s);
-                                    },
-                                    err(_) => {
-                                        return err(X509Error.invalid_der);
-                                    },
-                                }
+                        let len = awslc::ASN1_STRING_length(astr);
+                        if (len > 0) {
+                            if let data = awslc::ASN1_STRING_get0_data(astr) {
+                                let name = try read_dns_name(data, len as usize); // FFI length is positive.
+                                out_dns.push(move name);
                             }
                         }
                     } else if (gtype == GEN_IPADD && want_ips) {

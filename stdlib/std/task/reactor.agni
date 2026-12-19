@@ -958,7 +958,7 @@ fn wait_backend(
                 WT_EXECUTEINWAITTHREAD | WT_EXECUTEONLYONCE
             );
             if (ok_reg == 0) {
-                reg_err = GetLastError() as i32;
+                reg_err = sys::win32_code(GetLastError());
             }
         }
         if (ok_reg == 0) {
@@ -1036,7 +1036,7 @@ fn wait_backend(
         },
     }
     var check_socks = false;
-    for (var i: usize = 0; i < count; i += 1) {
+    for (i in 0..count) {
         if (tokens[i] == 0) {
             sys::counter_drain(reactor.os_wake);
         } else if (tokens[i] == SOCK_POLLER_TOKEN) {

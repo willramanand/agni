@@ -1470,7 +1470,12 @@ pub(pkg) fn file_seek(handle: usize, whence: i32, offset: i64): u64 fails i32 {
     var code: u32 = 0;
     /// SAFETY(ffi): `new_pos` is a live `i64` writable by `SetFilePointerEx` on open `handle`.
     unsafe {
-        status = SetFilePointerEx(handle, offset, &raw mut new_pos, whence as u32);
+        status = SetFilePointerEx(
+            handle,
+            offset,
+            &raw mut new_pos,
+            memory::bitcast<u32>(whence)
+        );
         if (status == 0) {
             code = GetLastError();
         }
@@ -1530,7 +1535,12 @@ pub(pkg) fn file_set_len(handle: usize, size: u64) fails i32 {
     var dummy: i64 = 0;
     /// SAFETY(ffi): `dummy` is a live `i64` and `size` fits in `i64` for `SetFilePointerEx`.
     unsafe {
-        status = SetFilePointerEx(handle, size as i64, &raw mut dummy, FILE_BEGIN);
+        status = SetFilePointerEx(
+            handle,
+            memory::bitcast<i64>(size),
+            &raw mut dummy,
+            FILE_BEGIN
+        );
         if (status == 0) {
             code = GetLastError();
         }
@@ -1734,12 +1744,9 @@ pub(pkg) fn symlink_dir(original: Slice<u8>, link: Slice<u8>) fails i32 {
     return create_symlink_w(original, link, SYMBOLIC_LINK_FLAG_DIRECTORY);
 }
 
-// A Win32 error code as i32 (all fit; anything larger keeps its bits as a negative).
-fn win32_code(code: u32): i32 {
-    if (code > 2147483647) {
-        return (code - 2147483648) as i32 - 2147483647 - 1; // ffi: range checked for C ABI / wire boundary
-    }
-    return code as i32; // ffi: range checked for C ABI / wire boundary
+/// Converts a Win32 error to the signed OS error type while preserving all 32 bits.
+pub(pkg) fn win32_code(code: u32): i32 {
+    return memory::bitcast<i32>(code);
 }
 
 /// Ends the process with `code` (the exit status a parent sees).

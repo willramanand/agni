@@ -80,7 +80,7 @@ fn Cursor.digits(self: &mut Self, n: usize): u64? {
         return null;
     }
     var v: u64 = 0;
-    for (var i: usize = 0; i < n; i += 1) {
+    for (i in 0..n) {
         let c = self.b[self.pos + i];
         if (c < b'0' || c > b'9') {
             return null;
@@ -167,9 +167,9 @@ pub fn Date.parse(text: StringView): Date fails SqlError {
 fn Date.write(self: &Self, out: &mut ArrayList<u8>) {
     push_padded_u64(out, self.year as u64, 4); // bounded: year 1..=9999
     out.push(b'-');
-    push_padded_u64(out, self.month as u64, 2);
+    push_padded_u64(out, self.month, 2);
     out.push(b'-');
-    push_padded_u64(out, self.day as u64, 2);
+    push_padded_u64(out, self.day, 2);
 }
 
 /// Canonical `YYYY-MM-DD`.
@@ -272,11 +272,11 @@ pub fn Time.parse(text: StringView): Time fails SqlError {
 }
 
 fn Time.write(self: &Self, out: &mut ArrayList<u8>) {
-    push_padded_u64(out, self.hour as u64, 2);
+    push_padded_u64(out, self.hour, 2);
     out.push(b':');
-    push_padded_u64(out, self.minute as u64, 2);
+    push_padded_u64(out, self.minute, 2);
     out.push(b':');
-    push_padded_u64(out, self.second as u64, 2);
+    push_padded_u64(out, self.second, 2);
     if (self.nanosecond != 0) {
         var frac = self.nanosecond;
         var width: usize = 9;
@@ -285,7 +285,7 @@ fn Time.write(self: &Self, out: &mut ArrayList<u8>) {
             width -= 1;
         }
         out.push(b'.');
-        push_padded_u64(out, frac as u64, width);
+        push_padded_u64(out, frac, width);
     }
 }
 

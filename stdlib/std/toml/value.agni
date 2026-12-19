@@ -3,6 +3,7 @@
 /// Layer: coll.
 module std::toml::value;
 
+import std::math;
 import std::collection::array_list::ArrayList;
 import std::string::push_padded_u64;
 import std::toml::error::Error;
@@ -111,15 +112,12 @@ pub fn Date.parse(text: StringView): Date fails Error {
 /// Formats this `Date` as `YYYY-MM-DD`.
 pub fn Date.to_string(self: &Self): String {
     var out = ArrayList<u8>.with_capacity(10);
-    push_padded_u64(&mut out, self.year as u64, 4);
+    push_padded_u64(&mut out, self.year.saturating_to_u64(), 4);
     out.push(b'-');
-    push_padded_u64(&mut out, self.month as u64, 2);
+    push_padded_u64(&mut out, self.month, 2);
     out.push(b'-');
-    push_padded_u64(&mut out, self.day as u64, 2);
-    return match String.from_utf8(move out) {
-        ok(s) => s,
-        err(_) => String.new(),
-    };
+    push_padded_u64(&mut out, self.day, 2);
+    return String.from_formatted(move out);
 }
 
 /// Equality check for `Date`.
@@ -187,10 +185,7 @@ pub fn Time.parse(text: StringView): Time fails Error {
 pub fn Time.to_string(self: &Self): String {
     var out = ArrayList<u8>.with_capacity(18);
     append_time_bytes(&mut out, self);
-    return match String.from_utf8(move out) {
-        ok(s) => s,
-        err(_) => String.new(),
-    };
+    return String.from_formatted(move out);
 }
 
 /// Equality check for `Time`.
@@ -300,10 +295,7 @@ pub fn DateTime.parse(text: StringView): DateTime fails Error {
 pub fn DateTime.to_string(self: &Self): String {
     var out = ArrayList<u8>.with_capacity(32);
     append_datetime_bytes(&mut out, self);
-    return match String.from_utf8(move out) {
-        ok(s) => s,
-        err(_) => String.new(),
-    };
+    return String.from_formatted(move out);
 }
 
 /// Equality check for `DateTime`.
@@ -322,20 +314,20 @@ pub fn DateTime.eq(self: &Self, other: &Self): bool {
 
 /// Appends the date as `YYYY-MM-DD`.
 pub(pkg) fn append_date_bytes(out: &mut ArrayList<u8>, d: &Date) {
-    push_padded_u64(out, d.year as u64, 4);
+    push_padded_u64(out, d.year.saturating_to_u64(), 4);
     out.push(b'-');
-    push_padded_u64(out, d.month as u64, 2);
+    push_padded_u64(out, d.month, 2);
     out.push(b'-');
-    push_padded_u64(out, d.day as u64, 2);
+    push_padded_u64(out, d.day, 2);
 }
 
 /// Appends the time with seconds and trims trailing zeros from fractional seconds.
 pub(pkg) fn append_time_bytes(out: &mut ArrayList<u8>, t: &Time) {
-    push_padded_u64(out, t.hour as u64, 2);
+    push_padded_u64(out, t.hour, 2);
     out.push(b':');
-    push_padded_u64(out, t.minute as u64, 2);
+    push_padded_u64(out, t.minute, 2);
     out.push(b':');
-    push_padded_u64(out, t.second as u64, 2);
+    push_padded_u64(out, t.second, 2);
     if (t.nanosecond > 0) {
         var frac = t.nanosecond;
         var width: usize = 9;
@@ -344,7 +336,7 @@ pub(pkg) fn append_time_bytes(out: &mut ArrayList<u8>, t: &Time) {
             width -= 1;
         }
         out.push(b'.');
-        push_padded_u64(out, frac as u64, width);
+        push_padded_u64(out, frac, width);
     }
 }
 
@@ -357,14 +349,8 @@ pub(pkg) fn append_datetime_bytes(out: &mut ArrayList<u8>, dt: &DateTime) {
         if (off_m == 0) {
             out.push(b'Z');
         } else {
-            var mag: u64 = 0;
-            if (off_m < 0) {
-                out.push(b'-');
-                mag = (-(off_m as i32)) as u64;
-            } else {
-                out.push(b'+');
-                mag = off_m as u64;
-            }
+            out.push(if (off_m < 0) { b'-' } else { b'+' });
+            let mag = off_m.unsigned_abs();
             push_padded_u64(out, mag / 60, 2);
             out.push(b':');
             push_padded_u64(out, mag % 60, 2);
@@ -389,6 +375,7 @@ pub(pkg) fn parse_date_at(bytes: Slice<u8>, pos: &mut usize): Date fails Error {
     if (d == null) {
         return err(Error.from_kind(.invalid_datetime));
     }
+    // Four digits bound the year to the i32 range, and two digits per field bound month and day to 99.
     return Date.new((y ?? 0) as i32, (m ?? 0) as u8, (d ?? 0) as u8);
 }
 
@@ -429,6 +416,7 @@ pub(pkg) fn parse_time_at(bytes: Slice<u8>, pos: &mut usize): Time fails Error {
             scale += 1;
         }
     }
+    // Each two-digit field fits u8 before civil time validation.
     return Time.new((h ?? 0) as u8, (m ?? 0) as u8, (s ?? 0) as u8, nanos);
 }
 
@@ -462,6 +450,7 @@ pub(pkg) fn parse_offset_at(bytes: Slice<u8>, pos: &mut usize): i16 fails Error 
     if (h_val > 23 || m_val > 59) {
         return err(Error.from_kind(.invalid_datetime));
     }
+    // Checked hours and minutes keep the signed offset within +/-1439 minutes.
     return ok((sign * ((h_val as i32) * 60 + (m_val as i32))) as i16);
 }
 
@@ -611,7 +600,7 @@ fn Table.rebuild_buckets(self: &mut Self, min_cap: usize) fails Error {
         while (nb[slot] != 0) {
             slot = (slot + 1) & mask;
         }
-        nb[slot] = (i + 1) as u32;
+        nb[slot] = (i + 1) as u32; // The entry count fits the one-based bucket format.
         i += 1;
     }
     self.buckets = move nb;
@@ -743,6 +732,10 @@ pub(pkg) fn Table.try_push_new_entry(
     flags: u8
 ): usize fails Error {
     let idx = self.entries.len();
+    // Buckets use one-based u32 indices. Zero denotes an empty bucket.
+    if (idx >= 4294967295) {
+        return err(Error.from_kind(.too_many_items));
+    }
     match self.entries.try_push(
         TableEntry { key: move key, value: move value, flags: flags }
     ) {
@@ -765,13 +758,13 @@ pub(pkg) fn Table.try_push_new_entry(
         while (self.buckets[slot] != 0) {
             slot = (slot + 1) & mask;
         }
-        self.buckets[slot] = (idx + 1) as u32;
+        self.buckets[slot] = (idx + 1) as u32; // The one-based index was bounded before insertion.
     }
     return ok(idx);
 }
 
 /// Inserts `(key, value)` into the table, returning the previous value if `key` already existed.
-/// @fails Error `out_of_memory` if allocation fails.
+/// @fails out_of_memory,too_many_items Allocation failed or no more bucket indices are available.
 pub fn Table.try_insert(self: &mut Self, key: String, value: Value): Value? fails Error {
     if let idx = self.find_index(key.view()) {
         var swapped = move value;
@@ -785,39 +778,13 @@ pub fn Table.try_insert(self: &mut Self, key: String, value: Value): Value? fail
 
 /// Inserts `(key, value)` into the table, returning the previous value if `key` already existed; panics on OOM.
 pub fn Table.insert(self: &mut Self, key: String, value: Value): Value? {
-    if let idx = self.find_index(key.view()) {
-        var swapped = move value;
-        memory::swap(&mut self.entries[idx].value, &mut swapped);
-        self.entries[idx].flags = ENTRY_NORMAL;
-        return swapped;
-    }
-    self.entries.push(TableEntry { key: move key, value: move value, flags: ENTRY_NORMAL });
-    let new_len = self.entries.len();
-    if (self.buckets.len() == 0) {
-        if (new_len > 8) {
-            match self.rebuild_buckets(32) {
-                ok() => {},
-                err(_) => {
-                    assert(false, "Table.insert: allocation failed");
-                },
-            }
-        }
-    } else if (new_len * 4 >= self.buckets.len() * 3) {
-        match self.rebuild_buckets(self.buckets.len() * 2) {
-            ok() => {},
-            err(_) => {
-                assert(false, "Table.insert: allocation failed");
-            },
-        }
-    } else {
-        let idx = new_len - 1;
-        let mask = self.buckets.len() - 1;
-        let h = hash_key(self.seed0, self.seed1, self.entries[idx].key.view());
-        var slot = (h as usize) & mask;
-        while (self.buckets[slot] != 0) {
-            slot = (slot + 1) & mask;
-        }
-        self.buckets[slot] = (idx + 1) as u32;
+    match self.try_insert(move key, move value) {
+        ok(previous) => {
+            return previous;
+        },
+        err(_) => {
+            assert(false, "Table.insert: table capacity exhausted");
+        },
     }
     return null;
 }

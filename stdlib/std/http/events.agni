@@ -20,6 +20,8 @@ pub enum ServerEventKind: u8 impl Eq, fmt::Describe, Copy {
     write_error,
     saturated_503,
     h2_submit_error,
+    /// Transport failure while reading an established connection.
+    read_error,
 }
 
 /// Returns `true` when both server event kinds are equal.
@@ -40,6 +42,7 @@ pub fn ServerEventKind.description(self: &Self): StringView {
         .write_error => "write_error",
         .saturated_503 => "saturated_503",
         .h2_submit_error => "h2_submit_error",
+        .read_error => "read_error",
     };
 }
 

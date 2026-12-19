@@ -777,7 +777,7 @@ pub fn Map.entry(self: &mut Self, key: K): Entry<K, V> {
 
 /// Keeps only the entries for which `keep(&key, &mut value)` is true; the others are dropped in
 /// slot order. Never allocates.
-pub fn Map.retain<F: Fn(&K, &mut V): bool>(self: &mut Self, keep: F) {
+pub fn Map.retain<F: FnMut(&K, &mut V): bool>(self: &mut Self, var keep: F) {
     var i: usize = 0;
     while (i < self.room) {
         if (self.tag(i) < 0x80) {
@@ -1169,7 +1169,7 @@ pub fn Entry.try_or_insert(self: &mut Self, value: V): &mut V fails AllocError {
 }
 
 /// The stored value, inserting `make()` first when vacant (`make` runs only then).
-pub fn Entry.or_insert_with<F: Fn(): V>(self: &mut Self, make: F): &mut V {
+pub fn Entry.or_insert_with<F: FnOnce(): V>(self: &mut Self, make: F): &mut V {
     if (!self.occupied) {
         return self.or_insert(make());
     }
@@ -1186,7 +1186,7 @@ pub fn Entry.get_mut(self: &mut Self): &mut V? {
 
 /// Runs `change` only when the key is present. Keep the entry in a local variable to update it and
 /// then supply a fallback with `or_insert`.
-pub fn Entry.and_modify<F: Fn(&mut V)>(self: &mut Self, change: F) {
+pub fn Entry.and_modify<F: FnOnce(&mut V)>(self: &mut Self, change: F) {
     if (self.occupied) {
         change(self.stored());
     }

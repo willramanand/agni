@@ -2240,8 +2240,8 @@ class Generator {
             body = "    lpVtbl: const " + crux + "Vtbl*;\n    com_seal: com::Sealed;\n";
             com_interfaces_.push_back(crux);
             if (guids_.contains(crux) && !bad_guids_.contains(crux)) {
-                head = "/// Invariant: generated (bind-c --com): sealed, so only COM objects hold "
-                       "one; the IID is\n/// IID_" +
+                head = "/// SAFETY(ffi): The sealed interface belongs to a live COM object, "
+                       "its IID is\n/// IID_" +
                        crux + " from the bound headers; the vtable pointer comes first.\n" + head +
                        " impl unsafe com::Interface";
                 com_with_iid_.insert(crux);
@@ -2511,11 +2511,11 @@ class Generator {
                     // D-C75: the citation is the invariant (overlay strings are printable, one
                     // line, bounded by the reader).
                     if (!it->second.transfer.empty()) {
-                        items_.push_back("/// Invariant: " + it->second.transfer + "\n" + iface +
+                        items_.push_back("/// SAFETY(ffi): " + it->second.transfer + "\n" + iface +
                                          " impl unsafe Transfer;\n");
                     }
                     if (!it->second.share.empty()) {
-                        items_.push_back("/// Invariant: " + it->second.share + "\n" + iface +
+                        items_.push_back("/// SAFETY(ffi): " + it->second.share + "\n" + iface +
                                          " impl unsafe Share;\n");
                     }
                 }
@@ -2724,17 +2724,15 @@ class Generator {
             const std::string returns = result.empty() ? "" : ": " + result;
             std::string body;
             if (s == 0) {
-                body = cat("    let iids: com::Guid[", std::to_string(iid_count), "] = [", iids,
-                           "];\n",
-                           "    // SAFETY: COM calls a slot with this object's own interface "
-                           "pointer.\n    unsafe {\n        return ",
-                           object, ".query(this_, ", names[1], ", ", names[2],
-                           ", &iids) as c_long;\n    }\n");
+                body = cat(
+                    "    let iids: com::Guid[", std::to_string(iid_count), "] = [", iids, "];\n",
+                    "    /// SAFETY(ffi): COM calls a slot with this object's own interface "
+                    "pointer.\n    unsafe {\n        return ",
+                    object, ".query(this_, ", names[1], ", ", names[2], ", &iids);\n    }\n");
             } else if (s < 3) {
-                body =
-                    cat("    // SAFETY: COM calls a slot with this object's own interface "
-                        "pointer.\n    unsafe {\n        return ",
-                        object, s == 1 ? ".add_ref" : ".release", "(this_) as c_ulong;\n    }\n");
+                body = cat("    /// SAFETY(ffi): COM calls a slot with this object's own interface "
+                           "pointer.\n    unsafe {\n        return ",
+                           object, s == 1 ? ".add_ref" : ".release", "(this_);\n    }\n");
             } else {
                 const std::string method = crux_name(slot.name);
                 out +=
@@ -2742,8 +2740,8 @@ class Generator {
                         params.substr(params.find(',') == std::string::npos ? params.size()
                                                                             : params.find(',') + 2),
                         ")", returns, ";\n");
-                body = cat("    // SAFETY: COM calls a slot with this object's own interface "
-                           "pointer, holding a\n    // reference for the call.\n    unsafe {\n"
+                body = cat("    /// SAFETY(ffi): COM calls a slot with this object's own interface "
+                           "pointer, holding a\n    /// reference for the call.\n    unsafe {\n"
                            "        ",
                            result.empty() ? "" : "return ", "(*", object, ".value_of(this_)).",
                            method, "(", args, ");\n    }\n");
@@ -2758,7 +2756,7 @@ class Generator {
                    "`\n/// methods, QueryInterface answers IUnknown, ", iface,
                    " and its bases, the last Release drops `value`.\npub fn ", iface, ".implement",
                    bound, "(value: T): com::Com<", iface, "> {\n    let vtbl = ", vtbl, " {\n",
-                   table, "    };\n    // SAFETY: ", iface,
+                   table, "    };\n    /// SAFETY(ffi): ", iface,
                    "'s vtable, every slot this object's thunk.\n    unsafe {\n        return "
                    "com::new_object<",
                    iface, ", ", vtbl, ", T>(move value, move vtbl);\n    }\n}\n");
@@ -3359,6 +3357,12 @@ class Generator {
             args += ", " + pass;
         }
         const std::string call = "((*self.lpVtbl)." + crux_name(slot.name) + ")(";
+        // Standard Windows HRESULT aliases a signed 32-bit C long. Preserve an
+        // explicit conversion for headers with a different underlying integer type.
+        const bool signed32 =
+            (canonical_result.kind == CXType_Int || canonical_result.kind == CXType_Long) &&
+            clang_.clang_Type_getSizeOf(canonical_result) == 4;
+        const std::string hr_cast = signed32 ? "" : " as i32";
         std::string signature =
             (proved ? "pub fn " : "pub unsafe fn ") + iface + "." + crux_name(slot.name);
         std::string body = "        let com_this = com::this_ptr(self);\n";
@@ -3379,11 +3383,11 @@ class Generator {
             break;
         case Shape::Status:
             signature += "(" + params + "): com::HResult fails com::HResult";
-            body += "        return com::status(" + call + args + ") as i32);\n";
+            body += "        return com::status(" + call + args + ")" + hr_cast + ");\n";
             break;
         case Shape::Require:
             signature += "(" + params + ") fails com::HResult";
-            body += "        try com::require(" + call + args + ") as i32);\n";
+            body += "        try com::require(" + call + args + ")" + hr_cast + ");\n";
             after = "    return ok();\n";
             break;
         case Shape::Generic:
@@ -3391,14 +3395,14 @@ class Generator {
             body += "        let com_iid = U.iid();\n        var com_out: void*? = null;\n"
                     "        let com_hr = " +
                     call + args + ", &raw com_iid, com::void_slot(&mut com_out));\n" +
-                    "        return com::Com<U>.adopt_out(com_hr as i32, com_out);\n";
+                    "        return com::Com<U>.adopt_out(com_hr" + hr_cast + ", com_out);\n";
             break;
         case Shape::Typed:
             signature += "(" + params + "): com::Com<" + out_iface + "> fails com::HResult";
             body += "        var com_out: " + out_iface +
                     "*? = null;\n        let com_hr = " + call + args +
                     ", com::out_slot(&mut com_out));\n        return com::Com<" + out_iface +
-                    ">.adopt_ptr(com_hr as i32, com_out);\n";
+                    ">.adopt_ptr(com_hr" + hr_cast + ", com_out);\n";
             break;
         case Shape::Text:
             // Adopted before the HRESULT check: a failing callee should leave null, and if it
@@ -3408,8 +3412,10 @@ class Generator {
             body += "        var com_out: u16*? = null;\n        let com_hr = " + call + args +
                     ", bstr::out_slot(&mut com_out));\n"
                     "        let com_text = bstr::Bstr.from_raw(com_out);\n"
-                    "        try com::require(com_hr as i32);\n"
-                    "        return ok(move com_text);\n";
+                    "        try com::require(com_hr" +
+                    hr_cast +
+                    ");\n"
+                    "        return ok(com_text);\n";
             break;
         case Shape::Member:
         case Shape::RetVal:
@@ -3424,14 +3430,12 @@ class Generator {
         }
         com_bstr_ = com_bstr_ || uses_bstr;
         const char* safety =
-            proved ? " {\n    // SAFETY: generated (bind-c --com): `self` is a sealed interface "
-                     "struct, so the interface\n    // of a live object (only com::Com.get() "
-                     "yields one); every argument is a value or a\n    // reference the SAL "
-                     "contract reads / writes during the call; the call is its vtable slot.\n"
-                   : " {\n    // SAFETY: generated (bind-c --com): `self` is the interface of a "
-                     "live object (sealed);\n    // the caller of this `unsafe fn` keeps every "
-                     "pointer argument valid for the method's\n    // contract; the call is its "
-                     "vtable slot.\n";
+            proved ? " {\n    /// SAFETY(ffi): The sealed receiver is live. Each argument is a "
+                     "value or a\n"
+                     "    /// reference the selected vtable slot may access for this call.\n"
+                   : " {\n    /// SAFETY(ffi): The sealed receiver is live. The caller must keep "
+                     "each\n"
+                     "    /// pointer valid for the selected vtable slot's full contract.\n";
         return signature + safety + "    unsafe {\n" + body + "    }\n" + after + "}\n";
     }
 

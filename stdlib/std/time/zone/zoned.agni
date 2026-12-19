@@ -740,10 +740,7 @@ fn ZonedDateTime.format_rfc_common(self: &Self, include_zone_bracket: bool): Str
         }
         out.push(b']');
     }
-    return match String.from_utf8(move out) {
-        ok(s) => s,
-        err(_) => String.new(),
-    };
+    return String.from_formatted(move out);
 }
 
 /// Formats this `ZonedDateTime` as an RFC 9557 string (for example

@@ -438,7 +438,7 @@ pub fn Reader.with_options(input: Slice<u8>, options: &Options): Self from input
 }
 
 /// Creates a `Reader` borrowing `bytes` with `Options.default()`.
-pub fn Reader.from_bytes(bytes: Slice<u8>): Self from bytes {
+pub fn Reader.from_bytes(bytes: Slice<u8>): Self {
     let opts = Options.default();
     return Reader.new(bytes, &opts);
 }
@@ -449,7 +449,7 @@ pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: &Options): Self from by
 }
 
 /// Creates a `Reader` borrowing `src` with `Options.default()`.
-pub fn Reader.from_str(src: StringView): Self from src {
+pub fn Reader.from_str(src: StringView): Self {
     let opts = Options.default();
     return Reader.new(src.bytes(), &opts);
 }

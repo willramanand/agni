@@ -251,7 +251,7 @@ fn Compiler.next_scalar(self: &mut Self): u32? {
     let b = self.bytes[self.pos];
     if (b < 0x80) {
         self.pos += 1;
-        return b as u32;
+        return b;
     }
     if let dec = utf8::decode_next(self.bytes, self.pos) {
         self.pos += dec.length;
@@ -609,6 +609,10 @@ fn Compiler.emit_class(
     sort_and_merge_ranges(local);
     let range_start = self.ranges.len();
     let range_len = local.len();
+    if (range_len > 4294967295) {
+        return err(RegexError.pattern_too_large);
+    }
+    let class_len = range_len as u32;
     var i: usize = 0;
     while (i < range_len) {
         self.ranges.push(local[i]);
@@ -619,7 +623,7 @@ fn Compiler.emit_class(
             kind: .char_class,
             out1: UNPATCHED,
             out2: UNPATCHED,
-            cp: range_len as u32,
+            cp: class_len,
             aux: range_start,
             neg: negated,
         }

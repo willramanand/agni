@@ -302,6 +302,32 @@ def regressions(current, baseline):
                 yield f
 
 
+MEASURED = {"function_length", "parameter_count", "nesting", "complexity", "file_length"}
+
+
+def review_metrics(findings):
+    """Keep the full inventory. Track frequency, worst case and total measured size."""
+    metrics = Counter()
+    for finding in findings:
+        if finding.rule in BLOCKING:
+            continue
+        key = finding.rule
+        metrics[key + ".count"] += 1
+        if key in MEASURED:
+            size = int(finding.detail)
+            metrics[key + ".total"] += size
+            metrics[key + ".peak"] = max(metrics[key + ".peak"], size)
+    return dict(sorted(metrics.items()))
+
+
+def exceeded(metrics, limits):
+    if not isinstance(limits, dict) or not limits or any(
+            type(n) is not int or n < 0 for n in limits.values()):
+        raise ValueError("review limits must be a nonempty map of nonnegative integers")
+    return {k: {"observed": n, "limit": limits.get(k, 0)}
+            for k, n in metrics.items() if n > limits.get(k, 0)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd())
@@ -311,13 +337,22 @@ def main():
     mode.add_argument("--enforce", action="store_true", help="reject every contract gap")
     parser.add_argument("--revision", help="inventory a Git snapshot instead of tracked working files")
     parser.add_argument("--json", type=Path, required=True)
+    parser.add_argument("--limits", type=Path, help="reject growth beyond reviewed structural metrics")
     args = parser.parse_args()
     root = args.root.resolve()
     stats, current = inspect(snapshot(root, args.scope, args.revision))
     prior = inspect(snapshot(root, args.scope, args.base))[1] if args.base else []
     failures = list(regressions(current, prior)) if args.base or args.enforce else []
     counts = dict(sorted(Counter(f.rule for f in current).items()))
+    metrics = review_metrics(current)
+    growth = {}
+    if args.limits:
+        policy = json.loads(args.limits.read_text(encoding="utf8"))
+        if policy["scope"] != args.scope:
+            parser.error("review limits are for a different scope")
+        growth = exceeded(metrics, policy["limits"])
     result = dict(scope=args.scope, base=args.base, statistics=dict(stats), counts=counts,
+                  metrics=metrics, exceeded=growth,
                   findings=[asdict(f) for f in current], regressions=[asdict(f) for f in failures])
     args.json.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf8")
     print(args.scope, dict(stats), counts)
@@ -327,7 +362,9 @@ def main():
         print(f"{len(failures)} contract gaps")
     else:
         print(f"{len(failures)} new contract gaps" if args.base else "Inventory only")
-    return int(bool(failures))
+    for name, values in growth.items():
+        print(f"{name} grew to {values['observed']} (limit {values['limit']})")
+    return int(bool(failures or growth))
 
 
 if __name__ == "__main__":

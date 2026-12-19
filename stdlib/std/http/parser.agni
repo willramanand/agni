@@ -623,7 +623,7 @@ pub(pkg) fn HttpReader.feed_bytes(self: &mut Self, bytes: Slice<u8>) {
 
 /// Resets this reader cleanly before parsing the next pipelined/keep-alive request head.
 pub(pkg) fn HttpReader.reset_head(self: &mut Self, limits: ServerLimits) {
-    self.compact_buffer();
+    compact_input(&mut self.buf, &mut self.buf_pos);
     self.state.reset_for_next(limits);
     self.sync_parser_ptrs();
     /// SAFETY(ffi): `self.parser` is initialized and synced via `sync_parser_ptrs()` before calling `llhttp_reset`.
@@ -783,7 +783,11 @@ pub(pkg) fn HttpReader.poll_body_chunk(
     if (self.state.body_bytes_total > max_total) {
         return err(HttpError.of(.body_too_large));
     }
-    let buffered = self.drain_body_buf_into(out);
+    let buffered = drain_body_bytes(
+        &mut self.state.body_buf,
+        &mut self.state.body_buf_pos,
+        out
+    );
     if (buffered > 0) {
         let done = self.state.message_complete &&
             self.state.body_buf_pos >= self.state.body_buf.len();
@@ -823,25 +827,28 @@ pub(pkg) fn HttpReader.poll_body_chunk(
     }
     let got = self.state.body_out_len;
     self.clear_body_out();
-    let final_got = if (got > 0) { got } else { self.drain_body_buf_into(out) };
+    let final_got = if (got > 0) {
+        got
+    } else {
+        drain_body_bytes(&mut self.state.body_buf, &mut self.state.body_buf_pos, out)
+    };
     let done = self.state.message_complete && self.state.body_buf_pos >= self.state.body_buf.len();
     return ok((final_got, done));
 }
 
-fn HttpReader.compact_buffer(self: &mut Self) {
-    if (self.buf_pos == 0) {
+/// Reclaims consumed storage before feeding the next HTTP/1 read.
+pub(pkg) fn compact_input(buf: &mut ArrayList<u8>, pos: &mut usize) {
+    if (*pos == 0) {
         return;
     }
-    if (self.buf_pos >= self.buf.len()) {
-        self.buf.clear();
-        self.buf_pos = 0;
-        return;
+    let len = buf.len();
+    if (*pos >= len) {
+        buf.clear();
+    } else {
+        slice::copy_within(buf.as_mut_slice(), *pos, len, 0);
+        buf.truncate(len - *pos);
     }
-    let rem = self.buf.len() - self.buf_pos;
-    let len = self.buf.len();
-    slice::copy_within(self.buf.as_mut_slice(), self.buf_pos, len, 0);
-    self.buf.truncate(rem);
-    self.buf_pos = 0;
+    *pos = 0;
 }
 
 fn HttpReader.sync_parser_ptrs(self: &mut Self) {
@@ -945,19 +952,24 @@ fn HttpReader.finish_body_at_eof(self: &mut Self): HttpError? {
     return HttpError.with_detail(.invalid_request, "unexpected EOF while reading request body");
 }
 
-fn HttpReader.drain_body_buf_into(self: &mut Self, out: SliceMut<u8>): usize {
-    if (self.state.body_buf_pos >= self.state.body_buf.len() || out.len() == 0) {
+/// Copies only the requested prefix and retains the remaining decoded body.
+pub(pkg) fn drain_body_bytes(
+    buf: &mut ArrayList<u8>,
+    pos: &mut usize,
+    out: SliceMut<u8>
+): usize {
+    if (*pos >= buf.len() || out.len() == 0) {
         return 0;
     }
-    let avail = self.state.body_buf.len() - self.state.body_buf_pos;
+    let avail = buf.len() - *pos;
     let take = if (avail < out.len()) { avail } else { out.len() };
-    out[0..take].copy_from(
-        self.state.body_buf.as_slice()[self.state.body_buf_pos..(self.state.body_buf_pos + take)]
-    );
-    self.state.body_buf_pos += take;
-    if (self.state.body_buf_pos >= self.state.body_buf.len()) {
-        self.state.body_buf.clear();
-        self.state.body_buf_pos = 0;
+    let end = *pos + take;
+    out[0..take].copy_from(buf.as_slice()[*pos..end]);
+    if (end == buf.len()) {
+        buf.clear();
+        *pos = 0;
+    } else {
+        *pos = end;
     }
     return take;
 }
@@ -1039,7 +1051,11 @@ pub fn HttpReader.read_body_chunk<ref S: io_stream::Read>(
     if (self.state.body_bytes_total > max_total) {
         return err(HttpError.of(.body_too_large));
     }
-    let buffered = self.drain_body_buf_into(out);
+    let buffered = drain_body_bytes(
+        &mut self.state.body_buf,
+        &mut self.state.body_buf_pos,
+        out
+    );
     if (buffered > 0) {
         return ok(buffered);
     }
@@ -1104,7 +1120,9 @@ pub fn HttpReader.read_body_chunk<ref S: io_stream::Read>(
     if (got > 0) {
         return ok(got);
     }
-    return ok(self.drain_body_buf_into(out));
+    return ok(
+        drain_body_bytes(&mut self.state.body_buf, &mut self.state.body_buf_pos, out)
+    );
 }
 
 /// Decodes the remaining request body (content-length or chunked) into `dst`, enforcing

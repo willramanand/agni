@@ -13,6 +13,9 @@
 /// Layer: os.
 module std::sql::testing;
 
+import std::sql::value::ColumnKind;
+import std::math;
+import std::fmt;
 import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::io::error as io_error_;
@@ -29,17 +32,6 @@ import std::sql::types::Time;
 import std::sql::types::Timestamp;
 import std::sql::types::Uuid;
 import std::sql::value;
-import std::sql::value::COL_BLOB;
-import std::sql::value::COL_BOOL;
-import std::sql::value::COL_DATE;
-import std::sql::value::COL_DECIMAL;
-import std::sql::value::COL_FLOAT;
-import std::sql::value::COL_INTEGER;
-import std::sql::value::COL_NULL;
-import std::sql::value::COL_TEXT;
-import std::sql::value::COL_TIME;
-import std::sql::value::COL_TIMESTAMP;
-import std::sql::value::COL_UUID;
 import std::sql::value::ColReader;
 import std::sql::value::ParamSink;
 import std::sql::value::RowHeader;
@@ -378,40 +370,40 @@ fn FakeCursor.col_typed_value(self: &Self, idx: usize): SqlValue {
     return value::typed_cell_value(self, idx);
 }
 
-fn FakeCursor.col_type(self: &Self, idx: usize): i32 {
+fn FakeCursor.col_type(self: &Self, idx: usize): ColumnKind {
     match self.cell(idx) {
         .empty => {
-            return COL_NULL;
+            return ColumnKind.null_value;
         },
         .int { v: _ } => {
-            return COL_INTEGER;
+            return ColumnKind.integer;
         },
         .float { v: _ } => {
-            return COL_FLOAT;
+            return ColumnKind.floating;
         },
         .text { v: _ } => {
-            return COL_TEXT;
+            return ColumnKind.text;
         },
         .blob { v: _ } => {
-            return COL_BLOB;
+            return ColumnKind.blob;
         },
         .boolean { v: _ } => {
-            return COL_BOOL;
+            return ColumnKind.boolean;
         },
         .date { v: _ } => {
-            return COL_DATE;
+            return ColumnKind.date;
         },
         .time { v: _ } => {
-            return COL_TIME;
+            return ColumnKind.time;
         },
         .timestamp { v: _ } => {
-            return COL_TIMESTAMP;
+            return ColumnKind.timestamp;
         },
         .decimal { v: _ } => {
-            return COL_DECIMAL;
+            return ColumnKind.decimal;
         },
         .uuid { v: _ } => {
-            return COL_UUID;
+            return ColumnKind.uuid;
         },
     }
 }
@@ -543,22 +535,16 @@ fn FakeCursor.col_uuid(self: &Self, idx: usize): Uuid {
 }
 
 /// Decimal text of `v`.
-fn push_i64(out: &mut String, v: i64) {
-    if (v < 0) {
-        out.push_str("-");
-    }
+fn push_length(out: &mut String, len: usize) {
     var digits: u8[20] = [0; 20];
-    var start: usize = 20;
-    var x: u64 = if (v < 0) { (0 - (v + 1)) as u64 + 1 } else { v as u64 };
-    while (true) {
-        start -= 1;
-        digits[start] = b'0' + (x % 10) as u8;
-        x = x / 10;
-        if (x == 0) {
-            break;
-        }
-    }
-    out.push_str(String.from_utf8_lossy(digits[start..20]).view());
+    let start = fmt::write_uint_digits(len as u64, 10, false, &mut digits[..]);
+    out.push_utf8_lossy(digits[start..20]);
+}
+
+fn push_i64(out: &mut String, v: i64) {
+    var digits: u8[20] = [0; 20];
+    let start = fmt::write_i64_digits(v, &mut digits);
+    out.push_utf8_lossy(digits[start..20]);
 }
 
 /// Logs each bound argument (` kind:value`).
@@ -587,7 +573,7 @@ fn FakeSink.text(self: &mut Self, v: StringView) {
 
 fn FakeSink.blob(self: &mut Self, v: Slice<u8>) {
     self.out.push_str(" blob:");
-    push_i64(&mut self.out, v.len() as i64);
+    push_length(&mut self.out, v.len());
 }
 
 fn FakeSink.param_copied(self: &mut Self, p: &SqlParam) {
@@ -609,7 +595,7 @@ fn FakeSink.param_copied(self: &mut Self, p: &SqlParam) {
             self.out.push_str(v.view());
         },
         .bytes_val { v } => {
-            push_i64(&mut self.out, v.len() as i64);
+            push_length(&mut self.out, v.len());
         },
         .date_val { v } => {
             self.out.push_str(v.to_text().view());
@@ -875,8 +861,13 @@ fn FakeDriver.prepare(self: &mut Self, sql: StringView): u32 fails SqlError {
     var line = String.from("prepare ");
     line.push_str(sql);
     self.log(line.view());
-    self.stmts.push(String.from(sql));
-    return ok((self.stmts.len() - 1) as u32);
+    if let id = self.stmts.len().checked_to_u32() {
+        self.stmts.push(String.from(sql));
+        return ok(id);
+    }
+    return err(
+        SqlError.with_detail(.invalid_argument, 0, "fake: statement table is full")
+    );
 }
 
 fn FakeDriver.close_stmt(self: &mut Self, id: u32) {

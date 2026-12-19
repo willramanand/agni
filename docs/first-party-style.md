@@ -74,10 +74,22 @@ Pass `std::http::message::ResponseWriteOptions { keep_alive: reuse, is_head: hea
 Run these commands from the compiler checkout. Stage new source paths so the Git inventory can see them.
 
 ```sh
-python3 -IB scripts/audit_first_party.py --scope stdlib --enforce --json /tmp/quality-stdlib.json
-python3 -IB scripts/audit_first_party.py --root ../agni-packages --scope packages --enforce --json /tmp/quality-packages.json
+python3 -IB scripts/audit_first_party.py --scope stdlib --enforce --limits scripts/first_party_limits.json --json /tmp/quality-stdlib.json
+python3 -IB scripts/audit_first_party.py --root ../agni-packages --scope packages --enforce --limits ../agni-packages/scripts/first_party_limits.json --json /tmp/quality-packages.json
 ```
 
 Both commands reject every missing public declaration comment, missing safety justification and unexplained empty error arm found by the source scanner. Omit `--enforce` for an inventory. Use `--revision` to inspect a committed tree or `--base` to compare findings by file, declaration, rule and occurrence count.
+
+## Regression checks
+
+The standard library policy test checks every source as a root. Any diagnostic, including an informational suggestion, fails that check. Run it on each target because platform imports change which declarations are reachable.
+
+Each repository records its own structural limits in `scripts/first_party_limits.json`. CI checks the count of findings per rule and the sum and maximum of reported sizes for quantitative rules. A previously absent category starts at zero. Keep the complete report when reviewing a change. An unchanged count can conceal a new problem in one file and a fix in another. Reduce the limits after removing debt. Document any justified increase in the same change.
+
+## Ownership and API changes
+
+SQL clients import `std::sql::ColumnKind`. Implement `ColReader.col_type` with this return type and replace raw `COL_*` constants with named cases. For example, `ColumnKind.integer` is 1 and `ColumnKind.null_value` is 5. Serialize with `.raw()` and handle a missing value when `ColumnKind.from_raw(tag)` encounters an unknown tag.
+
+Handle `ServerEventKind.read_error` when matching server events exhaustively. A failed read and a clean shutdown have different operational meanings. Keep `Exchange.read_body` borrowed for immediate access. Asynchronous reads need storage that survives suspension. The same distinction applies to pool acquisition. The asynchronous operation must preserve queue position, handle cancellation and wake waiters after releasing the lock. Share decisions and byte handling across paths while keeping each lifetime explicit.
 
 The source scanner covers top-level declarations and recognizes adjacent documentation and safety tags. It cannot establish that a reason is sufficient or that an API is reachable. The compiler checks typed error payloads, casts and private references in the active graph. Review the two reports together. The complexity estimate weights decisions by brace depth and counts short-circuit operators. The duplicate report compares substantial bodies while retaining literal values. A shared body with different ownership or scheduling obligations needs a separate review.

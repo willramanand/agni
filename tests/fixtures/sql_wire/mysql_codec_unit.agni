@@ -2,6 +2,7 @@
 // Exit code = index of the first failed check (0 = all pass).
 module t::sql_wire_mysql_codec;
 
+import std::sql::value::ColumnKind;
 import std::collection::ArrayList;
 import std::io::stdio;
 import std::memory::core as memory;
@@ -64,7 +65,7 @@ fn test_ints_and_floats(t: &mut T) {
         &mut scratch
     ) {
         ok(c) => {
-            t.ok(c.col_type == 1 && c.i64_val == -5, "TINY signed");
+            t.ok(c.col_type == ColumnKind.integer && c.i64_val == -5, "TINY signed");
         },
         err(_) => {
             t.ok(false, "TINY signed err");
@@ -79,7 +80,7 @@ fn test_ints_and_floats(t: &mut T) {
         &mut scratch
     ) {
         ok(c) => {
-            t.ok(c.col_type == 1 && c.i64_val == 250, "TINY unsigned");
+            t.ok(c.col_type == ColumnKind.integer && c.i64_val == 250, "TINY unsigned");
         },
         err(_) => {
             t.ok(false, "TINY unsigned err");
@@ -98,7 +99,7 @@ fn test_ints_and_floats(t: &mut T) {
         &mut scratch
     ) {
         ok(c) => {
-            t.ok(c.col_type == 1 && c.i64_val == -30000, "SHORT signed");
+            t.ok(c.col_type == ColumnKind.integer && c.i64_val == -30000, "SHORT signed");
         },
         err(_) => {
             t.ok(false, "SHORT signed err");
@@ -114,7 +115,7 @@ fn test_ints_and_floats(t: &mut T) {
         &mut scratch
     ) {
         ok(c) => {
-            t.ok(c.col_type == 1 && c.i64_val == 2025, "YEAR");
+            t.ok(c.col_type == ColumnKind.integer && c.i64_val == 2025, "YEAR");
         },
         err(_) => {
             t.ok(false, "YEAR err");
@@ -132,14 +133,14 @@ fn test_ints_and_floats(t: &mut T) {
         &mut scratch
     ) {
         ok(c) => {
-            t.ok(c.col_type == 1 && c.i64_val == -100000, "INT24 signed");
+            t.ok(c.col_type == ColumnKind.integer && c.i64_val == -100000, "INT24 signed");
         },
         err(_) => {
             t.ok(false, "INT24 err");
         },
     }
 
-    // LONGLONG UNSIGNED > i64::MAX -> COL_DECIMAL (10) -> i64 narrowing_overflow, Decimal ok!
+    // LONGLONG UNSIGNED > i64::MAX -> ColumnKind.decimal (10) -> i64 narrowing_overflow, Decimal ok!
     scratch.clear();
     var w64 = WriteBuf.new(16);
     discard w64.put_u64_le(18446744073709551615);
@@ -151,7 +152,7 @@ fn test_ints_and_floats(t: &mut T) {
         &mut scratch
     ) {
         ok(c) => {
-            t.ok(c.col_type == 10, "u64 > i64::MAX -> COL_DECIMAL");
+            t.ok(c.col_type == ColumnKind.decimal, "u64 > i64::MAX -> ColumnKind.decimal");
             match c.to_sql_value(w64.as_slice(), scratch.as_slice()) {
                 ok(sv) => {
                     match i64.from_sql(&sv) {
@@ -196,7 +197,7 @@ fn test_ints_and_floats(t: &mut T) {
         &mut scratch
     ) {
         ok(c) => {
-            t.ok(c.col_type == 2 && c.f64_val == 1.5, "FLOAT");
+            t.ok(c.col_type == ColumnKind.floating && c.f64_val == 1.5, "FLOAT");
         },
         err(_) => {
             t.ok(false, "FLOAT err");
@@ -213,7 +214,7 @@ fn test_ints_and_floats(t: &mut T) {
         &mut scratch
     ) {
         ok(c) => {
-            t.ok(c.col_type == 2 && c.f64_val == -12.25, "DOUBLE");
+            t.ok(c.col_type == ColumnKind.floating && c.f64_val == -12.25, "DOUBLE");
         },
         err(_) => {
             t.ok(false, "DOUBLE err");
@@ -238,7 +239,7 @@ fn test_temporal_and_text_types(t: &mut T) {
     ) {
         ok(c) => {
             t.ok(
-                c.col_type == 7 && c.date_val == Date { year: 2024, month: 2, day: 29 },
+                c.col_type == ColumnKind.date && c.date_val == Date { year: 2024, month: 2, day: 29 },
                 "DATE 4B"
             );
         },
@@ -265,7 +266,7 @@ fn test_temporal_and_text_types(t: &mut T) {
     ) {
         ok(c) => {
             t.ok(
-                c.col_type == 9 && c.date_val.year == 1999 && c.time_val.nanosecond == 123456000,
+                c.col_type == ColumnKind.timestamp && c.date_val.year == 1999 && c.time_val.nanosecond == 123456000,
                 "DATETIME 11B"
             );
         },
@@ -274,7 +275,7 @@ fn test_temporal_and_text_types(t: &mut T) {
         },
     }
 
-    // TIME negative -> COL_TEXT (3) -> Time.from_sql yields type_mismatch
+    // TIME negative -> ColumnKind.text (3) -> Time.from_sql yields type_mismatch
     scratch.clear();
     var wtm = WriteBuf.new(16);
     discard wtm.put_u8(1); // neg = true
@@ -290,7 +291,7 @@ fn test_temporal_and_text_types(t: &mut T) {
         &mut scratch
     ) {
         ok(c) => {
-            t.ok(c.col_type == 3, "negative TIME -> COL_TEXT");
+            t.ok(c.col_type == ColumnKind.text, "negative TIME -> ColumnKind.text");
             match c.to_sql_value(wtm.as_slice(), scratch.as_slice()) {
                 ok(sv) => {
                     match decode_sv<Time>(&sv) {
@@ -315,7 +316,7 @@ fn test_temporal_and_text_types(t: &mut T) {
         },
     }
 
-    // TIME >= 24h (days = 1) -> COL_TEXT -> type_mismatch for Time
+    // TIME >= 24h (days = 1) -> ColumnKind.text -> type_mismatch for Time
     scratch.clear();
     var wtm2 = WriteBuf.new(16);
     discard wtm2.put_u8(0);
@@ -331,7 +332,7 @@ fn test_temporal_and_text_types(t: &mut T) {
         &mut scratch
     ) {
         ok(c) => {
-            t.ok(c.col_type == 3, ">=24h TIME -> COL_TEXT");
+            t.ok(c.col_type == ColumnKind.text, ">=24h TIME -> ColumnKind.text");
             match c.to_sql_value(wtm2.as_slice(), scratch.as_slice()) {
                 ok(sv) => {
                     match decode_sv<Time>(&sv) {
@@ -356,7 +357,7 @@ fn test_temporal_and_text_types(t: &mut T) {
         },
     }
 
-    // BIT(1) -> COL_BOOL (6); BIT(8) -> COL_BLOB (4)
+    // BIT(1) -> ColumnKind.boolean (6); BIT(8) -> ColumnKind.blob (4)
     let bit1: u8[1] = [1];
     match codec::decode_binary_cell(
         bit1[0..1],
@@ -366,7 +367,7 @@ fn test_temporal_and_text_types(t: &mut T) {
         &mut scratch
     ) {
         ok(c) => {
-            t.ok(c.col_type == 6 && c.bool_val, "BIT(1) -> bool");
+            t.ok(c.col_type == ColumnKind.boolean && c.bool_val, "BIT(1) -> bool");
         },
         err(_) => {
             t.ok(false, "BIT(1) err");
@@ -380,14 +381,14 @@ fn test_temporal_and_text_types(t: &mut T) {
         &mut scratch
     ) {
         ok(c) => {
-            t.ok(c.col_type == 4, "BIT(8) -> blob");
+            t.ok(c.col_type == ColumnKind.blob, "BIT(8) -> blob");
         },
         err(_) => {
             t.ok(false, "BIT(8) err");
         },
     }
 
-    // JSON / ENUM / VARCHAR (charset 255 -> COL_TEXT 3); BLOB / BINARY (charset 63 -> COL_BLOB 4)
+    // JSON / ENUM / VARCHAR (charset 255 -> ColumnKind.text 3); BLOB / BINARY (charset 63 -> ColumnKind.blob 4)
     let txt = "hello".bytes();
     match codec::decode_binary_cell(
         txt,
@@ -397,7 +398,7 @@ fn test_temporal_and_text_types(t: &mut T) {
         &mut scratch
     ) {
         ok(c) => {
-            t.ok(c.col_type == 3, "JSON -> text");
+            t.ok(c.col_type == ColumnKind.text, "JSON -> text");
         },
         err(_) => {
             t.ok(false, "JSON err");
@@ -411,7 +412,7 @@ fn test_temporal_and_text_types(t: &mut T) {
         &mut scratch
     ) {
         ok(c) => {
-            t.ok(c.col_type == 4, "BINARY var_string -> blob");
+            t.ok(c.col_type == ColumnKind.blob, "BINARY var_string -> blob");
         },
         err(_) => {
             t.ok(false, "BINARY err");
@@ -474,7 +475,7 @@ fn check_text_cell(
     want: StringView,
     what: StringView
 ) {
-    t.ok(cell.col_type == 3, what);
+    t.ok(cell.col_type == ColumnKind.text, what);
     match cell.to_sql_value(raw, scratch) {
         ok(sv) => {
             match move sv {
@@ -580,7 +581,7 @@ fn test_invalid_dates_and_unknown_binary(t: &mut T) {
         },
     }
 
-    // 4. Unknown column type with charset 63 (e.g. VECTOR / future binary type) -> COL_BLOB (4) even with non-UTF-8 bytes
+    // 4. Unknown column type with charset 63 (e.g. VECTOR / future binary type) -> ColumnKind.blob (4) even with non-UTF-8 bytes
     let vec_bytes: u8[4] = [0xFF, 0x00, 0xFE, 0x80];
     match codec::decode_binary_cell(
         vec_bytes[0..4],
@@ -590,7 +591,7 @@ fn test_invalid_dates_and_unknown_binary(t: &mut T) {
         &mut scratch
     ) {
         ok(c) => {
-            t.ok(c.col_type == 4, "VECTOR charset 63 binary -> blob");
+            t.ok(c.col_type == ColumnKind.blob, "VECTOR charset 63 binary -> blob");
         },
         err(_) => {
             t.ok(false, "VECTOR binary err");
@@ -609,7 +610,7 @@ fn test_invalid_dates_and_unknown_binary(t: &mut T) {
     ) {
         ok() => {
             t.ok(
-                vout.len() == 1 && vout[0].col_type == 4,
+                vout.len() == 1 && vout[0].col_type == ColumnKind.blob,
                 "VECTOR charset 63 text -> blob"
             );
         },

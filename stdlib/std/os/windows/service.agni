@@ -16,6 +16,7 @@
 @target::os("windows")
 module std::os::windows::service;
 
+import std::math;
 import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
 import std::context::CancelSource;
@@ -502,7 +503,7 @@ extern C fn service_main_entry(argc: u32, argv: void*?) {
         discard move scope;
         (*ctx).exit_code = code;
         let win_exit = if (code == 0) { NO_ERROR } else { ERROR_SERVICE_SPECIFIC_ERROR };
-        let svc_exit = if (code == 0) { 0 as u32 } else { code as u32 };
+        let svc_exit = code.cast_unsigned();
         var handle: c_size = 0;
         {
             var guard = (*ctx).status.lock();

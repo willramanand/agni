@@ -7,6 +7,8 @@
 /// Layer: os.
 module std::http::core::h1;
 
+import std::http::parser::drain_body_bytes;
+import std::http::parser::compact_input;
 import std::collection::array_list::ArrayList;
 import std::string::push_padded_u64;
 import std::http::parser::HttpReader;
@@ -20,7 +22,6 @@ import std::http::types::Status;
 import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
 import std::memory::core as memory;
-import std::slice;
 import std::string::String;
 import std::string::StringView;
 import std::sys::vendor::llhttp;
@@ -740,22 +741,6 @@ fn H1ClientCore.sync_ptrs(self: &mut Self) {
     self.parser.data = (&raw mut self.state).cast<void>();
 }
 
-fn H1ClientCore.compact_buffer(self: &mut Self) {
-    if (self.buf_pos == 0) {
-        return;
-    }
-    if (self.buf_pos >= self.buf.len()) {
-        self.buf.clear();
-        self.buf_pos = 0;
-        return;
-    }
-    let rem = self.buf.len() - self.buf_pos;
-    let len = self.buf.len();
-    slice::copy_within(self.buf.as_mut_slice(), self.buf_pos, len, 0);
-    self.buf.truncate(rem);
-    self.buf_pos = 0;
-}
-
 fn H1ClientCore.exec_slice(
     self: &mut Self,
     start: usize,
@@ -793,7 +778,7 @@ fn H1ClientCore.exec_slice(
 
 /// Resets client response parser state for the next request-response exchange.
 pub fn H1ClientCore.reset_for_next(self: &mut Self, is_head: bool) {
-    self.compact_buffer();
+    compact_input(&mut self.buf, &mut self.buf_pos);
     self.state.reset_for_next(
         self.max_header_bytes,
         self.max_header_count,
@@ -880,6 +865,7 @@ pub fn H1ClientCore.poll_head(
     memory::swap(&mut reason_bytes, &mut self.state.reason_buf);
     var reason = match String.from_utf8(move reason_bytes) {
         ok(s) => move s,
+        // The reason phrase may contain obs-text. Use the canonical phrase for non-UTF-8 bytes.
         err(_) => String.from(status.reason()),
     };
     if (reason.is_empty()) {
@@ -910,23 +896,6 @@ pub fn H1ClientCore.poll_head(
     );
 }
 
-fn H1ClientCore.drain_body_buf(self: &mut Self, out: SliceMut<u8>): usize {
-    if (self.state.body_buf_pos >= self.state.body_buf.len() || out.len() == 0) {
-        return 0;
-    }
-    let avail = self.state.body_buf.len() - self.state.body_buf_pos;
-    let take = if (avail < out.len()) { avail } else { out.len() };
-    out[0..take].copy_from(
-        self.state.body_buf.as_slice()[self.state.body_buf_pos..(self.state.body_buf_pos + take)]
-    );
-    self.state.body_buf_pos += take;
-    if (self.state.body_buf_pos >= self.state.body_buf.len()) {
-        self.state.body_buf.clear();
-        self.state.body_buf_pos = 0;
-    }
-    return take;
-}
-
 /// Decodes response body bytes into `out`, returning `(bytes_copied, is_body_eof)`.
 ///
 /// @fails Returns `HttpError` on malformed framing or `.body_too_large`.
@@ -934,7 +903,11 @@ pub fn H1ClientCore.poll_body_chunk(
     self: &mut Self,
     out: SliceMut<u8>
 ): (usize, bool) fails HttpError {
-    let buffered = self.drain_body_buf(out);
+    let buffered = drain_body_bytes(
+        &mut self.state.body_buf,
+        &mut self.state.body_buf_pos,
+        out
+    );
     if (buffered > 0) {
         let done = self.state.message_complete &&
             self.state.body_buf_pos >= self.state.body_buf.len();
@@ -978,7 +951,11 @@ pub fn H1ClientCore.poll_body_chunk(
     self.state.body_out_ptr = null;
     self.state.body_out_cap = 0;
     self.state.body_out_len = 0;
-    let final_got = if (got > 0) { got } else { self.drain_body_buf(out) };
+    let final_got = if (got > 0) {
+        got
+    } else {
+        drain_body_bytes(&mut self.state.body_buf, &mut self.state.body_buf_pos, out)
+    };
     let done = self.state.message_complete && self.state.body_buf_pos >= self.state.body_buf.len();
     return ok((final_got, done));
 }

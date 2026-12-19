@@ -6,6 +6,7 @@
 /// Layer: os.
 module std::archive::tar;
 
+import std::math;
 import std::archive::error as err_mod;
 import std::archive::error::ArchiveError;
 import std::archive::error::ArchiveErrorKind;
@@ -1667,12 +1668,12 @@ fn TarWriter.write_header_block(
     if (link_name.len() > 0) {
         copy_trunc(hdr[157..257], link_name);
     }
-    write_octal_field(hdr[100..108], (mode & USTAR_MAX_OCTAL_MODE) as u64);
+    write_octal_field(hdr[100..108], (mode & USTAR_MAX_OCTAL_MODE));
     write_octal_field(hdr[108..116], 0);
     write_octal_field(hdr[116..124], 0);
     let hdr_size: u64 = if (size > USTAR_MAX_OCTAL_SIZE) { 0 } else { size };
     write_octal_field(hdr[124..136], hdr_size);
-    let hdr_mtime: u64 = if (mtime < 0) { 0 } else { mtime as u64 };
+    let hdr_mtime = mtime.saturating_to_u64();
     write_octal_field(hdr[136..148], hdr_mtime & USTAR_MAX_OCTAL_SIZE);
     hdr[156] = typeflag;
     copy_trunc(hdr[257..263], "ustar\0".bytes());

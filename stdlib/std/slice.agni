@@ -583,7 +583,7 @@ pub fn Slice<T: ops::Eq>.rfind(self: Self, value: &T): usize? {
 }
 
 /// The index of the first element matching `pred`, or `null`.
-pub fn Slice.position<F: Fn(&T): bool>(self: Self, pred: F): usize? {
+pub fn Slice.position<F: FnMut(&T): bool>(self: Self, var pred: F): usize? {
     var i: usize = 0;
     while (i < self.len()) {
         if (pred(&self[i])) {
@@ -595,7 +595,7 @@ pub fn Slice.position<F: Fn(&T): bool>(self: Self, pred: F): usize? {
 }
 
 /// The index of the last element matching `pred`, or `null`.
-pub fn Slice.rposition<F: Fn(&T): bool>(self: Self, pred: F): usize? {
+pub fn Slice.rposition<F: FnMut(&T): bool>(self: Self, var pred: F): usize? {
     var i = self.len();
     while (i > 0) {
         i -= 1;
@@ -609,7 +609,7 @@ pub fn Slice.rposition<F: Fn(&T): bool>(self: Self, pred: F): usize? {
 /// Assuming the view is partitioned so every element with `pred(&x)` precedes every element with
 /// `!pred(&x)`, returns the index of the first element where `pred(&x)` is false (or `len()`). Runs
 /// in O(log n) steps.
-pub fn Slice.partition_point<F: Fn(&T): bool>(self: Self, pred: F): usize {
+pub fn Slice.partition_point<F: FnMut(&T): bool>(self: Self, var pred: F): usize {
     var lo: usize = 0;
     var hi = self.len();
     while (lo < hi) {
@@ -640,7 +640,7 @@ pub fn Slice.partition_point<F: Fn(&T): bool>(self: Self, pred: F): usize {
 ///     return 1;
 /// }
 /// ```
-pub fn Slice.binary_search_by<F: Fn(&T): ops::Ordering>(self: Self, f: F): Search {
+pub fn Slice.binary_search_by<F: FnMut(&T): ops::Ordering>(self: Self, var f: F): Search {
     var lo: usize = 0;
     var hi = self.len();
     while (lo < hi) {
@@ -663,8 +663,8 @@ pub fn Slice.binary_search_by<F: Fn(&T): ops::Ordering>(self: Self, f: F): Searc
 /// Binary-searches a view sorted by key `key(&elem)` for `target`.
 pub fn Slice.binary_search_by_key<
     K: ops::Eq + ops::Order,
-    F: Fn(&T): K
->(self: Self, target: &K, key: F): Search {
+    F: FnMut(&T): K
+>(self: Self, target: &K, var key: F): Search {
     var lo: usize = 0;
     var hi = self.len();
     while (lo < hi) {
@@ -699,7 +699,7 @@ pub fn Slice<T: ops::Eq + ops::Order>.binary_search(self: Self, target: &T): Sea
 }
 
 /// True when the view is sorted according to `compare`.
-pub fn Slice.is_sorted_by<F: Fn(&T, &T): ops::Ordering>(self: Self, compare: F): bool {
+pub fn Slice.is_sorted_by<F: FnMut(&T, &T): ops::Ordering>(self: Self, var compare: F): bool {
     var i: usize = 1;
     while (i < self.len()) {
         if (compare(&self[i - 1], &self[i]).is_gt()) {

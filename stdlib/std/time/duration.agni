@@ -192,7 +192,7 @@ pub fn Duration.checked_mul(self: Duration, rhs: u64): Duration? {
     let ns_per_sec = NANOS_PER_SEC as u128;
     let total_nanos = (self.nanos as u128) * (rhs as u128);
     let carry_secs = total_nanos / ns_per_sec;
-    let rem_nanos = (total_nanos % ns_per_sec) as u32;
+    let rem_nanos = (total_nanos % (NANOS_PER_SEC as u128)) as u32;
     let total_secs = (self.secs as u128) * (rhs as u128) + carry_secs;
     if (total_secs > (U64_MAX as u128)) {
         return null;
@@ -223,11 +223,12 @@ pub fn Duration.checked_div(self: Duration, rhs: u64): Duration? {
         return null;
     }
     let r = rhs as u128;
-    let secs = (self.secs as u128) / r;
-    let rem_secs = (self.secs as u128) % r;
+    let secs = self.secs / rhs;
+    let rem_secs = (self.secs % rhs) as u128;
     let total_nanos = rem_secs * (NANOS_PER_SEC as u128) + (self.nanos as u128);
+    // rem_secs < rhs, so the quotient is bounded below one second.
     let div_nanos = (total_nanos / r) as u32;
-    return Duration { secs: secs as u64, nanos: div_nanos };
+    return Duration { secs: secs, nanos: div_nanos };
 }
 
 /// Divides `self` by integer `rhs`, panicking when `rhs == 0`.
@@ -480,6 +481,7 @@ pub fn Duration.parse(text: StringView): Duration fails DurationParseError {
         total = total + part;
     }
     return ok(
+        // The accumulated value was checked against max_total before each addition.
         Duration { secs: (total / ns_per_sec) as u64, nanos: (total % ns_per_sec) as u32 }
     );
 }

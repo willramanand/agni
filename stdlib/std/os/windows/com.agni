@@ -116,7 +116,7 @@ fn message_text(code: i32, out: &mut ArrayList<u8>) {
 }
 
 @target::family("posix")
-fn message_text(code: i32, out: &mut ArrayList<u8>) {}
+fn message_text(_code: i32, _out: &mut ArrayList<u8>) {}
 
 /// `Ok(())`-style check: fails with the code when it is negative.
 /// @fails Returns the failing COM status code so callers can distinguish native error conditions.

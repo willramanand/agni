@@ -3,6 +3,7 @@
 /// Layer: coll.
 module std::json::document;
 
+import std::fmt;
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
 import std::hash::SipHash13;
@@ -215,6 +216,13 @@ fn check_dup_slice(a: Slice<u8>, b: Slice<u8>): i32 {
     return 0;
 }
 
+// Every node consumes at least one input byte. build_document rejects
+// input longer than MAX_DOCUMENT_BYTES before creating the first node.
+fn node_index(cursor: usize): u32 {
+    // The document byte limit bounds every cursor to the u32 index range.
+    return cursor as u32;
+}
+
 fn key_slice_at(doc: &Document, node_idx: u32): Slice<u8> {
     let n = doc.tape[node_idx as usize];
     let start = (n.payload & 0xFFFFFFFF) as usize;
@@ -353,7 +361,7 @@ fn try_index_members(
     var cursor = obj_idx + 1;
     let end = doc.tape[obj_idx].payload as usize;
     while (cursor < end) {
-        let idx = cursor as u32;
+        let idx = node_index(cursor);
         var hash = SipHash13.with_keys(0x4A534F4E5F4B4559, 0x4D454D424552535F);
         hash.write(key_slice_at(doc, idx));
         var slot = (hash.finish() % (slots.len() as u64)) as usize;
@@ -411,7 +419,7 @@ fn resolve_object_duplicates(
         var cursor = obj_idx + 1;
         var k: usize = 0;
         while (k < count) {
-            keys[k] = cursor as u32;
+            keys[k] = node_index(cursor);
             let val_node = doc.tape[cursor + 1];
             let vk = val_node.tag & 0xF;
             if (vk == NK_ARRAY || vk == NK_OBJECT) {
@@ -461,7 +469,7 @@ fn resolve_object_duplicates(
     var cursor = obj_idx + 1;
     var k: usize = 0;
     while (k < count) {
-        match scratch.try_push(cursor as u32) {
+        match scratch.try_push(node_index(cursor)) {
             ok() => {},
             err(_ae) => { // fallback: error translated to domain error type
                 return err(
@@ -924,37 +932,14 @@ fn doc_append_value(out: &mut ArrayList<u8>, val: Value) fails Error {
     }
     if (k == .number) {
         if let iv = val.as_i64() {
-            var buf: u8[24] = [0; 24];
-            var at: usize = 24;
-            let neg = iv < 0;
-            var mag: u64 = if (neg) { ((0 - (iv + 1)) as u64) + 1 } else { iv as u64 };
-            while (true) {
-                at -= 1;
-                buf[at] = b'0' + ((mag % 10) as u8);
-                mag = mag / 10;
-                if (mag == 0) {
-                    break;
-                }
-            }
-            if (neg) {
-                at -= 1;
-                buf[at] = b'-';
-            }
-            return doc_push_bytes(out, (&buf)[at..24]);
+            var buf: u8[20] = [0; 20];
+            let at = fmt::write_i64_digits(iv, &mut buf);
+            return doc_push_bytes(out, (&buf)[at..20]);
         }
         if let uv = val.as_u64() {
-            var buf: u8[24] = [0; 24];
-            var at: usize = 24;
-            var mag = uv;
-            while (true) {
-                at -= 1;
-                buf[at] = b'0' + ((mag % 10) as u8);
-                mag = mag / 10;
-                if (mag == 0) {
-                    break;
-                }
-            }
-            return doc_push_bytes(out, (&buf)[at..24]);
+            var buf: u8[20] = [0; 20];
+            let at = fmt::write_uint_digits(uv, 10, false, &mut buf[..]);
+            return doc_push_bytes(out, (&buf)[at..20]);
         }
         if let fv = val.as_f64() {
             let bits = memory::bitcast<u64>(fv);

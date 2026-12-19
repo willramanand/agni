@@ -203,6 +203,7 @@ fn listen_mask(mask: u64): SignalListener fails io_error::IoError {
         var rc: c_int = 0;
         /// SAFETY(ffi): Installs POSIX signal handler and populates stack-live `rfd` pipe fd.
         unsafe {
+            // Only BIT_INTERRUPT, BIT_TERMINATE and BIT_HANGUP cross the POSIX ABI.
             rc = crux_rt_signal_install(mask as c_int, &raw mut rfd);
         }
         if (rc < 0) {

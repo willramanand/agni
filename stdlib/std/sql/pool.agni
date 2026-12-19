@@ -834,14 +834,148 @@ fn release_timer_leader_locked(st: &mut PoolState, self_id: u64): task::Waker? {
     return null;
 }
 
-/// SAFETY: owns `AtomicShared<PoolInner>` (`Share + Transfer`) and `timer::Sleep?` (`Transfer`),
-/// and mutates shared state strictly under `PoolState` mutex.
+// A waiter gets one deadline across retries and owns at most one queue entry.
+struct AcquireWaiter {
+    id: u64 = 0;
+    registered: bool = false;
+    deadline: Instant;
+}
+
+// Waking a task or dropping an evicted connection can run user or driver code.
+// Collect those actions under the mutex and complete them after unlocking.
+struct AcquireActions {
+    sync_idle: ArrayList<Connection>;
+    async_idle: ArrayList<OpaqueAsyncIdle>;
+    wakers: ArrayList<task::Waker>;
+    lead_timer: bool = false;
+}
+
+fn AcquireActions.finish(self: Self) {
+    for (i in 0..self.wakers.len()) {
+        self.wakers[i].wake();
+    }
+    if (!self.sync_idle.is_empty()) {
+        let evicted = move self.sync_idle;
+        match thread::Builder.new().start(
+            fn [move evicted](): i32 {
+                discard move evicted;
+                return 0;
+            }
+        ) {
+            ok(_) => {},
+            // Spawn failure drops the captured connections inline after unlocking.
+            err(_) => {},
+        }
+    }
+}
+
+fn AcquireWaiter.remove_locked(
+    self: &mut Self,
+    st: &mut PoolState,
+    wakers: &mut ArrayList<task::Waker>
+) {
+    if (!self.registered) {
+        return;
+    }
+    self.registered = false;
+    remove_async_waiter_locked(st, self.id);
+    if let next = release_timer_leader_locked(st, self.id) {
+        wakers.push(move next);
+    }
+}
+
+fn AcquireWaiter.register_locked(
+    self: &mut Self,
+    st: &mut PoolState,
+    cx: &mut task::Cx
+) {
+    if (!self.registered) {
+        self.id = st.next_waiter_id;
+        st.next_waiter_id += 1;
+        self.registered = true;
+        st.async_waiters.push(
+            AsyncWaiterEntry {
+                id: self.id,
+                waker: cx.waker().clone(),
+                deadline: self.deadline,
+                timed_out: false,
+                notified: false,
+            }
+        );
+        return;
+    }
+    for (i in 0..st.async_waiters.len()) {
+        if (st.async_waiters[i].id == self.id) {
+            st.async_waiters[i].waker = cx.waker().clone();
+            st.async_waiters[i].notified = false;
+            return;
+        }
+    }
+}
+
+fn AcquireWaiter.claim_timer_locked(self: &Self, st: &mut PoolState): bool {
+    if let owner = st.timer_owner_id {
+        if (owner != self.id) {
+            if let current = st.timer_deadline {
+                if (self.deadline >= current) {
+                    return false;
+                }
+            } else {
+                return false;
+            }
+        }
+    }
+    st.timer_owner_id = self.id;
+    st.timer_deadline = self.deadline;
+    return true;
+}
+
+fn AcquireWaiter.step_locked(
+    self: &mut Self,
+    st: &mut PoolState,
+    cfg: &PoolConfig,
+    maximum: usize,
+    cx: &mut task::Cx,
+    actions: &mut AcquireActions
+): Result<AsyncAcquireStep, SqlError>? {
+    if (st.closed) {
+        self.remove_locked(st, &mut actions.wakers);
+        return err(
+            SqlError.with_detail(.invalid_argument, 0, "connection pool is closed")
+        );
+    }
+    evict_expired_idle_all(st, cfg, &mut actions.sync_idle, &mut actions.async_idle);
+    if let idle = st.idle_async.pop() {
+        self.remove_locked(st, &mut actions.wakers);
+        st.in_use += 1;
+        return ok(idle);
+    }
+    if (st.in_use < maximum) {
+        if (st.in_use + st.idle.len() >= maximum) {
+            if let dead = st.idle.pop() {
+                actions.sync_idle.push(move dead.conn);
+            }
+        }
+        self.remove_locked(st, &mut actions.wakers);
+        st.in_use += 1;
+        return ok(null);
+    }
+    let now = Instant.now();
+    sweep_expired_async_waiters_locked(st, now, self.id, &mut actions.wakers);
+    if (now >= self.deadline) {
+        self.remove_locked(st, &mut actions.wakers);
+        st.total_timeouts += 1;
+        return err(SqlError.of(.pool_timeout));
+    }
+    self.register_locked(st, cx);
+    actions.lead_timer = self.claim_timer_locked(st);
+    return null;
+}
+
 struct PoolAcquireWaitOp impl task::Operation {
     inner: AtomicShared<PoolInner>;
     max_connections: usize;
-    waiter_id: u64;
-    registered: bool;
-    deadline: Instant?;
+    waiter: AcquireWaiter;
     sleep: timer::Sleep?;
     done: bool;
 }
@@ -850,30 +984,45 @@ type PoolAcquireWaitOp.Output = Result<AsyncAcquireStep, SqlError>;
 
 drop fn PoolAcquireWaitOp(self: &mut PoolAcquireWaitOp) {
     self.sleep = null;
-    if (!self.registered) {
+    if (!self.waiter.registered) {
         return;
     }
-    self.registered = false;
     let inner = self.inner.get();
     var wakers = ArrayList<task::Waker>.new();
     {
         var guard = inner.state.lock();
         let st = guard.get_mut();
-        remove_async_waiter_locked(st, self.waiter_id);
-        if let nw = release_timer_leader_locked(st, self.waiter_id) {
-            wakers.push(move nw);
-        }
+        self.waiter.remove_locked(st, &mut wakers);
         if (st.in_use < self.max_connections && !st.closed) {
             if let sw = wake_one_waiter_locked(inner, st, true) {
                 wakers.push(move sw);
             }
         }
     }
-    var i: usize = 0;
-    while (i < wakers.len()) {
+    for (i in 0..wakers.len()) {
         wakers[i].wake();
-        i += 1;
     }
+}
+
+fn PoolAcquireWaitOp.timer_elapsed(self: &mut Self, cx: &mut task::Cx): bool {
+    let now = Instant.now();
+    if (now >= self.waiter.deadline) {
+        self.sleep = null;
+        return true;
+    }
+    if (self.sleep == null) {
+        self.sleep = timer::sleep(self.waiter.deadline.duration_since(now));
+    }
+    if let sp = &mut self.sleep {
+        match sp.poll(cx) {
+            .pending => {
+                return false;
+            },
+            .ready { value: _ } => {},
+        }
+    }
+    self.sleep = null;
+    return true;
 }
 
 fn PoolAcquireWaitOp.poll(
@@ -891,197 +1040,36 @@ fn PoolAcquireWaitOp.poll(
             ),
         };
     }
-    let inner = self.inner.get();
     while (true) {
-        var evicted_sync = ArrayList<Connection>.new();
-        var evicted_async = ArrayList<OpaqueAsyncIdle>.new();
-        var wake_list = ArrayList<task::Waker>.new();
-        var ready_res: Result<AsyncAcquireStep, SqlError>? = null;
-        var become_leader = false;
-        var leader_dl = Instant.now();
-
+        var actions = AcquireActions {
+            sync_idle: ArrayList<Connection>.new(),
+            async_idle: ArrayList<OpaqueAsyncIdle>.new(),
+            wakers: ArrayList<task::Waker>.new(),
+        };
+        var result: Result<AsyncAcquireStep, SqlError>? = null;
         {
+            let inner = self.inner.get();
             var guard = inner.state.lock();
-            let st = guard.get_mut();
-            if (st.closed) {
-                if (self.registered) {
-                    self.registered = false;
-                    remove_async_waiter_locked(st, self.waiter_id);
-                    if let nw = release_timer_leader_locked(st, self.waiter_id) {
-                        wake_list.push(move nw);
-                    }
-                }
-                ready_res = err(
-                    SqlError.with_detail(.invalid_argument, 0, "connection pool is closed")
-                );
-            } else {
-                evict_expired_idle_all(
-                    st,
-                    &inner.cfg,
-                    &mut evicted_sync,
-                    &mut evicted_async
-                );
-                if (!st.idle_async.is_empty()) {
-                    if let ia = st.idle_async.pop() {
-                        if (self.registered) {
-                            self.registered = false;
-                            remove_async_waiter_locked(st, self.waiter_id);
-                            if let nw = release_timer_leader_locked(st, self.waiter_id) {
-                                wake_list.push(move nw);
-                            }
-                        }
-                        st.in_use += 1;
-                        ready_res = ok(move ia);
-                    }
-                } else if (st.in_use < self.max_connections) {
-                    if (
-                        st.in_use + st.idle.len() + st.idle_async.len() >= self.max_connections &&
-                            !st.idle.is_empty()
-                    ) {
-                        if let dead = st.idle.pop() {
-                            evicted_sync.push(move dead.conn);
-                        }
-                    }
-                    if (self.registered) {
-                        self.registered = false;
-                        remove_async_waiter_locked(st, self.waiter_id);
-                        if let nw = release_timer_leader_locked(st, self.waiter_id) {
-                            wake_list.push(move nw);
-                        }
-                    }
-                    st.in_use += 1;
-                    ready_res = ok(null);
-                } else {
-                    let now = Instant.now();
-                    let dl = if let existing_dl = self.deadline {
-                        existing_dl
-                    } else {
-                        let computed = if let d = now.checked_add(
-                            inner.cfg.acquire_timeout
-                        ) { d } else { now };
-                        self.deadline = computed;
-                        computed
-                    };
-                    sweep_expired_async_waiters_locked(
-                        st,
-                        now,
-                        self.waiter_id,
-                        &mut wake_list
-                    );
-                    if (now >= dl) {
-                        if (self.registered) {
-                            self.registered = false;
-                            remove_async_waiter_locked(st, self.waiter_id);
-                            if let nw = release_timer_leader_locked(st, self.waiter_id) {
-                                wake_list.push(move nw);
-                            }
-                        }
-                        st.total_timeouts += 1;
-                        ready_res = err(SqlError.of(.pool_timeout));
-                    } else {
-                        if (!self.registered) {
-                            let wid = st.next_waiter_id;
-                            st.next_waiter_id += 1;
-                            self.waiter_id = wid;
-                            self.registered = true;
-                            st.async_waiters.push(
-                                AsyncWaiterEntry {
-                                    id: wid,
-                                    waker: cx.waker().clone(),
-                                    deadline: dl,
-                                    timed_out: false,
-                                    notified: false,
-                                }
-                            );
-                        } else {
-                            var wi: usize = 0;
-                            while (wi < st.async_waiters.len()) {
-                                if (st.async_waiters[wi].id == self.waiter_id) {
-                                    st.async_waiters[wi].waker = cx.waker().clone();
-                                    st.async_waiters[wi].notified = false;
-                                    break;
-                                }
-                                wi += 1;
-                            }
-                        }
-                        if (st.timer_owner_id == null) {
-                            become_leader = true;
-                        } else if let owner = st.timer_owner_id {
-                            if (owner == self.waiter_id) {
-                                become_leader = true;
-                            } else if let td = st.timer_deadline {
-                                if (dl < td) {
-                                    become_leader = true;
-                                }
-                            }
-                        }
-                        if (become_leader) {
-                            st.timer_owner_id = self.waiter_id;
-                            st.timer_deadline = dl;
-                            leader_dl = dl;
-                        } else {
-                            self.sleep = null;
-                        }
-                    }
-                }
-            }
+            result = self.waiter.step_locked(
+                guard.get_mut(),
+                &inner.cfg,
+                self.max_connections,
+                cx,
+                &mut actions
+            );
         }
-
-        var wi: usize = 0;
-        while (wi < wake_list.len()) {
-            wake_list[wi].wake();
-            wi += 1;
-        }
-        if (!evicted_sync.is_empty()) {
-            // Avoid blocking the async executor thread on sync Connection.close() wire teardown.
-            // Fallible thread spawn: falls back to inline close on OS thread refusal rather than aborting.
-            match thread::Builder.new().start(
-                fn [move evicted_sync](): i32 {
-                    discard move evicted_sync;
-                    return 0;
-                }
-            ) {
-                ok(_) => {},
-                // Spawn failure drops the captured connections inline as a cleanup fallback.
-                err(_) => {},
-            }
-        } else {
-            discard move evicted_sync;
-        }
-        discard move evicted_async;
-
-        if let out = move ready_res {
+        let leader = actions.lead_timer;
+        (move actions).finish();
+        if let out = move result {
             self.sleep = null;
             self.done = true;
             return task::Poll<Result<AsyncAcquireStep, SqlError>>.ready { value: move out };
         }
-
-        if (become_leader) {
-            let now2 = Instant.now();
-            if (now2 >= leader_dl) {
-                self.sleep = null;
-                continue;
-            }
-            if (self.sleep == null) {
-                self.sleep = timer::sleep(leader_dl.duration_since(now2));
-            }
-            var sleep_fired = false;
-            if let sp = &mut self.sleep {
-                match sp.poll(cx) {
-                    .pending => {
-                        return task::Poll<Result<AsyncAcquireStep, SqlError>>.pending;
-                    },
-                    .ready { value: _ } => {
-                        sleep_fired = true;
-                    },
-                }
-            }
-            if (sleep_fired) {
-                self.sleep = null;
-                continue;
-            }
+        if (!leader) {
+            self.sleep = null;
+        } else if (self.timer_elapsed(cx)) {
+            continue;
         }
-
         return task::Poll<Result<AsyncAcquireStep, SqlError>>.pending;
     }
 }
@@ -1147,16 +1135,14 @@ async fn pool_acquire_async_impl(
 ): AsyncPooledConn fails SqlError {
     try validate_async_pool_backend(inner.get());
     let now0 = Instant.now();
-    let deadline: Instant? = if let d = now0.checked_add(
+    let deadline = if let d = now0.checked_add(
         inner.get().cfg.acquire_timeout
     ) { d } else { now0 };
     while (true) {
         let step = try await (PoolAcquireWaitOp {
             inner: inner.clone(),
             max_connections: max_connections,
-            waiter_id: 0,
-            registered: false,
-            deadline: deadline,
+            waiter: AcquireWaiter { deadline: deadline },
             sleep: null,
             done: false,
         });
@@ -1176,6 +1162,7 @@ async fn pool_acquire_async_impl(
             } else if (inner.get().cfg.test_on_acquire) {
                 match await c.query_rows_args("SELECT 1") {
                     ok(_) => !c.is_broken(),
+                    // Any failed health check retires this connection before checkout.
                     err(_) => false,
                 }
             } else {
@@ -1184,12 +1171,10 @@ async fn pool_acquire_async_impl(
             if (!healthy) {
                 discard move c;
                 discard move guard;
-                if let dl = deadline {
-                    if (Instant.now() >= dl) {
-                        var sg = inner.get().state.lock();
-                        sg.get_mut().total_timeouts += 1;
-                        return err(SqlError.of(.pool_timeout));
-                    }
+                if (Instant.now() >= deadline) {
+                    var sg = inner.get().state.lock();
+                    sg.get_mut().total_timeouts += 1;
+                    return err(SqlError.of(.pool_timeout));
                 }
                 continue;
             }

@@ -650,7 +650,7 @@ fn rebuild_attr_buckets_raw(
         while (nb[slot] != 0) {
             slot = (slot + 1) & mask;
         }
-        nb[slot] = (i + 1) as u32;
+        nb[slot] = (i + 1) as u32; // Insertions are bounded to u32::MAX attributes.
         i += 1;
     }
     *attr_buckets = move nb;
@@ -704,7 +704,7 @@ fn Reader.check_and_push_attr(self: &mut Self, span: AttrSpan) fails Error {
         while (true) {
             let entry = self.attr_buckets[slot];
             if (entry == 0) {
-                self.attr_buckets[slot] = (n + 1) as u32;
+                self.attr_buckets[slot] = (n + 1) as u32; // The count was checked before appending the attribute.
                 break;
             }
             let existing = self.attr_spans[(entry - 1) as usize];
@@ -826,7 +826,7 @@ fn push_stack_raw(
     col: u64,
     offset: usize
 ) fails Error {
-    if ((stack_ends.len() as u32) >= max_depth) {
+    if (stack_ends.len() >= (max_depth as usize)) {
         return err(err_mod::make_err(.too_deep, line, col, offset));
     }
     match stack_buf.try_extend_from_slice(name) {
@@ -890,7 +890,10 @@ fn Reader.read_start_element(self: &mut Self): EventKind fails Error {
         if (!saw_ws) {
             return err(self.err_here(.unexpected_token));
         }
-        if (self.attr_spans.len() >= self.options.max_attributes) {
+        if (
+            self.attr_spans.len() >= self.options.max_attributes ||
+                self.attr_spans.len() >= 4294967295
+        ) {
             return err(self.err_here(.too_many_attributes));
         }
         let (ans, ane) = try self.read_name();

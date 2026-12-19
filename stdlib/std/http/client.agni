@@ -978,10 +978,10 @@ struct H1ExchangeResult {
 
 fn run_h1_exchange<
     ref S: io_stream::Read + io_stream::Write + io_stream::Flush,
-    F: Fn(&S, Duration): HttpError?
+    F: FnMut(&S, Duration): HttpError?
 >(
     stream: &mut S,
-    set_timeout: F,
+    var set_timeout: F,
     wire_req: Slice<u8>,
     is_head: bool,
     cfg: &ClientConfig,

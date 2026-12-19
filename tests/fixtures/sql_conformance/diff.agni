@@ -191,7 +191,7 @@ fn dec_text_eq(a: StringView, b: StringView): bool {
 /// - PG psqlODBC formats UUIDs in uppercase (`6F9619FF-...`); native yields lowercase (`6f9619ff-...`).
 /// - Some ODBC drivers represent boolean BIT as `i64(0/1)` vs `bool(false/true)` or decimal text
 ///   with/without trailing fractional zeros if parsed numerically.
-/// - MySQL ODBC returns `BIGINT UNSIGNED` > i64::MAX as decimal text (`text_val`), matching native `COL_DECIMAL` -> `text_val`.
+/// - MySQL ODBC returns `BIGINT UNSIGNED` > i64::MAX as decimal text (`text_val`), matching native `ColumnKind.decimal` -> `text_val`.
 fn values_match(
     dialect: sql::Dialect,
     col_name: StringView,

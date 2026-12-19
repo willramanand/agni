@@ -196,7 +196,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::slice` (90 items, `stdlib/std/slice.agni`)
 - `std::slice::sort` (6 items, `stdlib/std/slice/sort.agni`)
 - `std::source` (10 items, `stdlib/std/source.agni`)
-- `std::sql` (56 items, `stdlib/std/sql.agni`)
+- `std::sql` (57 items, `stdlib/std/sql.agni`)
 - `std::sql::async_sql` (133 items, `stdlib/std/sql/async_sql.agni`)
 - `std::sql::async_sql::driver` (57 items, `stdlib/std/sql/async_sql/driver.agni`)
 - `std::sql::conn` (164 items, `stdlib/std/sql/conn.agni`)
@@ -206,7 +206,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::sql::pool` (39 items, `stdlib/std/sql/pool.agni`)
 - `std::sql::testing` (18 items, `stdlib/std/sql/testing.agni`)
 - `std::sql::types` (21 items, `stdlib/std/sql/types.agni`)
-- `std::sql::value` (153 items, `stdlib/std/sql/value.agni`)
+- `std::sql::value` (144 items, `stdlib/std/sql/value.agni`)
 - `std::sql::wire::boxed` (7 items, `stdlib/std/sql/wire/boxed.agni`)
 - `std::sql::wire::buf` (81 items, `stdlib/std/sql/wire/buf.agni`)
 - `std::sql::wire::driver` (39 items, `stdlib/std/sql/wire/driver.agni`)
@@ -758,7 +758,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Deque.swap` | fn | `pub fn Deque.swap(self: &mut Self, i: usize, j: usize)` | Exchanges elements at logical indices `i` and `j`; panics unless both `< len()`. |
 | `Deque.truncate` | fn | `pub fn Deque.truncate(self: &mut Self, n: usize)` | Keeps the first `n` elements and drops the rest, front to back; capacity is kept. |
 | `Deque.clear` | fn | `pub fn Deque.clear(self: &mut Self)` | Drops every element front to back; capacity is kept. |
-| `Deque.retain` | fn | `pub fn Deque.retain<F: Fn(&T): bool>(self: &mut Self, keep: F)` | Keeps only the elements where `keep(&elem)` is true, preserving order. |
+| `Deque.retain` | fn | `pub fn Deque.retain<F: FnMut(&T): bool>(self: &mut Self, var keep: F)` | Keeps only the elements where `keep(&elem)` is true, preserving order. |
 | `Deque.contains` | fn | `pub fn Deque<T: ops::Eq>.contains(self: &Self, value: &T): bool` | True when any element equals `value`. |
 | `Deque.eq` | fn | `pub fn Deque<T: ops::Eq>.eq(self: &Self, other: &Self): bool` | `a == b` element-by-element in logical order. |
 | `DequeSlices` | ref struct | `pub ref struct DequeSlices<T> impl Copy` | The two contiguous slices representing a queue's ring buffer (`Deque.as_slices`). |
@@ -893,7 +893,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Map.insert` | fn | `pub fn Map.insert(self: &mut Self, key: K, value: V): V?` | Maps `key` to `value`; returns the old value when `key` was present (the old key is kept, the new one dropped). |
 | `Map.get_or_insert` | fn | `pub fn Map.get_or_insert(self: &mut Self, key: K, value: V): &mut V` | The value for `key`, inserting `value` first when `key` is absent (`value` is dropped when `key` is present). |
 | `Map.entry` | fn | `pub fn Map.entry(self: &mut Self, key: K): Entry<K, V>` | The entry for `key` after one probe: `*m.entry(k).or_insert(0) += 1;`. |
-| `Map.retain` | fn | `pub fn Map.retain<F: Fn(&K, &mut V): bool>(self: &mut Self, keep: F)` | Keeps only the entries for which `keep(&key, &mut value)` is true; the others are dropped in slot order. |
+| `Map.retain` | fn | `pub fn Map.retain<F: FnMut(&K, &mut V): bool>(self: &mut Self, var keep: F)` | Keeps only the entries for which `keep(&key, &mut value)` is true; the others are dropped in slot order. |
 | `Map.remove` | fn | `pub fn Map.remove(self: &mut Self, key: &K): V?` | Removes `key`; returns its value, or `null` when absent. |
 | `Map.get_entry` | fn | `pub fn Map.get_entry(self: &Self, key: &K): &KeyValue<K, V>?` | The stored entry for `key` (key and value), or `null`. |
 | `Map.remove_entry` | fn | `pub fn Map.remove_entry(self: &mut Self, key: &K): KeyValue<K, V>?` | Removes `key`; returns the stored key and value, or `null` when absent. |
@@ -924,9 +924,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Entry.is_vacant` | fn | `pub fn Entry.is_vacant(self: &Self): bool` | True when the key is absent. |
 | `Entry.or_insert` | fn | `pub fn Entry.or_insert(self: &mut Self, value: V): &mut V` | The stored value, inserting `value` first when vacant (`value` is dropped when occupied). |
 | `Entry.try_or_insert` | fn | `pub fn Entry.try_or_insert(self: &mut Self, value: V): &mut V fails AllocError` | `or_insert`, returning the `AllocError` instead; on failure the map is unchanged, the entry stays vacant and `value` is dropped. |
-| `Entry.or_insert_with` | fn | `pub fn Entry.or_insert_with<F: Fn(): V>(self: &mut Self, make: F): &mut V` | The stored value, inserting `make()` first when vacant (`make` runs only then). |
+| `Entry.or_insert_with` | fn | `pub fn Entry.or_insert_with<F: FnOnce(): V>(self: &mut Self, make: F): &mut V` | The stored value, inserting `make()` first when vacant (`make` runs only then). |
 | `Entry.get_mut` | fn | `pub fn Entry.get_mut(self: &mut Self): &mut V?` | The stored value when occupied, else `null`. |
-| `Entry.and_modify` | fn | `pub fn Entry.and_modify<F: Fn(&mut V)>(self: &mut Self, change: F)` | Runs `change` only when the key is present. |
+| `Entry.and_modify` | fn | `pub fn Entry.and_modify<F: FnOnce(&mut V)>(self: &mut Self, change: F)` | Runs `change` only when the key is present. |
 | `Entry.insert` | fn | `pub fn Entry.insert(self: &mut Self, value: V): V?` | Sets the value; returns the old one when occupied (the stored key stays, like `Map.insert`). |
 | `Entry.remove` | fn | `pub fn Entry.remove(self: &mut Self): V?` | Removes the stored entry and returns its value; `null` when vacant. |
 | `Map.iter_mut` | fn | `pub fn Map.iter_mut(self: &mut Self): MapIterMut<K, V>` | The entries in `iter` order with writable values, borrowing the map: `for (kv in m.iter_mut()) { *kv.value += 1; }`. |
@@ -3855,9 +3855,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Reader` | ref struct | `pub ref struct Reader impl Copy` | Zero-allocation pull parser over `Slice<u8>` (core layer, 1024-level inline stack). |
 | `Reader.new` | fn | `pub fn Reader.new(input: Slice<u8>, options: &Options): Self from input` | Creates a `Reader` borrowing `input` with `options`. |
 | `Reader.with_options` | fn | `pub fn Reader.with_options(input: Slice<u8>, options: &Options): Self from input` | Creates a `Reader` borrowing `input` with custom `options`. |
-| `Reader.from_bytes` | fn | `pub fn Reader.from_bytes(bytes: Slice<u8>): Self from bytes` | Creates a `Reader` borrowing `bytes` with `Options.default()`. |
+| `Reader.from_bytes` | fn | `pub fn Reader.from_bytes(bytes: Slice<u8>): Self` | Creates a `Reader` borrowing `bytes` with `Options.default()`. |
 | `Reader.from_bytes_with` | fn | `pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: &Options): Self from bytes` | Creates a `Reader` borrowing `bytes` with `options`. |
-| `Reader.from_str` | fn | `pub fn Reader.from_str(src: StringView): Self from src` | Creates a `Reader` borrowing `src` with `Options.default()`. |
+| `Reader.from_str` | fn | `pub fn Reader.from_str(src: StringView): Self` | Creates a `Reader` borrowing `src` with `Options.default()`. |
 | `Reader.from_str_with` | fn | `pub fn Reader.from_str_with(src: StringView, options: &Options): Self from src` | Creates a `Reader` borrowing `src` with `options`. |
 | `Reader.get_options` | fn | `pub fn Reader.get_options(self: &Self): &Options` | Returns the active `Options` configured on this `Reader`. |
 | `Reader.note_item` | fn | `pub fn Reader.note_item(self: &mut Self) fails Error` | Increments the cumulative decoded container item count and checks `options.limits.max_items`. |
@@ -6017,7 +6017,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Ordering.then` | fn | `pub fn Ordering.then(self: Ordering, other: Ordering): Ordering` | Chains two comparisons lexicographically: `self` when non-equal, else `other`. |
 | `Deref` | interface | `pub interface Deref` | Shared dereference target contract: returns `&Self.Target` borrowed from `self`. |
 | `DerefMut` | interface | `pub interface DerefMut` | Mutable dereference target contract: returns `&mut Self.Target` exclusively borrowed from `&mut self`. |
-| `Ordering.then_with` | fn | `pub fn Ordering.then_with<F: Fn(): Ordering>(self: Ordering, f: F): Ordering` | Chains a lazy comparison: `self` when non-equal, else `f()`. |
+| `Ordering.then_with` | fn | `pub fn Ordering.then_with<F: FnOnce(): Ordering>(self: Ordering, f: F): Ordering` | Chains a lazy comparison: `self` when non-equal, else `f()`. |
 | `Order` | interface | `pub interface Order` | `a < b`, `a <= b`, `a > b`, `a >= b`. |
 | `sv::StringView.compare` | fn | `pub fn sv::StringView.compare(self: &sv::StringView, other: &sv::StringView): Ordering` | Lexicographical comparison on borrowed text views by unsigned UTF-8 bytes. |
 | `Reverse` | struct | `pub struct Reverse<T> impl Deref, DerefMut` | Wraps a value so its `Order` compares in reverse (turns max-heaps or ascending sorts into min-heaps or descending order). |
@@ -6664,13 +6664,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Search.index` | fn | `pub fn Search.index(self: Search): usize?` | The matching index when found, else `null`. |
 | `Search.insert_at` | fn | `pub fn Search.insert_at(self: Search): usize` | The found index when present, or `insert_at` when missing. |
 | `Slice.rfind` | fn | `pub fn Slice<T: ops::Eq>.rfind(self: Self, value: &T): usize?` | The index of the last element equal to `value`, or `null`. |
-| `Slice.position` | fn | `pub fn Slice.position<F: Fn(&T): bool>(self: Self, pred: F): usize?` | The index of the first element matching `pred`, or `null`. |
-| `Slice.rposition` | fn | `pub fn Slice.rposition<F: Fn(&T): bool>(self: Self, pred: F): usize?` | The index of the last element matching `pred`, or `null`. |
-| `Slice.partition_point` | fn | `pub fn Slice.partition_point<F: Fn(&T): bool>(self: Self, pred: F): usize` | Assuming the view is partitioned so every element with `pred(&x)` precedes every element with `!pred(&x)`, returns the index of the first element where `pred(&x)` is false (or `len()`). |
-| `Slice.binary_search_by` | fn | `pub fn Slice.binary_search_by<F: Fn(&T): ops::Ordering>(self: Self, f: F): Search` | Binary-searches a sorted view using comparator `f(&elem)` (returning how `elem` compares to the target). |
-| `Slice.binary_search_by_key` | fn | `pub fn Slice.binary_search_by_key<K: ops::Eq + ops::Order, F: Fn(&T): K>(self: Self, target: &K, key: F): Search` | Binary-searches a view sorted by key `key(&elem)` for `target`. |
+| `Slice.position` | fn | `pub fn Slice.position<F: FnMut(&T): bool>(self: Self, var pred: F): usize?` | The index of the first element matching `pred`, or `null`. |
+| `Slice.rposition` | fn | `pub fn Slice.rposition<F: FnMut(&T): bool>(self: Self, var pred: F): usize?` | The index of the last element matching `pred`, or `null`. |
+| `Slice.partition_point` | fn | `pub fn Slice.partition_point<F: FnMut(&T): bool>(self: Self, var pred: F): usize` | Assuming the view is partitioned so every element with `pred(&x)` precedes every element with `!pred(&x)`, returns the index of the first element where `pred(&x)` is false (or `len()`). |
+| `Slice.binary_search_by` | fn | `pub fn Slice.binary_search_by<F: FnMut(&T): ops::Ordering>(self: Self, var f: F): Search` | Binary-searches a sorted view using comparator `f(&elem)` (returning how `elem` compares to the target). |
+| `Slice.binary_search_by_key` | fn | `pub fn Slice.binary_search_by_key<K: ops::Eq + ops::Order, F: FnMut(&T): K>(self: Self, target: &K, var key: F): Search` | Binary-searches a view sorted by key `key(&elem)` for `target`. |
 | `Slice.binary_search` | fn | `pub fn Slice<T: ops::Eq + ops::Order>.binary_search(self: Self, target: &T): Search` | Binary-searches a sorted view for `target`. |
-| `Slice.is_sorted_by` | fn | `pub fn Slice.is_sorted_by<F: Fn(&T, &T): ops::Ordering>(self: Self, compare: F): bool` | True when the view is sorted according to `compare`. |
+| `Slice.is_sorted_by` | fn | `pub fn Slice.is_sorted_by<F: FnMut(&T, &T): ops::Ordering>(self: Self, var compare: F): bool` | True when the view is sorted according to `compare`. |
 | `Slice.is_sorted` | fn | `pub fn Slice<T: ops::Eq + ops::Order>.is_sorted(self: Self): bool` | True when the view is sorted in ascending `ops::Order` order. |
 | `Slice.compare` | fn | `pub fn Slice<T: ops::Eq + ops::Order>.compare(self: Self, other: Slice<T>): ops::Ordering` | Lexicographically compares two views element-by-element. |
 | `SliceMut.rotate_left` | fn | `pub fn SliceMut.rotate_left(self: Self, mid: usize)` | Rotates the elements left by `mid` in place so `view[mid]` moves to index `0`. |
@@ -6761,6 +6761,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `parse_uuid` | re-export | `pub import std::sql::types::parse_uuid` |  |
 | `AutoIncrement` | re-export | `pub import std::sql::value::AutoIncrement` |  |
 | `Column` | re-export | `pub import std::sql::value::Column` |  |
+| `ColumnKind` | re-export | `pub import std::sql::value::ColumnKind` |  |
 | `DenyExtraColumns` | re-export | `pub import std::sql::value::DenyExtraColumns` |  |
 | `Dialect` | re-export | `pub import std::sql::value::Dialect` |  |
 | `IsolationLevel` | re-export | `pub import std::sql::value::IsolationLevel` |  |
@@ -7349,7 +7350,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Column` | ref struct | `pub ref struct Column impl Copy` | Overrides the SQL column name for a struct field (`@sql::Column { name: "motd" }`). |
 | `DenyExtraColumns` | struct | `pub struct DenyExtraColumns impl Copy` | Causes `decode_row<T>` to fail with `SqlErrorKind.extra_column` when unmapped columns appear. |
 | `AutoIncrement` | struct | `pub struct AutoIncrement impl Copy` | Marks a database-generated field (for example an `INTEGER PRIMARY KEY` identity column) skipped by `table::insert_auto`. |
-| `decode_enum` | fn | `pub fn decode_enum<E, I: SqlDecode, F: Fn(I): E?>(val: &SqlValue, from_raw: F): E fails SqlError` | Decodes an integer-backed fieldless enum from a SQL cell via its backing integer `I` and `from_raw`. |
+| `decode_enum` | fn | `pub fn decode_enum<E, I: SqlDecode, F: FnOnce(I): E?>(val: &SqlValue, from_raw: F): E fails SqlError` | Decodes an integer-backed fieldless enum from a SQL cell via its backing integer `I` and `from_raw`. |
 | `SqlValue` | enum | `pub enum SqlValue` | Normalized cell value read from a database result set. |
 | `SqlParam` | enum | `pub enum SqlParam impl SqlEncode` | Owned parameter value bound cleanly to `?` placeholders across SQLite and ODBC. |
 | `SqlParam.typed_text` | fn | `pub fn SqlParam.typed_text(self: &Self): String?` | Canonical text of a date / time / timestamp / decimal / UUID parameter (how SQLite stores it and ODBC sends time, decimal and UUID values); `null` for the other variants. |
@@ -7397,17 +7398,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Row.get_at` | fn | `pub fn Row.get_at(self: &Self, index: usize): &SqlValue` | Returns a reference to the cell value at 0-based `index`. |
 | `Row.find_col` | fn | `pub fn Row.find_col(self: &Self, col: StringView): &SqlValue?` | Finds the first cell matching `col` (case-sensitive UTF-8 exact match), or `null`. |
 | `SqlDecode` | interface | `pub interface SqlDecode` | Decodes a single `SqlValue` into a strongly typed Agni value. |
-| `COL_INTEGER:` | const | `pub const COL_INTEGER: i32 = 1` | Storage class of a backend cell (`ColReader.col_type`): SQLite's codes (1-5), then the typed cells only native wire drivers yield (they read them from the binary row, no text round trip). |
-| `COL_FLOAT:` | const | `pub const COL_FLOAT: i32 = 2` | Column storage tag for floating-point numbers. |
-| `COL_TEXT:` | const | `pub const COL_TEXT: i32 = 3` | Column storage tag for UTF-8 text. |
-| `COL_BLOB:` | const | `pub const COL_BLOB: i32 = 4` | Column storage tag for binary data. |
-| `COL_NULL:` | const | `pub const COL_NULL: i32 = 5` | Column storage tag for SQL NULL. |
-| `COL_BOOL:` | const | `pub const COL_BOOL: i32 = 6` | Column storage tag for Booleans. |
-| `COL_DATE:` | const | `pub const COL_DATE: i32 = 7` | Column storage tag for calendar dates. |
-| `COL_TIME:` | const | `pub const COL_TIME: i32 = 8` | Column storage tag for times of day. |
-| `COL_TIMESTAMP:` | const | `pub const COL_TIMESTAMP: i32 = 9` | Column storage tag for timestamps without a time zone. |
-| `COL_DECIMAL:` | const | `pub const COL_DECIMAL: i32 = 10` | Column storage tag for exact decimal numbers. |
-| `COL_UUID:` | const | `pub const COL_UUID: i32 = 11` | Column storage tag for UUIDs. |
+| `ColumnKind:` | enum | `pub enum ColumnKind: i32 impl Eq, Copy` | Storage class returned by a SQL driver. |
+| `ColumnKind.eq` | fn | `pub fn ColumnKind.eq(self: &Self, other: &Self): bool` | Compares column storage classes by their stable representation. |
 | `ColReader` | interface | `pub interface ColReader` | A backend result row read in place (SQLite statement on a row). |
 | `typed_cell_value` | fn | `pub fn typed_cell_value(r: &ColReader, idx: usize): SqlValue` | Typed cell `idx` of `r` as the `SqlValue` ODBC yields for the same column, so both backends materialize identical rows: BOOL -> `bool_val`, DATE / TIME / TIMESTAMP / UUID -> their canonical text (`... |
 | `SqlCol` | ref struct | `pub ref struct SqlCol impl Copy` | Borrowed handle to one cell of the current result row, handed to `SqlDecode.from_col` (valid only during that call). |

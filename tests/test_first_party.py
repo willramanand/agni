@@ -70,6 +70,84 @@ class FirstParty(unittest.TestCase):
         self.assertFalse([d for d in diagnostics if d["code"].startswith("E")], diagnostics)
         return [row for row in diagnostics if row["code"] == code]
 
+    def test_guarded_narrowing(self):
+        cases = [
+            ("u32", "if (x < 1 || x > 64) { return 0; } return x as u8;", 0),
+            ("i32", "if (x >= 0 && x < 256) { return x as u8; } return 0;", 0),
+            ("i32", "if (x < 0) { return 0; } if (255 < x) { return 1; } return x as u8;", 0),
+            ("i32", "if (0 > x || 256 <= x) { return 0; } else { return x as u8; }", 0),
+            ("i32", "if (x > 255) { return 0; } return x as u8;", 1),
+            ("u32", "if (x > 256) { return 0; } return x as u8;", 1),
+            ("u32", "if (x < 255) { return 0; } return x as u8;", 1),
+            ("u32", "if (x < 255 || x > 259) { return x as u8; } return 0;", 1),
+            ("u32", "if (x > 255) { x += 1; } return x as u8;", 1),
+            ("u32", "if (x > 255) { return 0; } x = 300; return x as u8;", 1),
+            ("u32", "if (x > 255) { return 0; } return y as u8;", 1),
+            ("u32", "if (x <= 255) { x += 1; return x as u8; } return 0;", 1),
+            ("u32", "if (x > 255) { return 0; } bump(&mut x); return x as u8;", 1),
+            ("u32", "var z: u8 = 0; if (x > 255) { return 0; } z = x as u8; return z;", 0),
+            ("u32", "if (y > 255) { return 0; } bump(&mut x); return y as u8;", 0),
+            ("u32", "if (y > 255) { return 0; } if (x == 9) { return y as u8; } return 0;", 0),
+            ("u32", "if (y <= 255) { x += 1; } return y as u8;", 1),
+            ("u32", "assert(x <= 255); return x as u8;", 0),
+            ("u32", "assert(x <= 255); x = 256; return x as u8;", 1),
+            ("u32", "if (x <= 255) { bump(&mut x); return x as u8; } return 0;", 1),
+        ]
+        for typ, body, count in cases:
+            with self.subTest(body=body):
+                code = ("fn bump(x: &mut u32) { *x = 300; }\n"
+                        f"pub fn sample(initial: {typ}, y: u32): u8 {{ var x = initial; {body} }}")
+                self.assertEqual(len(self.check("W0925", code, PROFILE)), count)
+
+    def test_literal_representation_and_unsigned_operations(self):
+        cases = [
+            ("Closed.low.raw()", 0), ("Closed.high.raw()", 1),
+            ("Flag.low.raw()", 0), ("Flag.high.raw()", 1), ("(move v).raw()", 1),
+            ("(x % 8) * 8", 0), ("(x % 33) * 8", 1), ("48 + (x % 10)", 0),
+            ("(x & 31) * 2", 0), ("(x & 128) * 2", 1),
+        ]
+        for expr, count in cases:
+            with self.subTest(expr=expr):
+                code = ("enum Closed: u32 { low = 1, high = 256, }\n"
+                        "pub c enum Flag: u32 { low = 1, high = 256, }\n"
+                        f"pub fn sample(x: u32, v: Flag): u8 {{ return ({expr}) as u8; }}")
+                self.assertEqual(len(self.check("W0925", code, PROFILE)), count)
+
+    def test_failure_helpers(self):
+        for body, count in (('assert(false, "failed");', 0),
+                            ('if (flag) { return; } assert(false);', 1),
+                            ('if (flag) { assert(false); }', 1),
+                            ('assert(flag);', 1)):
+            with self.subTest(body=body):
+                code = ("enum E { absent, }\n"
+                        f"fn report(flag: bool) {{ {body} }}\n"
+                        "pub fn value(r: Result<i32, E>) { "
+                        "match r { ok(_) => {}, err(_) => { report(true); }, } }")
+                self.assertEqual(len(self.check("W0928", code, PROFILE)), count)
+
+    def test_error_projection_and_explanation(self):
+        cases = [
+            ("bool", "ok(_) => true, err(_) => false,", 0),
+            ("bool", "err(_) => true, ok(_) => false,", 0),
+            ("bool", "ok(_) => false, err(_) => false,", 1),
+            ("i32?", "ok(x) => x, err(_) => null,", 0),
+            ("i32?", "ok(_) => null, err(_) => null,", 1),
+            ("i32", "ok(x) => x, err(_) => 0,", 1),
+            ("i32", "ok(x) => x, // cleanup\nerr(_) => 0,", 1),
+            ("i32", "ok(x) => x,\n// Keep the surface absent. Rendering starts only after creation.\nerr(_) => 0,", 0),
+            ("i32", "ok(x) => x,\n// TODO explain this branch.\nerr(_) => 0,", 1),
+            ("i32", "ok(x) => x,\n// This unrelated paragraph precedes a blank line.\n\nerr(_) => 0,", 1),
+        ]
+        for typ, arms, count in cases:
+            with self.subTest(arms=arms):
+                code = ("enum E { absent, }\n"
+                        f"pub fn value(r: Result<i32, E>): {typ} {{ return match r {{ {arms} }}; }}")
+                self.assertEqual(len(self.check("W0928", code, PROFILE)), count)
+        for condition, count in (("false", 0), ("true", 1), ("flag", 1)):
+            code = ("enum E { absent, }\npub fn value(r: Result<i32, E>, flag: bool) { "
+                    "match r { ok(_) => {}, err(_) => { assert(" + condition + "); }, } }")
+            self.assertEqual(len(self.check("W0928", code, PROFILE)), count)
+
     def test_levels_and_counterexamples(self):
         for code, name, body, other in CASES:
             with self.subTest(rule=name):

@@ -899,8 +899,7 @@ pub fn Trust.pinned_one(hash: u8[32]): Self {
 
 /// Trust policy pinning any of `hashes` leaf certificate SHA-256 hashes.
 pub fn Trust.pinned_many(hashes: Slice<u8[32]>): Self {
-    var list = ArrayList<u8[32]>.new();
-    list.reserve(hashes.len());
+    var list = ArrayList<u8[32]>.with_capacity(hashes.len());
     var i: usize = 0;
     while (i < hashes.len()) {
         list.push(hashes[i]);
@@ -931,22 +930,24 @@ pub fn ServerConfig.new(identity: Identity): Self {
     };
 }
 
+fn copy_alpn(alpn: Slice<StringView>): ArrayList<String> fails TlsError {
+    var protos = ArrayList<String>.with_capacity(alpn.len());
+    for (i in 0..alpn.len()) {
+        let len = alpn[i].byte_len();
+        if (len == 0 || len > 255) {
+            return err(TlsError.with_detail(.invalid_input, "invalid ALPN protocol label"));
+        }
+        protos.push(String.from(alpn[i]));
+    }
+    return ok(protos);
+}
+
 /// Configures ALPN protocols offered in server preference order.
 ///
 /// @fails Returns `TlsError` if any ALPN label is empty or exceeds 255 bytes.
 pub fn ServerConfig.with_alpn(self: Self, alpn: Slice<StringView>): Self fails TlsError {
     var next = move self;
-    var protos = ArrayList<String>.new();
-    protos.reserve(alpn.len());
-    var i: usize = 0;
-    while (i < alpn.len()) {
-        if (alpn[i].byte_len() == 0 || alpn[i].byte_len() > 255) {
-            return err(TlsError.with_detail(.invalid_input, "invalid ALPN protocol label"));
-        }
-        protos.push(String.from(alpn[i]));
-        i += 1;
-    }
-    next.alpn = move protos;
+    next.alpn = try copy_alpn(alpn);
     return ok(next);
 }
 
@@ -1026,17 +1027,7 @@ pub fn ClientConfig.system(): Self {
 /// @fails Returns `TlsError` if any ALPN label is empty or exceeds 255 bytes.
 pub fn ClientConfig.with_alpn(self: Self, alpn: Slice<StringView>): Self fails TlsError {
     var next = move self;
-    var protos = ArrayList<String>.new();
-    protos.reserve(alpn.len());
-    var i: usize = 0;
-    while (i < alpn.len()) {
-        if (alpn[i].byte_len() == 0 || alpn[i].byte_len() > 255) {
-            return err(TlsError.with_detail(.invalid_input, "invalid ALPN protocol label"));
-        }
-        protos.push(String.from(alpn[i]));
-        i += 1;
-    }
-    next.alpn = move protos;
+    next.alpn = try copy_alpn(alpn);
     return ok(next);
 }
 
@@ -1985,7 +1976,7 @@ pub fn TlsSession.pending_output(self: &Self): usize {
     /// SAFETY(ffi): `self.wbio` is live while `self.ssl` is live and `&self` is borrowed.
     unsafe {
         if let wb = self.wbio {
-            return awslc::BIO_pending(wb.cast_const()) as usize;
+            return awslc::BIO_pending(wb.cast_const());
         }
     }
     return 0;

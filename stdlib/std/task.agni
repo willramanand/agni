@@ -117,6 +117,15 @@ struct CancelLinks {
 
 const NO_CANCEL_SLOT: u32 = 4294967295;
 
+// A cancellation handle reserves the all-ones slot for an absent link.
+fn cancel_slot(index: usize): u32 {
+    if (index < (NO_CANCEL_SLOT as usize)) {
+        return index as u32;
+    }
+    assert(false, "cancellation link capacity exhausted");
+    return NO_CANCEL_SLOT;
+}
+
 struct CancelState {
     cancelled: Atomic<u8>;
     lock: Atomic<u32>;
@@ -228,7 +237,7 @@ fn fire_single_state(
                     let r = memory_core::replace(&mut links.hooks[i].reactor, null);
                     links.hooks[i].active = false;
                     links.hooks[i].gen +%= 1;
-                    links.free_hooks.push(i as u32);
+                    links.free_hooks.push(cancel_slot(i));
                     fired_hooks.push(
                         CancelHookEntry {
                             gen: 0,
@@ -251,7 +260,7 @@ fn fire_single_state(
                     }
                     links.children[j].active = false;
                     links.children[j].gen +%= 1;
-                    links.free_children.push(j as u32);
+                    links.free_children.push(cancel_slot(j));
                 }
                 j += 1;
             }
@@ -511,7 +520,7 @@ pub(pkg) fn Scope.hook_waker(self: &Self, waker: Waker, reactor: Waker?): Cancel
                         }
                         slot = free;
                     } else {
-                        slot = links.hooks.len() as u32;
+                        slot = cancel_slot(links.hooks.len());
                         var r_copy: Waker? = null;
                         if let r = &reactor {
                             r_copy = r.clone();
@@ -581,7 +590,7 @@ pub fn CancelScope.child_of(parent: &Scope): CancelScope {
                         plinks.children[idx].state = child.clone();
                         slot = free;
                     } else {
-                        slot = plinks.children.len() as u32;
+                        slot = cancel_slot(plinks.children.len());
                         plinks.children.push(
                             CancelChildLink { gen: 0, active: true, state: child.clone() }
                         );
@@ -1378,7 +1387,7 @@ fn park_slot_wake(data: usize) {
         return;
     }
     let sp = static_slot_ptr(idx);
-    let expected_gen = ((data >> 8) as u32) & GEN_MASK;
+    let expected_gen = ((data >> 8) & (GEN_MASK as usize)) as u32;
     /// SAFETY(sync): Static `ParkSlot` lives in `.bss`; CAS only sets wake bit when packed generation matches.
     unsafe {
         var cur = (*sp).word.load_explicit(.seq_cst);
@@ -2067,6 +2076,7 @@ pub fn Timeout.poll(
                         self.timer = move reg;
                     }
                 },
+                // A rejected timer needs another poll to check the deadline and retry.
                 err(_) => {
                     cx.waker().wake();
                 },
@@ -2140,7 +2150,7 @@ pub fn CancelScoped.poll(
                                 plinks.children[idx].state = move child_state;
                                 slot = free;
                             } else {
-                                slot = plinks.children.len() as u32;
+                                slot = cancel_slot(plinks.children.len());
                                 plinks.children.push(
                                     CancelChildLink {
                                         gen: 0,
@@ -2377,6 +2387,7 @@ pub fn ShieldFor.poll(
                     self.timer = move reg;
                 }
             },
+            // A rejected timer needs another poll to check the deadline and retry.
             err(_) => {
                 cx.waker().wake();
             },

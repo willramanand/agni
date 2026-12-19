@@ -1185,14 +1185,14 @@ pub fn TcpListener.accept(self: &Self): (TcpStream, SocketAddr) fails io_error::
                 return err(e);
             },
         }
-        let stream = new_win_tcp_stream(client, move wh, move armed, client_v6, false, false);
+        let stream = new_win_tcp_stream(client, move wh, move armed, client_v6, .blocking);
         return ok((move stream, peer));
     }
     @target::family("posix") {
         let (handle, addr_len) = try accept_socket(&self.fd_handle, &mut sa, false);
         try posix_configure_tcp(handle.as_raw(), self.nodelay);
         let peer = read_sockaddr(&sa, addr_len, self.dual_stack);
-        let stream = new_posix_tcp_stream(move handle, peer.ip.is_v6(), false, false);
+        let stream = new_posix_tcp_stream(move handle, peer.ip.is_v6(), .blocking);
         return ok((move stream, peer));
     }
 }
@@ -1359,13 +1359,8 @@ fn stream_abort_hook(data: usize) {
                 wsa_shutdown(sock, 2);
             }
         }
-        @target::os("linux") {
-            let fd = sock as c_int;
-            if (fd >= 0) {
-                sys_shutdown(fd, 2);
-            }
-        }
-        @target::os("macos") {
+        @target::family("posix") {
+            // The abort hook stores the POSIX descriptor in the shared socket slot.
             let fd = sock as c_int;
             if (fd >= 0) {
                 sys_shutdown(fd, 2);
@@ -1412,22 +1407,33 @@ pub struct TcpStream impl io_stream::Read, io_stream::Write, io_stream::Flush {
     abort_state: AtomicShared<StreamAbort>?;
 }
 
+enum StreamMode: u8 {
+    blocking = 0,
+    nonblocking = 1,
+}
+
+fn StreamMode.is_nonblocking(self: Self): bool {
+    return match self {
+        .blocking => false,
+        .nonblocking => true,
+    };
+}
+
 @target::os("windows")
 fn new_win_tcp_stream(
     sock: usize,
     wait_event: wait::WaitHandle,
     event_armed: Atomic<u32>,
     is_v6: bool,
-    dual_stack: bool,
-    nonblocking: bool
+    mode: StreamMode
 ): TcpStream {
     return TcpStream {
         sock: sock,
         wait_event: move wait_event,
         event_armed: move event_armed,
         is_v6: is_v6,
-        dual_stack: dual_stack,
-        nonblocking: Atomic<bool>.new(nonblocking),
+        dual_stack: false,
+        nonblocking: Atomic<bool>.new(mode.is_nonblocking()),
         read_timeout_us: Atomic<u64>.new(0),
         applied_read_us: Atomic<u64>.new(0),
         write_timeout_us: Atomic<u64>.new(0),
@@ -1443,14 +1449,13 @@ fn new_win_tcp_stream(
 fn new_posix_tcp_stream(
     fd_handle: wait::WaitHandle,
     is_v6: bool,
-    dual_stack: bool,
-    nonblocking: bool
+    mode: StreamMode
 ): TcpStream {
     return TcpStream {
         fd_handle: move fd_handle,
         is_v6: is_v6,
-        dual_stack: dual_stack,
-        nonblocking: Atomic<bool>.new(nonblocking),
+        dual_stack: false,
+        nonblocking: Atomic<bool>.new(mode.is_nonblocking()),
         read_timeout_us: Atomic<u64>.new(0),
         applied_read_us: Atomic<u64>.new(0),
         write_timeout_us: Atomic<u64>.new(0),
@@ -1629,7 +1634,7 @@ fn connect_blocking(addr: SocketAddr): TcpStream fails io_error::IoError {
         }
         win_set_sockopt_i32(sock, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, 1);
         return ok(
-            new_win_tcp_stream(sock, move wh, Atomic.new(0 as u32), is_v6, false, false)
+            new_win_tcp_stream(sock, move wh, Atomic.new(0 as u32), is_v6, .blocking)
         );
     }
     @target::family("posix") {
@@ -1658,7 +1663,7 @@ fn connect_blocking(addr: SocketAddr): TcpStream fails io_error::IoError {
             }
         }
         posix_set_sockopt_i32(fd, POSIX_IPPROTO_TCP, POSIX_TCP_NODELAY, 1);
-        return ok(new_posix_tcp_stream(move handle, is_v6, false, false));
+        return ok(new_posix_tcp_stream(move handle, is_v6, .blocking));
     }
 }
 
@@ -1770,7 +1775,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io_error::IoErr
         }
         win_set_sockopt_i32(sock, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, 1);
         return ok(
-            new_win_tcp_stream(sock, move wh, Atomic.new(0 as u32), is_v6, false, false)
+            new_win_tcp_stream(sock, move wh, Atomic.new(0 as u32), is_v6, .blocking)
         );
     }
     @target::family("posix") {
@@ -1808,7 +1813,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io_error::IoErr
         }
         try posix_set_nonblocking_fd(fd, false);
         posix_set_sockopt_i32(fd, POSIX_IPPROTO_TCP, POSIX_TCP_NODELAY, 1);
-        return ok(new_posix_tcp_stream(move handle, is_v6, false, false));
+        return ok(new_posix_tcp_stream(move handle, is_v6, .blocking));
     }
 }
 
@@ -2537,8 +2542,7 @@ pub(pkg) fn TcpListener.accept_nonblocking(
             move wh,
             Atomic.new(0 as u32),
             client_v6,
-            false,
-            true
+            .nonblocking
         );
         return ok((move stream, peer));
     }
@@ -2546,7 +2550,7 @@ pub(pkg) fn TcpListener.accept_nonblocking(
         let (handle, addr_len) = try accept_socket(&self.fd_handle, &mut sa, true);
         try posix_configure_tcp(handle.as_raw(), self.nodelay);
         let peer = read_sockaddr(&sa, addr_len, self.dual_stack);
-        let stream = new_posix_tcp_stream(move handle, peer.ip.is_v6(), false, true);
+        let stream = new_posix_tcp_stream(move handle, peer.ip.is_v6(), .nonblocking);
         return ok((move stream, peer));
     }
 }
@@ -2708,7 +2712,7 @@ fn PendingConnect.poll_connect_ms(
         var poll_err: i32 = 0;
         /// SAFETY(ffi): `pfd` is a live `WsaPollFd` passed with `nfds = 1` to `WSAPoll`.
         unsafe {
-            rc = wsa_poll(&raw mut pfd, 1, timeout_ms as c_int);
+            rc = wsa_poll(&raw mut pfd, 1, timeout_ms);
             if (rc < 0) {
                 poll_err = wsa_get_last_error();
             }
@@ -2737,7 +2741,7 @@ fn PendingConnect.poll_connect_ms(
         var rc: c_int = 0;
         /// SAFETY(ffi): `pfd` is a live `PosixPollFd` passed with `nfds = 1` to `poll`.
         unsafe {
-            rc = sys_poll(&raw mut pfd, 1, timeout_ms as c_int);
+            rc = sys_poll(&raw mut pfd, 1, timeout_ms);
         }
         if (rc < 0) {
             let code = posix_errno();
@@ -2781,8 +2785,7 @@ pub(pkg) fn PendingConnect.into_stream(self: &mut Self): TcpStream fails io_erro
                     move wh,
                     Atomic.new(0 as u32),
                     self.is_v6,
-                    false,
-                    true
+                    .nonblocking
                 )
             );
         }
@@ -2803,7 +2806,7 @@ pub(pkg) fn PendingConnect.into_stream(self: &mut Self): TcpStream fails io_erro
                 }
             }
             posix_set_sockopt_i32(fd, POSIX_IPPROTO_TCP, POSIX_TCP_NODELAY, 1);
-            return ok(new_posix_tcp_stream(move handle, self.is_v6, false, true));
+            return ok(new_posix_tcp_stream(move handle, self.is_v6, .nonblocking));
         }
         return err(io_error::IoError { kind: .invalid_input, code: 0 });
     }

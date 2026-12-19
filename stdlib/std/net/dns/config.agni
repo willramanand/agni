@@ -4,6 +4,7 @@
 /// Layer: os.
 module std::net::dns::config;
 
+import std::math;
 import std::collection::array_list::ArrayList;
 import std::dylib::Library;
 import std::memory::core as memory_core;
@@ -280,7 +281,7 @@ fn apply_resolv_option(cfg: &mut DnsConfig, tok: Slice<u8>) {
             if (num > (MAX_NDOTS as u64)) {
                 cfg.ndots = MAX_NDOTS;
             } else {
-                cfg.ndots = num as u8;
+                cfg.ndots = num.saturating_to_u8();
             }
         } else if (tok_eq_ascii(key, "timeout")) {
             var secs = num;
@@ -292,14 +293,14 @@ fn apply_resolv_option(cfg: &mut DnsConfig, tok: Slice<u8>) {
             }
             cfg.timeout = Duration.from_secs(secs);
         } else if (tok_eq_ascii(key, "attempts")) {
-            var att = num;
+            var att = num.saturating_to_u8();
             if (att < 1) {
                 att = 1;
             }
-            if (att > (MAX_RESOLV_ATTEMPTS as u64)) {
-                att = MAX_RESOLV_ATTEMPTS as u64;
+            if (att > MAX_RESOLV_ATTEMPTS) {
+                att = MAX_RESOLV_ATTEMPTS;
             }
-            cfg.attempts = att as u8;
+            cfg.attempts = att;
         }
     }
 }
@@ -651,7 +652,7 @@ fn win_read_registry_search_list(search: &mut ArrayList<String>) {
             vname_u16.push(0);
             var reg_type: u32 = 0;
             var cb_data: u32 = MAX_REG_VALUE_BYTES;
-            var buf = win_zero_bytes(cb_data as usize);
+            var buf = win_zero_bytes(cb_data);
             let qrc = reg_query(
                 guard.handle,
                 vname_u16.as_slice().as_ptr(),
@@ -708,12 +709,12 @@ fn win_fallback_network_params(iphlpapi: &Library, cfg: &mut DnsConfig) {
             },
         };
         var sz: u32 = 4096;
-        var buf = win_zero_bytes(sz as usize);
+        var buf = win_zero_bytes(sz);
         var rc = get_np(buf.as_mut_slice().as_mut_ptr(), &raw mut sz);
         if (
             rc == WIN_ERROR_BUFFER_OVERFLOW && sz > 0 && (sz as usize) <= MAX_ADAPTERS_BUF_BYTES
         ) {
-            buf = win_zero_bytes(sz as usize);
+            buf = win_zero_bytes(sz);
             rc = get_np(buf.as_mut_slice().as_mut_ptr(), &raw mut sz);
         }
         let min_fixed = memory_core::size_of<WinFixedInfo>();
@@ -798,7 +799,7 @@ fn load_windows_dns_config(): DnsConfig fails DnsError {
                     )
                 );
             }
-            buf = win_zero_bytes(buf_len as usize);
+            buf = win_zero_bytes(buf_len);
             status = get_aa(
                 0,
                 flags,
@@ -867,12 +868,14 @@ fn load_windows_dns_config(): DnsConfig fails DnsError {
                                     let sa_len = (*d).address.i_sockaddr_length;
                                     if (sa_len > 0) {
                                         let sa_addr = memory_core::transmute<usize>(sa_ptr);
-                                        if (win_ptr_in_buf(
-                                            sa_addr,
-                                            sa_len as usize,
-                                            base,
-                                            valid_len
-                                        )) {
+                                        if (
+                                            win_ptr_in_buf(
+                                                sa_addr,
+                                                sa_len as usize, // Win32 sockaddr length was checked positive.
+                                                base,
+                                                valid_len
+                                            )
+                                        ) {
                                             if let sa = win_decode_sockaddr(sa_ptr, sa_len) {
                                                 if (win_is_deprecated_site_local_v6(sa.ip)) {
                                                     push_unique_ns(&mut site_local_fallback, sa);
