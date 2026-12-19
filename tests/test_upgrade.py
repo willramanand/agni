@@ -25,6 +25,7 @@ EXE = ".exe" if os.name == "nt" else ""
 
 sys.path.insert(0, str(REPO / "scripts"))
 import release_payload
+import release_plan
 import stage_vendors
 import vendor_c
 
@@ -40,6 +41,13 @@ def find_agni_bin() -> Path:
 
 
 AGNI_BIN = find_agni_bin()
+
+# Compare the executable with the independent project version. Keep the mock
+# update strictly newer after both automatic and explicit version bumps.
+CURRENT = release_plan.checked(release_plan.current_version())
+CURRENT_TAG = "v" + CURRENT
+NEXT = release_plan.next_version(CURRENT, ["fix: upgrade test fixture"])
+NEXT_TAG = "v" + NEXT
 
 
 def host_platform_slug() -> tuple[str, str]:
@@ -72,7 +80,7 @@ class MockReleaseState:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.base_url = ""
-        self.latest_tag = "v0.5.0"
+        self.latest_tag = CURRENT_TAG
         self.repo = "willramanand/agni"
         self.tags: dict[str, dict] = {}
         self.downloads: dict[str, bytes] = {}
@@ -235,7 +243,7 @@ class UpgradeTests(unittest.TestCase):
             files.update({f"{root}/{file}": b"archive fixture" for file in archives})
         return files
 
-    def _offer(self, files: dict[str, bytes], tag: str = "v0.6.0", redirect: bool = False) -> None:
+    def _offer(self, files: dict[str, bytes], tag: str = NEXT_TAG, redirect: bool = False) -> None:
         self._register_release(tag, build_archive(files, self.ext), use_redirect=redirect)
         with self.state.lock:
             self.state.latest_tag = tag
@@ -275,9 +283,9 @@ class UpgradeTests(unittest.TestCase):
 
     def test_check_up_to_date_and_update_available(self) -> None:
         archive = build_archive(self._payload(), self.ext)
-        self._register_release("v0.5.0", archive)
+        self._register_release(CURRENT_TAG, archive)
         with self.state.lock:
-            self.state.latest_tag = "v0.5.0"
+            self.state.latest_tag = CURRENT_TAG
 
         res_same = self._run_agni("upgrade", "--check", "--api-url", self.state.base_url, "--format", "json")
         self.assertEqual(res_same.returncode, 0, res_same.stderr)
@@ -286,17 +294,17 @@ class UpgradeTests(unittest.TestCase):
         self.assertTrue(payload["upgrade"]["check_only"])
         self.assertFalse(payload["upgrade"]["update_available"])
         self.assertFalse(payload["upgrade"]["upgraded"])
-        self.assertEqual(payload["upgrade"]["current_version"], "0.5.0")
-        self.assertEqual(payload["upgrade"]["target_version"], "0.5.0")
+        self.assertEqual(payload["upgrade"]["current_version"], CURRENT)
+        self.assertEqual(payload["upgrade"]["target_version"], CURRENT)
 
-        # Now publish v0.6.0 as latest and verify --check reports update available without modifying install
-        self._register_release("v0.6.0", archive)
+        # Now publish the next version as latest and verify --check reports update available without modifying install
+        self._register_release(NEXT_TAG, archive)
         with self.state.lock:
-            self.state.latest_tag = "v0.6.0"
+            self.state.latest_tag = NEXT_TAG
 
         res_new = self._run_agni("upgrade", "--check", "--api-url", self.state.base_url)
         self.assertEqual(res_new.returncode, 0, res_new.stderr)
-        self.assertIn("0.5.0 -> 0.6.0", res_new.stdout)
+        self.assertIn(f"{CURRENT} -> {NEXT}", res_new.stdout)
         # Ensure nothing was downloaded or modified during --check
         self._assert_original()
         with self.state.lock:
@@ -305,12 +313,12 @@ class UpgradeTests(unittest.TestCase):
     def test_bad_sha256_rejected_cleanly(self) -> None:
         archive = build_archive(self._payload(self.orig_agni_bytes + b"TAMPERED"), self.ext)
         asset_name = self._register_release(
-            "v0.6.0",
+            NEXT_TAG,
             archive,
-            sums_override=f"{'0' * 64}  agni-0.6.0-{self.slug}{self.ext}\n",
+            sums_override=f"{'0' * 64}  agni-{NEXT}-{self.slug}{self.ext}\n",
         )
         with self.state.lock:
-            self.state.latest_tag = "v0.6.0"
+            self.state.latest_tag = NEXT_TAG
 
         res = self._run_agni("upgrade", "--api-url", self.state.base_url)
         self.assertNotEqual(res.returncode, 0)
@@ -324,18 +332,18 @@ class UpgradeTests(unittest.TestCase):
         self.assertFalse((self.stdlib_dir / "std" / "new.agni").exists())
 
     def test_staged_self_upgrade_and_recovery(self) -> None:
-        marker = b"UPGRADE_TEST_MARKER_050"
+        marker = b"UPGRADE_TEST_MARKER_CURRENT"
         self._offer(self._payload(self.orig_agni_bytes + marker), redirect=True)
         res = self._upgrade()
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn("0.5.0 to 0.6.0", res.stdout)
+        self.assertIn(f"{CURRENT} to {NEXT}", res.stdout)
         self.assertTrue(self.agni_exe.read_bytes().endswith(marker))
         previous = self._assert_upgraded()
         self.assertTrue((previous / "share/agni/stdlib/std/old_only.agni").is_file())
         self.assertFalse((self.bin_dir / f"agnic{EXE}").exists())
         ver = self._run_agni("--version")
         self.assertEqual(ver.returncode, 0, ver.stderr)
-        self.assertIn("0.5.0-prototype", ver.stdout)
+        self.assertEqual(ver.stdout.strip(), f"agni {CURRENT}")
         self._assert_user_files()
         src = self.tmp / "probe.agni"
         src.write_text("module probe;\nimport std::math;\npub fn pi(): f64 { return math::PI; }\n",
@@ -430,13 +438,13 @@ class UpgradeTests(unittest.TestCase):
         archive = build_archive(self._payload(), self.ext)
         with self.state.lock:
             self.state.repo = "custom/agni-fork"
-        self._register_release("v0.5.0", archive)
+        self._register_release(CURRENT_TAG, archive)
 
         # Without --force, same version skips upgrade
         skip_res = self._run_agni(
             "upgrade",
             "--version",
-            "0.5.0",
+            CURRENT,
             "--repo",
             "custom/agni-fork",
             env_extra={"AGNI_UPGRADE_API_URL": self.state.base_url},
@@ -449,7 +457,7 @@ class UpgradeTests(unittest.TestCase):
         force_res = self._run_agni(
             "upgrade",
             "--version",
-            "v0.5.0",
+            CURRENT_TAG,
             "--force",
             "--repo",
             "custom/agni-fork",
