@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- ci: exercise consumers against packages with zero lint diagnostics ([eabc28429](https://github.com/willramanand/agni/commit/eabc284292cf39e2448486cf73e0ca83621b54b0))
+- fix(lint): retain checked numeric bounds inside long dispatch chains ([ede43cb7a](https://github.com/willramanand/agni/commit/ede43cb7a307434d119de54ee6280dfe2f047b28))
+- feat(std): copy slices into independent lists and prove integer bounds in lint ([f665cc3e4](https://github.com/willramanand/agni/commit/f665cc3e4a2361783ec2f02ba7438bec1a758fe2))
+
 ## 0.8.0
 
 - ci: pin verified Veyl samples alongside the regenerated bindings ([f76134972](https://github.com/willramanand/agni/commit/f761349720bc87bf15bd8599b9ce70ef0d32df77))
