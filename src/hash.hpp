@@ -3,9 +3,9 @@
 // BLAKE3 hashing (fast-builds P1c 14a, D39): content fingerprints, keyed MACs for the build cache,
 // and the per-user cache secret. The vendored C implementation lives in third_party/blake3.
 
+#include "base/digest.h"
 #include "blake3.h"
 
-#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <string>
@@ -14,8 +14,7 @@
 namespace crux {
 
 constexpr size_t hash_size = BLAKE3_OUT_LEN;
-// A 32-byte BLAKE3 output; also the key type of keyed hashing.
-using Digest = std::array<unsigned char, hash_size>;
+static_assert(Digest{}.size() == hash_size);
 
 // Streaming BLAKE3: update() any number of times, then digest(). digest() does not consume the
 // state, so more input may follow and a later digest() covers everything so far.

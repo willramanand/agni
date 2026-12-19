@@ -7,7 +7,11 @@
 // keys, digests and the manifest MAC are keyed by the per-user secret (hash.hpp), the manifest is
 // bounded and parsed strictly, and every reused object is re-hashed before it is linked.
 
+#include "base/digest.h"
 #include "hash.hpp"
+#include "model/surface_hash.h"
+#include "platform/file_stat.h"
+#include "source/input_probe.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -231,26 +235,6 @@ std::optional<Manifest> parse_manifest(const Digest& secret, std::string_view by
 std::optional<Manifest> read_manifest(const Digest& secret, const std::filesystem::path& file,
                                       size_t max_entries);
 
-// P1c 15 (D42): one filesystem fact the frontend's result depends on (import probes, negative
-// lookups included; canonical paths), logged while loading and replayed by the no-op fast path.
-struct InputProbe {
-    enum Kind : char {
-        Exists = 'e',
-        Regular = 'r',
-        Directory = 'd',
-        Canonical = 'c',
-        WeaklyCanonical = 'w',
-        Equivalent = 'q', // path and other name the same file
-        DirListing = 'l'  // sorted immediate entries + type tags digest of directory
-    };
-    Kind kind = Exists;
-    // Paths as UTF-8 bytes (probe_path_bytes); `other` only for Equivalent.
-    std::string path, other;
-    // "1" / "0" for the predicates, the path's UTF-8 bytes for the canonical kinds, "!" when the
-    // query failed.
-    std::string result;
-    bool operator==(const InputProbe&) const = default;
-};
 std::string probe_path_bytes(const std::filesystem::path& path);
 // Deterministic digest of immediate directory entries + type tags ("!empty" when empty, "!" on
 // error).
@@ -306,16 +290,6 @@ read_input_manifest(const Digest& secret, const std::filesystem::path& file, siz
 constexpr size_t stat_index_entry_limit = 65536;
 constexpr size_t stat_index_max_bytes = size_t{8} << 20;        // 8 MiB
 constexpr int64_t stat_index_racily_clean_ns = 2'000'000'000LL; // 2 seconds
-
-struct FileStatMeta {
-    uint64_t dev = 0;        // Windows: VolumeSerialNumber; POSIX: st_dev
-    uint64_t file_id_lo = 0; // Windows: 128-bit FileId low / 64-bit FileIndex; POSIX: st_ino
-    uint64_t file_id_hi = 0; // Windows: 128-bit FileId high (0 when 64-bit); POSIX: 0
-    uint64_t size = 0;
-    int64_t mtime_ns = 0; // nanoseconds since Unix epoch (WriteTime / st_mtim)
-    int64_t ctime_ns = 0; // nanoseconds since Unix epoch (ChangeTime / st_ctim)
-    bool operator==(const FileStatMeta&) const = default;
-};
 
 struct StatIndexEntry {
     std::string path; // normalized UTF-8 path key
@@ -617,14 +591,6 @@ constexpr uint8_t surface_facet_mask(SurfaceFacet f) {
 constexpr bool valid_surface_mask(uint8_t mask) {
     return mask != 0 && (mask & ~surface_facet_mask(SurfaceFacet::All)) == 0;
 }
-
-struct SplitSurfaceHash {
-    Digest decl{};
-    Digest layout{};
-    Digest borrow_export{};
-    Digest inline_body{};
-    bool operator==(const SplitSurfaceHash&) const = default;
-};
 
 struct SurfaceDependency {
     Digest unit_key{};

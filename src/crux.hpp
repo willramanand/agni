@@ -1,10 +1,13 @@
 #pragma once
 #include "arena.hpp"
+#include "base/digest.h"
 #include "base/interner.h"
-#include "build_cache.hpp"
 #include "builtin_roles.hpp"
 #include "capabilities.hpp"
 #include "lang_items.hpp"
+#include "model/surface_hash.h"
+#include "platform/file_stat.h"
+#include "source/input_probe.h"
 #include "source/source_file.h"
 #include "target.hpp"
 

@@ -263,3 +263,7 @@ src/work_counts.hpp,src/work_counts.hpp,driver,src/driver/work_counts.h,5,all,,r
 src/crux.hpp,src/diagnostics/diagnostic.h,diagnostics,src/diagnostics/diagnostic.h,3,all,,extract record
 src/crux.hpp,src/source/source_file.h,source,src/source/source_file.h,3,all,,extract record
 src/crux.hpp,src/source/span.h,source,src/source/span.h,3,all,,extract record
+src/hash.hpp,src/base/digest.h,base,src/base/digest.h,3,all,,extract record
+src/build_cache.hpp,src/platform/file_stat.h,platform,src/platform/file_stat.h,3,all,,extract record
+src/build_cache.hpp,src/model/surface_hash.h,model,src/model/surface_hash.h,3,all,,extract record
+src/build_cache.hpp,src/source/input_probe.h,source,src/source/input_probe.h,3,all,,extract record

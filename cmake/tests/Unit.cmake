@@ -1,3 +1,14 @@
+# Value records have no frontend, backend or hashing library dependencies.
+add_executable(agni-cache-record-tests
+  tests/base/digest_test.cc
+  tests/platform/file_stat_test.cc
+  tests/model/surface_hash_test.cc
+  tests/source/input_probe_test.cc)
+target_include_directories(agni-cache-record-tests PRIVATE src)
+target_compile_options(agni-cache-record-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME cache-records COMMAND agni-cache-record-tests)
+set_tests_properties(cache-records PROPERTIES LABELS fast)
+
 # Compile each record header as the first include in its own translation unit.
 add_executable(agni-source-record-tests
   tests/source/span_test.cc
