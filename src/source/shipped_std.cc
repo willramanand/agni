@@ -12,55 +12,57 @@
 namespace crux {
 
 bool native_tools::development() {
-    static const bool located = [] {
-        const auto dir = ExecutablePath().parent_path();
-        if (!dir.is_absolute()) {
-            return false;
-        }
-        // Match the actual build directory, including a multi-config generator's
-        // configuration subdirectory. A copied binary must use its own installation.
-        const fs::path build{AGNI_DEVELOPMENT_BINARY_DIR};
-        std::error_code ec;
-        bool development = build.is_absolute() && fs::equivalent(dir, build, ec);
-        std::string_view configs = AGNI_DEVELOPMENT_CONFIGS;
-        while (!development && !configs.empty() && build.is_absolute()) {
-            const auto sep = configs.find(';');
-            const auto config = configs.substr(0, sep);
-            if (!config.empty() && config == dir.filename().string()) {
-                development = fs::equivalent(dir.parent_path(), build, ec);
-            }
-            if (sep == std::string_view::npos) {
-                break;
-            }
-            configs.remove_prefix(sep + 1);
-        }
-        return development;
-    }();
-    return located;
+  static const bool located = [] {
+    const auto dir = ExecutablePath().parent_path();
+    if (!dir.is_absolute()) {
+      return false;
+    }
+    // Match the actual build directory, including a multi-config generator's
+    // configuration subdirectory. A copied binary must use its own
+    // installation.
+    const fs::path build{AGNI_DEVELOPMENT_BINARY_DIR};
+    std::error_code ec;
+    bool development = build.is_absolute() && fs::equivalent(dir, build, ec);
+    std::string_view configs = AGNI_DEVELOPMENT_CONFIGS;
+    while (!development && !configs.empty() && build.is_absolute()) {
+      const auto sep = configs.find(';');
+      const auto config = configs.substr(0, sep);
+      if (!config.empty() && config == dir.filename().string()) {
+        development = fs::equivalent(dir.parent_path(), build, ec);
+      }
+      if (sep == std::string_view::npos) {
+        break;
+      }
+      configs.remove_prefix(sep + 1);
+    }
+    return development;
+  }();
+  return located;
 }
 
 const std::filesystem::path& shipped_std_root() {
-    namespace fs = std::filesystem;
-    static const fs::path root = []() -> fs::path {
-        const auto dir = ExecutablePath().parent_path();
-        if (!dir.is_absolute()) {
-            return {};
-        }
+  namespace fs = std::filesystem;
+  static const fs::path root = []() -> fs::path {
+    const auto dir = ExecutablePath().parent_path();
+    if (!dir.is_absolute()) {
+      return {};
+    }
 
-        const bool development = native_tools::development();
-        std::error_code ec;
-        const fs::path candidate = development ? fs::path(CRUX_STDLIB_DIR)
-                                               : dir.parent_path() / "share" / "agni" / "stdlib";
-        if (!candidate.is_absolute()) {
-            return {};
-        }
-        auto canonical = fs::canonical(candidate, ec);
-        if (ec || !fs::is_directory(canonical / "std", ec)) {
-            return {};
-        }
-        return canonical;
-    }();
-    return root;
+    const bool development = native_tools::development();
+    std::error_code ec;
+    const fs::path candidate =
+        development ? fs::path(CRUX_STDLIB_DIR)
+                    : dir.parent_path() / "share" / "agni" / "stdlib";
+    if (!candidate.is_absolute()) {
+      return {};
+    }
+    auto canonical = fs::canonical(candidate, ec);
+    if (ec || !fs::is_directory(canonical / "std", ec)) {
+      return {};
+    }
+    return canonical;
+  }();
+  return root;
 }
 
-} // namespace crux
+}  // namespace crux
