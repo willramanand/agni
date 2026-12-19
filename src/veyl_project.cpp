@@ -56,7 +56,7 @@ Sdk sdk_for(const std::string& target) {
 }
 
 void run(const std::vector<std::string>& command, const char* phase) {
-    auto result = capture_process(command, 1024 * 1024);
+    auto result = capture_process(command, size_t{1024} * 1024);
     if (result.exit_code != 0) {
         throw Error("PKG0002",
                     std::string("Veyl ") + phase + " failed\n" + result.err + result.out);
@@ -214,19 +214,22 @@ std::string facade(const fs::path& revision, bool embed) {
     for (auto& [type, modules] : components) {
         std::sort(modules.begin(), modules.end());
         for (const auto& module : modules) {
-            code += "pub import " + module + "::" + type;
             const bool qualify = modules.size() > 1 || reserved.contains(type);
-            const auto alias = qualify ? module + "_" + type : type;
+            std::string alias;
             if (qualify) {
-                code += " as " + alias;
+                alias.append(module).append("_");
             }
-            code += ";\n";
-            if (props.contains(module) && !components.contains(alias + "_Props")) {
-                code += "pub import " + module + "::" + type + "_Props";
+            alias.append(type);
+            const auto emit_import = [&](std::string_view suffix) {
+                code.append("pub import ").append(module).append("::").append(type).append(suffix);
                 if (qualify) {
-                    code += " as " + alias + "_Props";
+                    code.append(" as ").append(alias).append(suffix);
                 }
                 code += ";\n";
+            };
+            emit_import("");
+            if (props.contains(module) && !components.contains(alias + "_Props")) {
+                emit_import("_Props");
             }
         }
     }
@@ -285,7 +288,7 @@ void generate(const Package& package, const Sdk& sdk, const fs::path& revision, 
         command.insert(command.end(), {"--bindings-dir", src.string(), "--lang", "agni"});
     }
     if (!options.models.empty()) {
-        auto selection = toml::parse(read_file(options.models, 1024 * 1024));
+        auto selection = toml::parse(read_file(options.models, size_t{1024} * 1024));
         auto source = fs::weakly_canonical(options.models.parent_path() /
                                            selection["source"].value_or(std::string{}));
         auto rel = source.lexically_relative(package.source_root);
@@ -355,6 +358,7 @@ void attach(Graph& graph, const fs::path& src, const fs::path& verify = {}) {
                 notes = veyl_binding_notes(verify, src, error.what());
             } catch (const std::exception&) {
                 // Preserve the original compiler diagnostic if a source changed mid-check.
+                notes.clear();
             }
             throw Error(error.code, std::string(error.what()) + notes);
         }
@@ -366,7 +370,7 @@ std::optional<fs::path> generation(const fs::path& cache, const Json& current, c
     if (!n || *n < 1) {
         return std::nullopt;
     }
-    const auto path = cache / std::to_string(*n);
+    auto path = cache / std::to_string(*n);
     require_no_links(cache, path.filename(), "Veyl generation");
     if (!fs::is_directory(path)) {
         return std::nullopt;
@@ -539,7 +543,12 @@ VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
         ~Unpublished() {
             if (!path.empty()) {
                 std::error_code ignored;
-                fs::remove_all(path, ignored);
+                try {
+                    fs::remove_all(path, ignored);
+                } catch (...) {
+                    // Even the error_code overload may throw on allocation failure.
+                    return;
+                }
             }
         }
     } cleanup{fresh};

@@ -14,6 +14,13 @@ using lsp::parse_json;
 using Names = std::map<std::string, std::string>;
 using Position = std::tuple<std::string, size_t, size_t>;
 
+std::string member_name(std::string_view owner, std::string_view name) {
+    std::string result;
+    result.reserve(owner.size() + 1 + name.size());
+    result.append(owner).append(".").append(name);
+    return result;
+}
+
 std::string value(const Json& node, std::string_view name) {
     const auto* text = node.string_at(name);
     return text ? *text : "";
@@ -43,7 +50,7 @@ std::string type_label(const Json& node) {
         ty += "<" + row + ">";
     }
     if (auto* optional = node.get("optional"); optional && optional->as_boolean()) {
-        ty += "?";
+        ty += '?';
     }
     return ty;
 }
@@ -235,7 +242,7 @@ struct Index {
         symbols[host].detail = "component " + host;
         for (const auto& item : list(meta, "slots")) {
             auto name = value(item, "name");
-            auto& field = symbols[host + "." + name];
+            auto& field = symbols[member_name(host, name)];
             field.detail = value(item, "kind") + " " + name + ": " + type_label(item);
             field.type = value(item, "row");
             if (field.type.empty()) {
@@ -248,7 +255,7 @@ struct Index {
             bool first = true;
             for (const auto& arg : list(item, "args")) {
                 auto key = value(arg, "name");
-                auto& param = symbols[host + "." + name + "." + key];
+                auto& param = symbols[member_name(member_name(host, name), key)];
                 param.detail = key + ": " + type_label(arg);
                 if (!first) {
                     sig += ", ";
@@ -256,7 +263,7 @@ struct Index {
                 sig += param.detail;
                 first = false;
             }
-            symbols[host + "." + name].detail = sig + ")";
+            symbols[member_name(host, name)].detail = sig + ")";
         }
         for (const auto& type : list(meta, "types")) {
             auto name = value(type, "name");
@@ -264,7 +271,7 @@ struct Index {
             bind_unique(types, leaf(name), name);
             for (const auto& field : list(type, "fields")) {
                 auto key = value(field, "name");
-                auto& member = symbols[name + "." + key];
+                auto& member = symbols[member_name(name, key)];
                 member.detail = key + ": " + type_label(field);
                 member.type = value(field, "type");
             }
@@ -272,7 +279,7 @@ struct Index {
                 auto key = value(member, "name");
                 auto* tag = member.get("tag");
                 if (tag) {
-                    symbols[name + "." + key].detail = key + " = " + tag->text();
+                    symbols[member_name(name, key)].detail = key + " = " + tag->text();
                 }
             }
         }
@@ -425,7 +432,7 @@ struct Index {
             }
             if (in_tag && depth == tag_depth && w(i + 1) == "=") {
                 if (!tag.empty()) {
-                    use(tag + "." + name, f.at(i));
+                    use(member_name(tag, name), f.at(i));
                 }
                 continue;
             }
@@ -439,7 +446,7 @@ struct Index {
                     owner_type = find_name(types, base);
                 }
                 if (!owner_type.empty()) {
-                    use(owner_type + "." + name, f.at(i));
+                    use(member_name(owner_type, name), f.at(i));
                 } else if (const auto target = find_name(types, name); !target.empty()) {
                     use(target, f.at(i));
                 }
@@ -453,10 +460,10 @@ struct Index {
             if (w(i + 1) == ":" && w(i - 1) != ":") {
                 continue;
             }
-            if (!callable.empty() && symbols.contains(callable + "." + name)) {
-                use(callable + "." + name, f.at(i));
-            } else if (symbols.contains(f.unit + "." + name)) {
-                use(f.unit + "." + name, f.at(i));
+            if (!callable.empty() && symbols.contains(member_name(callable, name))) {
+                use(member_name(callable, name), f.at(i));
+            } else if (symbols.contains(member_name(f.unit, name))) {
+                use(member_name(f.unit, name), f.at(i));
             } else {
                 use(find_name(types, name), f.at(i));
             }
@@ -618,7 +625,7 @@ struct Index {
                          {"decode_event_", "watch_", "clear_", "read_", "upsert_", "remove_",
                           "set_", "get_", "on_"}) {
                         if (name.starts_with(method)) {
-                            use(receiver + "." + name.substr(method.size()),
+                            use(member_name(receiver, name).substr(method.size()),
                                 f.at(i, method.size()));
                             break;
                         }
@@ -630,17 +637,17 @@ struct Index {
                     receiver = generated;
                 }
                 if (!receiver.empty()) {
-                    use(receiver + "." + name, f.at(i));
+                    use(member_name(receiver, name), f.at(i));
                 } else if (w(i - 2) == ":" && w(i - 3) != "") {
                     const auto field = find_name(scopes.back(), "$literal");
-                    use(data_type(field + "." + w(i - 3)) + "." + name, f.at(i));
+                    use(member_name(data_type(member_name(field, w(i - 3))), name), f.at(i));
                 }
             } else if (w(i + 1) == ":") {
                 const auto key = find_name(scopes.back(), "$literal");
                 if (!key.empty()) {
-                    use(key + "." + name, f.at(i));
+                    use(member_name(key, name), f.at(i));
                 } else if (wrapper && w(i - 1) == "pub") {
-                    use(generated + "." + name, f.at(i));
+                    use(member_name(generated, name), f.at(i));
                 }
             } else if (w(i - 1) != "let" && w(i - 1) != "var" && w(i - 1) != "fn") {
                 use(find_name(visible, name), f.at(i));

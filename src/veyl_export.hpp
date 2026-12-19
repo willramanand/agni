@@ -5,7 +5,7 @@ namespace crux::veyl {
 struct Selection {
     std::string module, generated;
     std::vector<std::string> enums;
-    std::map<std::string, std::vector<std::string>> records;
+    std::vector<std::pair<std::string, std::vector<std::string>>> records;
 };
 
 Selection read_selection(Source& entry, const std::filesystem::path& file);

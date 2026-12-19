@@ -107,7 +107,7 @@ void check_imports(Program& program, const Selection& selection) {
 
 Selection read_selection(Source& entry, const fs::path& file) {
     try {
-        const auto table = toml::parse(read_file(file, 1024 * 1024));
+        const auto table = toml::parse(read_file(file, size_t{1024} * 1024));
         for (const auto& [key, _] : table) {
             if (key.str() != "module" && key.str() != "generated" && key.str() != "source" &&
                 key.str() != "records" && key.str() != "enums") {
@@ -140,8 +140,10 @@ Selection read_selection(Source& entry, const fs::path& file) {
                 if (!qualified(key.str(), "::")) {
                     throw std::runtime_error("invalid Agni record name");
                 }
-                selection.records.emplace(key.str(), names(fields, false));
+                selection.records.emplace_back(key.str(), names(fields, false));
             }
+            std::sort(selection.records.begin(), selection.records.end(),
+                      [](const auto& a, const auto& b) { return a.first < b.first; });
         }
         if (selection.enums.empty() && selection.records.empty()) {
             throw std::runtime_error("select at least one record or enum");
@@ -214,7 +216,7 @@ struct Exporter {
                 name == "string" || name == "model" || name == "list") {
                 reject(entry, unit, type.span, "duplicate or reserved portable type name " + name);
             }
-            imports += "import " + path + " as Native_" + name + ";\n";
+            imports.append("import ").append(path).append(" as Native_").append(name).append(";\n");
             return type;
         }
         reject(entry, unit, {}, "no declaration of the requested kind: " + path);
@@ -341,7 +343,8 @@ struct Exporter {
         for (const auto& name : fields) {
             auto field = std::ranges::find(type.fields, name, &Field::name);
             if (field == type.fields.end()) {
-                reject(entry, unit, type.span, "unknown field " + path + "." + name);
+                reject(entry, unit, type.span,
+                       std::string("unknown field ").append(path).append(".").append(name));
             }
             emit_field(unit, type, *field);
         }

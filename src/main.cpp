@@ -877,7 +877,11 @@ static int run_compiler(int argc, char** argv) {
                 }
             } else if (arg == "--veyl-export" || arg == "--veyl-out") {
                 auto& path = arg == "--veyl-export" ? veyl_selector : veyl_out;
-                if (!path.empty() || (path = value()).empty()) {
+                if (!path.empty()) {
+                    source.fail("E0005", arg + " requires exactly one path", {0, 0});
+                }
+                path = value();
+                if (path.empty()) {
                     source.fail("E0005", arg + " requires exactly one path", {0, 0});
                 }
             } else if (arg == "--emit-layout") {
