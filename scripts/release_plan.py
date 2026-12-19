@@ -62,6 +62,8 @@ def changes(base: str) -> list[tuple[str, str]]:
 
 def releasable(paths: list[str]) -> bool:
     return any(p.startswith(("src/", "stdlib/", "runtime/", "third_party/", "tools/")) or
+               (p.startswith("cmake/") and p.endswith(".cmake") and
+                not p.startswith("cmake/tests/") and p != "cmake/Quality.cmake") or
                p in {"CMakeLists.txt", "scripts/stage_install.py", "scripts/package_release.py"} for p in paths)
 
 

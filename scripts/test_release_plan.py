@@ -14,6 +14,11 @@ spec.loader.exec_module(plan)
 
 
 class Policy(unittest.TestCase):
+    def test_cmake_inputs(self):
+        for name in ("Toolchain", "CompilerTargets", "Runtime", "ToolTargets", "FormatterBootstrap", "Install"):
+            self.assertTrue(plan.releasable([f"cmake/{name}.cmake"]), name)
+        self.assertFalse(plan.releasable(["cmake/tests/Unit.cmake", "cmake/Quality.cmake"]))
+
     def test_versions(self):
         self.assertEqual(plan.next_version("0.3.9", ["fix: draw"]), "0.3.10")
         self.assertEqual(plan.next_version("0.3.9", ["feat(ui): click"]), "0.4.0")
