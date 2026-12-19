@@ -108,7 +108,7 @@ Scope discover_scope(fs::path dir) {
         if (!fs::is_regular_file(manifest)) {
             continue;
         }
-        const auto table = read_settings(manifest, 1024 * 1024);
+        const auto table = read_settings(manifest, size_t{1024} * 1024);
         if (!table.contains("workspace")) {
             continue;
         }
@@ -126,7 +126,9 @@ Scope discover_scope(fs::path dir) {
     }
     return {dir, dir};
 }
-using Settings = std::map<size_t, LintPolicy::Setting>;
+// TOML already rejects duplicate keys. The bounded list is consumed in order,
+// with no associative lookups or per-node allocations when moving layers.
+using Settings = std::vector<std::pair<size_t, LintPolicy::Setting>>;
 struct Override {
     std::vector<std::string> paths;
     Settings changes;
@@ -158,10 +160,11 @@ Settings parse_rules(const fs::path& path, const toml::node& node) {
             throw std::runtime_error(location + ": invalid level for '" + std::string(key.str()) +
                                      "', expected off, info, warn, error or forbid");
         }
-        result.emplace(
+        result.emplace_back(
             index_of(key.str()),
             LintPolicy::Setting{static_cast<LintLevel>(level - std::begin(levels)), location});
     }
+    std::ranges::sort(result, {}, &Settings::value_type::first);
     return result;
 }
 std::vector<std::string> parse_paths(const fs::path& file, const toml::node& node, bool generated) {

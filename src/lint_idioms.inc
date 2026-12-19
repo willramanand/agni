@@ -567,9 +567,10 @@ bool flag_wrapper(const Expr& call) const {
             continue;
         }
         if (param == enclosing->parameters.size() ||
-            !bound_value(arg.get(), enclosing->parameters[param++].symbol)) {
+            !bound_value(arg.get(), enclosing->parameters[param].symbol)) {
             return false;
         }
+        ++param;
     }
     return param == enclosing->parameters.size();
 }

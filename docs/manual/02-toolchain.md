@@ -467,6 +467,62 @@ return parse_child(depth - 1);
 
 A reason is required for an error. This comment documents a decision and proves no bound. W0942 reports invalid, unknown, forbidden or unused exceptions. Migrate intentional prose by reviewing the actual finding, selecting one rule, and recording a real reason. Avoid converting a broad marker into a blanket exemption. Formatting never grants an exception.
 
+### Restricting unsafe code by directory
+
+For a performance-sensitive project that permits explicit unsafe operations only in a reviewed backend, start with strict builds, use an error across the project and narrow the local setting to a warning in that directory.
+
+```toml
+profile = "strict"
+
+[rules]
+"unsafe.explicit-block" = "error"
+
+[[overrides]]
+files = ["src/backend/**"]
+
+[overrides.rules]
+"unsafe.explicit-block" = "warn"
+```
+
+Use `forbid` at the workspace root if every member must reject explicit unsafe blocks without exceptions. Remove any weaker local overrides in that case. Neither configuration changes the language's requirements for performing an unsafe operation.
+
+### Idiom checks
+
+The following levels apply to both profiles. These checks run on active, successfully checked code. Generated files skip idiom advice. Core lint rules and language checks still apply there. An entry marked **off** is available by name in `[rules]`. Use `agni lint --policy FILE --json` to check the selected level and origin.
+
+| Code and rule | Level | Before | Suggested form and limits |
+| --- | --- | --- | --- |
+| W0943 `len_zero` | warn | `xs.len() == 0` | `xs.is_empty()` on a shared slice with the method in scope. Nonzero and reversed tests work too. A simple mapped comparison can be fixed automatically. |
+| W0944 `manual_null_default` | info | `if let v = x { return v; } return fallback();` | `return x ?? fallback();` for an unchanged scalar. Only absence evaluates the fallback. |
+| W0945 `collapsible_if` | info | `if (a) { if (b) { work(); } }` | `if (a && b) { work(); }` for two simple boolean tests without alternative arms. |
+| W0946 `needless_bool_return` | info | `if (a) { return false; } return true;` | `return !(a);` for a plain boolean result. Simple forms can be fixed automatically. |
+| W0947 `duplicate_guard_body` | info | `if (a) { return n; } if (b) { return n; }` | `if (a \|\| b) { return n; }` for identical plain returns of the same resolved value. |
+| W0948 `branch_assignment` | off | `if (a) { n = 1; } else { n = 2; }` | `n = if (a) { 1 } else { 2 };` for the same local and matching scalar types. |
+| W0949 `else_after_exit` | info | `if (a) { return 1; } else { return 2; }` | `if (a) { return 1; } return 2;` for single returns on both sides. A preceding path that can continue prevents this transformation. |
+| W0950 `manual_try` | info | `match read(x) { ok(v) => v, err(e) => { return err(e); }, }` | `try read(x)` for an unchanged scalar success and the same error or one exact `wraps` step. No cleanup or logging may be skipped. |
+| W0951 `redundant_result_rewrap` | off | `return ok(try read(x));` | `return read(x);` when the complete result types agree. Also recognizes an adjacent single binding. Optional promotion and borrowed results are excluded. |
+| W0952 `manual_ok_or` | off | `if let v = x { return ok(v); } return err(Err.bad);` | `return x.ok_or(Err.bad);` if the method is visible and the error is a cheap unit variant. Constructed errors may need lazy evaluation and receive no suggestion. |
+| W0953 `nested_success_path` | info | A result match with a scalar binding and return inside `ok` and an early return inside `err` | Bind the payload with `let v = match input { ok(n) => n, err(e) => { return err(e); }, };` and continue after the match. Preserve the original error action. |
+| W0954 `collapsible_match` | off | `.some { item } => match item { .a => 1, .b => 2, },` | Use explicit arms `.some { item: .a } => 1,` and `.some { item: .b } => 2,` for exhaustive, unguarded unit variants in a copyable payload. |
+| W0955 `manual_index_loop` | info | `for (i in 0..xs.len()) { sum += xs[i]; }` | `for (x in xs) { sum += *x; }` for a stable shared integer slice and one accumulation. This takes priority over W0920 for an equivalent counting loop. |
+| W0956 `manual_while_range` | info | `var i: usize = 0; while (i < n) { sum += i; i += 1; }` | `for (i in 0..n) { sum += i; }` for a stable local upper bound and no subsequent counter use. |
+| W0957 `manual_iterator_loop` | info | Repeatedly call `it.next()`, break on null, then unpack | `while let value = it.next() { sum += value; }` for a recognized infallible standard iterator. Keep distinct error, end and lookahead cases. |
+| W0958 `reserve_after_new` | info | `var xs = ArrayList<u8>.new(); xs.reserve(n);` | `var xs = ArrayList<u8>.with_capacity(n);` for the default allocator and an inert size, including a stable slice length. |
+| W0959 `adjacent_boolean_arguments` | info | `record(true, false)` | Shows the real parameter names and values for each consecutive group. Consider a named operation or options type. Flags may remain independent. Foreign calls, test functions and simple forwarding wrappers are excluded. |
+
+Only W0943 and W0946 offer edits among these seventeen rules. Comments in the replacement span, uncertain mappings or a potentially removed method import can prevent a fix. For example, review `agni fix --code W0943,W0946 --dry-run`, then explicitly request the edits and recheck. Control flow, ownership, allocation and API suggestions always require review. Partial coverage is intentional. Silence cannot establish that a rewrite is equivalent.
+
+A developer can opt into individual checks without enabling strict builds.
+
+```toml
+profile = "recommended"
+
+[rules]
+branch_assignment = "info"
+manual_ok_or = "info"
+redundant_result_rewrap = "warn"
+```
+
 ## `agni fmt`
 
 Check your changes with `agni fmt --check`. Omit `--check` to write formatted files.
@@ -598,40 +654,3 @@ directory. Check the selected directory before running `agni clean`.
   metadata, so `agni test --tag foo` runs only tagged inline `test` declarations.
 - **Build cache key includes `--unsafe-checks` and profile flags.** Switching `--unsafe-checks=on|off`
   or feature flags does not pollute cached objects from another configuration.
-
-### Idiom checks
-
-The following levels apply to both profiles. These checks run on active, successfully checked code. Generated files skip idiom advice. Core lint rules and language checks still apply there. An entry marked **off** is available by name in `[rules]`. Use `agni lint --policy FILE --json` to check the selected level and origin.
-
-| Code and rule | Level | Before | Suggested form and limits |
-| --- | --- | --- | --- |
-| W0943 `len_zero` | warn | `xs.len() == 0` | `xs.is_empty()` on a shared slice with the method in scope. Nonzero and reversed tests work too. A simple mapped comparison can be fixed automatically. |
-| W0944 `manual_null_default` | info | `if let v = x { return v; } return fallback();` | `return x ?? fallback();` for an unchanged scalar. Only absence evaluates the fallback. |
-| W0945 `collapsible_if` | info | `if (a) { if (b) { work(); } }` | `if (a && b) { work(); }` for two simple boolean tests without alternative arms. |
-| W0946 `needless_bool_return` | info | `if (a) { return false; } return true;` | `return !(a);` for a plain boolean result. Simple forms can be fixed automatically. |
-| W0947 `duplicate_guard_body` | info | `if (a) { return n; } if (b) { return n; }` | `if (a \|\| b) { return n; }` for identical plain returns of the same resolved value. |
-| W0948 `branch_assignment` | off | `if (a) { n = 1; } else { n = 2; }` | `n = if (a) { 1 } else { 2 };` for the same local and matching scalar types. |
-| W0949 `else_after_exit` | info | `if (a) { return 1; } else { return 2; }` | `if (a) { return 1; } return 2;` for single returns on both sides. A preceding path that can continue prevents this transformation. |
-| W0950 `manual_try` | info | `match read(x) { ok(v) => v, err(e) => { return err(e); }, }` | `try read(x)` for an unchanged scalar success and the same error or one exact `wraps` step. No cleanup or logging may be skipped. |
-| W0951 `redundant_result_rewrap` | off | `return ok(try read(x));` | `return read(x);` when the complete result types agree. Also recognizes an adjacent single binding. Optional promotion and borrowed results are excluded. |
-| W0952 `manual_ok_or` | off | `if let v = x { return ok(v); } return err(Err.bad);` | `return x.ok_or(Err.bad);` if the method is visible and the error is a cheap unit variant. Constructed errors may need lazy evaluation and receive no suggestion. |
-| W0953 `nested_success_path` | info | A result match with a scalar binding and return inside `ok` and an early return inside `err` | Bind the payload with `let v = match input { ok(n) => n, err(e) => { return err(e); }, };` and continue after the match. Preserve the original error action. |
-| W0954 `collapsible_match` | off | `.some { item } => match item { .a => 1, .b => 2, },` | Use explicit arms `.some { item: .a } => 1,` and `.some { item: .b } => 2,` for exhaustive, unguarded unit variants in a copyable payload. |
-| W0955 `manual_index_loop` | info | `for (i in 0..xs.len()) { sum += xs[i]; }` | `for (x in xs) { sum += *x; }` for a stable shared integer slice and one accumulation. This takes priority over W0920 for an equivalent counting loop. |
-| W0956 `manual_while_range` | info | `var i: usize = 0; while (i < n) { sum += i; i += 1; }` | `for (i in 0..n) { sum += i; }` for a stable local upper bound and no subsequent counter use. |
-| W0957 `manual_iterator_loop` | info | Repeatedly call `it.next()`, break on null, then unpack | `while let value = it.next() { sum += value; }` for a recognized infallible standard iterator. Keep distinct error, end and lookahead cases. |
-| W0958 `reserve_after_new` | info | `var xs = ArrayList<u8>.new(); xs.reserve(n);` | `var xs = ArrayList<u8>.with_capacity(n);` for the default allocator and an inert size, including a stable slice length. |
-| W0959 `adjacent_boolean_arguments` | info | `record(true, false)` | Shows the real parameter names and values for each consecutive group. Consider a named operation or options type. Flags may remain independent. Foreign calls, test functions and simple forwarding wrappers are excluded. |
-
-Only W0943 and W0946 offer edits among these seventeen rules. Comments in the replacement span, uncertain mappings or a potentially removed method import can prevent a fix. For example, review `agni fix --code W0943,W0946 --dry-run`, then explicitly request the edits and recheck. Control flow, ownership, allocation and API suggestions always require review. Partial coverage is intentional. Silence cannot establish that a rewrite is equivalent.
-
-A developer can opt into individual checks without enabling strict builds.
-
-```toml
-profile = "recommended"
-
-[rules]
-branch_assignment = "info"
-manual_ok_or = "info"
-redundant_result_rewrap = "warn"
-```

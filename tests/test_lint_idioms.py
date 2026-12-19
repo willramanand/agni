@@ -99,6 +99,27 @@ D = [
 CASES = A + B + C + D
 
 
+EXPECTED_RANGES = {
+    "W0943": "xs.len() == 0",
+    "W0944": "if let b = x { return b; }",
+    "W0945": "if (a) { if (b) { return 1; } }",
+    "W0946": "if (a) { return true; } return false;",
+    "W0947": "if (a) { return 1; }",
+    "W0948": "if (a) { n = 1; } else { n = 2; }",
+    "W0949": "{ return 2; }",
+    "W0950": "match read(x) { ok(v) => v, err(e) => { return err(e); }, }",
+    "W0951": "return ok(try read(x));",
+    "W0952": "if let v = x { return ok(v); }",
+    "W0953": "ok(v) => { let y = v + 1; return ok(y); },",
+    "W0954": "match item { .a => 1, .b => 2, }",
+    "W0955": "for (i in 0..xs.len()) { sum += xs[i]; }",
+    "W0956": "while (i < n) { sum += i; i += 1; }",
+    "W0957": "while (true) { let step = it.next(); if (step == null) { break; } sum += step ?? 0; }",
+    "W0958": "ArrayList<u8>.new()",
+    "W0959": "true, false"
+}
+
+
 class Idioms(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -132,7 +153,10 @@ class Idioms(unittest.TestCase):
                 d = got[0]
                 self.assertEqual(d["severity"], "warning")
                 span = d["primary_span"]
-                self.assertLess(span["start_byte"], span["end_byte"])
+                raw = self.source.read_bytes()
+                expected = EXPECTED_RANGES[code].encode()
+                self.assertEqual(raw[span["start_byte"]:span["end_byte"]], expected)
+                self.assertEqual(span["start_byte"], raw.index(expected))
                 self.assertIn(name, json.dumps(d))
                 self.assertEqual(bool(d["fixes"]), fix)
                 if fix:
@@ -252,6 +276,11 @@ class Idioms(unittest.TestCase):
         foreign=("extern C fn flags(a: c_bool, b: c_bool): c_bool;\n"
                  "pub fn f(): bool { unsafe { return flags(true, false); } }")
         self.assertFalse(runs(foreign))
+
+    def test_generic_is_reported_once(self):
+        text = ("pub fn select<T>(v: T, a: bool): bool { if (a) { return true; } return false; }\n"
+                "pub fn f(a: bool): bool { return select<i32>(42, a) && select<bool>(true, a); }")
+        self.assertEqual([d["code"] for d in self.check(text) if d["code"]=="W0946"], ["W0946"])
 
     def test_priority_and_warnings(self):
         body = "pub fn f(x: bool): bool { if (x) { return true; } else { return false; } }"
