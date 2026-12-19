@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <string_view>
 
 #include "package/manifest_section.h"
 #include "project.hpp"
@@ -57,5 +58,6 @@ std::shared_ptr<const ProjectInputs> ParseSection(const toml::table& table,
   return opts;
 }
 }  // namespace
+const std::string_view kGeneratedSourceTree = kGeneratedTree;
 const ManifestSection kProjectSection{"veyl", ParseSection};
 }  // namespace crux::project

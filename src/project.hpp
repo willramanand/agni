@@ -147,6 +147,8 @@ inline bool valid_c_symbol(std::string_view name) {
     return true;
 }
 struct ProjectInputs;
+// Application policy for implicit formatting and project or editor linting.
+extern const std::string_view kGeneratedSourceTree;
 
 struct Package {
     std::string id, name, version, declaration;

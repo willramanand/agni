@@ -372,6 +372,7 @@ LintPolicy effective(const Scope& scope, const std::vector<Layer>& layers, const
 
 struct LintResolver::State {
     fs::path owner;
+    std::string generated_tree, nested_tree;
     std::map<fs::path, Scope> scopes;
     std::map<fs::path, std::vector<Layer>> layers;
     std::map<fs::path, LintPolicy> policies;
@@ -382,7 +383,12 @@ struct LintResolver::State {
         return p;
     }();
 };
-LintResolver::LintResolver(const fs::path& package_root) : state(std::make_shared<State>()) {
+LintResolver::LintResolver(const fs::path& package_root, std::string_view generated_tree)
+    : state(std::make_shared<State>()) {
+    if (!generated_tree.empty()) {
+        state->generated_tree = generated_tree;
+        state->nested_tree = "/" + state->generated_tree;
+    }
     if (!package_root.empty()) {
         state->owner = fs::weakly_canonical(fs::absolute(package_root));
     }
@@ -390,7 +396,9 @@ LintResolver::LintResolver(const fs::path& package_root) : state(std::make_share
 const LintPolicy& LintResolver::resolve(const fs::path& file) {
     const auto name = file.generic_string();
     if (name.empty() || name.front() == '<' || file.string().find("://") != std::string::npos ||
-        name.starts_with(".agni/veyl/") || name.find("/.agni/veyl/") != std::string::npos) {
+        (!state->generated_tree.empty() &&
+         (name.starts_with(state->generated_tree) ||
+          name.find(state->nested_tree) != std::string::npos))) {
         return state->synthetic;
     }
     const auto full = fs::weakly_canonical(fs::absolute(file));

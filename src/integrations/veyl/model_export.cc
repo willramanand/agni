@@ -18,6 +18,7 @@
 #include "crux.hpp"
 #include "diagnostics/diagnostic.h"
 #include "driver/file_export.h"
+#include "integrations/veyl/manifest.h"
 #include "owned_string.hpp"
 #include "platform/files.h"
 #include "source/source_file.h"
@@ -449,8 +450,11 @@ std::map<std::string, std::string> Selection::Render(
 }
 }  // namespace
 const FileExporter kModelExporter{
-    "--veyl-export", "--veyl-out",
+    project::kGeneratedTree,
+    "--veyl-export",
+    "--veyl-out",
     "use check FILE --module-root DIR --veyl-export SELECTOR --veyl-out DIR "
     "for a standalone model export",
-    "Veyl export conflicts with another file: ", Open};
+    "Veyl export conflicts with another file: ",
+    Open};
 }  // namespace crux::veyl

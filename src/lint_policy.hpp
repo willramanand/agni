@@ -37,11 +37,13 @@ class LintResolver {
     std::shared_ptr<State> state;
 
   public:
-    explicit LintResolver(const std::filesystem::path& package_root = {});
+    explicit LintResolver(const std::filesystem::path& package_root = {},
+                          std::string_view generated_tree = {});
     const LintPolicy& resolve(const std::filesystem::path& file);
 };
 std::vector<Diagnostic> lint_with_policy(const Program& program, const Source* only,
-                                         bool check_format, const SourcePlan* plan);
+                                         bool check_format, const SourcePlan* plan,
+                                         std::string_view generated_tree = {});
 void check_lint_format(const Source& source, const LintPolicy& policy,
                        std::vector<Diagnostic>& out);
 std::string describe_lint_policy(const LintPolicy& policy, const std::filesystem::path& file,

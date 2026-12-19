@@ -4791,7 +4791,8 @@ int run_project(int argc, char** argv) {
                                 "policy source must be an existing .agni file in this project");
             }
             try {
-                crux::LintResolver resolver(cp::virtual_workspace_root(root) ? fs::path{} : root);
+                crux::LintResolver resolver(cp::virtual_workspace_root(root) ? fs::path{} : root,
+                                            cp::kGeneratedSourceTree);
                 const auto& policy = resolver.resolve(file);
                 std::cout << crux::describe_lint_policy(policy, file, report.json);
                 return 0;
@@ -4966,7 +4967,7 @@ int run_project(int argc, char** argv) {
              (report.graph->root != root &&
               fs::exists(fs::symlink_status(report.graph->root / "agni-lint.toml"))))) {
             try {
-                crux::LintResolver resolver;
+                crux::LintResolver resolver({}, cp::kGeneratedSourceTree);
                 strict_build = resolver.resolve(root / "agni.toml").build_checks();
             } catch (const std::runtime_error& error) {
                 throw cp::Error("PKG0001", "invalid lint policy: " + std::string(error.what()));

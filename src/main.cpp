@@ -2837,7 +2837,8 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             active = "lint";
             try {
                 for (auto& d :
-                     lint_with_policy(program, nullptr, strict_build, source_plan.get())) {
+                     lint_with_policy(program, nullptr, strict_build, source_plan.get(),
+                                      exporter.generated_tree)) {
                     (d.lint_level >= LintLevel::Error ? source.diagnostics : source.warnings)
                         .push_back(std::move(d));
                 }

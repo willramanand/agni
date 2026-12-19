@@ -27,6 +27,8 @@ struct ModelSelection {
 // Bound once by the executable. Strings have static storage. Opening a
 // selection runs only for explicit export requests after reading the entry.
 struct FileExporter {
+  // Slash-delimited relative tree, including the trailing slash.
+  std::string_view generated_tree;
   std::string_view selector_flag;
   std::string_view output_flag;
   const char* usage;

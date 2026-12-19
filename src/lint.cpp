@@ -3989,14 +3989,16 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only, bool ch
 }
 
 std::vector<Diagnostic> lint_with_policy(const Program& program, const Source* only,
-                                         bool check_format, const SourcePlan* plan) {
+                                         bool check_format, const SourcePlan* plan,
+                                         std::string_view generated_tree) {
     std::vector<Diagnostic> out;
     if (program.units.empty()) {
         return out;
     }
     LintTargets targets;
     LintResolver resolver(plan ? plan->packages.at(plan->entry_package).root
-                               : std::filesystem::path{});
+                               : std::filesystem::path{},
+                          generated_tree);
     const auto& package = program.units[0]->package_id;
     std::unordered_set<const Function*> conformance_fns;
     for (const auto& entry : program.conformance_methods) {

@@ -578,7 +578,8 @@ std::shared_ptr<Analysis> analyze_once(const fs::path& path, const std::string& 
             // D-C219: lints of the open file (W0920 counting `for`, with a quick fix).
             try {
                 for (auto& d :
-                     lint_with_policy(*result->program, &source, false, context.plan.get())) {
+                     lint_with_policy(*result->program, &source, false, context.plan.get(),
+                                      cp::kGeneratedSourceTree)) {
                     source.warnings.push_back(std::move(d));
                 }
             } catch (const std::runtime_error& error) {

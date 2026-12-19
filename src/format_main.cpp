@@ -431,7 +431,7 @@ int run_formatter(int argc, char** argv) {
                                                  "; outside a package, name files, directories "
                                                  "or @FILE lists");
             }
-            LintResolver policies;
+            LintResolver policies({}, project::kGeneratedSourceTree);
             for (auto& source : sources) {
                 // An implicit package-wide write must preserve generated receipts.
                 if (!policies.resolve(source).generated) {

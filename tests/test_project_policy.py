@@ -54,6 +54,19 @@ class ProjectPolicy(unittest.TestCase):
     def inspect(self, *args, cwd=None):
         return json.loads(self.cli("lint", "--policy", *args, "--json", cwd=cwd))
 
+    def test_generated_integration_tree_has_exact_component_boundaries(self):
+        for directory, generated in (
+                (".agni/veyl/dev/1/src", True),
+                ("member/.agni/veyl/release/2/src", True),
+                (".agni/veyl-other/dev", False),
+                ("custom.agni/veyl/dev", False),
+                (".agni/other/dev", False),
+                ("src/veyl", False)):
+            with self.subTest(directory=directory):
+                file = self.app / directory / "module.agni"
+                write(file, SOURCE)
+                self.assertIs(self.inspect(file)["generated"], generated)
+
     def test_defaults_and_strict_read_only(self):
         before = self.inspect()
         write(self.policy, DEFAULT)
