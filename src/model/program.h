@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -42,9 +43,8 @@ struct CheckIndex;
 struct StdSnapshot;
 struct StdSnapshotHydration;
 
-// Implicit move: conformances, root_conformances, associated_types, ... (as
-// Partition, cgu.hpp). NOLINTNEXTLINE(bugprone-exception-escape): std::set /
-// std::map move allocates on MSVC
+// The implicit move can allocate for std::map and std::set on MSVC.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 struct Program {
   const TargetDescription* target = &host_target();
   // H5.1: what conditions selected against (`build.target` == `target` after a

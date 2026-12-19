@@ -11,6 +11,7 @@
 #include "lint/lint.h"
 #include "lint_policy.hpp"
 #include "model/display.h"
+#include "modules/load.h"
 #include "platform/environment.h"
 #include "sema/check_program.h"
 #include "server.hpp"
@@ -19,6 +20,7 @@
 #include "support/tool_name.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
+#include "syntax/selection.h"
 
 namespace crux::lsp {
 namespace {

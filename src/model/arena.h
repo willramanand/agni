@@ -29,8 +29,8 @@ class AstPtr {
   explicit constexpr AstPtr(uintptr_t raw) noexcept : ptr_(raw) {}
 
   T* raw_ptr() const noexcept {
-    // NOLINTNEXTLINE(performance-no-int-to-ptr): bit-0 tagged 8-byte AST
-    // pointer
+    // Mask off the arena ownership bit before restoring the pointer.
+    // NOLINTNEXTLINE(performance-no-int-to-ptr)
     return reinterpret_cast<T*>(ptr_ & ~kArenaBit);
   }
 

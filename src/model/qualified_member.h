@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_MODEL_QUALIFIED_MEMBER_H_
 #define AGNI_SRC_MODEL_QUALIFIED_MEMBER_H_
 
+#include <cstddef>
 #include <string>
 
 #include "model/display.h"

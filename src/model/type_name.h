@@ -42,8 +42,8 @@ class TypeName {
   TypeName(RawTag, uintptr_t bits) noexcept : bits_(bits) {}
 
   LongTypeName* long_ptr() const noexcept {
-    // NOLINTNEXTLINE(performance-no-int-to-ptr): bit-0 tagged 8-byte hybrid
-    // TypeName
+    // Only the untagged representation contains a LongTypeName pointer.
+    // NOLINTNEXTLINE(performance-no-int-to-ptr)
     return reinterpret_cast<LongTypeName*>(bits_);
   }
 

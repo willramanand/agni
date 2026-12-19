@@ -1,10 +1,12 @@
 #ifndef AGNI_SRC_MODEL_MODULE_H_
 #define AGNI_SRC_MODEL_MODULE_H_
 
+#include <algorithm>
 #include <cstddef>
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 

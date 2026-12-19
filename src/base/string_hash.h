@@ -12,6 +12,8 @@
 namespace crux {
 
 struct StringHash {
+  // Heterogeneous lookup requires this exact standard library spelling.
+  // NOLINTNEXTLINE(readability-identifier-naming)
   using is_transparent = void;
   size_t operator()(std::string_view sv) const noexcept {
     return std::hash<std::string_view>{}(sv);
