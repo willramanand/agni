@@ -132,7 +132,7 @@ pub fn WsConnCore.feed(self: &mut Self, bytes: Slice<u8>) {
         self.rx_buf.clear();
         self.rx_off = 0;
     }
-    if (bytes.len() > 0) {
+    if (!bytes.is_empty()) {
         self.rx_buf.extend_from_slice(bytes);
     }
 }
@@ -375,7 +375,7 @@ fn WsConnCore.encode_raw_frame(
     let masked = self.role == .client;
     let mask_opt: u8[4]? = if (masked) { mask_key } else { null };
     encode_frame_header(dst, true, opcode, payload.len(), mask_opt);
-    if (payload.len() > 0) {
+    if (!payload.is_empty()) {
         let start = dst.len();
         dst.extend_from_slice(payload);
         if (masked) {

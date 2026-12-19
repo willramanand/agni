@@ -148,7 +148,7 @@ pub fn encode_response_head(
 
 /// Encodes one non-empty HTTP/1.1 chunked transfer-encoding data frame (`<hex-len>\r\n<data>\r\n`) into `dst`.
 pub fn encode_chunk_frame(dst: &mut ArrayList<u8>, data: Slice<u8>) {
-    if (data.len() == 0) {
+    if (data.is_empty()) {
         return;
     }
     push_usize_hex(dst, data.len());
@@ -820,7 +820,7 @@ pub fn H1ClientCore.feed(self: &mut Self, bytes: Slice<u8>) {
         self.buf.clear();
         self.buf_pos = 0;
     }
-    if (bytes.len() > 0) {
+    if (!bytes.is_empty()) {
         self.buf.extend_from_slice(bytes);
     }
 }

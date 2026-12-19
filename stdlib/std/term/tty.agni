@@ -196,7 +196,7 @@ fn env_is_force_color(): bool {
         ok(maybe) => {
             if let v = &maybe {
                 let bytes = v.as_bytes();
-                return bytes.len() > 0 && !bytes.eq(b"0");
+                return !bytes.is_empty() && !bytes.eq(b"0");
             }
             return false;
         },

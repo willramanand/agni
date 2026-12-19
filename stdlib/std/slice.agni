@@ -168,7 +168,7 @@ pub fn Slice.is_empty(self: Self): bool {
 
 /// The first element, or `null` when the view is empty (Rust `[T]::first`).
 pub fn Slice.first(self: Self): &T? {
-    if (self.len() == 0) {
+    if (self.is_empty()) {
         return null;
     }
     return &self[0];
@@ -282,7 +282,7 @@ pub fn Slice<T: AsciiCaseByte>.contains_ignore_ascii_case(
     self: Self,
     needle: Slice<T>
 ): bool {
-    if (needle.len() == 0) {
+    if (needle.is_empty()) {
         return true;
     }
     if (needle.len() > self.len()) {

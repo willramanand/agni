@@ -133,7 +133,7 @@ fn scheme_requires_host(scheme: Slice<u8>): bool {
 }
 
 fn validate_ipv6_literal(inner: Slice<u8>): bool {
-    if (inner.len() == 0) {
+    if (inner.is_empty()) {
         return false;
     }
     var has_colon = false;
@@ -197,7 +197,7 @@ fn validate_ipv6_literal(inner: Slice<u8>): bool {
 }
 
 fn parse_port_digits(raw: Slice<u8>): u16? fails UrlError {
-    if (raw.len() == 0) {
+    if (raw.is_empty()) {
         return ok(null);
     }
     if let val = ascii::parse_u64_strict(raw) {
@@ -364,7 +364,7 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
                 raw_buf.extend_from_slice(userinfo[(uc + 1)..userinfo.len()]);
                 password_end = raw_buf.len();
                 raw_buf.push(b'@');
-            } else if (userinfo.len() > 0) {
+            } else if (!userinfo.is_empty()) {
                 has_username = true;
                 username_start = raw_buf.len();
                 raw_buf.extend_from_slice(userinfo);
@@ -376,7 +376,7 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
         }
 
         let hostport = auth_slice[hostport_start..auth_slice.len()];
-        if (hostport.len() > 0 && hostport[0] == b'[') {
+        if (!hostport.is_empty() && hostport[0] == b'[') {
             var close_idx: usize? = null;
             k = 1;
             while (k < hostport.len()) {
@@ -445,7 +445,7 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
                 port_val = try parse_port_digits(hostport[(pc + 1)..hostport.len()]);
             }
             let host_slice = hostport[0..host_slice_end];
-            if (host_slice.len() == 0) {
+            if (host_slice.is_empty()) {
                 if (
                     scheme_requires_host(raw_buf.as_slice()[0..scheme_end]) || has_userinfo ||
                         port_colon != null
@@ -650,7 +650,7 @@ fn merge_paths(
     rel_path: Slice<u8>
 ): ArrayList<u8> {
     var out = ArrayList<u8>.with_capacity(base_path.len() + rel_path.len() + 1);
-    if (has_auth && base_path.len() == 0) {
+    if (has_auth && base_path.is_empty()) {
         out.push(b'/');
         out.extend_from_slice(rel_path);
         return out;
@@ -777,7 +777,7 @@ fn join_view(base: &Url, relative: StringView): Url fails UrlError {
                 base.raw.as_bytes()[base.auth_start..base.auth_end]
             );
         }
-        if (r_path.len() == 0) {
+        if (r_path.is_empty()) {
             out.extend_from_slice(base.path().bytes());
             if (r_has_query) {
                 out.push(b'?');

@@ -607,7 +607,7 @@ fn BridgeUpgradeStream.write_upgraded(
     self: &mut Self,
     bytes: Slice<u8>
 ): usize fails IoError {
-    if (bytes.len() == 0) {
+    if (bytes.is_empty()) {
         return ok(0);
     }
     let b = self.bridge.get();
@@ -715,7 +715,7 @@ fn new_upgrade_bridge(
     rw: AtomicShared<Mutex<task::Waker?>>
 ): AtomicShared<ShardUpgradeBridge> {
     var rx_buf = ArrayList<u8>.new();
-    if (initial_rx.len() > 0) {
+    if (!initial_rx.is_empty()) {
         rx_buf.extend_from_slice(initial_rx);
     }
     return AtomicShared.new(
@@ -1015,7 +1015,7 @@ fn ws_encode_server_frame(
     }
     let mask_opt: u8[4]? = null;
     encode_frame_header(dst, true, opcode, payload.len(), mask_opt);
-    if (payload.len() > 0) {
+    if (!payload.is_empty()) {
         (*dst).extend_from_slice(payload);
     }
     return ok();
@@ -1306,12 +1306,12 @@ async fn AsyncWebSocket.write_raw_bytes(
     bytes: Slice<u8>,
     flush_now: bool
 ) fails WsError {
-    if (bytes.len() == 0 && !flush_now) {
+    if (bytes.is_empty() && !flush_now) {
         return ok();
     }
     match &mut self.wire {
         .h1 { wire, core: _ } => {
-            if (bytes.len() > 0) {
+            if (!bytes.is_empty()) {
                 match await async_tcp::write_all(wire, bytes) {
                     ok() => {},
                     err(e) => {

@@ -1013,7 +1013,7 @@ fn ZipWriter.add_raw_entry(
             )
         );
     }
-    if (name.len() == 0 || name.len() > 65535) {
+    if (name.is_empty() || name.len() > 65535) {
         return err(
             err_mod::make_error_at(
                 .invalid_path,
@@ -1115,7 +1115,7 @@ fn ZipWriter.add_raw_entry(
 
     try self.write_all_checked(&lfh);
     try self.write_all_checked(name);
-    if (payload.len() > 0) {
+    if (!payload.is_empty()) {
         try self.write_all_checked(payload);
     }
 
@@ -1189,7 +1189,7 @@ pub fn ZipWriter.add_dir(self: &mut Self, name: StringView) fails ArchiveError {
             return err(err_mod::make_error(.out_of_memory));
         },
     }
-    if (nb.len() > 0 && nb[nb.len() - 1] != b'/') {
+    if (!nb.is_empty() && nb[nb.len() - 1] != b'/') {
         match with_slash.try_push(b'/') {
             ok() => {},
             err(_) => {
@@ -1216,7 +1216,7 @@ pub fn ZipWriter.add_symlink(
     target: StringView
 ) fails ArchiveError {
     let tb = target.bytes();
-    if (tb.len() == 0) {
+    if (tb.is_empty()) {
         return err(
             err_mod::make_error_at(
                 .invalid_path,

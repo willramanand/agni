@@ -396,7 +396,7 @@ fn copy_to_hot(src: &Path, hot_dir: &Path, gen: u64): Path fails DylibError {
     let sview = src.view();
     if let e = sview.extension() {
         let eb = e.as_bytes();
-        if (eb.len() > 0) {
+        if (!eb.is_empty()) {
             name.push(46); // '.'
             for (i in 0..eb.len()) {
                 name.push(eb[i]);

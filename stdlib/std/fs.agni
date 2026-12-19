@@ -97,7 +97,7 @@ fn fail_of(code: i32): io_error::IoError {
 // WTF-8, which would alias another name) = invalid_input.
 fn check_path(path: PathView) fails io_error::IoError {
     let bytes = path.as_bytes();
-    if (bytes.len() == 0) {
+    if (bytes.is_empty()) {
         return err(io_error::IoError { kind: io_error::ErrorKind.not_found, code: 0 });
     }
     for (i in 0..bytes.len()) {
@@ -950,7 +950,7 @@ fn plain_names(rest: Slice<u8>): bool {
             continue;
         }
         let name = rest[start..i];
-        if (name.len() > 0) {
+        if (!name.is_empty()) {
             let last = name[name.len() - 1];
             if (last == 46 || last == 32 || reserved_name(name)) {
                 return false;
@@ -979,7 +979,7 @@ fn simplify_verbatim(bytes: Slice<u8>): ArrayList<u8> {
     }
     if (verbatim && n >= 8 && n - 6 < 260 && same_ascii(bytes[4..8], "unc\\")) {
         let rest = bytes[8..n];
-        if (rest.len() > 0 && plain_names(rest)) {
+        if (!rest.is_empty() && plain_names(rest)) {
             out.push(92);
             out.push(92);
             out.extend_from_slice(rest);

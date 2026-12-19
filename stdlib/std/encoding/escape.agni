@@ -259,7 +259,7 @@ fn parse_numeric_entity(body: Slice<u8>): u32 fails EscapeError {
     var cp: u32 = 0;
     if (body.len() >= 2 && (body[1] == b'x' || body[1] == b'X')) {
         let digits = body[2..body.len()];
-        if (digits.len() == 0) {
+        if (digits.is_empty()) {
             return err(EscapeError.invalid_codepoint);
         }
         var i: usize = 0;
@@ -278,7 +278,7 @@ fn parse_numeric_entity(body: Slice<u8>): u32 fails EscapeError {
         }
     } else {
         let digits = body[1..body.len()];
-        if (digits.len() == 0) {
+        if (digits.is_empty()) {
             return err(EscapeError.invalid_codepoint);
         }
         var i: usize = 0;
@@ -302,7 +302,7 @@ fn parse_numeric_entity(body: Slice<u8>): u32 fails EscapeError {
 }
 
 fn decode_entity_bytes(body: Slice<u8>, out: SliceMut<u8>): usize fails EscapeError {
-    if (body.len() == 0) {
+    if (body.is_empty()) {
         return err(EscapeError.invalid_entity);
     }
     if (body[0] == b'#') {

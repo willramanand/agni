@@ -1107,7 +1107,7 @@ pub fn Value.at(self: Self, index: usize): Value {
 }
 
 fn parse_pointer_index(token: Slice<u8>): usize? {
-    if (token.len() == 0) {
+    if (token.is_empty()) {
         return null;
     }
     if (token.len() == 1 && token[0] == b'0') {
@@ -1139,7 +1139,7 @@ pub fn Value.pointer<ref T: Text>(self: Self, path: T): Value {
 
 fn Value.pointer_view(self: Self, path: StringView): Value {
     let bytes = path.bytes();
-    if (bytes.len() == 0) {
+    if (bytes.is_empty()) {
         return self;
     }
     if (bytes[0] != b'/') {

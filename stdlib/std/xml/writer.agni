@@ -433,7 +433,7 @@ pub fn Writer.write_cdata<ref T: Text>(self: &mut Self, text: T) fails Error {
 pub fn Writer.write_comment_view(self: &mut Self, tv: StringView) fails Error {
     let tb = tv.bytes();
     try self.validate_token_slice(tb);
-    if (tv.contains("--") || (tb.len() > 0 && tb[tb.len() - 1] == b'-')) {
+    if (tv.contains("--") || (!tb.is_empty() && tb[tb.len() - 1] == b'-')) {
         return err(Error.from_kind(.invalid_comment));
     }
     try self.close_open_start_tag();

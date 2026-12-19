@@ -615,7 +615,7 @@ pub(pkg) fn HttpReader.feed_bytes(self: &mut Self, bytes: Slice<u8>) {
         self.buf.clear();
         self.buf_pos = 0;
     }
-    if (bytes.len() > 0) {
+    if (!bytes.is_empty()) {
         self.buf.extend_from_slice(bytes);
     }
 }

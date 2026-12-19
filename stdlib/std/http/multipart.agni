@@ -32,7 +32,7 @@ fn trim_ows_bounds(b: Slice<u8>, start_in: usize, end_in: usize): (usize, usize)
 }
 
 fn is_valid_boundary_bytes(raw: Slice<u8>): bool {
-    if (raw.len() == 0 || raw.len() > 70) {
+    if (raw.is_empty() || raw.len() > 70) {
         return false;
     }
     var i: usize = 0;
@@ -427,7 +427,7 @@ enum BoundaryMatch {
 }
 
 fn find_subslice(hay: Slice<u8>, needle: Slice<u8>, start: usize): usize? {
-    if (needle.len() == 0 || start + needle.len() > hay.len()) {
+    if (needle.is_empty() || start + needle.len() > hay.len()) {
         return null;
     }
     let limit = hay.len() - needle.len();

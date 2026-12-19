@@ -1092,7 +1092,7 @@ fn parse_magnitude(
     limit: u64,
     negative: bool
 ): u64 fails ParseIntError {
-    if (digits.len() == 0) {
+    if (digits.is_empty()) {
         return err(.invalid_digit);
     }
     var value: u64 = 0;
@@ -1115,7 +1115,7 @@ fn parse_magnitude(
 // Decimal text of an unsigned type whose maximum is `max`.
 fn parse_unsigned(text: StringView, max: u64): u64 fails ParseIntError {
     let bytes = text.bytes();
-    if (bytes.len() == 0) {
+    if (bytes.is_empty()) {
         return err(.empty);
     }
     if (bytes[0] == b'+') {
@@ -1127,7 +1127,7 @@ fn parse_unsigned(text: StringView, max: u64): u64 fails ParseIntError {
 // Decimal text of a signed type whose maximum is `max` (minimum `-max - 1`).
 fn parse_signed(text: StringView, max: u64): i64 fails ParseIntError {
     let bytes = text.bytes();
-    if (bytes.len() == 0) {
+    if (bytes.is_empty()) {
         return err(.empty);
     }
     if (bytes[0] == b'-') {

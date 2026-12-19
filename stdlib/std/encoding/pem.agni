@@ -150,7 +150,7 @@ fn is_label_alnum(b: u8): bool {
 }
 
 fn validate_label_bytes(label: Slice<u8>, max_len: usize): bool {
-    if (label.len() == 0 || label.len() > max_len) {
+    if (label.is_empty() || label.len() > max_len) {
         return false;
     }
     if (!is_label_alnum(label[0]) || !is_label_alnum(label[label.len() - 1])) {

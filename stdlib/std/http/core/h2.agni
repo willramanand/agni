@@ -839,7 +839,7 @@ pub(pkg) fn H2SessionCore.aggregate_response_fields(self: &mut Self): void {
 ///
 /// @fails Returns `HttpError` if `nghttp2` rejects malformed frames.
 pub fn H2SessionCore.feed(self: &mut Self, bytes: Slice<u8>): usize fails HttpError {
-    if (bytes.len() == 0) {
+    if (bytes.is_empty()) {
         return ok(0);
     }
     var n: nghttp2::nghttp2_ssize = 0;
@@ -964,12 +964,12 @@ fn make_nv(name: StringView, val: StringView): nghttp2::nghttp2_nv {
     /// SAFETY(raw-rw): Borrowed inputs stay live through nghttp2_submit_*2.
     /// NO_INDEX preserves the library's copy. H2_EMPTY_BYTE handles empty values.
     unsafe {
-        n_ptr = if (ns.len() > 0) {
+        n_ptr = if (!ns.is_empty()) {
             (&raw ns[0]).cast_mut()
         } else {
             (&raw H2_EMPTY_BYTE).cast_mut()
         };
-        v_ptr = if (vs.len() > 0) {
+        v_ptr = if (!vs.is_empty()) {
             (&raw vs[0]).cast_mut()
         } else {
             (&raw H2_EMPTY_BYTE).cast_mut()
@@ -1036,7 +1036,7 @@ fn attach_stream_tx(
     end_stream: bool
 ): nghttp2::nghttp2_data_provider2 {
     var buf = ArrayList<u8>.new();
-    if (initial_body.len() > 0) {
+    if (!initial_body.is_empty()) {
         buf.extend_from_slice(initial_body);
     }
     var tx = new StreamTx {
@@ -1079,7 +1079,7 @@ pub fn H2SessionCore.submit_response(
     nva.push(make_nv(":status", status_text.view()));
     append_regular_headers(&mut names, &mut nva, headers);
 
-    let need_provider = !end_stream || body.len() > 0;
+    let need_provider = !end_stream || !body.is_empty();
     var rc: c_int = 0;
     if (!need_provider) {
         /// SAFETY(ffi): `self.session` is live; `nva` is valid for synchronous `nghttp2_submit_response2`.
@@ -1139,7 +1139,7 @@ pub fn H2SessionCore.write_stream_data(
         /// SAFETY(confined): `tp_raw` came from live `&mut self.state.tx_queues[idx]` under exclusive `&mut self`.
         unsafe {
             let tp = memory::with_exposed_provenance<StreamTx>(tp_raw);
-            if (data.len() > 0) {
+            if (!data.is_empty()) {
                 (*tp).buf.extend_from_slice(data);
             }
             if (end_stream) {
@@ -1176,7 +1176,7 @@ pub fn H2SessionCore.submit_request(
     nva.push(make_nv(":path", if (path.byte_len() == 0) { "/" } else { path }));
     append_regular_headers(&mut names, &mut nva, headers);
 
-    let need_provider = !end_stream || body.len() > 0;
+    let need_provider = !end_stream || !body.is_empty();
     var sid: i32 = -1;
     if (!need_provider) {
         /// SAFETY(ffi): `self.session` is live; `nva` is valid for `nghttp2_submit_request2`.

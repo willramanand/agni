@@ -1138,7 +1138,7 @@ fn Parser.parse_scalar_word(self: &mut Self): Value fails Error {
         self.pos += 1;
     }
     let tok = self.bytes[start..self.pos];
-    if (tok.len() == 0) {
+    if (tok.is_empty()) {
         return err(self.error_at(.unexpected_byte, start));
     }
     if (tok.len() > self.opts.limits.max_number_bytes) {
