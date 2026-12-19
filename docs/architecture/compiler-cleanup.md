@@ -1,0 +1,114 @@
+# Compiler architecture and migration
+
+> Status — proposed. Baseline `431577532c19de3199a405c5878f7e0c41b99ccd`.
+
+The unit of review is one ownership boundary. Language acceptance, diagnostics,
+the C ABI, on-disk formats and the installed CLI must survive every move.
+Future syntax and inference proposals are outside this migration.
+
+The [source map](compiler-sources.csv) records the original path, current
+owner, primary destination, platform and baseline Windows targets. Multiple
+targets are significant. For a split, add rows for the new files and retain
+the original path as provenance. The [compatibility register](compiler-compatibility.md)
+identifies names and bytes that must remain readable.
+
+## Starting evidence
+
+The audit snapshot `51d4dab7d33b4bc5a20242086a7a20a0cdf68d1c` precedes the
+clean main checkout by 35 commits. Its 252 source entries still exist.
+The inventory adds the documentation source text header, qualified-member
+rendering, two lint policy files and four lint rule files. Each lint table
+keeps its own `.def` filename because an implementation already owns the
+corresponding `.inc` name. The Windows manifest is a separate linker input.
+
+| Baseline configuration | File API targets | Compile commands | Identity inputs | CTest entries |
+| --- | ---: | ---: | ---: | ---: |
+| Windows Release | 83 | 193 | 603 | 330 |
+| Windows Debug | 83 | 193 | 603 | 330 |
+| Linux Release | 83 | 192 | 601 | 327 |
+| Linux Debug | 83 | 192 | 601 | 327 |
+
+The Windows SDK implementation and manifest account for the two platform
+inputs. The AWS-LC fixture is built by its vendor test. Both archives have
+128 compiler implementations, 118 headers, 13 textual inputs, a configuration
+template and the manifest. The source include scan reached `crux.hpp` from
+116 implementations, 42 directly. It reached the interner from 117.
+Generated includes comprise the formatter C header, identity, configuration,
+runtime object table and debugger text. BLAKE3 comes from the vendor tree.
+
+The baseline used CMake 4.2.1 on Windows, Ninja, C++20 and LLVM 23.1.1
+at `6dfe1677`. Native Ubuntu under WSL used CMake 3.28.3 and LLVM 23.1.8. The build directories
+were outside the source tree. Windows Release used three jobs, Windows Debug
+and Linux builds two. These concurrent builds establish correctness only.
+The Windows Release install has 296 files and one executable. The separate
+native stage check and eight Veyl SDK tests passed against package revision
+`f5d469a5eeeff8a5d643e633ea6531b419d5bce2`.
+
+## Build and ownership
+
+```text
+agni
+  agni_compiler -> crux_codegen, crux_frontend, crux_runtime
+  crux_tool -> agni_formatter_objects -> agni_bootstrap -> agni_compiler
+  generated formatter archive
+crux_frontend -> agni_base, crux_blake3
+agni-interner-tests -> agni_base
+```
+
+Arrows point to dependencies. The formatter edge orders generation and
+the CLI link consumes the actual archive. Bootstrap must never depend on
+the generated formatter. The imported thread package is the base library's
+only link requirement. A base consumer can construct its own interning table
+or use the process table through a four-byte handle. A table owns the stable
+string storage. IDs and borrowed views belong to that table.
+
+The CMake root states the order of toolchain, runtime, compiler, formatter,
+tool, install, identity and test registration. The five modules that affect
+the compiler participate in identity. The install rules participate in
+release planning. Changing only a test or quality rule must not change the
+compiler identity. The split preserved the normalized target graph, compile
+commands, install rules, 334 Release and 337 Fast test definitions including
+properties. Four additional tests precede the split.
+
+## Migration gates
+
+| Wave | Status | Owner and destination | Exit checks and principal risk |
+| --- | --- | --- | --- |
+| 0 | Partial | Build and release, source map | Both platforms, install, runtime, test and timing baselines. Distinguish environment errors from product differences. |
+| 1 | Partial | Quality, scripts and tests | Mixed layout, generated inputs, negative guards, generator freshness. Reject empty discovery. |
+| 2 | Partial | Build and base, CMake and interner | Header isolation, style, compiler identity, arena and bootstrap. Check consumer counts. |
+| 3 | Pending | Source, diagnostics, model and platform | Retain source lifetimes and IDs. Compare dependency closure and rebuild fan-out. |
+| 4 | Pending | Built-in Veyl integration | Link core alone. Compare model bytes, UI edits, navigation and both SDK modes. |
+| 5 | Pending | CLI, driver, package and daemon | Typed requests, lock ownership, retries, cancellation, publication and cleanup. |
+| 6 | Pending | Syntax, semantics, borrow, analysis, scheduling | Compare success and error surfaces, incremental facts, dense and sparse results. Move workers last. |
+| 7 | Pending | Storage, layout, specialization, lowering, backends and link | Preserve golden formats, debugger behavior and ABI. Compare fast x64 and LLVM. |
+| 8 | Pending | Compiler maintainers | Retire migration exceptions, review control signals, run the complete matrix and paired timings. |
+
+Isolate a regression to its move, formatting, naming or extraction commit.
+Revert only that group and its dependent registrations. Preserve the
+failure, original fixtures and the previous working identity inputs.
+
+## Reproduction
+
+Request CMake's File API before configuring. Use the matching native toolchain
+environment and an empty out-of-tree Ninja build. For each configuration
+capture the test inventory, compile database, graph, installation manifest,
+test output and skipped cases separately.
+
+```sh
+mkdir -p "$build/.cmake/api/v1/query"
+touch "$build/.cmake/api/v1/query/codemodel-v2"
+cmake -S . -B "$build" -G Ninja -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+python3 -IB scripts/check_compiler_graph.py --build-dir "$build" --config Release --report "$build/graph.json"
+cmake --build "$build" --parallel 2
+ctest --test-dir "$build" --show-only=json-v1 > "$build/inventory.json"
+ctest --test-dir "$build" --no-tests=error --output-on-failure --output-junit "$build/results.xml"
+python3 -IB scripts/stage_install.py cmake "$build" "$build/stage" --config Release --native
+```
+
+Use a full Git history for grammar and rationale pins. The jobs package and
+a matching native Veyl SDK are separate test inputs. Keep SDK-free runs
+separate from SDK-backed runs. Measure host rebuilds separately from Agni
+workloads. Alternate baseline and candidate after warm-up, record at least
+five pairs with median and spread, compare with baseline noise and inspect
+cache and backend decisions before attributing a timing change.
