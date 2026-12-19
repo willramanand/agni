@@ -1,4 +1,5 @@
 """Run with an installed Veyl SDK. Each test starts with a source-only Agni project."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -208,6 +209,27 @@ class VeylProject(unittest.TestCase):
         self.agni(*args)
         self.assertEqual(sum(path.read_bytes() != d for path, d in stamps.items()), 1)
 
+    def test_cached_profiles_and_consumer_invalidation(self):
+        self.agni("fetch")
+        self.agni("check", "--locked")
+        first = self.current()
+        symbols = self.cache / str(first["revision"]) / "symbols.json"
+        before = symbols.read_bytes()
+        self.write("src/main.agni", "// moved consumer sites\n" + CLIENT)
+        self.agni("check", "--locked")
+        self.assertEqual(first, self.current())
+        self.assertNotEqual(before, symbols.read_bytes())
+        consumer = self.root / "src/main.agni"
+        hashes = json.loads(symbols.read_bytes())["sha256"]
+        self.assertEqual(hashes[str(consumer.resolve())], hashlib.sha256(consumer.read_bytes()).hexdigest())
+        self.agni("check", "--release", "--locked")
+        release = self.cache.parent / "release/current.json"
+        published = release.read_bytes()
+        self.assertEqual(first, self.current())
+        self.agni("check", "--locked")
+        self.assertEqual(release.read_bytes(), published)
+        self.assertEqual(first, self.current())
+
     def test_external_and_incremental(self):
         self.agni("fetch")
         self.agni("check", "--locked")
@@ -227,6 +249,10 @@ class VeylProject(unittest.TestCase):
         styled = self.current()
         self.assertNotEqual(styled["revision"], first["revision"])
         self.assertEqual(styled["sources"], first["sources"])
+        symbols = self.cache / str(styled["revision"]) / "symbols.json"
+        view = self.root / "ui/Settings.uix"
+        hashes = json.loads(symbols.read_bytes())["sha256"]
+        self.assertEqual(hashes[str(view.resolve())], hashlib.sha256(view.read_bytes()).hexdigest())
         self.assertFalse((self.cache / str(styled["revision"]) / "src").exists(),
                          "a CSS edit must skip wrapper emission, including transient copies")
         self.assertEqual(mtime, generated.stat().st_mtime_ns)
