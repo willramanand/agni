@@ -609,7 +609,15 @@ struct / enum, an A-Z list of all items (`all.html`), a search box (hidden when 
 a copy of each source file with line anchors. A doc heading whose id equals an item on the same page
 (`## get` beside the method `get`) gets the id `doc-get`: `[x](#get)` links the item, `[x](#doc-get)` the
 heading. `agni doc FILE.agni --format html --out DIR` is the same for
-one file; `agni doc FILE.agni --format json` prints the data the site is built from.
+one file. `agni doc FILE.agni --format json` prints the data the site is built from.
+
+When an inherent method and an interface implementation have the same name, link the
+inherent method as `Client.dialect` and the implementation as `Client.WireDriver.dialect`.
+The two methods have separate search results and page anchors. A method with only one
+implementation keeps its original short anchor. Qualify a link when several interfaces
+provide the method and the type has no inherent method of its own. When a field or enum
+variant and a method share a spelling, use `BinaryOp.eq` for the value and
+`BinaryOp.eq()` for the method.
 
 ## `agni lsp`
 

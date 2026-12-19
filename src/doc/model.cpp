@@ -1,5 +1,7 @@
 #include "doc/model.hpp"
 
+#include "qualified_member.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <string>
@@ -41,7 +43,7 @@ bool has_item(const Module& module, std::string_view name) {
            named(module.constants) || named(module.aliases) || named(module.globals);
 }
 
-bool has_member(const Module& module, const std::string& owner, std::string_view member) {
+bool has_data_member(const Module& module, const std::string& owner, std::string_view member) {
     for (const auto& structure : module.structures) {
         if (structure.name == owner &&
             std::any_of(structure.fields.begin(), structure.fields.end(),
@@ -56,9 +58,48 @@ bool has_member(const Module& module, const std::string& owner, std::string_view
             return true;
         }
     }
-    const std::string method = owner + "." + std::string(member);
-    return std::any_of(module.functions.begin(), module.functions.end(),
-                       [&](const Function& function) { return function.name == method; });
+    return false;
+}
+
+std::optional<std::string> member_name(const Module& module, const std::string& owner,
+                                       std::string_view member) {
+    const bool call = member.ends_with("()");
+    if (call) {
+        member.remove_suffix(2);
+    }
+    const auto dot = member.rfind('.');
+    const std::string method =
+        owner + "." + std::string(member.substr(dot == std::string_view::npos ? 0 : dot + 1));
+    const bool qualified = dot != std::string_view::npos;
+    const bool data = has_data_member(module, owner, method.substr(owner.size() + 1));
+    if (data && !call && !qualified) {
+        return std::string(member);
+    }
+    const Function* selected = nullptr;
+    size_t matches = 0;
+    for (const auto& f : module.functions) {
+        if (f.name != method || !f.destructor_target.empty() || f.test) {
+            continue;
+        }
+        ++matches;
+        if (qualified) {
+            if (f.conformance_qualifier &&
+                qualified_member_name(f) == owner + "." + std::string(member)) {
+                selected = &f;
+            }
+        } else if (!f.conformance_qualifier) {
+            return method.substr(owner.size() + 1) + (data ? "()" : "");
+        }
+    }
+    // An unqualified link to multiple interface implementations is ambiguous.
+    // A qualified link to the sole implementation still uses its short anchor.
+    if (matches == 1 && (!qualified || selected)) {
+        return method.substr(owner.size() + 1) + (data ? "()" : "");
+    }
+    if (selected) {
+        return std::string(member);
+    }
+    return std::nullopt;
 }
 
 std::optional<size_t> unit_named(const Program& program, std::string_view dotted) {
@@ -146,7 +187,7 @@ std::optional<std::string> resolve_link(const Program& program, size_t from,
     if (auto dot = path.find('.'); dot != std::string_view::npos) {
         head = path.substr(0, dot);
         member = path.substr(dot + 1);
-        if (member.empty() || member.find('.') != std::string_view::npos) {
+        if (member.empty()) {
             return std::nullopt;
         }
     }
@@ -207,15 +248,16 @@ std::optional<std::string> resolve_link(const Program& program, size_t from,
         return std::nullopt;
     }
     const Module& module = program.units[*found]->module;
-    if (!member.empty() && (name.empty() || !has_member(module, name, member))) {
-        return std::nullopt;
-    }
     std::string id = spell_module(module.name);
     if (!name.empty()) {
         id += "::" + name;
     }
     if (!member.empty()) {
-        id += "." + std::string(member);
+        auto target = member_name(module, name, member);
+        if (name.empty() || !target) {
+            return std::nullopt;
+        }
+        id += "." + *target;
     }
     return id;
 }

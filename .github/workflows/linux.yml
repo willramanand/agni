@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: willramanand/agni-packages
-          ref: b2d135368a86ff5b95348a98b35038b76ca120cb
+          ref: b99e18bfef48f31fa6b281d4b7be0324cbcc77e5
           path: agni-packages
           persist-credentials: false
       - name: Isolate package sources from repository scans

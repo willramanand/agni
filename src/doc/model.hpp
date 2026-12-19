@@ -3,6 +3,7 @@
 // `@see` resolution in module scope and `agni doc --format json` (schema 1.1).
 
 #include "crux.hpp"
+#include "doc/source_texts.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -59,6 +60,7 @@ std::string spell_module(std::string_view dotted);
 // `///` blocks); output is deterministic (items in source order, index sorted by id).
 // `plan` (project builds): the entry package's manifest name + version (D319, D328); without one
 // the name is the entry module path and the version `null`.
-std::string doc_json(const Program& program, const SourcePlan* plan = nullptr);
+std::string doc_json(const Program& program, const SourcePlan* plan = nullptr,
+                     SourceTexts* sources = nullptr);
 
 } // namespace crux::doc

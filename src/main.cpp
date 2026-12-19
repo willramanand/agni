@@ -2894,18 +2894,12 @@ static int run_compiler(int argc, char** argv) {
             active.clear();
         }
         if (doc_command) {
-            const auto text = doc::doc_json(program, source_plan.get());
+            doc::SourceTexts sources;
+            const auto text =
+                doc::doc_json(program, source_plan.get(), html_format ? &sources : nullptr);
             source.report(false, checks, "check", target); // warnings, stderr
             if (html_format) {
                 // Site pages from the same JSON (one source of truth, history.md#crux-doc step 6).
-                doc::SourceTexts sources;
-                for (const auto& unit : program.units) {
-                    if (unit->package_id == program.units[0]->package_id) {
-                        sources[unit->runtime_path.empty() ? unit->source->path
-                                                           : unit->runtime_path] =
-                            unit->source->text;
-                    }
-                }
                 auto site = doc::render_site(text, sources);
                 if (site.error) {
                     source.fail("E0005", *site.error, {0, 0});

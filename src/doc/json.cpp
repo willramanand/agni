@@ -2,12 +2,15 @@
 
 #include "doc/doc_comment.hpp"
 #include "doc/model.hpp"
+#include "qualified_member.hpp"
 
 #include <algorithm>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace crux::doc {
@@ -71,9 +74,7 @@ struct Writer {
     ContractIndex& contracts;
     std::vector<Entry> entries;
 
-    std::string file() const {
-        return unit.runtime_path.empty() ? unit.source->path : unit.runtime_path;
-    }
+    std::string file;
 
     // `"doc","summary","tags","links","examples"` members of a block (empty block = empty
     // values). An example carries its own file + fence line, so a doc-test runner needs no
@@ -108,7 +109,7 @@ struct Writer {
         for (size_t i = 0; i < examples.size(); ++i) {
             const auto& example = examples[i];
             const auto line = unit.source->locate({example.fence, example.fence}).start.first;
-            out << (i ? "," : "") << "{\"file\":" << json_string(file()) << ",\"line\":" << line
+            out << (i ? "," : "") << "{\"file\":" << json_string(file) << ",\"line\":" << line
                 << ",\"attrs\":" << json_string(example.attrs)
                 << ",\"code\":" << json_string(example.code)
                 << ",\"output\":" << (example.output ? json_string(*example.output) : "null")
@@ -135,7 +136,7 @@ struct Writer {
             << ",\"name\":" << json_string(name)
             << ",\"visibility\":" << (is_public ? "\"pub\"" : "\"private\"")
             << ",\"signature\":" << json_string(signature(unit.source->text, span.start, stops))
-            << ",\"targets\":" << target_json << ",\"file\":" << json_string(file())
+            << ",\"targets\":" << target_json << ",\"file\":" << json_string(file)
             << ",\"line\":" << location.start.first;
         if (contract) {
             out << ",\"contract\":" << contract_json(*contract);
@@ -147,11 +148,35 @@ struct Writer {
 
     void run() {
         const Module& module = unit.module;
+        // Keep established links when a method has only one spelling. In a
+        // collision the inherent method owns the short name regardless of order.
+        std::unordered_set<std::string> values;
+        for (const auto& s : module.structures) {
+            for (const auto& field : s.fields) {
+                values.insert(s.name + "." + field.name);
+            }
+        }
+        for (const auto& e : module.enumerations) {
+            for (const auto& variant : e.variants) {
+                values.insert(e.name + "." + variant.name);
+            }
+        }
+        std::unordered_map<std::string_view, size_t> methods;
+        for (const auto& f : module.functions) {
+            if (f.destructor_target.empty() && !f.test && f.name.find('.') != std::string::npos) {
+                ++methods[f.name];
+            }
+        }
         for (const auto& f : module.functions) {
             if (f.destructor_target.empty() && !f.test) {
                 const auto card = derive_contract(program, unit, f, &contracts);
-                item(f.name.find('.') == std::string::npos ? "fn" : "method", f.name,
-                     f.public_symbol, f.span, f.doc, "{;", targets(f.target_conditions), card);
+                const bool qualify = f.conformance_qualifier && methods[f.name] > 1;
+                auto name = qualify ? qualified_member_name(f) : f.name;
+                if (values.contains(name)) {
+                    name += "()";
+                }
+                item(f.name.find('.') == std::string::npos ? "fn" : "method", name, f.public_symbol,
+                     f.span, f.doc, "{;", targets(f.target_conditions), card);
             }
         }
         for (const auto& c : module.constants) {
@@ -213,7 +238,7 @@ struct Writer {
 
 } // namespace
 
-std::string doc_json(const Program& program, const SourcePlan* plan) {
+std::string doc_json(const Program& program, const SourcePlan* plan, SourceTexts* sources) {
     std::ostringstream out;
     if (program.units.empty()) {
         return "{}";
@@ -245,7 +270,19 @@ std::string doc_json(const Program& program, const SourcePlan* plan) {
         if (unit.package_id != package || (plan != nullptr && unit.shipped_std && !entry_is_std)) {
             continue;
         }
-        Writer writer{program, i, unit, spell_module(unit.module.name), contracts, {}};
+        auto file = unit.runtime_path.empty() ? unit.source->path : unit.runtime_path;
+        if (unit.shipped_std && !entry_is_std) {
+            // Runtime paths outside a standalone file's root collapse to a basename.
+            // Keep, for example, error.agni distinct from std/io/error.agni.
+            file = unit.module.name;
+            std::replace(file.begin(), file.end(), '.', '/');
+            file += ".agni";
+        }
+        if (sources) {
+            sources->emplace(file, unit.source->text);
+        }
+        Writer writer{program,   i,  unit,           spell_module(unit.module.name),
+                      contracts, {}, std::move(file)};
         writer.run();
         std::string summary;
         out << (first ? "" : ",") << "{\"path\":" << json_string(writer.module_id) << ','

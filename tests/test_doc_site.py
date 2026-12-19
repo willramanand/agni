@@ -84,6 +84,102 @@ def check_links(case: unittest.TestCase, pages: dict[str, tuple[Page, str]]):
 
 
 class DocSiteTests(unittest.TestCase):
+    def test_interface_method_collision(self):
+        source = WORK / "driver.agni"
+        source.parent.mkdir(exist_ok=True, parents=True)
+        source.write_text("""module driver;
+pub interface WireDriver {
+    fn dialect(self: &Self): i32;
+}
+/// Client. See {@link Client.dialect} and {@link Client.WireDriver.dialect}.
+pub struct Client impl WireDriver {}
+/// A unique implementation can still be linked as {@link Unique.WireDriver.dialect}.
+pub struct Unique impl WireDriver {}
+pub fn Unique.WireDriver.dialect(self: &Self): i32 { return 3; }
+/// Visible to direct callers.
+pub fn Client.dialect(self: &Self): i32 {
+    return 1;
+}
+/// Visible through the interface.
+pub fn Client.WireDriver.dialect(self: &Self): i32 {
+    return 2;
+}
+""", encoding="utf8")
+        pages = build_site(source, WORK / "driver")
+        check_links(self, pages)
+        client, text = pages["t/driver.Client.html"]
+        self.assertIn("dialect", client.ids)
+        self.assertIn("WireDriver.dialect", client.ids)
+        self.assertIn("Visible to direct callers.", text)
+        self.assertIn("Visible through the interface.", text)
+        unique, _ = pages["t/driver.Unique.html"]
+        self.assertIn("dialect", unique.ids)
+        self.assertNotIn("WireDriver.dialect", unique.ids)
+
+    def test_ambiguous_interface_link(self):
+        source = WORK / "pair.agni"
+        source.parent.mkdir(exist_ok=True, parents=True)
+        content = """module pair;
+pub interface Left {
+    fn read(self: &Self): i32;
+}
+pub interface Right {
+    fn read(self: &Self): i32;
+}
+/// See {@link Both.Left.read} and {@link Both.Right.read}.
+pub struct Both impl Left, Right {}
+pub fn Both.Right.read(self: &Self): i32 { return 1; }
+pub fn Both.Left.read(self: &Self): i32 { return 2; }
+"""
+        source.write_text(content, encoding="utf8")
+        pages = build_site(source, WORK / "pair")
+        check_links(self, pages)
+        page, _ = pages["t/pair.Both.html"]
+        self.assertTrue({"Left.read", "Right.read"} <= page.ids)
+        self.assertNotIn("read", page.ids)
+        source.write_text(content.replace("Both.Right.read}", "Both.read}"), encoding="utf8")
+        result = subprocess.run([COMPILER, "doc", source, "--format", "json"],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("E0705", result.stderr + result.stdout)
+
+    def test_variant_and_method(self):
+        source = WORK / "op.agni"
+        source.parent.mkdir(exist_ok=True, parents=True)
+        source.write_text("""module op;
+import std::ops::Eq;
+/// The {@link Binary.eq} value is distinct from the {@link Binary.eq()} operation.
+pub enum Binary: u8 impl Eq, Copy {
+    eq = 0,
+    plus = 1,
+}
+/// Compare the two discriminants.
+pub fn Binary.eq(self: &Self, other: &Self): bool {
+    return self.raw() == other.raw();
+}
+""", encoding="utf8")
+        pages = build_site(source, WORK / "ops")
+        check_links(self, pages)
+        page, text = pages["t/op.Binary.html"]
+        self.assertTrue({"eq", "eq()"} <= page.ids)
+        self.assertIn('href="../t/op.Binary.html#eq"><code>Binary.eq</code>', text)
+        self.assertIn('href="../t/op.Binary.html#eq()"><code>Binary.eq()</code>', text)
+
+    def test_source_shares_std_basename(self):
+        source = WORK / "ops.agni"
+        source.parent.mkdir(exist_ok=True, parents=True)
+        source.write_text("""module ops;
+import std::ops::Eq;
+pub struct Own impl Eq { value: i32; }
+pub fn Own.Eq.eq(self: &Self, other: &Self): bool {
+    return self.value == other.value;
+}
+""", encoding="utf8")
+        pages = build_site(source, WORK / "shared-source")
+        check_links(self, pages)
+        self.assertIn("pub struct Own", pages["src/ops.agni.html"][1])
+        self.assertIn("src/std/ops.agni.html", pages)
+
     def test_search_js_runs(self):
         """search.js with JS on (tests/doc_search_harness.js: node + fake DOM): box unhides, typed
         queries list prefix matches before substring ones, links carry data-root, Enter follows the
