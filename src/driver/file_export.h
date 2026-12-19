@@ -41,8 +41,12 @@ struct FileExport {
   const FileExporter& exporter;
   std::filesystem::path selector, output;
   std::filesystem::path* Destination(std::string_view option) {
-    if (option == exporter.selector_flag) return &selector;
-    if (option == exporter.output_flag) return &output;
+    if (option == exporter.selector_flag) {
+      return &selector;
+    }
+    if (option == exporter.output_flag) {
+      return &output;
+    }
     return nullptr;
   }
   bool Validate(Source& source, bool standalone_check) const;

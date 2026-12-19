@@ -1,13 +1,13 @@
 # Compiler C++ style
 
-> Status â€” proposed. Reviewed at `ea66524f8`.
+> Status — in progress. Reviewed at `20135fd64`.
 
 Use the [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html)
 as reviewed on 2026-12-19 for first-party host C++ and its tests. The gate
 covers `src/base/`, `tests/base/`, `src/platform/`, `tests/platform/`, `src/driver/`,
-`src/integrations/veyl/` and `src/package/`. Other directories retain their local
-or root
-formatter until their migration. Vendor code, generated tables and custom
+`tests/driver/`, `src/cli/`, `tests/cli/`, `src/integrations/veyl/` and `src/package/`.
+Other directories retain their local or root formatter until their migration.
+Vendor code, generated tables and custom
 runtime builds have separate ownership and build rules.
 
 ## Run the gates
