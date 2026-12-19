@@ -7,6 +7,8 @@
 #include <string>
 
 #ifdef _WIN32
+#include <stdlib.h>
+
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
@@ -18,7 +20,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <windows.h>
+#include <windows.h>  // IWYU pragma: keep
 #else
 #include <unistd.h>
 #endif

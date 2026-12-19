@@ -23,8 +23,8 @@
 #include "platform/subprocess.h"
 #ifdef _WIN32
 #include <fcntl.h>
-#include <io.h>
-#include <share.h>
+#include <io.h>     // IWYU pragma: keep
+#include <share.h>  // IWYU pragma: keep
 #include <sys/stat.h>
 
 #include <bit>
@@ -34,7 +34,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <windows.h>
+#include <windows.h>  // IWYU pragma: keep
 #else
 #include <fcntl.h>
 #include <signal.h>

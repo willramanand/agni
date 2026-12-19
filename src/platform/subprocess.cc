@@ -1,9 +1,7 @@
 #include "platform/subprocess.h"
 
-#include <chrono>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "platform/process_tuning.h"
@@ -26,6 +24,9 @@ __declspec(dllimport) int __stdcall CloseHandle(void*);
 #include <stdlib.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#include <chrono>
+#include <thread>
 #endif
 
 namespace crux {
