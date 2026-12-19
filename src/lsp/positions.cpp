@@ -1,6 +1,11 @@
 // Text positions, paths and URIs.
 #include "positions.hpp"
 
+#include <array>
+#include <exception>
+#include <system_error>
+#include <utility>
+
 namespace crux::lsp {
 namespace {
 int hex_value(char c) {

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "crux.hpp"
+#include "diagnostics/diagnostic.h"
 
 #include <algorithm>
 

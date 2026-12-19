@@ -3,9 +3,13 @@
 // pairs, text literals, comments and `import` statements, found without a parser so folding,
 // selection and signature help keep working on text that does not parse (mid-edit).
 #include "bounds.hpp"
+#include "source/span.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
+#include <vector>
 
 namespace crux::lsp {
 struct ScanFrame {

@@ -4,6 +4,7 @@
 // src/doc/ (D310: body + tag sections, the same parse as `agni doc`).
 #include "bounds.hpp"
 #include "doc/doc_comment.hpp"
+#include "source/span.h"
 
 #include <map>
 #include <string>

@@ -1,5 +1,8 @@
 #include "text_scan.hpp"
 
+#include <algorithm>
+#include <optional>
+
 namespace crux::lsp {
 namespace {
 bool word_start(char c) {

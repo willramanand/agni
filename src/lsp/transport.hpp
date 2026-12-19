@@ -1,6 +1,7 @@
 #pragma once
 // Transport: a reader thread frames stdin messages; the main thread owns all output.
 #include "bounds.hpp"
+#include "common.hpp"
 
 namespace crux::lsp {
 struct Frame {

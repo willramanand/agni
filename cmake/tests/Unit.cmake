@@ -1,3 +1,13 @@
+# Compile each record header as the first include in its own translation unit.
+add_executable(agni-source-record-tests
+  tests/source/span_test.cc
+  tests/diagnostics/diagnostic_test.cc
+  tests/source/source_file_test.cc)
+target_link_libraries(agni-source-record-tests PRIVATE crux_frontend)
+target_compile_options(agni-source-record-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME source-records COMMAND agni-source-record-tests)
+set_tests_properties(source-records PROPERTIES LABELS fast)
+
 add_executable(agni-interner-tests tests/base/interner_test.cc)
 target_link_libraries(agni-interner-tests PRIVATE agni_base)
 target_compile_options(agni-interner-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)

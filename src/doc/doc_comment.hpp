@@ -2,12 +2,21 @@
 // `///` doc comments (docs/history.md#crux-doc "Source", "Tags"): block detection from lexer
 // trivia, attachment to the items they sit directly above, and the body + block-tag split.
 
-#include "crux.hpp"
+#include "source/span.h"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace crux {
+struct Diagnostic;
+struct Module;
+struct Source;
+struct Token;
+struct Trivia;
+} // namespace crux
 
 namespace crux::doc {
 

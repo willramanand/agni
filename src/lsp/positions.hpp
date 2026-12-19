@@ -1,9 +1,19 @@
 #pragma once
 // Text positions (compiler spans are UTF-8 bytes; LSP positions use the negotiated
 // encoding), paths and URIs.
-#include "common.hpp"
+#include "lsp_json.hpp"
+#include "source/span.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
 
 namespace crux::lsp {
+namespace fs = std::filesystem;
 size_t sequence_length(unsigned char lead);
 class LineIndex {
     const std::string& text;

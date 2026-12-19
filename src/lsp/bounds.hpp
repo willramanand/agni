@@ -1,6 +1,8 @@
 #pragma once
 // Every input bound of the language server in one table (docs/history.md#lsp "Bounds").
-#include "common.hpp"
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
 
 namespace crux::lsp {
 constexpr size_t max_message_bytes = size_t{16} * 1024 * 1024;

@@ -1,5 +1,7 @@
 #include "doc/doc_comment.hpp"
 
+#include "crux.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
