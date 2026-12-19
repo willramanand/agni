@@ -256,6 +256,16 @@ class VeylProject(unittest.TestCase):
         result = client.request("textDocument/rename", {**args, "newName": "chosen"})
         self.assertIn("error", result, result)
 
+    def test_typed_views(self):
+        self.write("src/main.agni", CLIENT.replace(
+            "import std::io;", "import std::io;\nimport ui::views::{Query, Order, MAX_PAGE_ROWS};"
+        ).replace("try settings.set_selected(701);",
+                  "assert(MAX_PAGE_ROWS > 0);\n    try settings.set_selected(701);"))
+        self.agni("check")
+        signature = self.current()["bindings"]
+        self.agni("check")
+        self.assertEqual(signature, self.current()["bindings"])
+
     def test_opt_in_only(self):
         self.agni("check", sdk="missing", fail="AGNI_VEYL_SDK")
         self.write("agni.toml", MANIFEST + 'exec = "ignored"\n')

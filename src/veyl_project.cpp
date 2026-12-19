@@ -95,7 +95,8 @@ std::string inputs(const Package& package, const Sdk& sdk, const fs::path& revis
     part(key, options.module);
     part(key, embed ? "embedded" : "external");
     for (const auto& path :
-         {sdk.version, sdk.cli, sdk.veneer, executable_path(), options.project}) {
+         {sdk.version, sdk.cli, sdk.veneer, sdk.veneer.parent_path() / "veyl_views.agni",
+          executable_path(), options.project}) {
         watch(key, path);
     }
     if (!options.models.empty()) {
@@ -283,6 +284,14 @@ void generate(const Package& package, const Sdk& sdk, const fs::path& revision, 
     }
     run(command, "compilation");
     fs::copy_file(sdk.veneer, src / "veyl.agni");
+    const auto views = sdk.veneer.parent_path() / "veyl_views.agni";
+    if (fs::is_regular_file(views)) {
+        fs::copy_file(views, src / "veyl_views.agni");
+        replace_file(src / "views.agni",
+                     "module views;\npub import veyl_views::{Fields, Flag, Order, Page, Query, "
+                     "Selection, accept_page, select_local, MAX_LOCAL_ROWS, MAX_PAGE_ROWS, "
+                     "MAX_VIEW_BYTES};\n");
+    }
     if (embed) {
         fs::copy_file(bundle, src / "bundle.uib");
     }
