@@ -25,7 +25,10 @@ function(crux_identity_inputs)
     endforeach()
   endforeach()
 
-  set(inputs CMakeLists.txt scripts/build_id.cmake scripts/compiler_identity.cmake
+  # Installation, quality gates and test registration do not build the compiler.
+  set(inputs CMakeLists.txt cmake/Toolchain.cmake cmake/Runtime.cmake
+      cmake/CompilerTargets.cmake cmake/FormatterBootstrap.cmake cmake/ToolTargets.cmake
+      scripts/build_id.cmake scripts/compiler_identity.cmake
       scripts/find_libclang.cmake scripts/link_command.cmake scripts/embed_runtime.cmake
       scripts/embed_text.cmake ${CRUX_RUNTIME_INPUTS} ${AGNI_FORMATTER_SOURCES})
   set(pending agni_bootstrap agni)

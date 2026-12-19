@@ -1,0 +1,36 @@
+# The agni tool minus its main(): the project driver, formatter and language server, shared
+# with the LSP fuzz harness (tests/fuzz/fuzz_lsp.cpp).
+add_library(crux_tool STATIC src/project.cpp src/c_source.cpp src/git_source.cpp src/registry_source.cpp src/upgrade.cpp src/format_main.cpp
+  src/lsp/diagnostics.cpp src/lsp/docs.cpp src/lsp/documents.cpp src/lsp/features_completion.cpp src/lsp/features_format.cpp
+  src/lsp/features_navigation.cpp src/lsp/features_signature.cpp src/lsp/features_systems.cpp src/lsp/features_structure.cpp src/lsp/features_builtins.cpp
+  src/lsp/features_symbols.cpp src/lsp/interval_index.cpp src/lsp/positions.cpp src/lsp/protocol.cpp src/lsp/server.cpp
+  src/lsp/text_scan.cpp src/lsp/transport.cpp src/lsp/worker.cpp src/lsp/features_workspace.cpp src/lsp/features_rename.cpp src/lsp/features_tokens.cpp src/lsp/features_hints.cpp src/lsp/features_actions.cpp src/lsp/features_hierarchy.cpp
+  src/lsp/workspace.cpp src/veyl_project.cpp src/veyl_symbols.cpp src/veyl_navigation.cpp)
+add_dependencies(crux_tool agni_formatter_objects)
+target_include_directories(crux_tool PRIVATE "${AGNI_FMT_DIR}")
+target_link_libraries(crux_tool PUBLIC crux_frontend crux_noop crux_codegen agni_formatter)
+if(WIN32)
+  target_link_libraries(crux_tool PUBLIC ws2_32 shell32)
+endif()
+target_include_directories(crux_tool SYSTEM PRIVATE third_party/tomlplusplus)
+target_compile_options(crux_tool PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_executable(agni src/project_main.cpp src/terminal_menu.cpp src/project_symbolize.cpp src/bind_c/bind_c.cpp src/bind_c/libclang.cpp src/bind_c/manifest.cpp src/bind_c/overlay.cpp)
+target_link_libraries(agni PRIVATE crux_tool agni_compiler)
+target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
+target_compile_options(agni PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+
+if(WIN32)
+  # Every executable that runs frontend code reserves main_thread_stack_size (src/stack.hpp,
+  # 8 MiB; the Windows default is 1 MiB): the depth guards of a thread not started by
+  # run_on_frontend_stack (test drivers, fuzz harnesses, the thread-start fallback) assume it.
+  target_link_options(crux_frontend INTERFACE "LINKER:/STACK:8388608")
+  foreach(tool IN ITEMS agni agni_bootstrap)
+    target_link_options(${tool} PRIVATE "LINKER:/MANIFEST:EMBED"
+      "LINKER:/INCLUDE:crux_compiler_identity"
+      "LINKER:/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/src/cruxc.manifest")
+    set_property(TARGET ${tool} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/cruxc.manifest")
+  endforeach()
+  execute_process(COMMAND "${AGNI_CLANG}" --print-runtime-dir OUTPUT_VARIABLE CLANG_RUNTIME_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
+  find_library(CRUX_BUILTINS NAMES clang_rt.builtins-x86_64 HINTS "${CLANG_RUNTIME_DIR}" "${CLANG_RUNTIME_DIR}/../windows" REQUIRED NO_DEFAULT_PATH)
+  target_link_libraries(crux_frontend PUBLIC "${CRUX_BUILTINS}")
+endif()

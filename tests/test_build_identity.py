@@ -19,7 +19,7 @@ def source_controls(root):
     patterns = {
         "driver": ({".cc", ".cpp"}, r"^\s*(?:static\s+)?int\s+run_compiler\s*\("),
         "diagnostics": ({".inc"}, r"^\s*DIAGNOSTIC\s*\(\s*E0001\s*,"),
-        "LLVM API": ({".def"}, r"^\s*\w+\s*\(\s*LLVMParseIRInContext2\s*\)"),
+        "LLVM API": ({".def", ".inc"}, r"^\s*\w+\s*\(\s*LLVMParseIRInContext2\s*\)"),
         "config": ({".in"}, r'^\s*#define\s+\w+\s+"@PROJECT_VERSION@"'),
     }
     found = {}
@@ -108,6 +108,13 @@ def main(ninja, build, legacy):
         "scripts/embed_runtime.cmake", "scripts/embed_text.cmake",
     )}
     required.add(controls["config"])
+    modules = source / "cmake"
+    non_compiler = {modules / "Install.cmake", modules / "Quality.cmake"}
+    non_compiler.update((modules / "tests").rglob("*.cmake"))
+    production = set(modules.rglob("*.cmake")) - non_compiler
+    if not production:
+        raise SystemExit("No compiler CMake modules found")
+    required.update(production)
     errors = []
     for f in sorted(graph | deps):
         if f.is_relative_to(build):
@@ -122,7 +129,7 @@ def main(ninja, build, legacy):
         errors.append("Expected sorted, unique, source-relative compiler inputs")
     inputs = {path(source, name) for name in names}
     for f in sorted(inputs):
-        if (not f.is_file() or f.is_relative_to(build) or not f.is_relative_to(source)
+        if (not f.is_file() or f.is_relative_to(build) or not f.is_relative_to(source) or f in non_compiler
                 or f.relative_to(source).parts[0] in ("tests", "stdlib", "examples")
                 or (f.relative_to(source).parts[0] == "tools" and f not in formatter)
                 or f.suffix in (".o", ".obj", ".lib", ".a", ".exe")

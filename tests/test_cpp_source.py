@@ -119,7 +119,7 @@ class SourceTests(unittest.TestCase):
 
     def test_identity_controls_are_independent_of_layout(self):
         for names in (("main.cpp", "diagnostic_index.inc", "codegen/llvm_api.def", "config.hpp.in"),
-                      ("app/entry.cc", "diag/codes.inc", "llvm/functions.def", "build/config.h.in")):
+                      ("app/entry.cc", "diag/codes.inc", "llvm/functions.inc", "build/config.h.in")):
             paths = [self.write(name, text) for name, text in zip(names, (
                 "static int run_compiler(int argc, char** argv) {}",
                 "DIAGNOSTIC(E0001, text, chapters)", "API(LLVMParseIRInContext2)",
