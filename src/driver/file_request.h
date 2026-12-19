@@ -23,6 +23,10 @@ struct FileRequest {
   FileRequest(int argc, char* const* argv, const FileExporter& exporter);
   void ParseOptions(int argc, char* const* argv, Source& source);
 
+  // Resolve doc as a check with separate publication. Call only for commands
+  // that consume a source file, after handling help, version and capabilities.
+  void ValidateCompilation(Source& source);
+
   bool json = false, release = false, trace_resources = false,
        error_traces = false, emit_llvm = false, emit_obj = false,
        doc_check = false, check_conventions = false, lint_check = false,
@@ -101,6 +105,19 @@ struct FileRequest {
   bool explain_cache = false;
 
  private:
+  struct Argument;
+  void ValidateBuildOptions(Source& source) const;
+  void ValidateOutputs(Source& source) const;
+  bool ParseReportOption(const Argument& option, Source& source,
+                         bool& version_seen);
+  bool ParseInstrumentationOption(const std::string& arg, Source& source);
+  bool ParseLinkOption(const std::string& arg, Source& source);
+  bool ParseTargetOption(const std::string& arg, Source& source);
+  bool ParseBackendOption(const std::string& arg, Source& source);
+  bool ParseOutputOption(const Argument& option, Source& source);
+  bool ParsePathOption(const Argument& option, Source& source);
+  bool ParseLimitOption(const Argument& option, Source& source);
+  bool ParseConsoleOption(const std::string& arg, Source& source);
   void ReadDiagnosticPreferences(int argc, char* const* argv);
 };
 }  // namespace crux
