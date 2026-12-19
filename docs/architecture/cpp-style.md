@@ -1,11 +1,12 @@
 # Compiler C++ style
 
-> Status — proposed. Reviewed at `c7c6944ea`.
+> Status — proposed. Reviewed at `ea66524f8`.
 
 Use the [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html)
-as reviewed on 2026-12-19 for first-party host C++ and its tests. The initial
-enforcement areas are `src/base/` and `tests/base/`. Other directories retain their local or
-root formatter until their migration. Vendor code, generated tables and custom
+as reviewed on 2026-12-19 for first-party host C++ and its tests. The gate
+covers `src/base/`, `tests/base/`, `src/platform/`, `tests/platform/`, `src/driver/`
+and `src/integrations/veyl/`. Other directories retain their local or root
+formatter until their migration. Vendor code, generated tables and custom
 runtime builds have separate ownership and build rules.
 
 ## Run the gates
@@ -33,7 +34,7 @@ graph and both gates on every pull request and branch push.
   other directive or code. Test executables need no corresponding header.
   Derive the guard from the repository path, e.g. `AGNI_SRC_BASE_INTERNER_H_`.
   Each pilot header needs a matching implementation or, for a header-only
-  library, a corresponding test in `tests/base/` that includes it first.
+  library, a test under the corresponding `tests/` path that includes it first.
   The checker parses it alone with the flags from each owning compile command.
 - Use Google's clang-format profile, two spaces, LF endings and the 80-column
   setting. The gate checks that a second format pass leaves the file unchanged.
@@ -51,6 +52,26 @@ graph and both gates on every pull request and branch push.
   preserve existing overload resolution and caller behavior. Keep exceptions
   scoped to the affected declarations and reassess them if that API changes.
   Review lifetime, synchronization and exception handling separately from lint.
+
+## Windows SDK headers
+
+On Windows, include Win32 APIs through `<windows.h>` and UCRT file and sharing
+APIs through `<io.h>` and `<share.h>`. LLVM 23.1.1 reports the public headers
+as unused and asks for their underlying SDK files directly. The affected
+includes carry `IWYU pragma: keep`. The include-cleaner exception in
+[cpp-style.yaml](../../scripts/cpp-style.yaml) matches only these providers
+under `Windows Kits/10/Include/<version>/{um,shared,ucrt}/`.
+
+- `basetsd.h`, `consoleapi.h`, `errhandlingapi.h`, `fileapi.h`, `handleapi.h`,
+  `minwinbase.h`, `minwindef.h`, `processenv.h`, `processthreadsapi.h`,
+  `stringapiset.h`, `synchapi.h`, `WinBase.h`, `winerror.h`, `WinNls.h` and
+  `winnt.h` supply the Win32 types and operations.
+- `corecrt_io.h`, `corecrt_share.h`, `corecrt_wio.h`, `corecrt_wstdio.h` and
+  `corecrt_wstring.h` supply the UCRT declarations.
+
+The fixture uses a project `fileapi.h` to check that indirect project includes
+still fail. Recheck the SDK diagnostics before carrying this exception to a
+new LLVM release.
 
 ## Updating the pilot
 
