@@ -8,7 +8,7 @@ import argparse
 from collections import Counter, defaultdict
 import csv
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import subprocess
 import sys
@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 MAP = ROOT / "docs/architecture/compiler-sources.csv"
 STANDALONE = {"tests/vendor/aws_lc_test_data.cc"}
 IMPLEMENTATIONS = (".cc", ".cpp", ".cxx", ".c++")
-GENERATED = {"runtime_objects.inc", "natvis.inc", "build_id.hpp"}
 
 
 def read_json(path):
@@ -36,11 +35,17 @@ def compare(actual, expected, label):
 def source_map(paths, rows, windows):
     require(paths and rows, "empty source inventory")
     for key in ["current", "destination"]:
-        names = [row[key].casefold() for row in rows]
-        require(len(set(names)) == len(rows), f"duplicate {key} path")
+        names = set()
+        for row in rows:
+            path = row[key]
+            require(path and path.startswith("src/") and "\\" not in path
+                    and all(part not in ("", ".", "..") and part == part.strip()
+                            for part in path.split("/")), f"invalid {key} path {path!r}")
+            require(path.casefold() not in names, f"duplicate {key} path {path}")
+            names.add(path.casefold())
     compare({row["current"] for row in rows}, paths, "compiler source map")
     for row in rows:
-        require(row["owner"] and row["owner"] != "REVIEW", f"unowned source {row}")
+        require((row["owner"] or "").strip().upper() not in ("", "REVIEW"), f"unowned source {row}")
         require(row["platform"] in {"all", "windows"}, f"unknown platform {row}")
     return {row["current"] for row in rows if windows or row["platform"] == "all"}
 
@@ -80,6 +85,7 @@ def inspect_targets(targets, entries):
     graph = {}
     for name, target in targets.items():
         sources = []
+        outputs = []
         for item in target["sources"]:
             path = item["path"]
             if "compileGroupIndex" in item:
@@ -88,17 +94,35 @@ def inspect_targets(targets, entries):
                 sources.append(path)
             if item.get("isGenerated") and path.endswith((".hpp", ".h", ".inc")):
                 generated.add(Path(path).name)
+                outputs.append(path)
         graph[name] = {
             "type": target["type"],
             "sources": sorted(sources),
+            "generated": sorted(outputs),
             "dependencies": sorted(dep["id"].split("::@")[0]
                                    for dep in target.get("dependencies", [])),
             "libraries": [f["fragment"] for f in target.get("link", {}).get("commandFragments", [])
                           if f["role"] == "libraries"],
         }
     compare(entries, expected, "target/translation unit registrations")
-    require(GENERATED <= generated, f"missing generated files {GENERATED - generated}")
     return owners, graph, sorted(generated)
+
+
+def check_generated(graph, paths, config, multi, windows):
+    # CMake reports paths under the source tree relative to its top-level
+    # directory, including generated headers in a nested build directory.
+    path_type = PureWindowsPath if windows else PurePosixPath
+    source = path_type(paths["source"])
+    generated = path_type(paths["build"]) / "generated"
+    build_id = (generated / config if multi else generated) / "build_id.hpp"
+    expected = {
+        "agni": {build_id},
+        "agni_compiler": {build_id},
+        "crux_runtime": {generated / "runtime_objects.inc", generated / "natvis.inc"},
+    }
+    for name, required in expected.items():
+        actual = {source / path for path in graph[name]["generated"]}
+        require(required <= actual, f"{name} missing generated files {required - actual}")
 
 
 def closure(graph, target):
@@ -113,36 +137,63 @@ def closure(graph, target):
     return visited
 
 
-def check_boundaries(graph):
+def check_boundaries(graph, build, config, windows):
     # The host-built formatter requires bootstrap. A reverse edge from
     # bootstrap to the formatted CLI or its objects introduces a cycle.
     bootstrap = closure(graph, "agni_bootstrap")
     forbidden = {"agni", "agni_formatter_objects", "crux_tool"}
     require(not bootstrap & forbidden, f"bootstrap cycle via {bootstrap & forbidden}")
-    require("agni_bootstrap" in closure(graph, "agni"), "CLI missing formatter bootstrap")
+    for consumer, producer in (("agni", "crux_tool"), ("crux_tool", "agni_formatter_objects"),
+                               ("agni_formatter_objects", "agni_bootstrap"),
+                               ("agni_bootstrap", "agni_compiler"), ("agni", "agni_compiler")):
+        require(producer in graph[consumer]["dependencies"], f"{consumer} missing dependency {producer}")
+    if "agni_base" in graph:
+        base = graph["agni_base"]
+        require(base["type"] == "STATIC_LIBRARY" and not base["dependencies"],
+                "agni_base must be an independent static library")
+        require("agni_base" in closure(graph, "agni_compiler"), "compiler missing agni_base")
+
+    # An order dependency alone does not link the archive into the installed CLI.
+    root = (PureWindowsPath if windows else PurePosixPath)(build)
+    archive = root / "generated" / "formatter" / config / ("agni_fmt.lib" if windows else "libagni_fmt.a")
+    require(any(root / library.strip('"') == archive for library in graph["agni"]["libraries"]),
+            f"CLI missing formatter archive {archive}")
     for dependency in bootstrap:
         for library in graph[dependency]["libraries"]:
             name = library.replace("\\", "/").strip('"').split("/")[-1]
-            require(not re.fullmatch(r"(?:lib)?agni_fmt\.(?:lib|a)", name),
+            require(not re.fullmatch(r"(?:-l:?)?(?:lib)?agni_fmt(?:\.(?:lib|a))?", name, re.I),
                     f"{dependency} links the bootstrapped formatter")
+
+
+def check_inventory(src, tests, rows, windows, owners, graph, identity):
+    style_configs = {p for p in src if PurePosixPath(p).name == ".clang-format"}
+    active = source_map(src - style_configs, rows, windows)
+    compare({p for p in owners if p.startswith("src/")},
+            {p for p in active if p.endswith(IMPLEMENTATIONS)}, "compiler implementations")
+    # Historical target names in the map do not constrain a target split.
+    # A test-only compilation cannot stand in for a production registration.
+    cli = closure(graph, "agni")
+    for path, targets_for_path in owners.items():
+        if path.startswith("src/"):
+            require(cli.intersection(targets_for_path), f"{path} has no CLI owner: {targets_for_path}")
+    compare({p for p in owners if p.startswith("tests/") and p.endswith(IMPLEMENTATIONS)},
+            tests - STANDALONE, "test implementations (configure with BUILD_TESTING=ON)")
+    compare({p for p in identity if p.startswith("src/")}, active, "build identity")
+    return dict(platform_excluded=sorted(src - style_configs - active), style_configs=sorted(style_configs),
+                standalone=sorted(tests & STANDALONE))
 
 
 def audit(build, config, src, tests, rows, windows):
     paths, targets, multi = model(build, config)
     entries = compile_entries(read_json(build / "compile_commands.json"), paths, config, multi)
     owners, graph, generated = inspect_targets(targets, entries)
-    check_boundaries(graph)
-    active = source_map(src, rows, windows)
-    compare({p for p in owners if p.startswith("src/")},
-            {p for p in active if p.endswith(IMPLEMENTATIONS)}, "compiler implementations")
-    compare({p for p in owners if p.startswith("tests/") and p.endswith(IMPLEMENTATIONS)},
-            tests - STANDALONE, "test implementations (configure with BUILD_TESTING=ON)")
+    check_boundaries(graph, paths["build"], config, windows)
+    check_generated(graph, paths, config, multi, windows)
     manifest = build / "generated/identity-inputs.txt"
     identity = set(manifest.read_text(encoding="utf-8").splitlines())
-    compare({p for p in identity if p.startswith("src/")}, active, "build identity")
+    inventory = check_inventory(src, tests, rows, windows, owners, graph, identity)
     return dict(configuration=config, commands=sum(entries.values()), targets=graph,
-                registered=owners, generated=generated, identity_inputs=len(identity),
-                platform_excluded=sorted(src - active), standalone=sorted(tests & STANDALONE))
+                registered=owners, generated=generated, identity_inputs=len(identity), **inventory)
 
 
 def main():

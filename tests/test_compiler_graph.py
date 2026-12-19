@@ -8,26 +8,80 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import check_compiler_graph as gate
 
 
-def target(deps=(), libraries=()):
-    return dict(dependencies=list(deps), libraries=list(libraries))
+def graph_fixture():
+    def target(deps=(), libraries=(), generated=()):
+        return dict(dependencies=list(deps), libraries=list(libraries), generated=list(generated))
+
+    header = ["/build/generated/build_id.hpp"]
+    return {
+        "agni": target(["agni_compiler", "crux_tool"], ["generated/formatter/Release/libagni_fmt.a"], header),
+        "crux_tool": target(["agni_formatter_objects"]),
+        "agni_formatter_objects": target(["agni_bootstrap"]),
+        "agni_bootstrap": target(["agni_compiler"]),
+        "agni_compiler": target(["crux_runtime"], generated=header),
+        "crux_runtime": target(generated=["/build/generated/runtime_objects.inc", "/build/generated/natvis.inc"]),
+    }
 
 
 class GraphTest(unittest.TestCase):
     def test_bootstrap_closure(self):
-        graph = {"agni": target(["agni_formatter_objects"]),
-                 "agni_formatter_objects": target(["agni_bootstrap"]),
-                 "agni_bootstrap": target(["leaf"]), "leaf": target()}
-        gate.check_boundaries(graph)
-        graph["leaf"] = target(["agni"])
+        graph = graph_fixture()
+        gate.check_boundaries(graph, "/build", "Release", False)
+        graph["crux_runtime"]["dependencies"].append("agni")
         with self.assertRaisesRegex(ValueError, "bootstrap cycle"):
-            gate.check_boundaries(graph)
-        for fmt in ['"generated/formatter/Debug/agni_fmt.lib"', "nested/libagni_fmt.a"]:
-            graph["leaf"] = target(libraries=[fmt])
-            with self.assertRaisesRegex(ValueError, "links the bootstrapped formatter"):
-                gate.check_boundaries(graph)
-        del graph["leaf"]
+            gate.check_boundaries(graph, "/build", "Release", False)
+        graph = graph_fixture()
+        for fmt in ['"generated/formatter/Debug/agni_fmt.lib"', "nested/libagni_fmt.a",
+                    "-lagni_fmt", "-l:libagni_fmt.a", "agni_fmt.LIB"]:
+            graph["crux_runtime"]["libraries"] = [fmt]
+            with self.subTest(fmt=fmt), self.assertRaisesRegex(ValueError, "links the bootstrapped formatter"):
+                gate.check_boundaries(graph, "/build", "Release", False)
+        del graph["crux_runtime"]
         with self.assertRaisesRegex(ValueError, "missing target"):
-            gate.check_boundaries(graph)
+            gate.check_boundaries(graph, "/build", "Release", False)
+
+    def test_formatter_archive_and_consumers(self):
+        graph = graph_fixture()
+        graph["agni"]["libraries"] = [r'"C:\build\generated\formatter\Release\agni_fmt.LIB"']
+        gate.check_boundaries(graph, "C:/build", "Release", True)
+        for libraries in ([], ["generated/formatter/Debug/libagni_fmt.a"], ["other/libagni_fmt.a"]):
+            graph["agni"]["libraries"] = libraries
+            with self.subTest(libraries=libraries), self.assertRaisesRegex(ValueError, "CLI missing formatter"):
+                gate.check_boundaries(graph, "/build", "Release", False)
+        for name in ("agni", "crux_tool", "agni_formatter_objects", "agni_bootstrap"):
+            graph = graph_fixture()
+            graph[name]["dependencies"].clear()
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "missing dependency"):
+                gate.check_boundaries(graph, "/build", "Release", False)
+
+    def test_independent_base(self):
+        graph = graph_fixture()
+        graph["agni_base"] = dict(type="STATIC_LIBRARY", dependencies=[], libraries=[])
+        with self.assertRaisesRegex(ValueError, "missing agni_base"):
+            gate.check_boundaries(graph, "/build", "Release", False)
+        graph["agni_compiler"]["dependencies"].append("agni_base")
+        gate.check_boundaries(graph, "/build", "Release", False)
+        graph["agni_base"]["dependencies"].append("crux_runtime")
+        with self.assertRaisesRegex(ValueError, "independent"):
+            gate.check_boundaries(graph, "/build", "Release", False)
+
+    def test_generated_paths_and_owners(self):
+        paths = dict(source="/checkout", build="/build")
+        graph = graph_fixture()
+        gate.check_generated(graph, paths, "Release", False, False)
+        for target in ("agni", "agni_compiler", "crux_runtime"):
+            graph = graph_fixture()
+            graph[target]["generated"][0] = graph[target]["generated"][0].replace("generated", "other")
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, target + " missing generated"):
+                gate.check_generated(graph, paths, "Release", False, False)
+        paths = dict(source="C:/checkout", build="C:/checkout/build")
+        graph = graph_fixture()
+        for target in ("agni", "agni_compiler"):
+            graph[target]["generated"] = ["build/generated/Debug/build_id.hpp"]
+        graph["crux_runtime"]["generated"] = ["build/generated/natvis.inc", "build/generated/runtime_objects.inc"]
+        gate.check_generated(graph, paths, "Debug", True, True)
+        with self.assertRaisesRegex(ValueError, "missing generated"):
+            gate.check_generated(graph, paths, "Release", True, True)
 
     def test_mapping_is_bijective(self):
         rows = [dict(current="src/a.cpp", destination="src/a.cc", platform="all", owner="base"),
@@ -42,6 +96,25 @@ class GraphTest(unittest.TestCase):
             gate.source_map(paths, rows, False)
         with self.assertRaisesRegex(ValueError, "empty"):
             gate.source_map(set(), [], False)
+        for invalid in ("", "src/", "src/../other.cc", "tests/other.cc", "src//a.cc", "src\\a.cc"):
+            rows[1]["destination"] = invalid
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "invalid destination"):
+                gate.source_map(paths, rows, False)
+
+    def test_production_ownership_and_style_config(self):
+        rows = [dict(current="src/a.cc", destination="src/a.cc", owner="base", platform="all",
+                     baseline_targets="formerly_frontend")]
+        src = {"src/a.cc", "src/base/.clang-format", "src/other/nested/.clang-format"}
+        owners = {"src/a.cc": ["agni_compiler", "unit"], "tests/a.cc": ["unit"]}
+        args = src, {"tests/a.cc"}, rows, False, owners, graph_fixture()
+        report = gate.check_inventory(*args, {"src/a.cc"})
+        self.assertEqual(report["style_configs"], sorted(src - {"src/a.cc"}))
+        self.assertFalse(report["platform_excluded"])
+        with self.assertRaisesRegex(ValueError, "build identity"):
+            gate.check_inventory(*args, {"src/a.cc", "src/base/.clang-format"})
+        owners["src/a.cc"] = ["unit"]
+        with self.assertRaisesRegex(ValueError, "no CLI owner"):
+            gate.check_inventory(*args, {"src/a.cc"})
 
     def test_commands_belong_to_the_right_target_and_config(self):
         def command(name, config):
@@ -53,7 +126,6 @@ class GraphTest(unittest.TestCase):
         entries = gate.compile_entries(rows, paths, "Release", True)
         self.assertEqual(entries, {("base", "src/a.cc"): 1, ("test", "src/a.cc"): 1})
         sources = [dict(path="src/a.cc", compileGroupIndex=0)]
-        sources.extend(dict(path=name, isGenerated=True) for name in gate.GENERATED)
         targets = {name: dict(sources=sources, type="STATIC_LIBRARY") for name in ("base", "test")}
         gate.inspect_targets(targets, entries)
         rows[-1] = command("base", "Release")
@@ -61,9 +133,6 @@ class GraphTest(unittest.TestCase):
             gate.inspect_targets(targets, gate.compile_entries(rows, paths, "Release", True))
         with self.assertRaisesRegex(ValueError, "empty"):
             gate.compile_entries(rows, paths, "Other", True)
-        sources.pop()
-        with self.assertRaisesRegex(ValueError, "missing generated"):
-            gate.inspect_targets(targets, entries)
 
 
 if __name__ == "__main__":
