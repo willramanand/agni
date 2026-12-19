@@ -5,6 +5,7 @@
 #include "borrow/check.h"
 #include "build_id.hpp"
 #include "c_source.hpp"
+#include "cli/project_options.h"
 #include "cli/project_request.h"
 #include "cli/relay.h"
 #include "cli_help.hpp"
@@ -12,7 +13,6 @@
 #include "compiler_identity.hpp"
 #include "config.hpp"
 #include "daemon.hpp"
-#include "diagnostic_index.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/stop.h"
@@ -85,7 +85,6 @@ constexpr const char* executable_suffix = "";
 // output is buffered for the report. Past this, the report says program_output_truncated.
 // (Compiler output is captured whole; see capture_process.)
 constexpr size_t program_output_limit = size_t{4} * 1024 * 1024;
-const char* const host = crux::host_target().name;
 // R6a.9e slice 3 (D791): the agni.lock row of one generated (or vendored) output: its bind-c
 // manifest (untrusted, bounded reader) names every header opened; only inputs under the package
 // root count toward `headers` (SDK / system roots differ per machine), `output` = BLAKE3 of the
@@ -1616,15 +1615,6 @@ struct UnitTestOptions {
     // caller runs tests/*.agni programs too and reports every failure at once.
     bool emit_failure = true;
 };
-bool valid_test_tag(std::string_view tag) {
-    if (tag.empty() || tag.size() > 64) {
-        return false;
-    }
-    return std::all_of(tag.begin(), tag.end(), [](unsigned char ch) {
-        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
-               ch == '_' || ch == '.' || ch == '-';
-    });
-}
 // VG (G1b): one `bench "name" (b: &mut test::Bencher) { }` measurement.
 struct BenchCaseResult {
     std::string module, name;
@@ -1653,11 +1643,9 @@ struct MigrationSummary {
     std::string unified_diff;
     std::vector<DeferredMigrationItem> deferred;
 };
-struct Report {
-    std::string command;
-    bool json = false, locked = false, offline = false, color = false, quiet = false;
+struct Report : crux::cli::ProjectReportOptions {
+    bool color = false, quiet = false;
     std::optional<crux::DiagnosticStyle> style;
-    bool suggest_usage = false;
     const crux::TargetDescription* target = &crux::host_target();
     std::vector<Phase> phases;
     std::optional<cp::Graph> graph;
@@ -3662,468 +3650,28 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
     const bool check_or_lint = report.command == "check" || is_lint_command;
     const bool is_upgrade_command = report.command == "upgrade";
     try {
-        fs::path manifest = fs::current_path(), output, path, timings, doc_out;
-        std::vector<std::string> positional, program_arguments;
-        bool release = false, library = false, open_site = false, passthrough = false;
-        bool inspect_policy = false, lint_check = is_lint_command, doc_check = false,
-             check_conventions = false, check_tests = false, deny_warnings = false, dry_run = false,
-             apply_flag = false, has_migrate = false, quiet = false, verbose = false;
-        std::string migrate_target;
-        std::set<std::string> fix_codes;
-        fs::path diagnostics_json_path;
-        std::string color_flag, diagnostic_style_flag;
-        std::optional<crux::DiagnosticVersion> diagnostics;
-        // R6a.9e slice 3 (D792): `agni bind-c --vendor` generates every [c-import.*] of the
-        // root package and commits the outputs under vendor/c-import.
-        bool vendor = false;
-        // H5.3a slice 1: build profile + root package feature selection.
-        std::string profile;
-        std::vector<std::string> requested_features;
-        bool no_default_features = false, all_features = false;
-        // P2 b8 (history.md#toolchain "Incremental builds"): passed to the compiler; either skips
-        // the driver's own input-manifest no-op (AGNI_NO_INCREMENTAL is inherited and read by
-        // both).
-        bool no_incremental = false;
-        bool explain_cache = false;
-        // `agni test --fail-fast`: stop at the first failing unit-test run or tests/*.agni program
-        // (default: run them all, then summarize every failure).
-        bool fail_fast = false;
-        // `agni test --separate-test-bins` / `AGNI_SEPARATE_TEST_BINS=1`: opt out of bundling
-        // compatible `tests/*.agni` / `tests/*.agni` programs into a single linked executable.
-        bool separate_test_bins_flag = false;
-        std::optional<bool> daemon_flag;
-        // AGNI_VERIFY_INCREMENTAL is the flag's alias: it must also skip the in-process no-op, or
-        // the stale no-op hit it exists to catch is never compared.
-        const auto verify_environment = crux::AgniEnv("VERIFY_INCREMENTAL").value_or("");
-        bool verify_incremental = !verify_environment.empty() && verify_environment != "0";
-        std::string target = host, error_limit, jobs, test_jobs_str, borrow_scale, debug, sanitize,
-                    cache_dir, build_dir, copy_to;
-        std::vector<std::string> test_excludes, test_include_tags, test_exclude_tags;
-        std::string opt_level; // P2 a6 (D-P2.35): `--opt-level=0|1|2|3`; wins over the manifest
-        std::string lto;       // R10.3: `--lto=off|thin`; wins over the manifest
-        std::string backend;   // Phase 5A: `--backend=auto|fast|llvm`
-        std::optional<bool>
-            dev_shared_deps_flag; // Phase 8B: `--dev-shared-deps|--no-dev-shared-deps`
-        std::string git_url, git_rev, git_tag, git_branch, git_version, git_subdir, git_package;
-        bool has_git_url = false, has_git_rev = false, has_git_tag = false, has_git_branch = false,
-             has_git_version = false, has_git_subdir = false, has_git_package = false;
-        std::string registry_opt, login_token_val, yank_reason, owner_add_login, owner_remove_login;
-        bool has_login_device = false, has_login_token = false, allow_dirty = false,
-             yank_undo = false, owner_list = false;
-        std::string upgrade_repo, upgrade_api_url;
-        bool upgrade_check = false, upgrade_force = false, has_upgrade_repo = false,
-             has_upgrade_api_url = false;
-        // RF2.d.5 (F-040): forwarded to the compiler; the flags win over `[lib]` deny-panic-from /
-        // panic-allowlist.
-        std::vector<std::string> deny_panic_from;
-        fs::path panic_allowlist;
-        // `--progress=auto|always|never` (progress.hpp): this driver's own line (`agni test`)
-        // and, through AGNI_PROGRESS, the compiler's stages.
-        std::string progress_flag;
-        std::string priority_flag;
-        fs::path bench_save, bench_ab;
-        std::optional<double> bench_max_ratio;
-        bool bench_dev = false;
-        for (int i = 2; i < argc; ++i) {
-            const std::string arg = argv[i];
-            if (arg == "--") {
-                // Preserve each remaining argument verbatim for the program or libFuzzer.
-                passthrough = true;
-                program_arguments.assign(argv + i + 1, argv + argc);
-                break;
-            }
-            auto value = [&]() -> std::string {
-                if (i + 1 == argc) {
-                    report.suggest_usage = true;
-                    throw cp::Error("PKG0001", "missing value after " + arg);
-                }
-                return argv[++i];
-            };
-            if (arg == "--format") {
-                const auto format = value();
-                if (format != "json" && format != "human") {
-                    throw cp::Error("PKG0001", "supported formats are human and json");
-                }
-                report.json = format == "json";
-            } else if (arg == "--diagnostics-version") {
-                const auto requested = crux::diagnostic_version(value());
-                if (!requested || diagnostics) {
-                    throw cp::Error("PKG0001",
-                                    "specify --diagnostics-version once with 1.1 or 1.2");
-                }
-                diagnostics = requested;
-            } else if (arg == "--json") {
-                report.json = true;
-            } else if (arg == "--dev") {
-                bench_dev = true;
-            } else if (arg == "--save") {
-                bench_save = value();
-            } else if (arg == "--ab") {
-                bench_ab = value();
-            } else if (arg == "--max-ratio") {
-                const auto s_val = value();
-                try {
-                    size_t pos = 0;
-                    const double r = std::stod(s_val, &pos);
-                    if (pos != s_val.size() || !(r > 0.0)) {
-                        throw cp::Error("PKG0001", "--max-ratio takes a positive number");
-                    }
-                    bench_max_ratio = r;
-                } catch (const cp::Error&) {
-                    throw;
-                } catch (...) {
-                    throw cp::Error("PKG0001", "--max-ratio takes a positive number");
-                }
-            } else if (arg == "--manifest-path") {
-                manifest = value();
-            } else if (arg == "--locked") {
-                report.locked = true;
-            } else if (arg == "--offline") {
-                report.offline = true;
-            } else if (arg == "--release") {
-                release = true;
-            } else if (arg == "--profile") {
-                // H5.3a: dev, release or a root [profile.<name>] (resolved once the graph loads).
-                profile = value();
-                if (!crux::valid_build_name(profile)) {
-                    throw cp::Error("PKG0001", "--profile takes a profile name");
-                }
-                if (profile == "release") {
-                    release = true;
-                }
-            } else if (arg == "--features") {
-                // H5.3a: comma-separated root package features (validated against [features]).
-                std::string list = value();
-                for (size_t at = 0; at <= list.size();) {
-                    const auto comma = std::min(list.find(',', at), list.size());
-                    requested_features.push_back(list.substr(at, comma - at));
-                    if (!crux::valid_build_name(requested_features.back()) ||
-                        requested_features.size() > crux::max_build_features) {
-                        throw cp::Error("PKG0001", "--features takes comma-separated feature "
-                                                   "names");
-                    }
-                    at = comma + 1;
-                }
-            } else if (arg == "--no-default-features") {
-                no_default_features = true;
-            } else if (arg == "--all-features") {
-                all_features = true;
-            } else if (arg == "--debug" || arg.starts_with("--debug=")) {
-                // H1.3a: `--debug` = full; the flag wins over the manifest profile.
-                debug = arg == "--debug" ? "full" : arg.substr(8);
-                if (debug != "none" && debug != "lines" && debug != "full") {
-                    throw cp::Error("PKG0001", "--debug takes none, lines or full");
-                }
-            } else if (arg.starts_with("--opt-level=")) {
-                opt_level = arg.substr(12);
-                if (opt_level != "0" && opt_level != "1" && opt_level != "2" && opt_level != "3") {
-                    throw cp::Error("PKG0001", "--opt-level takes 0, 1, 2 or 3");
-                }
-            } else if (arg.starts_with("--lto=")) {
-                lto = arg.substr(6);
-                if (lto != "off" && lto != "full" && lto != "thin") {
-                    throw cp::Error("PKG0001", "--lto takes off, full or thin");
-                }
-            } else if (arg.starts_with("--backend=")) {
-                backend = arg.substr(10);
-                if (backend != "auto" && backend != "fast" && backend != "llvm") {
-                    throw cp::Error("PKG0001", "--backend takes auto, fast or llvm");
-                }
-            } else if (arg.starts_with("--sanitize=")) {
-                // H1.5 slice 5c (D515): a compiler sanitizer set name or `none` (off); wins over
-                // the manifest profile. The compiler validates the selected sets (E0816); value
-                // never echoed.
-                const auto set = crux::sanitizer_set(std::string_view(arg).substr(11));
-                if (!set && arg.substr(11) != "none") {
-                    throw cp::Error("PKG0001",
-                                    "--sanitize takes " + crux::sanitizer_choices(true, false));
-                }
-                sanitize = set ? *set : std::string("none");
-            } else if (arg == "--vendor" && report.command == "bind-c" && i == 2) {
-                vendor = true;
-            } else if (arg.starts_with("--deny-panic-from=")) {
-                for (size_t at = 18; at <= arg.size();) {
-                    const auto comma = std::min(arg.find(',', at), arg.size());
-                    auto symbol = arg.substr(at, comma - at);
-                    at = comma + 1;
-                    if (!cp::valid_c_symbol(symbol) ||
-                        deny_panic_from.size() >= cp::max_panic_entries) {
-                        throw cp::Error("PKG0001", "--deny-panic-from takes at most " +
-                                                       std::to_string(cp::max_panic_entries) +
-                                                       " comma-separated `export C fn` symbols");
-                    }
-                    if (std::find(deny_panic_from.begin(), deny_panic_from.end(), symbol) ==
-                        deny_panic_from.end()) {
-                        deny_panic_from.push_back(std::move(symbol));
-                    }
-                }
-            } else if (arg.starts_with("--panic-allowlist=")) {
-                if (arg.size() == 18) {
-                    throw cp::Error("PKG0001", "--panic-allowlist takes a file");
-                }
-                panic_allowlist = fs::absolute(arg.substr(18));
-            } else if (arg == "--lib") {
-                library = true;
-            } else if (arg == "--target") {
-                target = value();
-            } else if (arg == "--error-limit") {
-                error_limit = value();
-                if (!crux::parse_count(error_limit)) {
-                    throw cp::Error("PKG0001",
-                                    "--error-limit takes a decimal count (0 = unlimited)");
-                }
-            } else if (arg == "--no-incremental") {
-                no_incremental = true;
-            } else if (arg == "--explain-cache") {
-                explain_cache = true;
-            } else if (arg == "--fail-fast") {
-                fail_fast = true;
-            } else if (arg == "--separate-test-bins") {
-                separate_test_bins_flag = true;
-            } else if (arg == "--daemon") {
-                daemon_flag = true;
-            } else if (arg == "--no-daemon") {
-                daemon_flag = false;
-            } else if (arg == "--dev-shared-deps") {
-                dev_shared_deps_flag = true;
-            } else if (arg == "--no-dev-shared-deps") {
-                dev_shared_deps_flag = false;
-            } else if (arg == "--verify-incremental") {
-                verify_incremental = true;
-            } else if (arg == "--borrow-work-scale") {
-                borrow_scale = value();
-                if (!crux::parse_count(borrow_scale)) {
-                    throw cp::Error(
-                        "PKG0001",
-                        "--borrow-work-scale takes a decimal multiplier (0 = unlimited)");
-                }
-            } else if (arg == "-j") {
-                jobs = value();
-                const auto count = crux::parse_count(jobs);
-                if (!count || *count == 0) {
-                    throw cp::Error("PKG0001", "-j takes a positive decimal thread count");
-                }
-            } else if (arg == "--test-jobs" || arg.starts_with("--test-jobs=")) {
-                test_jobs_str = arg == "--test-jobs" ? value() : arg.substr(12);
-                const auto count = crux::parse_count(test_jobs_str);
-                if (!count || *count == 0) {
-                    throw cp::Error("PKG0001", "--test-jobs takes a positive decimal thread count");
-                }
-            } else if (arg == "--exclude" || arg.starts_with("--exclude=")) {
-                const auto excluded = arg == "--exclude" ? value() : arg.substr(10);
-                if (excluded.empty()) {
-                    throw cp::Error("PKG0001", "--exclude takes a non-empty filter");
-                }
-                test_excludes.push_back(excluded);
-            } else if (arg == "--tag" || arg.starts_with("--tag=") || arg == "--exclude-tag" ||
-                       arg.starts_with("--exclude-tag=")) {
-                const bool excluding = arg == "--exclude-tag" || arg.starts_with("--exclude-tag=");
-                const auto eq = arg.find('=');
-                const std::string raw = eq == std::string::npos ? value() : arg.substr(eq + 1);
-                if (!excluding && report.command == "add") {
-                    git_tag = raw;
-                    has_git_tag = true;
-                    continue;
-                }
-                if (raw.empty()) {
-                    throw cp::Error("PKG0001", std::string(excluding ? "--exclude-tag" : "--tag") +
-                                                   " takes comma-separated tag names");
-                }
-                auto& dest = excluding ? test_exclude_tags : test_include_tags;
-                for (size_t at = 0; at <= raw.size();) {
-                    const auto comma = std::min(raw.find(',', at), raw.size());
-                    const auto tag = raw.substr(at, comma - at);
-                    if (!valid_test_tag(tag)) {
-                        throw cp::Error(
-                            "PKG0001",
-                            std::string(excluding ? "--exclude-tag" : "--tag") +
-                                " takes comma-separated tags (1-64 ASCII a-z, A-Z, 0-9, _, ., -)");
-                    }
-                    dest.push_back(tag);
-                    at = comma + 1;
-                }
-            } else if (arg == "-o") {
-                output = value();
-            } else if (arg == "--cache-dir") {
-                cache_dir = value();
-                if (cache_dir.empty()) {
-                    throw cp::Error("PKG0001", "--cache-dir takes a directory");
-                }
-            } else if (arg == "--build-dir" || arg.starts_with("--build-dir=")) {
-                build_dir = arg == "--build-dir" ? value() : arg.substr(12);
-                if (build_dir.empty()) {
-                    throw cp::Error("PKG0001", "--build-dir takes a directory");
-                }
-            } else if (arg == "--copy-to" || arg.starts_with("--copy-to=")) {
-                copy_to = arg == "--copy-to" ? value() : arg.substr(10);
-                if (copy_to.empty()) {
-                    throw cp::Error("PKG0001", "--copy-to takes a directory");
-                }
-            } else if (arg == "--timings") {
-                timings = value();
-            } else if (arg == "--path") {
-                path = value();
-            } else if (arg == "--git" || arg.starts_with("--git=")) {
-                git_url = arg == "--git" ? value() : arg.substr(6);
-                has_git_url = true;
-            } else if (arg == "--rev" || arg.starts_with("--rev=")) {
-                git_rev = arg == "--rev" ? value() : arg.substr(6);
-                has_git_rev = true;
-            } else if (arg == "--branch" || arg.starts_with("--branch=")) {
-                git_branch = arg == "--branch" ? value() : arg.substr(9);
-                has_git_branch = true;
-            } else if (arg == "--version" || arg.starts_with("--version=")) {
-                git_version = arg == "--version" ? value() : arg.substr(10);
-                has_git_version = true;
-            } else if (arg == "--subdir" || arg.starts_with("--subdir=")) {
-                git_subdir = arg == "--subdir" ? value() : arg.substr(9);
-                has_git_subdir = true;
-            } else if (arg == "--package" || arg.starts_with("--package=")) {
-                git_package = arg == "--package" ? value() : arg.substr(10);
-                has_git_package = true;
-            } else if (arg == "--out") {
-                doc_out = value();
-            } else if (arg == "--open") {
-                open_site = true;
-            } else if (arg == "--policy" && is_lint_command) {
-                inspect_policy = true;
-            } else if (arg == "--lint") {
-                lint_check = true;
-            } else if (arg == "--deny-warnings") {
-                deny_warnings = true;
-            } else if (arg == "--doc-check") {
-                doc_check = true;
-            } else if (arg == "--check-conventions") {
-                check_conventions = true;
-            } else if (arg == "--test") {
-                check_tests = true;
-            } else if (arg == "--dry-run") {
-                dry_run = true;
-            } else if (arg == "--allow-dirty") {
-                allow_dirty = true;
-            } else if (arg == "--registry" || arg.starts_with("--registry=")) {
-                registry_opt = arg == "--registry" ? value() : arg.substr(11);
-                if (registry_opt.empty()) {
-                    throw cp::Error("PKG0001", "--registry takes a registry URL or name");
-                }
-            } else if (arg == "--device") {
-                has_login_device = true;
-            } else if (arg == "--token" || arg.starts_with("--token=")) {
-                has_login_token = true;
-                if (arg.starts_with("--token=")) {
-                    login_token_val = arg.substr(8);
-                } else if (i + 1 < argc && !std::string_view(argv[i + 1]).starts_with('-')) {
-                    login_token_val = argv[++i];
-                }
-            } else if (arg == "--undo") {
-                yank_undo = true;
-            } else if (arg == "--reason" || arg.starts_with("--reason=")) {
-                yank_reason = arg == "--reason" ? value() : arg.substr(9);
-            } else if (arg == "--add" || arg.starts_with("--add=")) {
-                owner_add_login = arg == "--add" ? value() : arg.substr(6);
-            } else if (arg == "--remove" || arg.starts_with("--remove=")) {
-                owner_remove_login = arg == "--remove" ? value() : arg.substr(9);
-            } else if (arg == "--list") {
-                owner_list = true;
-            } else if (arg == "--check") {
-                upgrade_check = true;
-            } else if (arg == "--force") {
-                upgrade_force = true;
-            } else if (arg == "--repo" || arg.starts_with("--repo=")) {
-                upgrade_repo = arg == "--repo" ? value() : arg.substr(7);
-                has_upgrade_repo = true;
-            } else if (arg == "--api-url" || arg.starts_with("--api-url=")) {
-                upgrade_api_url = arg == "--api-url" ? value() : arg.substr(10);
-                has_upgrade_api_url = true;
-            } else if (arg == "--apply" || arg == "--no-dry-run") {
-                apply_flag = true;
-            } else if (arg == "--migrate" || arg.starts_with("--migrate=")) {
-                has_migrate = true;
-                migrate_target = arg == "--migrate" ? value() : arg.substr(10);
-            } else if (arg == "--code" || arg.starts_with("--code=")) {
-                const std::string raw = arg == "--code" ? value() : arg.substr(7);
-                if (raw.empty()) {
-                    throw cp::Error("PKG0001", "--code takes one or more diagnostic codes");
-                }
-                size_t pos = 0;
-                while (true) {
-                    const size_t comma = raw.find(',', pos);
-                    const std::string_view part =
-                        comma == std::string::npos ? std::string_view(raw).substr(pos)
-                                                   : std::string_view(raw).substr(pos, comma - pos);
-                    if (part.empty()) {
-                        throw cp::Error("PKG0001", "empty diagnostic code in --code");
-                    }
-                    const auto explained = crux::explain_diagnostic(part);
-                    if (!explained) {
-                        throw cp::Error("PKG0001", "unknown diagnostic code '" + std::string(part) +
-                                                       "' in --code");
-                    }
-                    fix_codes.insert(std::string(explained->code));
-                    if (comma == std::string::npos) {
-                        break;
-                    }
-                    pos = comma + 1;
-                }
-            } else if (arg == "--diagnostics-json" || arg.starts_with("--diagnostics-json=")) {
-                diagnostics_json_path = arg == "--diagnostics-json" ? value() : arg.substr(19);
-            } else if (arg == "-q" || arg == "--quiet") {
-                quiet = true;
-            } else if (arg == "-v" || arg == "--verbose") {
-                verbose = true;
-            } else if (arg.starts_with("--color=")) {
-                color_flag = arg.substr(8);
-                if (!crux::valid_color_value(color_flag)) {
-                    throw cp::Error("PKG0001", "--color takes auto, always or never");
-                }
-            } else if (arg.starts_with("--diagnostic-style=")) {
-                diagnostic_style_flag = arg.substr(19);
-                if (!crux::valid_diagnostic_style(diagnostic_style_flag)) {
-                    throw cp::Error("PKG0001",
-                                    "--diagnostic-style takes auto, short, plain or rich");
-                }
-            } else if (arg.starts_with("--progress=")) {
-                progress_flag = arg.substr(11);
-                if (!crux::progress::valid_value(progress_flag)) {
-                    throw cp::Error("PKG0001", "--progress takes auto, always or never");
-                }
-            } else if (arg.starts_with("--priority=")) {
-                priority_flag = arg.substr(11);
-                if (!crux::ValidProcessPriority(priority_flag)) {
-                    throw cp::Error("PKG0001", "--priority takes below-normal, normal or high");
-                }
-            } else if (arg.starts_with('-')) {
-                report.suggest_usage = true;
-                throw cp::Error("PKG0001", "unknown option: " + arg);
-            } else {
-                positional.push_back(arg);
-            }
-        }
-        if (diagnostics && (!report.json || (!check_or_lint && report.command != "build"))) {
-            throw cp::Error("PKG0001",
-                            "--diagnostics-version needs check or build with --format json");
-        }
+        ProjectOptions options(invocation, report);
         if (report.command == "help" || report.command == "--help" || report.command == "-h") {
-            crux::print_cli_help(report.json ? "never" : color_flag);
+            crux::print_cli_help(report.json ? "never" : options.color_flag);
             return 0;
         }
-        if (quiet && verbose) {
+        if (options.quiet && options.verbose) {
             throw cp::Error("PKG0001", "--quiet and --verbose cannot be combined");
         }
-        const bool use_color = crux::resolve_color(color_flag, report.json);
-        report.style =
-            crux::resolve_diagnostic_style(diagnostic_style_flag, color_flag, report.json);
+        const bool use_color = crux::resolve_color(options.color_flag, report.json);
+        report.style = crux::resolve_diagnostic_style(options.diagnostic_style_flag,
+                                                      options.color_flag, report.json);
         const auto* style_name = crux::diagnostic_style_name(*report.style);
         report.color = use_color;
-        report.quiet = quiet;
-        if (report.command != "bench" || !priority_flag.empty()) {
-            crux::SetProcessPriority(crux::ResolveProcessPriority(priority_flag));
+        report.quiet = options.quiet;
+        if (report.command != "bench" || !options.priority_flag.empty()) {
+            crux::SetProcessPriority(crux::ResolveProcessPriority(options.priority_flag));
         }
         // The terminal line is drawn on the console device: while a child runs, this
         // process's stderr points at the capture file (capture_process).
-        const auto progress_mode = (quiet && progress_flag.empty())
+        const auto progress_mode = (options.quiet && options.progress_flag.empty())
                                        ? crux::progress::Mode::off
-                                       : crux::progress::resolve(progress_flag, report.json)
+                                       : crux::progress::resolve(options.progress_flag, report.json)
                                              .value_or(crux::progress::Mode::off);
         if (!crux::progress::start(progress_mode, progress_mode == crux::progress::Mode::tty)) {
             crux::progress::start(crux::progress::Mode::off);
@@ -4140,95 +3688,25 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             std::cout << "agni " CRUX_COMPILER_VERSION "\n";
             return 0;
         }
-        const auto* selected = crux::find_target(target);
+        const auto* selected = crux::find_target(options.build.target);
         if (!selected) {
-            throw cp::Error("PKG0901", "unknown target profile: " + target);
+            throw cp::Error("PKG0901", "unknown target profile: " + options.build.target);
         }
         report.target = selected;
         const bool fuzz = report.command == "fuzz";
         const bool bench_cmd = report.command == "bench";
-        if (bench_cmd && !bench_dev && profile.empty()) {
-            release = true;
+        if (bench_cmd && !options.bench.dev && options.build.profile.empty()) {
+            options.build.release = true;
         }
         if ((report.command == "build" || report.command == "run" || report.command == "test" ||
              bench_cmd || fuzz) &&
             !crux::native_target_available(*selected)) {
-            throw cp::Error("PKG0901",
-                            "target is unavailable in this native host toolchain: " + target);
+            throw cp::Error("PKG0901", "target is unavailable in this native host toolchain: " +
+                                           options.build.target);
         }
         const bool executable_command = report.command == "build" || report.command == "run";
-        const bool build_dir_command = executable_command || report.command == "test" ||
-                                       bench_cmd || fuzz || report.command == "clean";
-        if ((library && report.command != "new") ||
-            ((!path.empty() || has_git_url || has_git_rev || has_git_tag || has_git_branch ||
-              has_git_subdir || has_git_package) &&
-             report.command != "add") ||
-            (has_git_version && report.command != "add" && !is_upgrade_command) ||
-            ((upgrade_check || upgrade_force || has_upgrade_repo || has_upgrade_api_url) &&
-             !is_upgrade_command) ||
-            (!output.empty() && !executable_command) ||
-            (!timings.empty() && !executable_command && report.command != "check") ||
-            (!build_dir.empty() && !build_dir_command) ||
-            (!copy_to.empty() && !executable_command) ||
-            ((!deny_panic_from.empty() || !panic_allowlist.empty()) && !executable_command &&
-             !check_or_lint) ||
-            (!panic_allowlist.empty() && deny_panic_from.empty()) ||
-            ((lint_check || doc_check || deny_warnings) && !check_or_lint) ||
-            (check_tests && !check_or_lint && report.command != "fix") ||
-            (check_tests && has_migrate) ||
-            (!fix_codes.empty() && (report.command != "fix" || has_migrate)) ||
-            (check_conventions && report.command != "doc" && !check_or_lint) ||
-            (dry_run && report.command != "fix" && report.command != "publish") ||
-            (dry_run && apply_flag) ||
-            (!registry_opt.empty() && report.command != "login" && report.command != "logout" &&
-             report.command != "publish" && report.command != "yank" && report.command != "owner" &&
-             report.command != "add") ||
-            ((has_login_device || has_login_token) && report.command != "login") ||
-            (allow_dirty && report.command != "publish") ||
-            ((yank_undo || !yank_reason.empty()) && report.command != "yank") ||
-            ((!owner_add_login.empty() || !owner_remove_login.empty() || owner_list) &&
-             report.command != "owner") ||
-            ((has_migrate || apply_flag || !diagnostics_json_path.empty()) &&
-             report.command != "fix") ||
-            (!diagnostics_json_path.empty() && !has_migrate) ||
-            (report.command == "clean" &&
-             (report.locked || report.offline || (!target.empty() && target != host) ||
-              !error_limit.empty() || !borrow_scale.empty() || !jobs.empty() || no_incremental ||
-              verify_incremental || !cache_dir.empty())) ||
-            (report.command == "fix" && (no_incremental || verify_incremental || !jobs.empty())) ||
-            // RF2.d.6 (F-043): `agni check --release` / `--profile release` checks as the
-            // release build does (agni check --release; the panic gate sees release lowering).
-            ((release && !check_or_lint && report.command != "fix" && !executable_command &&
-              report.command != "test" && !bench_cmd && !fuzz) ||
-             ((!profile.empty() || !requested_features.empty() || no_default_features ||
-               all_features) &&
-              report.command == "clean") ||
-             ((!debug.empty() || !sanitize.empty() || !opt_level.empty() || !lto.empty() ||
-               !backend.empty() || dev_shared_deps_flag.has_value()) &&
-              !executable_command && report.command != "test" && !bench_cmd && !fuzz)) ||
-            ((bench_dev || !bench_save.empty() || !bench_ab.empty() || bench_max_ratio) &&
-             !bench_cmd) ||
-            (bench_max_ratio && bench_ab.empty()) ||
-            (passthrough && !fuzz && report.command != "run") ||
-            ((!doc_out.empty() || open_site) && report.command != "doc") ||
-            (!cache_dir.empty() && !executable_command && !check_or_lint &&
-             report.command != "fix" && report.command != "test" && !bench_cmd && !fuzz &&
-             report.command != "doc") ||
-            ((!test_jobs_str.empty() || !test_excludes.empty() || !test_include_tags.empty() ||
-              !test_exclude_tags.empty() || fail_fast || separate_test_bins_flag) &&
-             report.command != "test") ||
-            (explain_cache && !executable_command && report.command != "test" && !bench_cmd &&
-             !fuzz)) {
-            throw cp::Error("PKG0001", "option does not apply to the requested command");
-        }
-        if (report.offline &&
-            (report.command == "login" || report.command == "yank" || report.command == "owner" ||
-             is_upgrade_command || (report.command == "publish" && !dry_run))) {
-            throw cp::Error("PKG0001",
-                            "--offline cannot be used with `" + report.command + "`" +
-                                (report.command == "publish" ? " (without --dry-run)" : ""));
-        }
-        std::string effective_cache_dir = cache_dir;
+        options.ValidateForCommand(report);
+        std::string effective_cache_dir = options.build.cache_dir;
         if (effective_cache_dir.empty()) {
             if (const auto env_cache = crux::AgniEnv("CACHE_DIR");
                 env_cache && !env_cache->empty()) {
@@ -4240,12 +3718,12 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             custom_cache ? fs::absolute(effective_cache_dir).lexically_normal() : fs::path();
         // Slice 5e (D518): a fuzzer build has no `main` (libFuzzer owns it) and needs a target,
         // so fuzzer sets build only through `agni fuzz`; `agni fuzz` takes only fuzzer sets.
-        const bool fuzzer_flag = sanitize.find("fuzzer") != std::string::npos;
+        const bool fuzzer_flag = options.build.sanitize.find("fuzzer") != std::string::npos;
         if (fuzzer_flag && !fuzz) {
             throw cp::Error("PKG0001", "fuzzer sanitizer sets build only through `" +
                                            std::string(crux::tool_name) + " fuzz MODULE::FN`");
         }
-        if (fuzz && !sanitize.empty() && !fuzzer_flag) {
+        if (fuzz && !options.build.sanitize.empty() && !fuzzer_flag) {
             throw cp::Error("PKG0001", std::string(crux::tool_name) +
                                            " fuzz takes --sanitize=fuzzer or address,fuzzer");
         }
@@ -4253,7 +3731,8 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         if (fuzz) {
             // `<module>::<fn>` of identifier characters (it names a directory under target/fuzz).
             // The directory name spells each `::` as `.` (`:` is not a Windows file name char).
-            const auto& name = positional.size() == 1 ? positional[0] : std::string();
+            const auto& name =
+                options.positional.size() == 1 ? options.positional[0] : std::string();
             for (size_t k = 0; k < name.size(); ++k) {
                 const bool scope = name.compare(k, 2, "::") == 0;
                 fuzz_directory += scope ? '.' : name[k];
@@ -4270,27 +3749,28 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 throw cp::Error("PKG0001", "fuzz requires one target MODULE::FN");
             }
             fuzz_target = name;
-            positional.clear();
+            options.positional.clear();
         }
         if (report.command == "new") {
-            if (positional.size() != 1 || report.locked) {
+            if (options.positional.size() != 1 || report.locked) {
                 throw cp::Error("PKG0001", "new requires one destination and cannot use --locked");
             }
-            cp::create(fs::absolute(positional[0]).lexically_normal(), library);
+            cp::create(fs::absolute(options.positional[0]).lexically_normal(), options.library);
             report.emit(0);
             return 0;
         }
         if (report.command == "login") {
-            if (!positional.empty() || (has_login_device && has_login_token)) {
+            if (!options.positional.empty() ||
+                (options.registry.has_login_device && options.registry.has_login_token)) {
                 throw cp::Error("PKG0001",
                                 "login takes [--registry R] and at most one of --device | --token");
             }
-            const fs::path proj_root = try_discover_project_root(manifest);
-            const auto cfg = cp::resolve_registry_config(proj_root, registry_opt, report.offline,
-                                                         !report.offline);
+            const fs::path proj_root = try_discover_project_root(options.manifest);
+            const auto cfg = cp::resolve_registry_config(proj_root, options.registry.selector,
+                                                         report.offline, !report.offline);
             std::string who;
-            if (has_login_token) {
-                std::string tok = login_token_val;
+            if (options.registry.has_login_token) {
+                std::string tok = options.registry.login_token;
                 if (tok.empty()) {
                     std::getline(std::cin, tok);
                 }
@@ -4303,7 +3783,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 }
                 who = cp::registry_whoami(cfg, tok);
                 cp::save_registry_token(cfg, tok);
-            } else if (has_login_device) {
+            } else if (options.registry.has_login_device) {
                 who = cp::registry_login_device(cfg);
             } else {
                 who = cp::registry_login_browser(cfg);
@@ -4315,11 +3795,12 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             return 0;
         }
         if (report.command == "logout") {
-            if (!positional.empty()) {
+            if (!options.positional.empty()) {
                 throw cp::Error("PKG0001", "logout takes [--registry R] with no positional args");
             }
-            const fs::path proj_root = try_discover_project_root(manifest);
-            const auto cfg = cp::resolve_registry_config(proj_root, registry_opt, true, false);
+            const fs::path proj_root = try_discover_project_root(options.manifest);
+            const auto cfg =
+                cp::resolve_registry_config(proj_root, options.registry.selector, true, false);
             const bool removed = cp::remove_registry_token(cfg);
             if (!report.json && !report.quiet) {
                 std::cout << (removed ? "Removed credentials for " : "Not logged in to ")
@@ -4329,12 +3810,13 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             return 0;
         }
         if (report.command == "publish") {
-            if (!positional.empty()) {
+            if (!options.positional.empty()) {
                 throw cp::Error("PKG0001", "publish takes no positional arguments (use [--dry-run] "
                                            "[--allow-dirty] [--registry R])");
             }
-            const auto root = cp::discover(manifest);
-            auto summary = cp::registry_publish(root, registry_opt, dry_run, allow_dirty);
+            const auto root = cp::discover(options.manifest);
+            auto summary = cp::registry_publish(root, options.registry.selector, options.dry_run,
+                                                options.registry.allow_dirty);
             if (!report.json && !report.quiet) {
                 if (summary.dry_run) {
                     std::cout << "Dry-run publish " << summary.name << " " << summary.version
@@ -4356,22 +3838,23 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             return 0;
         }
         if (report.command == "yank") {
-            if (positional.size() != 1) {
+            if (options.positional.size() != 1) {
                 throw cp::Error("PKG0001", "yank requires <PKG>@<VER> [--undo] [--reason R]");
             }
-            const auto at = positional[0].find('@');
-            if (at == std::string::npos || at == 0 || at + 1 >= positional[0].size()) {
+            const auto at = options.positional[0].find('@');
+            if (at == std::string::npos || at == 0 || at + 1 >= options.positional[0].size()) {
                 throw cp::Error("PKG0001", "yank target must be <PKG>@<VER>");
             }
-            const std::string pkg_name = positional[0].substr(0, at);
-            const std::string ver = positional[0].substr(at + 1);
-            const fs::path proj_root = try_discover_project_root(manifest);
-            const auto cfg = cp::resolve_registry_config(proj_root, registry_opt, report.offline,
-                                                         !report.offline);
-            cp::registry_yank(cfg, pkg_name, ver, yank_undo, yank_reason);
+            const std::string pkg_name = options.positional[0].substr(0, at);
+            const std::string ver = options.positional[0].substr(at + 1);
+            const fs::path proj_root = try_discover_project_root(options.manifest);
+            const auto cfg = cp::resolve_registry_config(proj_root, options.registry.selector,
+                                                         report.offline, !report.offline);
+            cp::registry_yank(cfg, pkg_name, ver, options.registry.yank_undo,
+                              options.registry.yank_reason);
             if (!report.json && !report.quiet) {
-                std::cout << (yank_undo ? "Unyanked " : "Yanked ") << pkg_name << "@" << ver
-                          << " on " << cfg.canonical_url << "\n";
+                std::cout << (options.registry.yank_undo ? "Unyanked " : "Yanked ") << pkg_name
+                          << "@" << ver << " on " << cfg.canonical_url << "\n";
             }
             report.emit(0);
             return 0;
@@ -4380,47 +3863,51 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             std::string op;
             std::string pkg_name;
             std::string target_login;
-            if (!owner_add_login.empty() || !owner_remove_login.empty() || owner_list) {
-                if (positional.size() != 1 ||
-                    (!owner_add_login.empty() && !owner_remove_login.empty()) ||
-                    (owner_list && (!owner_add_login.empty() || !owner_remove_login.empty()))) {
+            if (!options.registry.owner_add_login.empty() ||
+                !options.registry.owner_remove_login.empty() || options.registry.owner_list) {
+                if (options.positional.size() != 1 ||
+                    (!options.registry.owner_add_login.empty() &&
+                     !options.registry.owner_remove_login.empty()) ||
+                    (options.registry.owner_list &&
+                     (!options.registry.owner_add_login.empty() ||
+                      !options.registry.owner_remove_login.empty()))) {
                     throw cp::Error("PKG0001",
                                     "owner requires (--add LOGIN | --remove LOGIN | --list) PKG");
                 }
-                pkg_name = positional[0];
-                if (!owner_add_login.empty()) {
+                pkg_name = options.positional[0];
+                if (!options.registry.owner_add_login.empty()) {
                     op = "add";
-                    target_login = owner_add_login;
-                } else if (!owner_remove_login.empty()) {
+                    target_login = options.registry.owner_add_login;
+                } else if (!options.registry.owner_remove_login.empty()) {
                     op = "remove";
-                    target_login = owner_remove_login;
+                    target_login = options.registry.owner_remove_login;
                 } else {
                     op = "list";
                 }
-            } else if (!positional.empty() &&
-                       (positional[0] == "add" || positional[0] == "remove" ||
-                        positional[0] == "list")) {
-                op = positional[0];
+            } else if (!options.positional.empty() &&
+                       (options.positional[0] == "add" || options.positional[0] == "remove" ||
+                        options.positional[0] == "list")) {
+                op = options.positional[0];
                 if (op == "list") {
-                    if (positional.size() != 2) {
+                    if (options.positional.size() != 2) {
                         throw cp::Error("PKG0001", "owner list requires PKG");
                     }
-                    pkg_name = positional[1];
+                    pkg_name = options.positional[1];
                 } else {
-                    if (positional.size() != 3) {
+                    if (options.positional.size() != 3) {
                         throw cp::Error("PKG0001", "owner " + op + " requires PKG GITHUB_LOGIN");
                     }
-                    pkg_name = positional[1];
-                    target_login = positional[2];
+                    pkg_name = options.positional[1];
+                    target_login = options.positional[2];
                 }
             } else {
                 throw cp::Error(
                     "PKG0001",
                     "owner requires (add|remove|list) PKG [LOGIN] or (--add|--remove|--list) PKG");
             }
-            const fs::path proj_root = try_discover_project_root(manifest);
-            const auto cfg = cp::resolve_registry_config(proj_root, registry_opt, report.offline,
-                                                         !report.offline);
+            const fs::path proj_root = try_discover_project_root(options.manifest);
+            const auto cfg = cp::resolve_registry_config(proj_root, options.registry.selector,
+                                                         report.offline, !report.offline);
             if (op == "list") {
                 report.owners_list = cp::registry_owners(cfg, pkg_name);
                 report.owners_listed = true;
@@ -4441,28 +3928,28 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             return 0;
         }
         if (is_upgrade_command) {
-            if (!positional.empty()) {
+            if (!options.positional.empty()) {
                 throw cp::Error("PKG0001", report.command + " takes no positional arguments");
             }
-            if (has_git_version && git_version.empty()) {
+            if (options.git.has_version && options.git.version.empty()) {
                 throw cp::Error("PKG0001",
                                 "--version takes a version string (e.g. 0.5.0 or v0.5.0)");
             }
-            if (has_upgrade_repo && upgrade_repo.empty()) {
+            if (options.upgrade.has_repo && options.upgrade.repo.empty()) {
                 throw cp::Error("PKG0001", "--repo takes owner/repo");
             }
-            if (has_upgrade_api_url && upgrade_api_url.empty()) {
+            if (options.upgrade.has_api_url && options.upgrade.api_url.empty()) {
                 throw cp::Error("PKG0001", "--api-url takes a URL");
             }
             cp::UpgradeOptions opts;
-            opts.check_only = upgrade_check;
-            opts.force = upgrade_force;
+            opts.check_only = options.upgrade.check;
+            opts.force = options.upgrade.force;
             opts.quiet = report.quiet;
-            opts.verbose = verbose;
+            opts.verbose = options.verbose;
             opts.json = report.json;
-            opts.version = git_version;
-            opts.repo = upgrade_repo;
-            opts.api_url = upgrade_api_url;
+            opts.version = options.git.version;
+            opts.repo = options.upgrade.repo;
+            opts.api_url = options.upgrade.api_url;
             auto res = cp::run_upgrade(opts);
             if (!report.json && !report.quiet) {
                 if (res.check_only) {
@@ -4491,17 +3978,20 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             return 0;
         }
         if (report.command == "add") {
-            const bool empty_git_arg =
-                (has_git_url && git_url.empty()) || (has_git_rev && git_rev.empty()) ||
-                (has_git_tag && git_tag.empty()) || (has_git_branch && git_branch.empty()) ||
-                (has_git_version && git_version.empty()) ||
-                (has_git_subdir && git_subdir.empty()) || (has_git_package && git_package.empty());
-            const bool has_git_flags = has_git_rev || has_git_tag || has_git_branch ||
-                                       has_git_version || has_git_subdir || has_git_package;
-            if (empty_git_arg || (!path.empty() && has_git_url) ||
-                (has_git_flags && !has_git_url) ||
-                ((!path.empty() || has_git_url) &&
-                 (!registry_opt.empty() || positional.size() != 1))) {
+            const bool empty_git_arg = (options.git.has_url && options.git.url.empty()) ||
+                                       (options.git.has_rev && options.git.rev.empty()) ||
+                                       (options.git.has_tag && options.git.tag.empty()) ||
+                                       (options.git.has_branch && options.git.branch.empty()) ||
+                                       (options.git.has_version && options.git.version.empty()) ||
+                                       (options.git.has_subdir && options.git.subdir.empty()) ||
+                                       (options.git.has_package && options.git.package.empty());
+            const bool has_git_flags = options.git.has_rev || options.git.has_tag ||
+                                       options.git.has_branch || options.git.has_version ||
+                                       options.git.has_subdir || options.git.has_package;
+            if (empty_git_arg || (!options.path.empty() && options.git.has_url) ||
+                (has_git_flags && !options.git.has_url) ||
+                ((!options.path.empty() || options.git.has_url) &&
+                 (!options.registry.selector.empty() || options.positional.size() != 1))) {
                 throw cp::Error(
                     "PKG0001",
                     "add requires <PKG>[@<VER>] [--registry R], or ALIAS --path DIRECTORY | "
@@ -4509,13 +3999,14 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     "--package P]");
             }
             fs::path logical_root;
-            const auto root = cp::discover(manifest, &logical_root);
-            if (path.empty() && !has_git_url) {
-                if (positional.empty() || positional.size() > 2) {
+            const auto root = cp::discover(options.manifest, &logical_root);
+            if (options.path.empty() && !options.git.has_url) {
+                if (options.positional.empty() || options.positional.size() > 2) {
                     throw cp::Error("PKG0001", "add registry package takes PKG[@VER] [VER]");
                 }
-                std::string pkg_spec = positional[0];
-                std::string req_ver = positional.size() == 2 ? positional[1] : std::string{};
+                std::string pkg_spec = options.positional[0];
+                std::string req_ver =
+                    options.positional.size() == 2 ? options.positional[1] : std::string{};
                 if (const auto at = pkg_spec.find('@'); at != std::string::npos) {
                     if (!req_ver.empty() || at == 0 || at + 1 >= pkg_spec.size()) {
                         throw cp::Error("PKG0001", "add takes PKG@VER, not both @VER and VER");
@@ -4524,14 +4015,15 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     pkg_spec = pkg_spec.substr(0, at);
                 }
                 const std::string alias = cp::canonical_package_name(pkg_spec);
-                cp::add_dependency(
-                    root, alias,
-                    {fs::path(), "", "", "", "", req_ver, "", pkg_spec, registry_opt, true},
-                    report.locked, report.offline, logical_root);
+                cp::add_dependency(root, alias,
+                                   {fs::path(), "", "", "", "", req_ver, "", pkg_spec,
+                                    options.registry.selector, true},
+                                   report.locked, report.offline, logical_root);
             } else {
-                cp::add_dependency(root, positional[0],
-                                   {path, git_url, git_rev, git_tag, git_branch, git_version,
-                                    git_subdir, git_package, "", false},
+                cp::add_dependency(root, options.positional[0],
+                                   {options.path, options.git.url, options.git.rev, options.git.tag,
+                                    options.git.branch, options.git.version, options.git.subdir,
+                                    options.git.package, "", false},
                                    report.locked, report.offline, logical_root);
             }
             report.graph = cp::resolve(root, report.locked, true, report.offline, logical_root);
@@ -4540,14 +4032,15 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         }
         if (report.command == "update") {
             // D-B19: a lock rewrite by definition, so --locked contradicts it.
-            if (positional.size() > 1 || report.locked) {
+            if (options.positional.size() > 1 || report.locked) {
                 throw cp::Error("PKG0001", "update takes at most one dependency alias and cannot "
                                            "use --locked");
             }
             fs::path logical_root;
-            const auto root = cp::discover(manifest, &logical_root);
-            report.graph = cp::update(root, positional.empty() ? std::string() : positional[0],
-                                      report.offline, logical_root);
+            const auto root = cp::discover(options.manifest, &logical_root);
+            report.graph =
+                cp::update(root, options.positional.empty() ? std::string() : options.positional[0],
+                           report.offline, logical_root);
             if (!report.quiet && report.json) {
                 for (const auto& w : report.graph->warnings) {
                     std::cerr << "warning: " << w << '\n';
@@ -4557,32 +4050,33 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             return 0;
         }
         if (report.command == "clean") {
-            if (!positional.empty()) {
+            if (!options.positional.empty()) {
                 throw cp::Error("PKG0001", "clean takes no positional arguments");
             }
-            return run_clean_command(manifest, build_dir, report);
+            return run_clean_command(options.manifest, options.build.build_dir, report);
         }
         static const std::set<std::string> graph_commands = {"fetch", "check", "lint", "fix",
                                                              "build", "run",   "test", "bench",
                                                              "plan",  "doc",   "fuzz"};
-        if (report.command == "bind-c" && !vendor) {
+        if (report.command == "bind-c" && !options.vendor) {
             throw cp::Error("PKG0001", std::string(crux::tool_name) + " bind-c project mode is " +
                                            std::string(crux::tool_name) + " bind-c --vendor");
         }
         // L3 (D639): `agni test [FILTER]` runs the tests whose name contains FILTER.
         std::string test_filter;
-        if ((report.command == "test" || report.command == "bench") && positional.size() == 1) {
-            test_filter = positional[0];
-            positional.clear();
+        if ((report.command == "test" || report.command == "bench") &&
+            options.positional.size() == 1) {
+            test_filter = options.positional[0];
+            options.positional.clear();
         }
-        if (inspect_policy && positional.size() <= 1) {
-            const auto root = cp::discover(manifest);
-            const auto file = positional.empty()
+        if (options.check.inspect_policy && options.positional.size() <= 1) {
+            const auto root = cp::discover(options.manifest);
+            const auto file = options.positional.empty()
                                   ? root / "agni.toml"
-                                  : fs::weakly_canonical(fs::absolute(positional[0]));
+                                  : fs::weakly_canonical(fs::absolute(options.positional[0]));
             const auto relative = file.lexically_relative(root);
             if (relative.empty() || *relative.begin() == ".." || !fs::is_regular_file(file) ||
-                (!positional.empty() && file.extension() != ".agni")) {
+                (!options.positional.empty() && file.extension() != ".agni")) {
                 throw cp::Error("PKG0001",
                                 "policy source must be an existing .agni file in this project");
             }
@@ -4596,16 +4090,17 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 throw cp::Error("PKG0001", "invalid lint policy: " + std::string(error.what()));
             }
         }
-        if ((!graph_commands.contains(report.command) && !vendor) || !positional.empty()) {
+        if ((!graph_commands.contains(report.command) && !options.vendor) ||
+            !options.positional.empty()) {
             report.suggest_usage = true;
             throw cp::Error("PKG0901", "command is not implemented; consult " +
                                            std::string(crux::tool_name) + " capabilities");
         }
         fs::path logical_root;
-        const auto root = cp::discover(manifest, &logical_root);
+        const auto root = cp::discover(options.manifest, &logical_root);
         const bool prepare = report.command == "fetch" || report.command == "build" ||
                              report.command == "run" || report.command == "test" || bench_cmd ||
-                             fuzz || vendor;
+                             fuzz || options.vendor;
         // D-B20: a workspace root without [package] only fetches (the lock of every member);
         // refused before resolve, which would write agni.lock first.
         if (report.command != "fetch" && cp::virtual_workspace_root(root)) {
@@ -4623,16 +4118,18 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         cp::FeatureSets feature_sets;
         {
             const auto& own = report.graph->packages.at(report.graph->entry);
-            if (!profile.empty() && profile != "dev" && profile != "release") {
-                const auto found = own.profile_inherits.find(profile);
+            if (!options.build.profile.empty() && options.build.profile != "dev" &&
+                options.build.profile != "release") {
+                const auto found = own.profile_inherits.find(options.build.profile);
                 if (found == own.profile_inherits.end()) {
                     throw cp::Error("PKG0001", "--profile names no profile of the root package");
                 }
-                release = found->second == "release";
-                profile_chain = {profile, found->second};
+                options.build.release = found->second == "release";
+                profile_chain = {options.build.profile, found->second};
             }
-            feature_sets = cp::resolve_features(
-                *report.graph, {requested_features, !no_default_features, all_features});
+            feature_sets = cp::resolve_features(*report.graph, {options.build.requested_features,
+                                                                !options.build.no_default_features,
+                                                                options.build.all_features});
         }
         report.phases.push_back(
             {report.graph->reused_lock ? "locked_graph_validation" : "local_resolution",
@@ -4640,8 +4137,9 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         if (report.command == "fetch") {
             const auto cs_fetch = cp::prepare_c_sources(
                 *report.graph, feature_sets, *selected,
-                profile_chain.empty() ? (release ? "release" : "dev") : profile_chain.front(),
-                release ? 2 : 0, release ? "none" : "full",
+                profile_chain.empty() ? (options.build.release ? "release" : "dev")
+                                      : profile_chain.front(),
+                options.build.release ? 2 : 0, options.build.release ? "none" : "full",
                 report.offline ? cp::GitFetch::offline : cp::GitFetch::allowed, false);
             cp::record_c_source_lock(root, cs_fetch.lock_rows, report.locked);
             report.emit(0);
@@ -4656,13 +4154,13 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         }
         const auto& entry_build_pkg = report.graph->packages.at(report.graph->entry);
         const fs::path effective_build_root =
-            resolve_build_root(root, build_dir,
+            resolve_build_root(root, options.build.build_dir,
                                entry_build_pkg.build_dir_path.empty()
                                    ? std::nullopt
                                    : std::optional<fs::path>(entry_build_pkg.build_dir_path));
-        const fs::path effective_copy_to = !copy_to.empty()
-                                               ? fs::absolute(copy_to).lexically_normal()
-                                               : entry_build_pkg.copy_to_path;
+        const fs::path effective_copy_to =
+            !options.build.copy_to.empty() ? fs::absolute(options.build.copy_to).lexically_normal()
+                                           : entry_build_pkg.copy_to_path;
         if (report.command == "plan") {
             report.emit(0);
             return 0;
@@ -4670,19 +4168,21 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         // VG G3a (PK.2): prepare active [c-source.*] entries across the package graph.
         const auto& cs_entry_pkg = report.graph->packages.at(report.graph->entry);
         const int cs_manifest_opt =
-            release ? cs_entry_pkg.opt_level_release : cs_entry_pkg.opt_level_dev;
-        const int cs_opt = !opt_level.empty()     ? (opt_level[0] - '0')
-                           : cs_manifest_opt >= 0 ? cs_manifest_opt
-                                                  : (release ? 2 : 0);
-        const auto& cs_manifest_dbg = release ? cs_entry_pkg.debug_release : cs_entry_pkg.debug_dev;
-        const std::string cs_dbg = !debug.empty()             ? debug
-                                   : !cs_manifest_dbg.empty() ? cs_manifest_dbg
-                                   : release                  ? "none"
-                                                              : "full";
+            options.build.release ? cs_entry_pkg.opt_level_release : cs_entry_pkg.opt_level_dev;
+        const int cs_opt = !options.build.opt_level.empty() ? (options.build.opt_level[0] - '0')
+                           : cs_manifest_opt >= 0           ? cs_manifest_opt
+                                                            : (options.build.release ? 2 : 0);
+        const auto& cs_manifest_dbg =
+            options.build.release ? cs_entry_pkg.debug_release : cs_entry_pkg.debug_dev;
+        const std::string cs_dbg = !options.build.debug.empty() ? options.build.debug
+                                   : !cs_manifest_dbg.empty()   ? cs_manifest_dbg
+                                   : options.build.release      ? "none"
+                                                                : "full";
         const auto cs_build = cp::prepare_c_sources(
             *report.graph, feature_sets, *selected,
-            profile_chain.empty() ? (release ? "release" : "dev") : profile_chain.front(), cs_opt,
-            cs_dbg,
+            profile_chain.empty() ? (options.build.release ? "release" : "dev")
+                                  : profile_chain.front(),
+            cs_opt, cs_dbg,
             !prepare         ? cp::GitFetch::unprepared
             : report.offline ? cp::GitFetch::offline
                              : cp::GitFetch::allowed,
@@ -4693,8 +4193,9 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         // G0.3 Phase 2A: prepare `[c-interop]` headers + source-scanned `import c` / `@import_c`
         // across check (unless --locked), build, run, test, bench, fuzz, and vendor.
         std::vector<fs::path> interop_test_files;
-        if (report.command == "test" || (check_or_lint && (check_tests || lint_check)) ||
-            (report.command == "fix" && check_tests)) {
+        if (report.command == "test" ||
+            (check_or_lint && (options.check.check_tests || options.check.lint_check)) ||
+            (report.command == "fix" && options.check.check_tests)) {
             const fs::path tests_dir = root / "tests";
             if (fs::is_directory(tests_dir)) {
                 for (const auto& entry_it : fs::directory_iterator(tests_dir)) {
@@ -4708,12 +4209,13 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         const auto exe_dir = crux::ExecutablePath().parent_path();
         const bool allow_interop_generate = prepare || (check_or_lint && !report.locked);
         const std::vector<std::string> eff_profile_chain =
-            profile_chain.empty() ? std::vector<std::string>{release ? "release" : "dev"}
-                                  : profile_chain;
+            profile_chain.empty()
+                ? std::vector<std::string>{options.build.release ? "release" : "dev"}
+                : profile_chain;
         const auto interop_build =
             prepare_c_interops(*report.graph, *selected, feature_sets, eff_profile_chain, root,
                                exe_dir, interop_test_files, allow_interop_generate, report.locked,
-                               vendor, report.command == "test");
+                               options.vendor, report.command == "test");
         std::vector<cp::CImport> combined_synthetic_imports = cs_build.synthetic_c_imports;
         combined_synthetic_imports.insert(combined_synthetic_imports.end(),
                                           interop_build.entry_c_imports.begin(),
@@ -4723,7 +4225,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         // read the cache.
         if (prepare) {
             generate_c_imports(report.graph->packages.at(report.graph->entry), *selected,
-                               report.locked, vendor, cs_build.synthetic_c_imports,
+                               report.locked, options.vendor, cs_build.synthetic_c_imports,
                                interop_build.lock_names);
         } else if (report.locked) {
             check_c_import_lock(report.graph->packages.at(report.graph->entry), *selected,
@@ -4744,7 +4246,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             cp::record_c_import_lock(root, root_for_lock, selected->name, target_rows,
                                      report.locked, interop_build.lock_names);
         }
-        if (vendor) {
+        if (options.vendor) {
             report.emit(0);
             return 0;
         }
@@ -4753,7 +4255,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         std::optional<cp::ProjectArtifacts> ui;
         if (report.graph->project_inputs.contains(report.graph->entry)) {
             const auto began = std::chrono::steady_clock::now();
-            ui = cp::PrepareProjectInputs(*report.graph, release, selected->name);
+            ui = cp::PrepareProjectInputs(*report.graph, options.build.release, selected->name);
             report.phases.push_back({ui->phase, elapsed(began), ui->cached});
         }
         const auto compiler = crux::ExecutablePath();
@@ -4782,7 +4284,8 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         }
         const bool library_build =
             report.command == "build" && lib_kind.empty() && root_package.entry.stem() == "lib";
-        if (library_build && (!output.empty() || !timings.empty() || !copy_to.empty())) {
+        if (library_build && (!options.build.output.empty() || !options.build.timings.empty() ||
+                              !options.build.copy_to.empty())) {
             throw cp::Error("PKG0001", "a library package builds no executable (build checks it): "
                                        "-o / --timings / --copy-to do not apply");
         }
@@ -4816,7 +4319,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             }
         }
         // L3 (D639): set while compile() builds or checks the `--test` or `--bench` binary.
-        bool unit_tests = check_tests;
+        bool unit_tests = options.check.check_tests;
         bool bench_build = false;
         const auto root_state_dir = std::string(".agni");
         struct CompileResult {
@@ -4860,15 +4363,15 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             fs::path report_path;
             // Parallel `tests/*.agni` runs share `compile_into`; never pass a shared timings path
             // across `agni test` workers.
-            if (!timings.empty() && report.command != "test") {
-                report_path = fs::absolute(timings);
+            if (!options.build.timings.empty() && report.command != "test") {
+                report_path = fs::absolute(options.build.timings);
                 guard_metadata(report_path, "timings report");
             }
             // RF2.a2: the root's `[lib]` kind on `agni build` (never the test/bench runners).
             const std::string library_kind =
                 report.command == "build" && !is_unit_tests && !is_bench_build ? entry.lib_kind
                                                                                : std::string();
-            if (library_kind == "reloadable" && release) {
+            if (library_kind == "reloadable" && options.build.release) {
                 throw cp::Error("PKG0001",
                                 "[lib] kind = \"reloadable\" is dev-only and cannot be built "
                                 "with --release");
@@ -4886,19 +4389,21 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     const bool shared = library_kind == "shared" || library_kind == "reloadable";
                     destination =
                         effective_build_root /
-                        (profile_chain.empty() ? (release ? "release" : "dev")
+                        (profile_chain.empty() ? (options.build.release ? "release" : "dev")
                                                : profile_chain.front()) /
                         ((windows_target ? "" : "lib") + stem +
                          (windows_target ? (shared ? ".dll" : ".lib") : (shared ? ".so" : ".a")));
                 } else if (destination.empty() && fuzz) {
-                    destination = effective_build_root / (release ? "fuzz-release" : "fuzz-dev") /
+                    destination = effective_build_root /
+                                  (options.build.release ? "fuzz-release" : "fuzz-dev") /
                                   (fuzz_directory + executable_suffix);
                 } else if (destination.empty()) {
                     // H5.3a slice 2: a custom profile builds into its own directory.
-                    destination = effective_build_root /
-                                  (profile_chain.empty() ? (release ? "release" : "dev")
-                                                         : profile_chain.front()) /
-                                  (entry.name + executable_suffix);
+                    destination =
+                        effective_build_root /
+                        (profile_chain.empty() ? (options.build.release ? "release" : "dev")
+                                               : profile_chain.front()) /
+                        (entry.name + executable_suffix);
                 }
                 destination = fs::absolute(destination).lexically_normal();
                 // Default (and test) products under state dir: refuse a planted link there before
@@ -4933,25 +4438,28 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             // H1.3a: the flag wins, else the root package's profile, else the profile default:
             // dev = full, release = none (D79, flipped at H1.4 once the budgets held: D298).
             const auto& profiles = report.graph->packages.at(report.graph->entry);
-            const auto& manifest_debug = release ? profiles.debug_release : profiles.debug_dev;
-            const std::string debug_level = !debug.empty()             ? debug
-                                            : !manifest_debug.empty()  ? manifest_debug
-                                            : release                  ? "none"
-                                            : report.command == "test" ? "lines"
-                                                                       : "full";
+            const auto& manifest_debug =
+                options.build.release ? profiles.debug_release : profiles.debug_dev;
+            const std::string debug_level = !options.build.debug.empty() ? options.build.debug
+                                            : !manifest_debug.empty()    ? manifest_debug
+                                            : options.build.release      ? "none"
+                                            : report.command == "test"   ? "lines"
+                                                                         : "full";
             // P2 a6 (D-P2.35): the same order for the optimization level: flag, else the
             // profile's opt-level, else dev 0 / release 2. The default forwards nothing (the
             // compiler command line stays as before a6); `check` never forwards it.
-            const int manifest_opt = release ? profiles.opt_level_release : profiles.opt_level_dev;
-            const int default_opt = release ? 2 : 0;
-            const int opt = !opt_level.empty()  ? opt_level[0] - '0'
-                            : manifest_opt >= 0 ? manifest_opt
-                                                : default_opt;
-            const auto& manifest_lto = release ? profiles.lto_release : profiles.lto_dev;
-            const std::string lto_mode = !lto.empty()            ? lto
-                                         : !manifest_lto.empty() ? manifest_lto
-                                                                 : "off";
-            if (!checking && lto_mode == "thin" && !report.json && !quiet) {
+            const int manifest_opt =
+                options.build.release ? profiles.opt_level_release : profiles.opt_level_dev;
+            const int default_opt = options.build.release ? 2 : 0;
+            const int opt = !options.build.opt_level.empty() ? options.build.opt_level[0] - '0'
+                            : manifest_opt >= 0              ? manifest_opt
+                                                             : default_opt;
+            const auto& manifest_lto =
+                options.build.release ? profiles.lto_release : profiles.lto_dev;
+            const std::string lto_mode = !options.build.lto.empty() ? options.build.lto
+                                         : !manifest_lto.empty()    ? manifest_lto
+                                                                    : "off";
+            if (!checking && lto_mode == "thin" && !report.json && !options.quiet) {
                 const std::lock_guard<std::mutex> lock(verbose_mu);
                 const crux::progress::Hold quiet_progress;
                 std::cerr << "warning: lto \"thin\" runs full LTO (alias for \"full\" until true "
@@ -4962,8 +4470,9 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             // H1.5 slice 5c: the same order for the sanitizer set; default off. `check` never
             // forwards it (agni check: E0005), like a manifest debug level (D505).
             const auto& manifest_sanitize =
-                release ? profiles.sanitize_release : profiles.sanitize_dev;
-            std::string sanitize_set = !sanitize.empty() ? sanitize : manifest_sanitize;
+                options.build.release ? profiles.sanitize_release : profiles.sanitize_dev;
+            std::string sanitize_set =
+                !options.build.sanitize.empty() ? options.build.sanitize : manifest_sanitize;
             if (sanitize_set == "none" || checking) {
                 sanitize_set.clear();
             }
@@ -5073,7 +4582,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             // H5.2: the driver and compiler share CPU and feature keys (H5.3a slice 2:
             // profiles + features travel in the plan, keyed per unit by condition_inputs).
             if (const auto key = crux::target_config_key(crux::build_config(
-                    *selected, {}, release, {}, {}, false, cpu, target_features));
+                    *selected, {}, options.build.release, {}, {}, false, cpu, target_features));
                 !key.empty()) {
                 sanitize_key += (sanitize_key.empty() ? "" : " ") + key;
             }
@@ -5088,13 +4597,15 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             // too): the previous, ungated build never ran the gate.
             const bool panic_gated =
                 !is_unit_tests && !is_bench_build && !fuzz &&
-                !(deny_panic_from.empty() ? entry.lib_deny_panic_from : deny_panic_from).empty();
-            if (verbose && !report.json) {
+                !(options.build.deny_panic_from.empty() ? entry.lib_deny_panic_from
+                                                        : options.build.deny_panic_from)
+                     .empty();
+            if (options.verbose && !report.json) {
                 const std::lock_guard<std::mutex> lock(verbose_mu);
                 const crux::progress::Hold quiet_progress;
-                const auto& effective_profile = profile_chain.empty()
-                                                    ? std::string(release ? "release" : "dev")
-                                                    : profile_chain.front();
+                const auto& effective_profile =
+                    profile_chain.empty() ? std::string(options.build.release ? "release" : "dev")
+                                          : profile_chain.front();
                 std::cerr << '[' << crux::tool_name << "] target=" << selected->name
                           << " profile=" << effective_profile << " opt=" << opt
                           << " debug=" << debug_level << " lto=" << lto_mode << '\n';
@@ -5102,8 +4613,9 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             auto phase_start = std::chrono::steady_clock::now();
             bool noop_missed = false;
             std::string noop_explain;
-            const std::string effective_backend_arg =
-                !backend.empty() ? backend : crux::backend_from_environment();
+            const std::string effective_backend_arg = !options.build.backend.empty()
+                                                          ? options.build.backend
+                                                          : crux::backend_from_environment();
             if (effective_backend_arg != "auto" && effective_backend_arg != "fast" &&
                 effective_backend_arg != "llvm") {
                 throw cp::Error("PKG0001", "--backend takes auto, fast or llvm");
@@ -5111,31 +4623,33 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             const std::string effective_backend_key =
                 crux::resolve_backend_key(effective_backend_arg, crux::opt_option(opt), debug_level,
                                           !sanitize_set.empty(), library_kind, *selected, false);
-            const bool effective_dev_shared_deps =
-                crux::resolve_dev_shared_deps(dev_shared_deps_flag, opt, library_kind, sanitize_set,
-                                              no_incremental, verify_incremental, *selected);
-            if (!checking && !strict_build && !panic_gated && !no_incremental &&
-                !verify_incremental && crux::compiler_has_identity(compiler, CRUX_BUILD_ID)) {
+            const bool effective_dev_shared_deps = crux::resolve_dev_shared_deps(
+                options.build.dev_shared_deps_flag, opt, library_kind, sanitize_set,
+                options.build.no_incremental, options.build.verify_incremental, *selected);
+            if (!checking && !strict_build && !panic_gated && !options.build.no_incremental &&
+                !options.build.verify_incremental &&
+                crux::compiler_has_identity(compiler, CRUX_BUILD_ID)) {
                 if (auto hit = noop_in_process(
                         compiler, plan_text, entry.entry, cache_root, destination, report_path,
-                        crux::opt_option(opt), debug_level, sanitize_key, jobs, borrow_scale,
-                        *selected, report.json, diagnostics.value_or(crux::DiagnosticVersion::v11),
-                        library_kind, header, link_archives, cs_build.used_cpp, effective_lto,
+                        crux::opt_option(opt), debug_level, sanitize_key, options.build.jobs,
+                        options.build.borrow_scale, *selected, report.json,
+                        options.diagnostics.value_or(crux::DiagnosticVersion::v11), library_kind,
+                        header, link_archives, cs_build.used_cpp, effective_lto,
                         effective_backend_key, effective_dev_shared_deps, noop_missed,
-                        explain_cache, noop_explain, invocation.started);
+                        options.build.explain_cache, noop_explain, invocation.started);
                     hit && crux::compiler_has_identity(compiler, CRUX_BUILD_ID)) {
                     out.compiler = std::move(hit->output);
                     out.phases.push_back({"input_manifest", elapsed(phase_start), true});
                     destination = hit->executable;
-                    if (verbose && !report.json) {
+                    if (options.verbose && !report.json) {
                         const std::lock_guard<std::mutex> lock(verbose_mu);
                         const crux::progress::Hold quiet_progress;
                         std::cerr << '[' << crux::tool_name
                                   << "] cache hit (no-op): " << destination.string() << '\n';
                     }
                 }
-            } else if (explain_cache && !checking) {
-                noop_explain = no_incremental
+            } else if (options.build.explain_cache && !checking) {
+                noop_explain = options.build.no_incremental
                                    ? "[cache] noop skipped: --no-incremental\n"
                                    : "[cache] noop skipped: fast path disabled by build options\n";
             }
@@ -5149,29 +4663,29 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                                                  selected->name};
                 if (report.json) {
                     command.insert(command.end(), {"--format", "json"});
-                    if (diagnostics) {
+                    if (options.diagnostics) {
                         command.insert(
                             command.end(),
                             {"--diagnostics-version",
-                             *diagnostics == crux::DiagnosticVersion::v12 ? "1.2" : "1.1"});
+                             *options.diagnostics == crux::DiagnosticVersion::v12 ? "1.2" : "1.1"});
                     }
                 }
                 if (strict_build) {
                     command.push_back("--strict-build");
                 }
-                if (checking && lint_check) {
+                if (checking && options.check.lint_check) {
                     command.push_back("--lint");
                 }
-                if (checking && deny_warnings) {
+                if (checking && options.check.deny_warnings) {
                     command.push_back("--deny-warnings");
                 }
-                if (checking && doc_check) {
+                if (checking && options.check.doc_check) {
                     command.push_back("--doc-check");
                 }
-                if (verbose && !report.json) {
+                if (options.verbose && !report.json) {
                     command.push_back("--verbose");
                 }
-                if (release) {
+                if (options.build.release) {
                     command.push_back("--release");
                 }
                 if (opt != default_opt && !checking) {
@@ -5180,12 +4694,12 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 if (!effective_lto.empty() && !checking) {
                     command.push_back("--lto=" + effective_lto);
                 }
-                if (!backend.empty() && !checking) {
-                    command.push_back("--backend=" + backend);
+                if (!options.build.backend.empty() && !checking) {
+                    command.push_back("--backend=" + options.build.backend);
                 }
-                if (dev_shared_deps_flag.has_value() && !checking) {
-                    command.push_back(*dev_shared_deps_flag ? "--dev-shared-deps"
-                                                            : "--no-dev-shared-deps");
+                if (options.build.dev_shared_deps_flag.has_value() && !checking) {
+                    command.push_back(*options.build.dev_shared_deps_flag ? "--dev-shared-deps"
+                                                                          : "--no-dev-shared-deps");
                 }
                 if (!cpu.empty()) {
                     command.push_back("--cpu=" + cpu); // H5.2
@@ -5217,15 +4731,17 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 }
                 // RF2.d.5 (F-040): the panic gate, flags first, else the root's [lib] fields.
                 if (!is_unit_tests && !is_bench_build && !fuzz) {
-                    const bool flags = !deny_panic_from.empty();
-                    const auto& entries = flags ? deny_panic_from : entry.lib_deny_panic_from;
+                    const bool flags = !options.build.deny_panic_from.empty();
+                    const auto& entries =
+                        flags ? options.build.deny_panic_from : entry.lib_deny_panic_from;
                     if (!entries.empty()) {
                         std::string listed;
                         for (const auto& symbol : entries) {
                             listed += (listed.empty() ? "" : ",") + symbol;
                         }
                         command.push_back("--deny-panic-from=" + listed);
-                        const auto& allowlist = flags ? panic_allowlist : entry.lib_panic_allowlist;
+                        const auto& allowlist =
+                            flags ? options.build.panic_allowlist : entry.lib_panic_allowlist;
                         if (!allowlist.empty()) {
                             command.push_back("--panic-allowlist=" + allowlist.string());
                         }
@@ -5252,26 +4768,27 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 if (!report_path.empty()) {
                     command.insert(command.end(), {"--timings", report_path.string()});
                 }
-                if (!error_limit.empty()) {
-                    command.insert(command.end(), {"--error-limit", error_limit});
+                if (!options.build.error_limit.empty()) {
+                    command.insert(command.end(), {"--error-limit", options.build.error_limit});
                 }
-                if (!borrow_scale.empty()) {
-                    command.insert(command.end(), {"--borrow-work-scale", borrow_scale});
+                if (!options.build.borrow_scale.empty()) {
+                    command.insert(command.end(),
+                                   {"--borrow-work-scale", options.build.borrow_scale});
                 }
-                if (no_incremental && !checking) {
+                if (options.build.no_incremental && !checking) {
                     command.push_back("--no-incremental");
                 }
-                if (explain_cache && !checking) {
+                if (options.build.explain_cache && !checking) {
                     command.push_back("--explain-cache");
                 }
-                if (verify_incremental && !checking) {
+                if (options.build.verify_incremental && !checking) {
                     command.push_back("--verify-incremental");
                 }
-                if (!jobs.empty() && !checking) {
-                    command.insert(command.end(), {"-j", jobs});
+                if (!options.build.jobs.empty() && !checking) {
+                    command.insert(command.end(), {"-j", options.build.jobs});
                 }
-                if (!priority_flag.empty()) {
-                    command.push_back("--priority=" + priority_flag);
+                if (!options.priority_flag.empty()) {
+                    command.push_back("--priority=" + options.priority_flag);
                 }
                 // Re-read per invocation. A project can run multiple builds, and
                 // even a replacement with identical metadata invalidates both shortcuts.
@@ -5280,8 +4797,8 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     command.push_back("--no-daemon");
                     noop_missed = false;
                     noop_explain.clear();
-                } else if (daemon_flag) {
-                    command.push_back(*daemon_flag ? "--daemon" : "--no-daemon");
+                } else if (options.build.daemon_flag) {
+                    command.push_back(*options.build.daemon_flag ? "--daemon" : "--no-daemon");
                 }
                 if (!checking) {
                     command.insert(command.end(), {"-o", destination.string()});
@@ -5308,7 +4825,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 if (!suppress_tty_progress) {
                     compiler_draws.emplace(); // the compiler owns the progress line meanwhile
                 }
-                if (verbose && !report.json) {
+                if (options.verbose && !report.json) {
                     const std::lock_guard<std::mutex> lock(verbose_mu);
                     const crux::progress::Hold quiet_progress;
                     std::cerr << '[' << crux::tool_name << "] running:";
@@ -5319,7 +4836,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 }
                 // Phase 6B: the project driver can send requests directly to the daemon.
                 const bool want_daemon =
-                    daemon_flag.value_or(crux::daemon_env_enabled().value_or(false));
+                    options.build.daemon_flag.value_or(crux::daemon_env_enabled().value_or(false));
                 const bool try_direct_daemon = want_daemon && compiler_matches_toolchain &&
                                                !crux::daemon_should_bypass(command);
                 bool used_direct_daemon = false;
@@ -5362,7 +4879,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                         fallback_command, SIZE_MAX, false, 0, nullptr,
                         compiler_matches_toolchain ? nullptr : &drop_hint, &origin);
                 }
-                if (explain_cache && !noop_explain.empty()) {
+                if (options.build.explain_cache && !noop_explain.empty()) {
 #ifdef _WIN32
                     std::string translated;
                     for (char c : noop_explain) {
@@ -5427,7 +4944,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     }
                     crux::PublishFile(staged, dst_file);
                     out.copied_artifacts.push_back(dst_file.string());
-                    if (verbose && !report.json) {
+                    if (options.verbose && !report.json) {
                         const std::lock_guard<std::mutex> lock(verbose_mu);
                         const crux::progress::Hold quiet_progress;
                         std::cerr << '[' << crux::tool_name << "] copied " << dst_file.string()
@@ -5536,7 +5053,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     if (staged_dev_deps) {
                         crux::PublishFile(staged_dev_deps->staged, staged_dev_deps->dst_file);
                         out.copied_artifacts.push_back(staged_dev_deps->dst_file.string());
-                        if (verbose && !report.json) {
+                        if (options.verbose && !report.json) {
                             const std::lock_guard<std::mutex> lock(verbose_mu);
                             const crux::progress::Hold quiet_progress;
                             std::cerr << '[' << crux::tool_name << "] copied "
@@ -5554,7 +5071,8 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             if (report.command == "run" || report.command == "test") {
                 phase_start = std::chrono::steady_clock::now();
                 std::vector<std::string> run{destination.string()};
-                run.insert(run.end(), program_arguments.begin(), program_arguments.end());
+                run.insert(run.end(), options.program_arguments.begin(),
+                           options.program_arguments.end());
                 out.program = crux::CaptureProcess(run, program_output_limit, false, 0, nullptr,
                                                    nullptr, nullptr, nullptr, false, true);
                 out.phases.push_back({"execution", elapsed(phase_start), std::nullopt});
@@ -5589,7 +5107,8 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 std::vector<std::string> run{destination.string(),
                                              "-artifact_prefix=" +
                                                  ((base / "artifacts").string() + "/")};
-                run.insert(run.end(), program_arguments.begin(), program_arguments.end());
+                run.insert(run.end(), options.program_arguments.begin(),
+                           options.program_arguments.end());
                 run.push_back((base / "corpus").string());
                 phase_start = std::chrono::steady_clock::now();
                 if (report.json) {
@@ -5631,7 +5150,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             return code;
         };
         auto run_conventions = [&](const cp::Graph& graph, int& exit_code) -> bool {
-            if (exit_code != 0 || !check_conventions) {
+            if (exit_code != 0 || !options.check.check_conventions) {
                 return false;
             }
             const auto& entry_pkg = graph.packages.at(graph.entry);
@@ -5657,7 +5176,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 if (first_msg.empty()) {
                     first_msg = line_msg;
                 }
-                if (!report.json && !quiet) {
+                if (!report.json && !options.quiet) {
                     std::cerr << line_msg << "\n";
                 }
             }
@@ -5674,8 +5193,9 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             }
             const auto cache_root =
                 custom_cache ? custom_cache_root : (root / doc_state_dir / "compiler");
-            const auto site = (doc_out.empty() ? root / "build" / "doc" : fs::absolute(doc_out))
-                                  .lexically_normal();
+            const auto site =
+                (options.doc_out.empty() ? root / "build" / "doc" : fs::absolute(options.doc_out))
+                    .lexically_normal();
             PlanFile plan(cp::source_plan(graph, feature_sets, profile_chain));
             std::vector<std::string> command{compiler.string(),
                                              "doc",
@@ -5690,18 +5210,18 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                                              "html",
                                              "--out",
                                              site.string()};
-            if (!error_limit.empty()) {
-                command.insert(command.end(), {"--error-limit", error_limit});
+            if (!options.build.error_limit.empty()) {
+                command.insert(command.end(), {"--error-limit", options.build.error_limit});
             }
-            if (!priority_flag.empty()) {
-                command.push_back("--priority=" + priority_flag);
+            if (!options.priority_flag.empty()) {
+                command.push_back("--priority=" + options.priority_flag);
             }
             start = std::chrono::steady_clock::now();
             report.compiler = crux::CaptureProcess(command, SIZE_MAX, false, 0, nullptr, nullptr,
                                                    &diag_environment);
             report.phases.push_back({"compiler_doc", elapsed(start), std::nullopt});
             int code = report.compiler->exit_code;
-            if (code == 0 && open_site) {
+            if (code == 0 && options.open_site) {
                 // Hand index.html to the desktop's default browser, detached (never waited on).
 #ifdef _WIN32
                 const std::string opener = "explorer.exe";
@@ -5772,20 +5292,25 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             return test_graph;
         };
         if (report.command == "test") {
-            const size_t test_workers = !test_jobs_str.empty()
-                                            ? *crux::parse_count(test_jobs_str)
-                                            : (!jobs.empty() ? *crux::parse_count(jobs) : 0);
+            const size_t test_workers =
+                !options.test.jobs.empty()
+                    ? *crux::parse_count(options.test.jobs)
+                    : (!options.build.jobs.empty() ? *crux::parse_count(options.build.jobs) : 0);
             if (test_workers > 0) {
                 crux::set_frontend_jobs(test_workers);
             }
-            const UnitTestOptions test_options{test_filter,       test_excludes, test_include_tags,
-                                               test_exclude_tags, test_workers,  fail_fast};
+            const UnitTestOptions test_options{test_filter,
+                                               options.test.excludes,
+                                               options.test.include_tags,
+                                               options.test.exclude_tags,
+                                               test_workers,
+                                               options.test.fail_fast};
             // Unit-test failures (not a failed build) let the tests/*.agni programs run too, unless
             // `--fail-fast`; every failure is then reported once, at the end.
             size_t unit_failed = 0;
             if (const int code = run_unit_tests(report, compile, unit_tests, effective_build_root,
-                                                release, test_options)) {
-                if (fail_fast || !report.unit_ran) {
+                                                options.build.release, test_options)) {
+                if (options.test.fail_fast || !report.unit_ran) {
                     return code;
                 }
                 unit_failed = static_cast<size_t>(
@@ -5799,10 +5324,11 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             const size_t programs_filtered =
                 static_cast<size_t>(std::erase_if(files, [&](const fs::path& file) {
                     const std::string name = file.stem().string();
-                    if (!test_include_tags.empty() || name.find(test_filter) == std::string::npos) {
+                    if (!options.test.include_tags.empty() ||
+                        name.find(test_filter) == std::string::npos) {
                         return true;
                     }
-                    return std::any_of(test_excludes.begin(), test_excludes.end(),
+                    return std::any_of(options.test.excludes.begin(), options.test.excludes.end(),
                                        [&](const std::string& excluded) {
                                            return name.find(excluded) != std::string::npos;
                                        });
@@ -5827,7 +5353,8 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     }
                 }
                 const auto tests_dir =
-                    fs::absolute(effective_build_root / (release ? "release" : "dev") / "tests")
+                    fs::absolute(effective_build_root /
+                                 (options.build.release ? "release" : "dev") / "tests")
                         .lexically_normal();
                 const auto inside_tests = tests_dir.lexically_relative(root);
                 if (!inside_tests.empty() &&
@@ -5837,16 +5364,17 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 fs::create_directories(tests_dir);
                 const auto sep_env = crux::AgniEnv("SEPARATE_TEST_BINS").value_or("");
                 const bool separate_test_bins =
-                    separate_test_bins_flag || (!sep_env.empty() && sep_env != "0");
+                    options.test.separate_bins || (!sep_env.empty() && sep_env != "0");
                 std::vector<std::optional<size_t>> bundle_slots(files.size());
                 fs::path bundle_exe;
                 if (!separate_test_bins && files.size() >= 2) {
                     const auto& own = report.graph->packages.at(report.graph->entry);
                     crux::BuildConfig test_cfg;
                     test_cfg.target = selected;
-                    test_cfg.profiles = profile_chain.empty()
-                                            ? std::vector<std::string>{release ? "release" : "dev"}
-                                            : profile_chain;
+                    test_cfg.profiles =
+                        profile_chain.empty()
+                            ? std::vector<std::string>{options.build.release ? "release" : "dev"}
+                            : profile_chain;
                     test_cfg.features_declared = true;
                     test_cfg.test_build = true;
                     for (const auto& [fname, unused_deps] : own.features) {
@@ -5948,7 +5476,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                             }
                         } else {
                             bundle_exe.clear();
-                            if (verbose && !report.json) {
+                            if (options.verbose && !report.json) {
                                 const std::lock_guard<std::mutex> lock(verbose_mu);
                                 const crux::progress::Hold quiet_progress;
                                 std::cerr << '[' << crux::tool_name
@@ -6032,7 +5560,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                             std::cerr.flush();
                         }
                         ++next_to_flush;
-                        if (res.exit_code != 0 && fail_fast) {
+                        if (res.exit_code != 0 && options.test.fail_fast) {
                             stopped_at_failure = true;
                         }
                     }
@@ -6100,7 +5628,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                         }
                         // A failed program stops the pool (no higher index starts) only with
                         // `--fail-fast`; by default every program runs and is reported.
-                        return code == 0 || !fail_fast;
+                        return code == 0 || !options.test.fail_fast;
                     });
                 stage.reset();
                 // (index, exit code) of each failed program, in file order.
@@ -6125,7 +5653,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                         report.program = std::move(res.program);
                     }
                     if (res.exit_code != 0) {
-                        if (fail_fast) {
+                        if (options.test.fail_fast) {
                             report.emit(res.exit_code, "PKG0010",
                                         "test failed: " + files[idx].filename().string());
                             return res.exit_code;
@@ -6181,9 +5709,11 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         }
         if (report.command == "bench") {
             return run_benchmarks(
-                report, compile, bench_build, effective_build_root, release, test_filter,
-                bench_save.empty() ? fs::path() : fs::absolute(bench_save),
-                bench_ab.empty() ? fs::path() : fs::absolute(bench_ab), bench_max_ratio);
+                report, compile, bench_build, effective_build_root, options.build.release,
+                test_filter,
+                options.bench.save.empty() ? fs::path() : fs::absolute(options.bench.save),
+                options.bench.ab.empty() ? fs::path() : fs::absolute(options.bench.ab),
+                options.bench.max_ratio);
         }
         if (report.command == "fix") {
             std::string fix_cpu;
@@ -6204,22 +5734,25 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     fix_target_features = found->second;
                 }
             }
-            if (has_migrate) {
-                if (migrate_target.empty() ||
-                    !crux::diagnostic_rules::is_valid_migration_target(migrate_target)) {
+            if (options.fix.has_migrate) {
+                if (options.fix.migrate_target.empty() ||
+                    !crux::diagnostic_rules::is_valid_migration_target(
+                        options.fix.migrate_target)) {
                     throw cp::Error("PKG0001",
-                                    "unknown migration id '" + migrate_target + "'; valid ids: " +
+                                    "unknown migration id '" + options.fix.migrate_target +
+                                        "'; valid ids: " +
                                         crux::diagnostic_rules::valid_migration_targets_list());
                 }
                 return run_migrate_fix_command(
                     root, *report.graph, feature_sets, profile_chain, custom_cache_root,
-                    custom_cache, *selected, release, fix_cpu, fix_target_features, error_limit,
-                    borrow_scale, priority_flag, migrate_target, !apply_flag, diagnostics_json_path,
-                    diag_environment, report);
+                    custom_cache, *selected, options.build.release, fix_cpu, fix_target_features,
+                    options.build.error_limit, options.build.borrow_scale, options.priority_flag,
+                    options.fix.migrate_target, !options.fix.apply_flag,
+                    options.fix.diagnostics_json_path, diag_environment, report);
             }
             std::vector<cp::Graph> fix_test_graphs;
             cp::FeatureSets fix_test_feature_sets = feature_sets;
-            if (check_tests) {
+            if (options.check.check_tests) {
                 const auto test_files = collect_tests_cx();
                 if (!test_files.empty()) {
                     const auto [import_alias, valid_import_alias] =
@@ -6234,15 +5767,16 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     }
                 }
             }
-            return run_fix_command(root, *report.graph, feature_sets, profile_chain,
-                                   custom_cache_root, custom_cache, *selected, release, fix_cpu,
-                                   fix_target_features, error_limit, borrow_scale, priority_flag,
-                                   dry_run, fix_codes, check_tests, fix_test_graphs,
-                                   fix_test_feature_sets, diag_environment, report);
+            return run_fix_command(
+                root, *report.graph, feature_sets, profile_chain, custom_cache_root, custom_cache,
+                *selected, options.build.release, fix_cpu, fix_target_features,
+                options.build.error_limit, options.build.borrow_scale, options.priority_flag,
+                options.dry_run, options.fix.codes, options.check.check_tests, fix_test_graphs,
+                fix_test_feature_sets, diag_environment, report);
         }
-        int code = compile(*report.graph, output);
+        int code = compile(*report.graph, options.build.output);
         std::string check_fail_diag, check_fail_msg;
-        if (code == 0 && check_or_lint && (check_tests || lint_check)) {
+        if (code == 0 && check_or_lint && (options.check.check_tests || options.check.lint_check)) {
             const auto test_files = collect_tests_cx();
             if (!test_files.empty()) {
                 const auto [import_alias, valid_import_alias] = package_test_alias(*report.graph);

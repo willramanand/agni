@@ -373,3 +373,5 @@ src/project_main.cpp,src/cli/relay.cc,cli,src/cli/relay.cc,5,all,,extract relay
 src/project_main.cpp,src/cli/relay.h,cli,src/cli/relay.h,5,all,,extract relay
 src/project_main.cpp,src/cli/symbolize_command.cc,cli,src/cli/symbolize_command.cc,5,all,,extract symbolize command
 src/project_main.cpp,src/cli/symbolize_command.h,cli,src/cli/symbolize_command.h,5,all,,extract symbolize command
+src/project_main.cpp,src/cli/project_options.cc,cli,src/cli/project_options.cc,5,all,,extract project options
+src/project_main.cpp,src/cli/project_options.h,cli,src/cli/project_options.h,5,all,,extract project options

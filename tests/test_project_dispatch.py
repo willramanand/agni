@@ -74,8 +74,28 @@ class ProjectDispatch(unittest.TestCase):
                 self.assertEqual(data["packages"], [])
                 self.assertEqual(data["diagnostics"], [dict(code="PKG0001", message="unknown option: --bad")])
 
+    def test_option_errors_and_precedence(self):
+        invalid = "option does not apply to the requested command"
+        for args, code, message in (
+            (["check", "--quiet", "--verbose"], "PKG0001", "--quiet and --verbose cannot be combined"),
+            (["check", "--features", "ok,"], "PKG0001", "--features takes comma-separated feature names"),
+            (["check", "--lib"], "PKG0001", invalid),
+            (["check", "--target", "nonsense", "--lib"], "PKG0901", "unknown target profile: nonsense"),
+            (["check", "--diagnostics-version", "1.2", "--diagnostics-version", "1.2"],
+             "PKG0001", "specify --diagnostics-version once with 1.1 or 1.2"),
+            (["test", "--test-jobs", "0"], "PKG0001", "--test-jobs takes a positive decimal thread count"),
+            (["bench", "--max-ratio", "0"], "PKG0001", "--max-ratio takes a positive number"),
+            (["build", "--test-jobs", "1"], "PKG0001", invalid),
+            (["fix", "--dry-run", "--apply"], "PKG0001", invalid),
+        ):
+            with self.subTest(args=args):
+                data = self.report(*args, "--json", status=1)
+                self.assertEqual(data["diagnostics"], [dict(code=code, message=message)])
+
     def test_human_diagnostics(self):
         for args, status, error in (
+            (["check", "--format", "json", "--format", "human", "--bad"], 1, "PKG0001: unknown option: --bad"),
+            (["check", "--format", "human", "--bad", "--json"], 1, "PKG0001: unknown option: --bad"),
             (["run", "--bad", "--", "--json"], 1, "PKG0001: unknown option: --bad"),
             (["run", "--bad", "--", "--format", "json"], 1, "PKG0001: unknown option: --bad"),
             (["build", "--manifest-path"], 1, "PKG0001: missing value after --manifest-path"),
