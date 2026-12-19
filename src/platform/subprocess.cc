@@ -39,7 +39,7 @@ std::string TimeoutText(unsigned timeout_ms) {
 }
 }  // namespace
 int RunProcess(const std::vector<std::string>& arguments, unsigned timeout_ms,
-            bool tool) {
+               bool tool) {
   // Direct argv invocation: source paths are never interpreted by a shell.
   std::vector<const char*> argv;
   argv.reserve(arguments.size() + 1);

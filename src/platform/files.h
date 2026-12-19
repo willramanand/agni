@@ -43,9 +43,8 @@ std::optional<FileIdentity> GetFileIdentity(const std::filesystem::path& path);
 // must still be under `root` (Outside: a component swapped for a link /
 // junction after the caller's check, or a final-component link), and it must
 // have exactly one name (HardLink: a second name can sit outside the root).
-BoundedRead ReadBoundedConfined(const std::filesystem::path& path,
-                                  size_t limit,
-                                  const std::filesystem::path& root);
+BoundedRead ReadBoundedConfined(const std::filesystem::path& path, size_t limit,
+                                const std::filesystem::path& root);
 // Test seam (HX1.7): when the environment variable `name` holds `A|B`, renames
 // A to `A.gone` and B onto A, once per process: replays a link swapped in
 // between a path check and its use.
@@ -53,22 +52,23 @@ void InternalRaceHook(const char* name);
 // read_bounded that throws on any failure; the default limit only guards
 // against pathological inputs (cache records, build products, manifests).
 std::string ReadWholeFile(const std::filesystem::path& path,
-                      size_t limit = size_t{256} * 1024 * 1024);
+                          size_t limit = size_t{256} * 1024 * 1024);
 bool SamePath(const std::filesystem::path& a, const std::filesystem::path& b);
 void WriteWholeFile(const std::filesystem::path& path, std::string_view text);
 // Writes a sibling staging file and renames it over `path`: readers see old or
 // new, never partial.
-void ReplaceFileContents(const std::filesystem::path& path, const std::string& text);
+void ReplaceFileContents(const std::filesystem::path& path,
+                         const std::string& text);
 // Renames a fully written staging file over `destination` (same
 // directory/volume).
 void PublishFile(const std::filesystem::path& staged,
-                  const std::filesystem::path& destination);
+                 const std::filesystem::path& destination);
 // Creates `staged` exclusively (never following a link: a leftover
 // non-directory entry is unlinked first, anything that reappears fails closed),
 // writes `text`, and on POSIX copies the permission bits of `like` when it is a
 // regular file. A failed write removes `staged`.
 void StageFile(const std::filesystem::path& staged, const std::string& text,
-                const std::filesystem::path& like);
+               const std::filesystem::path& like);
 // Best-effort removal of a directory tree (cleanup paths): on failure prints a
 // warning naming the path and the reason to stderr and returns false instead of
 // throwing.
@@ -84,8 +84,8 @@ bool RemoveTreeOrWarn(const std::filesystem::path& path);
 // (`.agni/compiler/...`, `.agni/build/...`) before anything is removed, written
 // or read there.
 void RequireNoLinks(const std::filesystem::path& base,
-                      const std::filesystem::path& relative,
-                      std::string_view what);
+                    const std::filesystem::path& relative,
+                    std::string_view what);
 
 }  // namespace crux
 

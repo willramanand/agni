@@ -194,8 +194,8 @@ class CaptureReader {
     // _O_TEMPORARY = the delete share the writer's delete-on-close handle
     // requires.
     owned_ = _wsopen_s(&fd_, path.c_str(),
-                      _O_RDONLY | _O_BINARY | _O_TEMPORARY | _O_NOINHERIT,
-                      _SH_DENYNO, 0) == 0;
+                       _O_RDONLY | _O_BINARY | _O_TEMPORARY | _O_NOINHERIT,
+                       _SH_DENYNO, 0) == 0;
     if (!owned_) {
       fd_ = -1;
     }
@@ -395,10 +395,9 @@ std::wstring BuildWindowsEnvironment(
       auto wname = Utf8ToWide(name);
       auto wvalue = Utf8ToWide(value);
       drop_keys.push_back(wname);
-      auto it = std::find_if(updates.begin(), updates.end(),
-                             [&](const auto& existing) {
-                               return WideIeq(existing.first, wname);
-                             });
+      auto it = std::find_if(
+          updates.begin(), updates.end(),
+          [&](const auto& existing) { return WideIeq(existing.first, wname); });
       if (it != updates.end()) {
         it->second = std::move(wvalue);
       } else {
@@ -625,8 +624,7 @@ ProcessOutput CaptureImpl(
     child_process = HandleGuard(pi.hProcess);
     if (tune_priority) {
       TuneChild(child_process.Get());
-      if (cpu_budget &&
-          !RestrictLinkerCpus(child_process.Get(), cpu_budget)) {
+      if (cpu_budget && !RestrictLinkerCpus(child_process.Get(), cpu_budget)) {
         TerminateProcess(child_process.Get(), 1);
         WaitForSingleObject(child_process.Get(), INFINITE);
         return {1, {}, "cannot apply the Windows linker CPU budget\n"};
@@ -760,13 +758,13 @@ ProcessOutput CaptureProcess(
     const std::function<void(std::string_view)>* watch, bool tune_priority,
     bool user_program) {
   return CaptureImpl(arguments, limit, tail, timeout_ms, input,
-                      unset_environment, set_environment, watch, tune_priority,
-                      user_program, 0);
+                     unset_environment, set_environment, watch, tune_priority,
+                     user_program, 0);
 }
 
 ProcessOutput CaptureLinker(const std::vector<std::string>& arguments,
-                             size_t cpu_budget) {
+                            size_t cpu_budget) {
   return CaptureImpl(arguments, SIZE_MAX, false, 0, nullptr, nullptr, nullptr,
-                      nullptr, true, false, cpu_budget);
+                     nullptr, true, false, cpu_budget);
 }
 }  // namespace crux

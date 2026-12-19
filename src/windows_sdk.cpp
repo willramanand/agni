@@ -52,9 +52,9 @@ fs::path msvc_root() {
         return {};
     }
     auto result = CaptureProcess({where.string(), "-latest", "-products", "*", "-requires",
-                                   "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property",
-                                   "installationPath", "-utf8"},
-                                  32768, false, 5000);
+                                  "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property",
+                                  "installationPath", "-utf8"},
+                                 32768, false, 5000);
     if (result.exit_code || result.truncated || result.out.empty()) {
         return {};
     }

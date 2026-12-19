@@ -50,7 +50,7 @@ void TuneChild(void* process);
 // command lines.
 struct ProcessOutput;
 ProcessOutput CaptureLinker(const std::vector<std::string>& arguments,
-                             std::size_t cpu_budget);
+                            std::size_t cpu_budget);
 
 // Runs `spawn` (a fork + exec) so the child keeps this process's own priority.
 // Linux nice is per thread and a forked child inherits the forking thread's, so

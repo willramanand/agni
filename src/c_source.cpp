@@ -589,7 +589,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                         }
                         const auto umb_path = cs_cache / "umbrella.h";
                         RequireNoLinks(cache_root, fs::path(cs_name) / "umbrella.h",
-                                         "umbrella header");
+                                       "umbrella header");
                         WriteWholeFile(umb_path, umbrella);
                         synth.header = umb_path;
                         synth.env_bases.push_back(fs::canonical(cs_cache));
@@ -809,7 +809,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
             // A -> B -> A must re-archive the original cached objects on the third build.
             const auto inputs = cs_cache / ("lib" + cs_name + ".a.inputs");
             RequireNoLinks(cache_root, fs::path(cs_name) / inputs.filename(),
-                             "c-source archive inputs");
+                           "c-source archive inputs");
             const auto expected_inputs = fingerprint(archive_inputs);
             std::string previous_inputs;
             if (fs::is_regular_file(inputs, ec) &&
@@ -820,7 +820,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
             if (any_recompiled || previous_inputs != expected_inputs ||
                 !fs::is_regular_file(archive_path, ec)) {
                 RequireNoLinks(cache_root, fs::path(cs_name) / ("lib" + cs_name + ".a"),
-                                 "c-source archive");
+                               "c-source archive");
                 WriteWholeFile(inputs, "");
                 write_archive(objects, archive_path, where);
                 WriteWholeFile(inputs, expected_inputs);

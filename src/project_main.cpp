@@ -217,7 +217,7 @@ cp::CImportLock c_import_lock_row(const cp::Package& package, const std::string&
         }
         append(live, spelled,
                bytes.status == crux::BoundedRead::kOk ? crux::bind_c::text_digest(bytes.text)
-                                                     : std::string("unreadable"));
+                                                      : std::string("unreadable"));
     }
     const auto bytes = crux::ReadBounded(output, crux::bind_c::manifest_max_bytes);
     if (bytes.status != crux::BoundedRead::kOk) {
@@ -302,7 +302,7 @@ void generate_c_imports(const cp::Package& package, const crux::TargetDescriptio
         // (a planted link would redirect bind-c's writes outside the cache).
         for (const auto& written : {output, crux::bind_c::manifest_path(output)}) {
             crux::RequireNoLinks(package.root, written.lexically_relative(package.root),
-                                   "c-import cache path");
+                                 "c-import cache path");
         }
         fs::create_directories(output.parent_path());
         auto arguments = c_import_arguments(package, import, target, output);
@@ -334,7 +334,7 @@ void generate_c_imports(const cp::Package& package, const crux::TargetDescriptio
             const auto vendored = cp::c_import_vendored(package.root, import);
             for (const auto& written : {vendored, crux::bind_c::manifest_path(vendored)}) {
                 crux::RequireNoLinks(package.root, written.lexically_relative(package.root),
-                                       "c-import vendor path");
+                                     "c-import vendor path");
             }
             fs::create_directories(vendored.parent_path());
             fs::copy_file(output, vendored, fs::copy_options::overwrite_existing);
@@ -1384,7 +1384,7 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
             crux::RequireNoLinks(root, fs::path(state_dir), "state directory");
             if (fs::exists(cache_dir)) {
                 crux::RequireNoLinks(root, fs::path(state_dir) / "cimport",
-                                       "cimport cache directory");
+                                     "cimport cache directory");
             }
 
             const bool vendored_root = is_root && cp::c_import_is_vendored(root, synth);
@@ -2210,8 +2210,8 @@ int run_unit_tests(Report& report, Compile& compile, bool& unit_tests, const fs:
                 run.push_back(std::move(index));
             }
             auto result =
-                crux::CaptureProcess(run, program_output_limit, false, 0, nullptr, nullptr,
-                                      nullptr, live ? &watch : nullptr, false, true);
+                crux::CaptureProcess(run, program_output_limit, false, 0, nullptr, nullptr, nullptr,
+                                     live ? &watch : nullptr, false, true);
             const auto run_ended = Clock::now();
             std::optional<size_t> current;
             std::optional<std::string> skip_reason; // of `current`
@@ -4997,7 +4997,7 @@ int run_project(int argc, char** argv) {
             const auto links_state_dir = std::string(".agni");
             if (!custom_cache) {
                 crux::RequireNoLinks(root, fs::path(links_state_dir) / "compiler",
-                                       "cache directory");
+                                     "cache directory");
             }
             project_links = cp::resolve_link_inputs(
                 *report.graph, *selected,
@@ -5039,7 +5039,7 @@ int run_project(int argc, char** argv) {
             const auto& entry = graph.packages.at(graph.entry);
             if (!custom_cache) {
                 crux::RequireNoLinks(root, fs::path(root_state_dir) / "compiler",
-                                       "cache directory");
+                                     "cache directory");
             }
             const auto plan_text = cp::source_plan(graph, active_features, profile_chain);
             const auto cache_root =
@@ -5651,7 +5651,7 @@ int run_project(int argc, char** argv) {
                                          crux::opt_option(opt), false, sanitize_key, effective_lto);
                     const fs::path slot_dir = cache_root / slot;
                     crux::RequireNoLinks(slot_dir, fs::path("dev-deps-sidecar"),
-                                           "dev-deps sidecar");
+                                         "dev-deps sidecar");
                     const auto sc = crux::ReadBounded(slot_dir / "dev-deps-sidecar", 512);
                     if (sc.status != crux::BoundedRead::kOk) {
                         throw cp::Error(
@@ -5667,9 +5667,8 @@ int run_project(int argc, char** argv) {
                     }
                     if (parsed->has_runtime) {
                         const fs::path rt_src = destination.parent_path() / parsed->filename;
-                        crux::RequireNoLinks(destination.parent_path(),
-                                               fs::path(parsed->filename),
-                                               "dev-shared-deps runtime");
+                        crux::RequireNoLinks(destination.parent_path(), fs::path(parsed->filename),
+                                             "dev-shared-deps runtime");
                         std::error_code src_ec;
                         if (!fs::is_regular_file(rt_src, src_ec) || src_ec) {
                             throw cp::Error(
@@ -5758,7 +5757,7 @@ int run_project(int argc, char** argv) {
                 std::vector<std::string> run{destination.string()};
                 run.insert(run.end(), program_arguments.begin(), program_arguments.end());
                 out.program = crux::CaptureProcess(run, program_output_limit, false, 0, nullptr,
-                                                    nullptr, nullptr, nullptr, false, true);
+                                                   nullptr, nullptr, nullptr, false, true);
                 out.phases.push_back({"execution", elapsed(phase_start), std::nullopt});
                 // H1.6 (D85): a panic trace in stderr is symbolized against the exe just run.
                 if (out.program->err.find("crux-frame ") != std::string::npos) {
@@ -5797,7 +5796,7 @@ int run_project(int argc, char** argv) {
                 if (report.json) {
                     // The envelope carries the output; keep its tail (the final crash report).
                     out.program = crux::CaptureProcess(run, program_output_limit, true, 0, nullptr,
-                                                        nullptr, nullptr, nullptr, false, true);
+                                                       nullptr, nullptr, nullptr, false, true);
                     out.phases.push_back({"execution", elapsed(phase_start), std::nullopt});
                     out.exit_code = out.program->exit_code;
                     return out.exit_code;
@@ -5872,8 +5871,7 @@ int run_project(int argc, char** argv) {
             const auto& entry = graph.packages.at(graph.entry);
             const auto doc_state_dir = std::string(".agni");
             if (!custom_cache) {
-                crux::RequireNoLinks(root, fs::path(doc_state_dir) / "compiler",
-                                       "cache directory");
+                crux::RequireNoLinks(root, fs::path(doc_state_dir) / "compiler", "cache directory");
             }
             const auto cache_root =
                 custom_cache ? custom_cache_root : (root / doc_state_dir / "compiler");
@@ -5901,7 +5899,7 @@ int run_project(int argc, char** argv) {
             }
             start = std::chrono::steady_clock::now();
             report.compiler = crux::CaptureProcess(command, SIZE_MAX, false, 0, nullptr, nullptr,
-                                                    &diag_environment);
+                                                   &diag_environment);
             report.phases.push_back({"compiler_doc", elapsed(start), std::nullopt});
             int code = report.compiler->exit_code;
             if (code == 0 && open_site) {

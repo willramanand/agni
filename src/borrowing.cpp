@@ -2133,7 +2133,7 @@ Engine borrow_engine() {
     }
     static const Engine engine = [] {
         return EnvironmentValue("AGNI_INTERNAL_BORROW_DENSE").value_or("") == "1" ? Engine::dense
-                                                                                   : Engine::sparse;
+                                                                                  : Engine::sparse;
     }();
     return engine;
 }

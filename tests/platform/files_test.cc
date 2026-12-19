@@ -51,8 +51,7 @@ void TestFiles(const fs::path& root) {
 }
 
 void TestEnvironment() {
-  Require(crux::AgniEnv("PLATFORM_TEST") == "example",
-          "canonical environment");
+  Require(crux::AgniEnv("PLATFORM_TEST") == "example", "canonical environment");
   Require(!crux::AgniEnv(""), "empty setting name");
   const bool original = crux::StderrIsTerminal();
   crux::SetStderrIsTerminalOverride(!original);

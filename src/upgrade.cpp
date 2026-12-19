@@ -428,7 +428,7 @@ DownloadResponse http_get_to_file(const std::string& url, const fs::path& out_pa
     static const std::vector<std::string> strip_env = {"AGNI_REGISTRY_TOKEN",
                                                        "CRUX_REGISTRY_TOKEN"};
     const auto res = CaptureProcess({curl_exe, "--config", "-"}, size_t{64} * 1024, false,
-                                     upgrade_http_timeout_ms, &cfg, &strip_env);
+                                    upgrade_http_timeout_ms, &cfg, &strip_env);
     if (res.exit_code != 0) {
         fail("PKG0002", "HTTP request failed for " + shown(url) + ": " + shown(res.err));
     }
@@ -603,7 +603,7 @@ void extract_archive_checked(const fs::path& archive_path, const fs::path& extra
 
     // 1. Validate all entry paths before extraction.
     const auto list_res = CaptureProcess({tar_exe, list_flag, archive_path.string()},
-                                          size_t{8} * 1024 * 1024, false, upgrade_http_timeout_ms);
+                                         size_t{8} * 1024 * 1024, false, upgrade_http_timeout_ms);
     if (list_res.exit_code != 0) {
         fail("PKG0007", "cannot inspect release archive: " + shown(list_res.err));
     }
@@ -620,9 +620,8 @@ void extract_archive_checked(const fs::path& archive_path, const fs::path& extra
     }
 
     // 2. Reject symlinks / hardlinks / special files before extracting.
-    const auto vlist_res =
-        CaptureProcess({tar_exe, verbose_flag, archive_path.string()}, size_t{16} * 1024 * 1024,
-                        false, upgrade_http_timeout_ms);
+    const auto vlist_res = CaptureProcess({tar_exe, verbose_flag, archive_path.string()},
+                                          size_t{16} * 1024 * 1024, false, upgrade_http_timeout_ms);
     if (vlist_res.exit_code != 0) {
         fail("PKG0007", "cannot inspect release archive metadata: " + shown(vlist_res.err));
     }
@@ -647,7 +646,7 @@ void extract_archive_checked(const fs::path& archive_path, const fs::path& extra
     }
     const auto ext_res =
         CaptureProcess({tar_exe, extract_flag, archive_path.string(), "-C", extract_dir.string()},
-                        size_t{1024} * 1024, false, upgrade_http_timeout_ms);
+                       size_t{1024} * 1024, false, upgrade_http_timeout_ms);
     if (ext_res.exit_code != 0) {
         fail("PKG0007", "failed to extract release archive: " + shown(ext_res.err));
     }

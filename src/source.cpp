@@ -828,8 +828,8 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
         if (const auto it = file_sha_cache.find(file); it != file_sha_cache.end()) {
             return it->second.empty() ? nullptr : &it->second;
         }
-        if (file == path || (!path.empty() &&
-                             SamePath(std::filesystem::path(file), std::filesystem::path(path)))) {
+        if (file == path ||
+            (!path.empty() && SamePath(std::filesystem::path(file), std::filesystem::path(path)))) {
             auto [it, ok] = file_sha_cache.emplace(file, sha256_hex(text));
             (void)ok;
             return &it->second;

@@ -332,10 +332,11 @@ void generate(const Package& package, const Sdk& sdk, const fs::path& revision, 
     const auto views = sdk.veneer.parent_path() / "veyl_views.agni";
     if (fs::is_regular_file(views)) {
         fs::copy_file(views, src / "veyl_views.agni");
-        ReplaceFileContents(src / "views.agni",
-                     "module views;\npub import veyl_views::{Fields, Flag, Order, Page, Query, "
-                     "Selection, accept_page, select_local, MAX_LOCAL_ROWS, MAX_PAGE_ROWS, "
-                     "MAX_VIEW_BYTES};\n");
+        ReplaceFileContents(
+            src / "views.agni",
+            "module views;\npub import veyl_views::{Fields, Flag, Order, Page, Query, "
+            "Selection, accept_page, select_local, MAX_LOCAL_ROWS, MAX_PAGE_ROWS, "
+            "MAX_VIEW_BYTES};\n");
     }
     if (embed) {
         fs::copy_file(bundle, src / "bundle.uib");

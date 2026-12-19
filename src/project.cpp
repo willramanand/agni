@@ -7229,7 +7229,8 @@ void create(const fs::path& destination, bool library) {
     const auto manifest = text(toml::table{
         {"package", toml::table{{"name", name}, {"version", "0.1.0"}, {"entry", entry}}}});
     WriteWholeFile(destination / "agni.toml", manifest);
-    WriteWholeFile(destination / entry, library ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
+    WriteWholeFile(destination / entry, library
+                                            ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
                                             : "module main;\n\nfn main(): i32 { return 0; }\n");
     WriteWholeFile(destination / ".gitignore", "/.agni/\n");
     resolve(fs::canonical(destination), false, true);

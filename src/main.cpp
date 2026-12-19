@@ -1373,8 +1373,7 @@ static int run_compiler(int argc, char** argv) {
             // crux-link-7 (Phase 5A): fast_x64 vs LLVM backend isolation.
             link_identity = "crux-link-7\n" + toolchain + "\n" + triple + "\n" + option + "\n" +
                             runtime_context + "\ndebug=" + debug_name + "\nbackend=" + backend_key;
-            if (EnvironmentValue("AGNI_INTERNAL_STD_BUNDLE") ==
-                std::optional<std::string>("off")) {
+            if (EnvironmentValue("AGNI_INTERNAL_STD_BUNDLE") == std::optional<std::string>("off")) {
                 link_identity += "\nstd_bundle=off";
             }
             if (library) {
@@ -3942,7 +3941,7 @@ static int run_compiler(int argc, char** argv) {
                             api.LLVMDisposeMessage(printed);
                         } else {
                             WriteWholeFile(staged_irs / ir_name(cgu),
-                                       llvm_ir(program, cgus, cgu, options));
+                                           llvm_ir(program, cgus, cgu, options));
                         }
                     }
                 }
@@ -4288,7 +4287,7 @@ static int run_compiler(int argc, char** argv) {
                     std::error_code ec;
                     try {
                         RequireNoLinks(cache_root, fs::path("embedded-runtime"),
-                                         "embedded runtime cache directory");
+                                       "embedded runtime cache directory");
                         const fs::path rt_dir = cache_root / "embedded-runtime";
                         const auto dir_st = fs::symlink_status(rt_dir, ec);
                         if (!ec && fs::exists(dir_st) && !fs::is_directory(dir_st)) {
@@ -4301,9 +4300,9 @@ static int run_compiler(int argc, char** argv) {
                         }
                         if (!ec) {
                             RequireNoLinks(cache_root, fs::path("embedded-runtime"),
-                                             "embedded runtime cache directory");
+                                           "embedded runtime cache directory");
                             RequireNoLinks(rt_dir, fs::path(cached_name),
-                                             "embedded runtime cache file");
+                                           "embedded runtime cache file");
                             const fs::path cached = rt_dir / cached_name;
                             auto verified = [&]() {
                                 if (!query_file_stat(cached)) {
@@ -5054,15 +5053,17 @@ static int run_compiler(int argc, char** argv) {
                 placed_dev_deps_digest = dev_deps_result->runtime_digest;
                 if (use_store) {
                     RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
-                    ReplaceFileContents(dev_deps_sidecar_file,
-                                 format_dev_deps_sidecar(
-                                     secret, dev_deps_result->runtime_lib.filename().string(),
-                                     dev_deps_result->runtime_digest));
+                    ReplaceFileContents(
+                        dev_deps_sidecar_file,
+                        format_dev_deps_sidecar(secret,
+                                                dev_deps_result->runtime_lib.filename().string(),
+                                                dev_deps_result->runtime_digest));
                 }
             } else if (use_store) {
                 if (dev_shared_deps_active) {
                     RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
-                    ReplaceFileContents(dev_deps_sidecar_file, format_dev_deps_sidecar_none(secret));
+                    ReplaceFileContents(dev_deps_sidecar_file,
+                                        format_dev_deps_sidecar_none(secret));
                 } else {
                     fs::remove(dev_deps_sidecar_file, ignored);
                 }
@@ -5070,7 +5071,8 @@ static int run_compiler(int argc, char** argv) {
             PublishFile(staged_output.path, output);
             if (is_reloadable) {
                 const auto staged_stamp = staging.path / "reload.stamp";
-                WriteWholeFile(staged_stamp, reload_nonce + "\n" + output.filename().string() + "\n");
+                WriteWholeFile(staged_stamp,
+                               reload_nonce + "\n" + output.filename().string() + "\n");
                 PublishFile(staged_stamp, fs::path(output.string() + ".reload"));
             }
             // D-C8 / D-C34: `<output>.THIRD_PARTY_NOTICES.txt` when vendored C linked; a build

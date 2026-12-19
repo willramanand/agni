@@ -125,7 +125,7 @@ int main(int argc, char** argv) {
 #endif
         auto run = [&](size_t out, size_t err, size_t limit) {
             return crux::CaptureProcess({self, "--emit", std::to_string(out), std::to_string(err)},
-                                         limit);
+                                        limit);
         };
         // A chatty child (1 MiB on each stream) against a 1000-byte limit: both cut, flagged,
         // and the child still ran to completion (its exit status survives).
@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
         // Tail mode starts at a line / UTF-8 boundary, never mid-sequence (5f review nit).
         auto text = [&](const std::string& hex, size_t times, size_t limit) {
             return crux::CaptureProcess({self, "--emit-text", hex, std::to_string(times)}, limit,
-                                         true);
+                                        true);
         };
         // "é" = C3 A9; a 101-byte tail of 2-byte sequences starts on a continuation byte.
         auto utf8 = text("c3a9", 1000, 101);
@@ -224,7 +224,7 @@ int main(int argc, char** argv) {
                     tool_nice = crux::CaptureProcess({self, "--print-nice"}).out;
                     user_nice =
                         crux::CaptureProcess({self, "--print-nice"}, SIZE_MAX, false, 0, nullptr,
-                                              nullptr, nullptr, nullptr, false, true)
+                                             nullptr, nullptr, nullptr, false, true)
                             .out;
                 } catch (const std::exception& e) {
                     failure = e.what();

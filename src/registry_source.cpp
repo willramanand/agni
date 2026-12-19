@@ -458,7 +458,7 @@ HttpResponse http_request(const std::string& method, const std::string& url,
     static const std::vector<std::string> strip_env = {"AGNI_REGISTRY_TOKEN",
                                                        "CRUX_REGISTRY_TOKEN"};
     const auto res = CaptureProcess({curl_exe, "--config", "-"}, size_t{64} * 1024, false,
-                                     http_timeout_ms, &cfg, &strip_env);
+                                    http_timeout_ms, &cfg, &strip_env);
     if (res.exit_code != 0) {
         fail("PKG0002", "HTTP request failed for " + shown(url) + ": " + shown(res.err));
     }
@@ -2791,8 +2791,8 @@ PublishSummary registry_publish(const fs::path& project_root, const std::string&
         }
         if (!git_root.empty()) {
             const auto out = CaptureProcess({"git", "-C", root.string(), "status", "--porcelain",
-                                              "--untracked-files=normal", "."},
-                                             size_t{64} * 1024);
+                                             "--untracked-files=normal", "."},
+                                            size_t{64} * 1024);
             if (out.exit_code == 0 && !trim_copy(out.out).empty()) {
                 fail("PKG0001",
                      "working tree has uncommitted changes; commit or pass --allow-dirty");

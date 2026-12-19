@@ -55,7 +55,7 @@ std::atomic<int>& StderrTtyOverride() {
 
 void SetStderrIsTerminalOverride(std::optional<bool> value) {
   StderrTtyOverride().store(value ? (*value ? 1 : 0) : -1,
-                              std::memory_order_release);
+                            std::memory_order_release);
 }
 
 bool StderrIsTerminal() {

@@ -174,7 +174,7 @@ void require_clean_config_git(const Scratch& where) {
     ProcessOutput output;
     try {
         output = CaptureProcess({program, "--version"}, git_output_limit, false, git_timeout_ms,
-                                 nullptr, &git_location_variables(), &configuration);
+                                nullptr, &git_location_variables(), &configuration);
     } catch (const std::exception& error) {
         fail("PKG0002", std::string("git could not run: ") + error.what());
     }
@@ -228,7 +228,7 @@ ProcessOutput run_git(const Scratch& where, const std::vector<std::string>& argu
     const auto configuration = git_clean_configuration(where);
     try {
         return CaptureProcess(command, output_limit, false, git_timeout_ms, nullptr,
-                               &git_location_variables(), &configuration);
+                              &git_location_variables(), &configuration);
     } catch (const std::exception& error) {
         fail("PKG0002", std::string("git could not run: ") + error.what());
     }

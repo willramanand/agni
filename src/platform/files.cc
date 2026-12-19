@@ -44,7 +44,7 @@ namespace {
 // compares case-insensitively (the final path's case can differ from the root's
 // spelling).
 bool UnderRoot(const std::filesystem::path& path,
-                const std::filesystem::path& root) {
+               const std::filesystem::path& root) {
   auto r = root.begin(), p = path.begin();
   for (; r != root.end(); ++r, ++p) {
     if (p == path.end()) {
@@ -107,7 +107,7 @@ std::filesystem::path HandlePath(int file) {
 #endif
 
 BoundedRead ReadBoundedIn(const std::filesystem::path& path, size_t limit,
-                            const std::filesystem::path* confine) {
+                          const std::filesystem::path* confine) {
   BoundedRead result;
   // Stat first: refuse anything but a regular file before opening it (opening a
   // FIFO or a device can block or never end).
@@ -147,8 +147,8 @@ BoundedRead ReadBoundedIn(const std::filesystem::path& path, size_t limit,
     const auto opened = HandlePath(file);
     const auto verdict =
         opened.empty() || !UnderRoot(opened, *confine) ? BoundedRead::kOutside
-        : information.nNumberOfLinks != 1               ? BoundedRead::kHardLink
-                                                        : BoundedRead::kOk;
+        : information.nNumberOfLinks != 1              ? BoundedRead::kHardLink
+                                                       : BoundedRead::kOk;
     if (verdict != BoundedRead::kOk) {
       CloseHandle(file);
       result.status = verdict;
@@ -309,9 +309,8 @@ std::optional<FileIdentity> GetFileIdentity(const std::filesystem::path& path) {
 #endif
   return identity;
 }
-BoundedRead ReadBoundedConfined(const std::filesystem::path& path,
-                                  size_t limit,
-                                  const std::filesystem::path& root) {
+BoundedRead ReadBoundedConfined(const std::filesystem::path& path, size_t limit,
+                                const std::filesystem::path& root) {
   return ReadBoundedIn(path, limit, &root);
 }
 void InternalRaceHook(const char* name) {
@@ -352,7 +351,7 @@ std::string ReadWholeFile(const std::filesystem::path& path, size_t limit) {
   throw std::runtime_error("cannot read " + path.string());
 }
 void StageFile(const std::filesystem::path& staged, const std::string& text,
-                [[maybe_unused]] const std::filesystem::path& like) {
+               [[maybe_unused]] const std::filesystem::path& like) {
   // A leftover staging entry is removed by name and never followed: writing
   // through a planted symlink or hard link would overwrite whatever it points
   // at. A directory is left in place, so the exclusive create below fails
@@ -470,8 +469,8 @@ Entry InspectEntry(const std::filesystem::path& path) {
 }
 }  // namespace
 void RequireNoLinks(const std::filesystem::path& base,
-                      const std::filesystem::path& relative,
-                      std::string_view what) {
+                    const std::filesystem::path& relative,
+                    std::string_view what) {
   auto at = base;
   for (const auto& component : relative.relative_path()) {
     if (component.empty() || component == ".") {
@@ -524,7 +523,7 @@ void WriteWholeFile(const std::filesystem::path& path, std::string_view text) {
   }
 }
 void PublishFile(const std::filesystem::path& staged,
-                  const std::filesystem::path& destination) {
+                 const std::filesystem::path& destination) {
   std::error_code error;
   std::filesystem::rename(staged, destination, error);
 #ifdef _WIN32
@@ -546,7 +545,8 @@ void PublishFile(const std::filesystem::path& staged,
                              error.message());
   }
 }
-void ReplaceFileContents(const std::filesystem::path& path, const std::string& text) {
+void ReplaceFileContents(const std::filesystem::path& path,
+                         const std::string& text) {
   auto staged = path;
   staged += ".staged";
   // The name is predictable and may sit in an untrusted tree's cache slot:

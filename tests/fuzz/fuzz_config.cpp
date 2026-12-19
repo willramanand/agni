@@ -153,7 +153,7 @@ int write_seeds(const fs::path& directory) {
     crux::WriteWholeFile(directory / "seed-manifest", s.manifest);
     crux::WriteWholeFile(directory / "seed-lock", s.lock);
     crux::WriteWholeFile(directory / "seed-formatter",
-                     "indent_width = 4\nline_width = 100\nuse_tabs = false\n");
+                         "indent_width = 4\nline_width = 100\nuse_tabs = false\n");
     // The plan names the scratch root; written relative so the seed holds no host path.
     auto plan = cp::source_plan(cp::resolve(s.root, true, false));
     for (auto at = plan.find(s.root.generic_string()); at != std::string::npos;

@@ -44,7 +44,7 @@ void ClearEcoqos(void* process) {
 }
 
 void ApplyWindowsProcessPriority(void* process, ProcessPriority priority,
-                                    bool is_child_tool) {
+                                 bool is_child_tool) {
   if (priority == ProcessPriority::kNormal) {
     // Leave OS default priority class and QoS untouched.
     return;

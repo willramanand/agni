@@ -84,8 +84,7 @@ void emit_link_run(const crux::LlvmApi& api, bool optimize) {
     const char* const executable_suffix = "";
 #endif
     require(std::string_view(emitted.object).starts_with(magic), level + " object magic");
-    const std::filesystem::path directory =
-        crux::ExecutablePath().parent_path() / "llvm-smoke-out";
+    const std::filesystem::path directory = crux::ExecutablePath().parent_path() / "llvm-smoke-out";
     std::filesystem::create_directories(directory);
     const std::filesystem::path object = directory / ("main-" + level + ".o");
     const std::filesystem::path program = directory / ("main-" + level + executable_suffix);
