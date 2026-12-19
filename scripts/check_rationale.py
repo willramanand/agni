@@ -21,9 +21,11 @@ HISTORICAL_LINK = re.compile(
     r"([0-9a-f]{40})/(docs/[\w./-]+\.md)#L([1-9][0-9]*)\)"
 )
 TOKEN = r"D(?:[1-9][0-9]*|-[A-Z]+(?:(?:[0-9]+[a-z]?)?[.-])?[0-9]+)"
+PIN_PATH = r"(?:[\w-][\w.-]*/)*[\w-][\w.-]*"
 ROW = re.compile(
     rf"\| \[({TOKEN})\]\(https://github\.com/willramanand/(?:agni|crux)/blob/"
-    r"([a-f0-9]{40})/(docs/[\w./-]+\.md|src/[\w./-]+\.[ch]pp)#L([1-9][0-9]*)\)"
+    r"([a-f0-9]{40})/"
+    rf"(docs/{PIN_PATH}\.md|src/{PIN_PATH}\.(?:cpp|hpp|cc|h))#L([1-9][0-9]*)\)"
     r"(?: \((interface|layout|entries|methods)\))? \| (.+) \|"
 )
 # Independent teams reused these identifiers. Keep both records for each.
@@ -39,6 +41,11 @@ SOURCES = {
     ".cmake", ".py", ".ps1", ".sh", ".toml", ".js", ".ts", ".mjs", ".md",
     ".json", ".scm", ".natvis",
 }
+EXCLUDED_DIRS = {
+    "docs/archive", "editors/zed/grammars",
+    # Local site builds duplicate or transform authored documentation.
+    "registry/web/dist", "site/dist", "site/src/generated",
+}
 
 
 def sources(root):
@@ -48,11 +55,14 @@ def sources(root):
             yield path.relative_to(root).as_posix()
     for directory, subdirs, files in os.walk(root):
         relative = Path(directory).relative_to(root)
+        # Names like src/target are compiler modules, not build output.
+        compiler = relative.parts[:1] in (("src",), ("runtime",))
         subdirs[:] = [
             name for name in subdirs
-            if name not in ("node_modules", "third_party", "target", "__pycache__")
-            and not name.startswith(("build", "."))
-            and (relative / name).as_posix() not in ("docs/archive", "editors/zed/grammars")
+            if name not in ("node_modules", "third_party", "__pycache__")
+            and not name.startswith(".")
+            and (compiler or (name != "target" and not name.startswith("build")))
+            and (relative / name).as_posix() not in EXCLUDED_DIRS
         ]
         for name in files:
             if Path(name).suffix in SOURCES or name == "CMakeLists.txt":
@@ -232,6 +242,8 @@ def main():
     known = index(args.root, errors, args.verify_history)
     historical = historical_sources(args.root, errors, args.verify_history)
     paths = set(sources(args.root))
+    if not any(path.startswith("src/") for path in paths):
+        errors.append("no sources found in src")
     documents = {p for p in paths if p.endswith(".md")} | {LEDGER}
     names = {Path(p).name for p in documents if p.startswith("docs/") or "/" not in p}
     cited = set()

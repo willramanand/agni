@@ -46,6 +46,27 @@ class RationaleTest(unittest.TestCase):
         self.check(f"docs/reference.md:1: unresolved decision {missing}",
                    f"src/main.cpp:1: unresolved decision {missing}")
 
+    def test_nested_compiler_inputs(self):
+        paths = ("src/target/main.cc", "src/other/main.cc", "src/target/generated.inc",
+                 "src/build/inputs.def", "runtime/build_support/config.h")
+        for path in paths:
+            self.write(path, "// D123456")
+        self.check(*(f"{path}:1: unresolved decision D123456" for path in paths))
+
+    def test_empty_source_tree(self):
+        (self.root / "src/main.cpp").unlink()
+        self.write("docs/intro.md", "See D1088")
+        self.check("no sources found in src")
+
+    def test_generated_site_outputs(self):
+        for path in ("site/dist/main.js", "registry/web/dist/main.js", "site/src/generated/manifest.ts"):
+            self.write(path, "// D123456")
+        self.check()
+        self.write("site/src/main.ts", "// D123456")
+        self.write("src/generated/messages.inc", "// D123456")
+        self.check("site/src/main.ts:1: unresolved decision D123456",
+                   "src/generated/messages.inc:1: unresolved decision D123456")
+
     def test_range_interior(self):
         self.write("docs/ledger.md", ROW + NOTE + ROW.replace("D1088", "D1090") + NOTE)
         for span in ("D1088-D1090", "D1088–1090", "D1088 — D1090"):
@@ -144,6 +165,24 @@ class RationaleTest(unittest.TestCase):
     def test_unpinned(self):
         self.write("docs/ledger.md", ROW.replace(REV, "main") + NOTE)
         self.check("pinned source line")
+
+    def test_pinned_compiler_sources(self):
+        for repo, name in (("crux", "main.cpp"), ("crux", "bind_c/bind_c.hpp"),
+                           ("agni", "target/target.cc"), ("agni", "base/source.h")):
+            with self.subTest(name=name):
+                row = ROW.replace("/crux/", f"/{repo}/").replace("docs/architecture/async.md", f"src/{name}")
+                self.write("docs/ledger.md", row + NOTE)
+                self.check()
+
+    def test_invalid_compiler_pins(self):
+        row = ROW.replace("docs/architecture/async.md", "src/target/main.cc")
+        for invalid in (row.replace(REV, "main"), row.replace("#L150", "#L0"),
+                        row.replace("src/", "tests/"), row.replace("target/", "../"),
+                        row.replace("target/", "target//"), row.replace(".cc", ".c"),
+                        row.replace(".cc", ".hh"), row.replace(".cc", ".cc.txt")):
+            with self.subTest(row=invalid):
+                self.write("docs/ledger.md", invalid + NOTE)
+                self.check("pinned source line")
 
     def test_placeholder(self):
         self.write("docs/ledger.md", ROW + " | TODO |\n")

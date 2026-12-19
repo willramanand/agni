@@ -3,30 +3,49 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import sys
+import tempfile
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cpp_source import CPP_SUFFIXES, source_paths  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("registry", ROOT / "scripts" / "gen_diagnostic_index.py")
 registry = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(registry)
 CODE = re.compile(r"\b[EPWF][0-9]{4}\b")
-SUFFIXES = {".cpp", ".hpp", ".c", ".h", ".in", ".def", ".inc"}
+SUFFIXES = CPP_SUFFIXES | {".c", ".in"}
+TABLES = {"src/diagnostic_index.inc", "src/diagnostic_chapters.inc"}
 
 
-def sources():
+def sources(root=ROOT):
+    """Scan compiler and runtime inputs independently of the tables they populate."""
     for folder in ("src", "runtime"):
-        for path in sorted((ROOT / folder).rglob("*")):
-            if path.suffix not in SUFFIXES or path.name in ("diagnostic_index.inc", "diagnostic_chapters.inc"):
-                continue
-            yield path.relative_to(ROOT), path.read_text(encoding="utf-8", errors="replace")
+        paths = [path for path in source_paths(root / folder, suffixes=SUFFIXES)
+                 if path.relative_to(root).as_posix() not in TABLES]
+        if not paths:
+            raise AssertionError(f"No diagnostic sources under {folder}")
+        for path in paths:
+            yield path.relative_to(root), path.read_text(encoding="utf-8", errors="replace")
 
 
 def uncovered(registered, source):
     return set(CODE.findall(source)) - registered
 
 
+def rule_files(root, stems, suffixes):
+    paths = [path for path in source_paths(root, suffixes=suffixes) if path.stem in stems]
+    if not paths:
+        raise AssertionError(f"Missing diagnostic source under {root}: {stems}")
+    return paths
+
+
 def declared_rules():
-    source = (ROOT / "src" / "diagnostic_rules.hpp").read_text(encoding="utf-8")
+    headers = rule_files(ROOT / "src", ("diagnostic_rules",), {".hpp", ".h"})
+    if len(headers) != 1:
+        raise AssertionError(f"Ambiguous diagnostic rule declarations: {headers}")
+    source = headers[0].read_text(encoding="utf-8")
     rules = re.findall(r'inline constexpr Rule (\w+)\s*\{\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"\s*\};',
                        source)
     if len(rules) != source.count("inline constexpr Rule ") or not rules:
@@ -35,6 +54,33 @@ def declared_rules():
 
 
 class Registry(unittest.TestCase):
+    def test_source_discovery(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            inputs = ("src/old.cpp", "src/main.cc", "src/target/main.cc", "src/config.h",
+                      "src/target/config.h", "src/target/ops.def", "src/other/diagnostic_index.inc",
+                      "runtime/diagnostic_chapters.inc", "runtime/lib.c", "runtime/config.hpp.in")
+            for name in (*inputs, "src/diagnostic_index.inc", "src/diagnostic_chapters.inc"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('fail("E9999", "see D1088");', encoding="utf-8")
+            files = {path.as_posix(): source for path, source in sources(root)}
+            self.assertEqual(set(inputs), set(files))
+            for name, source in files.items():
+                self.assertEqual(uncovered({"E0123"}, source), {"E9999"}, name)
+                self.assertEqual(list(leaks(source)), [(1, "D1088")], name)
+
+    def test_empty_source_roots(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            (root / "src").mkdir()
+            (root / "src/diagnostic_index.inc").touch()
+            with self.assertRaisesRegex(AssertionError, "src"):
+                list(sources(root))
+            (root / "src/main.cc").touch()
+            with self.assertRaisesRegex(AssertionError, "runtime"):
+                list(sources(root))
+
     def test_all_codes_declared(self):
         entries = list(registry.entries((ROOT / "src" / "diagnostic_index.inc").read_text(encoding="utf-8")))
         registered = {code for code, _, _ in entries}
@@ -73,15 +119,40 @@ class Registry(unittest.TestCase):
         self.assertIn(("E0204", "conservative", "borrow.possible-return-source"), rules)
         for code, name in [("E0204", "borrow.return-receiver"), ("E0207", "storage.boxed-capture")]:
             self.assertIn((code, "proven", name), rules)
-        for filename in ("borrowing.cpp", "checker.cpp", "parser.cpp"):
-            # Keep migrated sites on the typed path, including new failure branches.
-            self.assertNotRegex((ROOT / "src" / filename).read_text(encoding="utf-8"), r'\bfail\(\s*"E020[347]"')
         self.assertEqual({kind for code, kind, _ in rules if code == "E0902"}, {"conservative"})
         self.assertIn(("E0901", "unsupported", "async.task-group"), rules)
         self.assertIn(("E0901", "unsupported", "import.module-reexport"), rules)
-        for filename in ("borrowing.cpp", "borrow_results.hpp", "checker.cpp"):
-            source = (ROOT / "src" / filename).read_text(encoding="utf-8")
-            self.assertNotRegex(source, r'"E0[29]02"', filename)
+        self.check_typed_sites(ROOT / "src")
+
+    def check_typed_sites(self, root):
+        # Keep every matching implementation on the typed path throughout a move.
+        implementations = {".cpp", ".cc"}
+        borrowing = rule_files(root, ("borrowing", "check_borrows"), implementations)
+        checker = rule_files(root, ("checker", "check_program"), implementations)
+        parser = rule_files(root, ("parser",), implementations)
+        results = rule_files(root, ("borrow_results",), {".hpp", ".h"})
+        for path in borrowing + checker + parser:
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r'\bfail\s*\(\s*"E020[347]"', str(path))
+        for path in borrowing + checker + results:
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r'"E0[29]02"', str(path))
+
+    def test_typed_sites_during_move(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            for name in ("borrow/check_borrows.cc", "borrow/borrow_results.h", "syntax/parser.cc",
+                         "checker.cpp", "sema/check_program.cc", "other/checker.cc"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            self.check_typed_sites(root)
+            for name, code in (("other/checker.cc", 'fail("E0203");'), ("borrow/borrow_results.h", '"E0902"')):
+                (root / name).write_text(code, encoding="utf-8")
+                with self.assertRaisesRegex(AssertionError, Path(name).name):
+                    self.check_typed_sites(root)
+                (root / name).write_text("", encoding="utf-8")
+            (root / "syntax/parser.cc").unlink()
+            with self.assertRaisesRegex(AssertionError, "parser"):
+                self.check_typed_sites(root)
 
     def test_duplicate_malformed_missing(self):
         row = 'DIAGNOSTIC(E0123, "test message", "3")\n'

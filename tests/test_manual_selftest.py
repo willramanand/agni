@@ -17,6 +17,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 import test_manual as manual  # noqa: E402
+import test_diagnostic_registry as diagnostics  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "manual_fixtures"
 AGNI = ""
@@ -410,14 +411,8 @@ class DocJsonTests(unittest.TestCase):
 class CodeIndexTests(unittest.TestCase):
     """Drift check: every E/P/W diagnostic code in src/ + runtime/ is listed in the ch. 13 code index."""
 
-    SUFFIXES = {".cpp", ".hpp", ".h", ".c", ".def", ".in"}
-
     def test_every_source_code_is_indexed(self):
-        found = set()
-        for root in (ROOT / "src", ROOT / "runtime"):
-            for path in root.rglob("*"):
-                if path.is_file() and path.suffix in self.SUFFIXES:
-                    found.update(re.findall(r"\b[EPWF][0-9]{4}\b", path.read_text(encoding="utf-8", errors="replace")))
+        found = {code for _, source in diagnostics.sources(ROOT) for code in diagnostics.CODE.findall(source)}
         text = (ROOT / "docs" / "manual" / "13-diagnostics.md").read_text(encoding="utf-8")
         indexed = set(re.findall(r"^\| `([EPWF][0-9]{4})`", text, re.M))
         self.assertGreater(len(found), 30)
