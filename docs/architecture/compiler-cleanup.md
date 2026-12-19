@@ -1,6 +1,8 @@
 # Compiler architecture and migration
 
-> Status — proposed. Baseline `431577532c19de3199a405c5878f7e0c41b99ccd`.
+> Status — proposed. Reviewed at `478ce70c8`.
+
+Baseline revision `431577532c19de3199a405c5878f7e0c41b99ccd`.
 
 The unit of review is one ownership boundary. Language acceptance, diagnostics,
 the C ABI, on-disk formats and the installed CLI must survive every move.
