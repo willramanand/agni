@@ -28,6 +28,7 @@
 #include "doc/check.hpp"
 #include "doc/html.hpp"
 #include "doc/model.hpp"
+#include "driver/file_export.h"
 #include "feature_inventory.inc"
 #include "lint_policy.hpp"
 #include "lowering/ir.hpp"
@@ -48,7 +49,6 @@
 #include "stdlib_cache.hpp"
 #include "summary.hpp"
 #include "verify_incremental.hpp"
-#include "integrations/veyl/model_export.h"
 
 #include <algorithm>
 #include <array>
@@ -525,14 +525,15 @@ bool package_snapshot_replace_bit_from_bundle(const PackageSnapshot& snap,
 }
 
 } // namespace
-static int run_compiler(int argc, char** argv) {
+static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
     bool json = false, release = false, trace_resources = false, error_traces = false,
          emit_llvm = false, emit_obj = false, doc_check = false, check_conventions = false,
          lint_check = false, strict_build = false, deny_warnings = false;
     std::string command = argc > 1 ? argv[1] : "help", target = host;
     fs::path input, output, timings_path, emit_deps_path, module_root, source_plan_path, doc_out,
-        std_root, layout_path, veyl_selector, veyl_out;
-    std::optional<veyl::Selection> veyl_models;
+        std_root, layout_path;
+    FileExport file_export{exporter, {}, {}};
+    std::unique_ptr<ModelSelection> models;
     bool human_format = false, html_format = false, doc_command = false;
     fs::path cache_root = fs::path(".agni") / "compiler";
     Source source{"<command>", "", {}};
@@ -882,13 +883,12 @@ static int run_compiler(int argc, char** argv) {
                 if (emit_deps_path.empty()) {
                     source.fail("E0005", "missing value after --emit-deps=", {0, 0});
                 }
-            } else if (arg == "--veyl-export" || arg == "--veyl-out") {
-                auto& path = arg == "--veyl-export" ? veyl_selector : veyl_out;
-                if (!path.empty()) {
+            } else if (auto* path = file_export.Destination(arg)) {
+                if (!path->empty()) {
                     source.fail("E0005", arg + " requires exactly one path", {0, 0});
                 }
-                path = value();
-                if (path.empty()) {
+                *path = value();
+                if (path->empty()) {
                     source.fail("E0005", arg + " requires exactly one path", {0, 0});
                 }
             } else if (arg == "--emit-layout") {
@@ -964,14 +964,9 @@ static int run_compiler(int argc, char** argv) {
                 source.fail("E0005", "only one source input is supported", {0, 0});
             }
         }
-        if (!veyl_selector.empty() || !veyl_out.empty()) {
-            if (command != "check" || veyl_selector.empty() || veyl_out.empty() ||
-                module_root.empty() || !source_plan_path.empty() || !test_modules_path.empty()) {
-                source.fail("E0005",
-                            "use check FILE --module-root DIR --veyl-export SELECTOR "
-                            "--veyl-out DIR for a standalone model export",
-                            {0, 0});
-            }
+        if (file_export.Validate(source, command == "check" && !module_root.empty() &&
+                                             source_plan_path.empty() &&
+                                             test_modules_path.empty())) {
             // An export must validate the selector and reproduce every artifact on each check.
             no_incremental = true;
         }
@@ -2371,8 +2366,8 @@ static int run_compiler(int argc, char** argv) {
             }
             summaries->index();
         }
-        if (!veyl_selector.empty()) {
-            veyl_models = veyl::read_selection(source, veyl_selector);
+        if (!file_export.selector.empty()) {
+            models = exporter.open(source, file_export.selector);
         }
         Program program;
         size_t std_hydrated_units = 0;
@@ -2386,9 +2381,8 @@ static int run_compiler(int argc, char** argv) {
             program = std::move(*warm_entry->program);
         } else {
             program = timings.measure("load_modules", [&] {
-                if (veyl_models) {
-                    return veyl::load_models(source, std::move(module), module_root, build,
-                                             *veyl_models);
+                if (models) {
+                    return models->Load(source, std::move(module), module_root, build);
                 }
                 Program loaded = load_program_with_pkg_snapshots(
                     source, std::move(module), module_root, source_plan ? &*source_plan : nullptr,
@@ -2514,7 +2508,7 @@ static int run_compiler(int argc, char** argv) {
                     }
                 };
                 add_always(source_plan_path);
-                add_always(veyl_selector);
+                add_always(file_export.selector);
                 if (source_plan) {
                     for (const auto& [id, package] : source_plan->packages) {
                         (void)id;
@@ -2636,8 +2630,8 @@ static int run_compiler(int argc, char** argv) {
             if (!test_modules_path.empty()) {
                 deps.push_back(fs::absolute(test_modules_path).lexically_normal().string());
             }
-            if (veyl_models) {
-                deps.push_back(fs::absolute(veyl_selector).lexically_normal().string());
+            if (models) {
+                deps.push_back(fs::absolute(file_export.selector).lexically_normal().string());
             }
             for (const auto& archive : link_archives) {
                 deps.push_back(archive);
@@ -2946,22 +2940,20 @@ static int run_compiler(int argc, char** argv) {
                 deny_warnings &&
                 std::any_of(source.warnings.begin(), source.warnings.end(),
                             [](const auto& d) { return d.lint_level != LintLevel::Info; });
-            if (veyl_models && !denied_warnings) {
-                const auto artifacts = veyl::render(program, *veyl_models);
+            if (models && !denied_warnings) {
+                const auto artifacts = models->Render(program);
                 for (const auto& [name, bytes] : artifacts) {
-                    const auto path = veyl_out / name;
+                    const auto path = file_export.output / name;
                     if (protects_input(path) ||
                         (!timings_path.empty() && SamePath(path, timings_path)) ||
                         (!emit_deps_path.empty() && SamePath(path, emit_deps_path)) ||
                         (!layout_path.empty() && SamePath(path, layout_path))) {
-                        source.fail("E0005",
-                                    "Veyl export conflicts with another file: " + path.string(),
-                                    {0, 0});
+                        source.fail("E0005", exporter.conflict + path.string(), {0, 0});
                     }
                 }
-                fs::create_directories(veyl_out);
+                fs::create_directories(file_export.output);
                 for (const auto& [name, bytes] : artifacts) {
-                    const auto path = veyl_out / name;
+                    const auto path = file_export.output / name;
                     std::error_code ec;
                     if (!fs::is_regular_file(path, ec) || fs::file_size(path, ec) != bytes.size() ||
                         ReadWholeFile(path) != bytes) {
@@ -5823,7 +5815,7 @@ class DaemonRequestGuard {
     std::unordered_set<std::string> touched_keys_;
 };
 
-int run_daemon_serve_cli(int argc, char** argv) {
+int run_daemon_serve_cli(int argc, char** argv, const FileExporter& exporter) {
     std::optional<uint64_t> idle_override;
     std::optional<uint64_t> max_rss_override;
     uint32_t pool_slot = 0;
@@ -5897,7 +5889,8 @@ int run_daemon_serve_cli(int argc, char** argv) {
                 try {
                     resp.exit_code = crux::run_on_frontend_stack([&] {
                         try {
-                            return run_compiler(static_cast<int>(args_copy.size()), cargv.data());
+                            return run_compiler(static_cast<int>(args_copy.size()), cargv.data(),
+                                                exporter);
                         } catch (const crux::SummaryStale&) {
                             // Clear attempt-1 output and reset per-run state before retrying.
                             std::cout.flush();
@@ -5909,7 +5902,8 @@ int run_daemon_serve_cli(int argc, char** argv) {
                             reset_compiler_globals();
                             SetStderrIsTerminalOverride(req.stderr_tty);
                             summaries_retry() = true;
-                            return run_compiler(static_cast<int>(args_copy.size()), cargv.data());
+                            return run_compiler(static_cast<int>(args_copy.size()), cargv.data(),
+                                                exporter);
                         }
                     });
                 } catch (const std::exception& error) {
@@ -5963,13 +5957,13 @@ int run_daemon_stop_cli() {
 
 } // namespace
 
-int run_compiler_cli(int argc, char** argv) {
+int RunCompilerCli(int argc, char** argv, const FileExporter& exporter) {
     try {
         crux::TuneProcess();
         if (argc >= 2) {
             const std::string_view cmd(argv[1]);
             if (cmd == "--daemon-serve") {
-                return run_daemon_serve_cli(argc, argv);
+                return run_daemon_serve_cli(argc, argv, exporter);
             }
             if (cmd == "--daemon-status") {
                 return run_daemon_status_cli(argc, argv);
@@ -6020,10 +6014,10 @@ int run_compiler_cli(int argc, char** argv) {
         // reruns once with summaries recorded but not read.
         return crux::run_on_frontend_stack([&] {
             try {
-                return run_compiler(argc, argv);
+                return run_compiler(argc, argv, exporter);
             } catch (const crux::SummaryStale&) {
                 summaries_retry() = true;
-                return run_compiler(argc, argv);
+                return run_compiler(argc, argv, exporter);
             }
         });
     } catch (const std::exception& error) {

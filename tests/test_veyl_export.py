@@ -214,6 +214,20 @@ pub struct User { pub role: UserRole; pub id: i64; }
         self.assertIn(b"flag: bool?", schema)
         self.assertIn(b"weight: f64", schema)
 
+    def test_export_flags_and_artifact_guards(self):
+        common = ("check", self.model, "--module-root", "src")
+        options = ("--veyl-export", self.selector, "--veyl-out", self.out)
+        for flag in ("--veyl-export", "--veyl-out"):
+            with self.subTest(flag=flag):
+                diagnostics = self.invoke(*common, *options, flag, "extra", succeeds=False)
+                self.assertIn(flag + " requires exactly one path", diagnostics[0]["message"])
+        for name in ("types.uix", "types.origin.json", "veyl_models.agni"):
+            with self.subTest(name=name):
+                diagnostics = self.invoke(*common, *options, "--emit-deps", self.out / name,
+                                          succeeds=False)
+                self.assertIn("Veyl export conflicts with another file", diagnostics[0]["message"])
+                self.assertFalse(self.out.exists())
+
     def test_strict_opt_in(self):
         self.invoke("check", self.model, "--module-root", "src", "--veyl-export", self.selector,
                     succeeds=False)

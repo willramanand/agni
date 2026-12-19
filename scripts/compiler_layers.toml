@@ -22,7 +22,8 @@ format = "base lint model package support platform"
 doc = "base language model protocol source"
 lsp = "analysis base/concurrency borrow diagnostics doc ffi/bind_c lint lsp/internal protocol sema source syntax platform"
 "lsp/internal" = "format lsp package protocol support"
-"integrations/veyl" = "base diagnostics lsp model package protocol support platform"
+"driver/exports" = "source"
+"integrations/veyl" = "driver/exports source base diagnostics lsp model package protocol support platform"
 ir = "base model target"
 lowering = "base ir partition target model"
 partition = "base base/concurrency diagnostics model sema platform"
@@ -38,8 +39,8 @@ cache = "base base/concurrency cache/snapshot daemon driver model partition plat
 "cache/snapshot" = "base cache daemon model sema support platform"
 daemon = "base base/concurrency cache cache/snapshot driver model partition platform"
 package = "base base/concurrency cache diagnostics model platform protocol support target"
-cli = "base base/concurrency cache cache/snapshot daemon diagnostics doc driver ffi ffi/bind_c format integrations/veyl lint lsp model package platform protocol support"
-driver = "analysis backend backend/llvm backend/x64 base/concurrency borrow cache cache/snapshot cli daemon debug diagnostics doc ffi integrations/veyl ir language link lint model partition platform runtime sema support syntax"
+cli = "driver/exports base base/concurrency cache cache/snapshot daemon diagnostics doc driver ffi ffi/bind_c format integrations/veyl lint lsp model package platform protocol support"
+driver = "driver/exports analysis backend backend/llvm backend/x64 base/concurrency borrow cache cache/snapshot cli daemon debug diagnostics doc ffi integrations/veyl ir language link lint model partition platform runtime sema support syntax"
 
 # Each exception has a single responsible module (the source file's owner),
 # a specific dependency path and a removal condition. Never match by basename.

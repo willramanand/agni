@@ -51,7 +51,6 @@ target_compile_options(agni_platform PRIVATE -Wall -Wextra -Wconversion -Wshadow
 
 add_library(crux_frontend STATIC src/arena.cpp src/source.cpp src/diagnostic_render.cpp src/progress.cpp src/hash.cpp src/build_cache.cpp src/summary.cpp src/std_snapshot.cpp src/daemon.cpp src/daemon_cache.cpp src/ast_codec.cpp src/source_plan.cpp src/ir_failure.cpp src/parser.cpp src/annotations.cpp src/layout.cpp src/c_header.cpp src/modules.cpp src/checker.cpp src/const_eval.cpp src/lint.cpp src/lint_policy.cpp src/borrowing.cpp src/pinning.cpp src/async_transform.cpp src/lowering/builder.cpp src/lowering/text_sink.cpp src/lowering/ir.cpp src/lowering/types.cpp src/lowering/abi.cpp src/lowering/c_abi.cpp src/lowering/expressions.cpp src/lowering/simd.cpp src/lowering/math_fast.cpp src/lowering/arch.cpp src/lowering/statements.cpp src/lowering/async.cpp src/lowering/module.cpp src/lowering/debug_types.cpp src/natvis.cpp src/formatter.cpp src/formatter_config.cpp src/target.cpp src/arch_intrinsics.cpp src/stack.cpp src/crash.cpp src/resolution.cpp src/borrow_cfg.cpp src/borrow_place.cpp src/borrow_ssa.cpp src/analysis_session.cpp src/doc/doc_comment.cpp src/doc/check.cpp src/doc/model.cpp src/doc/json.cpp src/doc/markdown.cpp src/doc/html.cpp src/doc/editor.cpp src/lsp_json.cpp src/diagnostic_index.cpp src/codegen/pool.cpp)
 target_sources(crux_frontend PRIVATE src/capability_graph.cpp)
-target_sources(crux_frontend PRIVATE src/integrations/veyl/model_export.cc)
 target_link_libraries(crux_frontend PUBLIC agni_base agni_platform Threads::Threads crux_blake3)
 if(WIN32)
   target_sources(crux_frontend PRIVATE src/windows_sdk.cpp)
@@ -72,8 +71,14 @@ target_link_libraries(crux_codegen PUBLIC crux_frontend crux_noop ${CMAKE_DL_LIB
 target_compile_options(crux_codegen PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # Compile the compiler once. A private, build-only entry point compiles the
 # formatter before it can be linked into the installed project and file tool.
-add_library(agni_compiler OBJECT src/main.cpp src/cli_help.cpp src/verify_incremental.cpp)
+add_library(agni_compiler OBJECT src/main.cpp src/driver/file_export.cc src/cli_help.cpp src/verify_incremental.cpp)
 target_link_libraries(agni_compiler PUBLIC crux_frontend crux_codegen crux_runtime)
 target_compile_options(agni_compiler PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+# Both entry points support SDK-free model export. The frontend and
+# generic compiler objects have no dependency on the concrete provider.
+add_library(agni_veyl_export STATIC src/integrations/veyl/model_export.cc)
+target_link_libraries(agni_veyl_export PUBLIC crux_frontend)
+target_include_directories(agni_veyl_export SYSTEM PRIVATE third_party/tomlplusplus)
+target_compile_options(agni_veyl_export PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_executable(agni_bootstrap src/bootstrap.cpp)
-target_link_libraries(agni_bootstrap PRIVATE agni_compiler)
+target_link_libraries(agni_bootstrap PRIVATE agni_compiler agni_veyl_export)

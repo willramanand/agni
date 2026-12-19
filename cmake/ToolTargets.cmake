@@ -15,7 +15,7 @@ endif()
 target_include_directories(crux_tool SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(crux_tool PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_executable(agni src/project_main.cpp src/terminal_menu.cpp src/project_symbolize.cpp src/bind_c/bind_c.cpp src/bind_c/libclang.cpp src/bind_c/manifest.cpp src/bind_c/overlay.cpp)
-target_link_libraries(agni PRIVATE crux_tool agni_compiler)
+target_link_libraries(agni PRIVATE crux_tool agni_compiler agni_veyl_export)
 target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(agni PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 

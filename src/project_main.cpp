@@ -14,8 +14,10 @@
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "doc/check.hpp"
+#include "driver/file_export.h"
 #include "formatter.hpp"
 #include "hash.hpp"
+#include "integrations/veyl/model_export.h"
 #include "lint_policy.hpp"
 #include "lsp.hpp"
 #include "lsp_json.hpp"
@@ -6524,14 +6526,12 @@ int run_project(int argc, char** argv) {
     }
 }
 
-int run_compiler_cli(int argc, char** argv);
-
 int main(int argc, char** argv) {
     if (const auto result = crux::try_cli_help(argc, argv)) {
         return *result;
     }
     if (crux::use_file_driver(argc, argv)) {
-        return run_compiler_cli(argc, argv);
+        return RunCompilerCli(argc, argv, crux::veyl::kModelExporter);
     }
     try {
         std::string selection;

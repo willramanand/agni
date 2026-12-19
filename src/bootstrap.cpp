@@ -1,5 +1,7 @@
 // Build-only entry for compiling the in-tree formatter. Never installed.
-int run_compiler_cli(int argc, char** argv);
+#include "driver/file_export.h"
+#include "integrations/veyl/model_export.h"
+
 int main(int argc, char** argv) {
-    return run_compiler_cli(argc, argv);
+    return RunCompilerCli(argc, argv, crux::veyl::kModelExporter);
 }

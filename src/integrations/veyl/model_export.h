@@ -1,22 +1,11 @@
-#pragma once
-#include "crux.hpp"
+#ifndef AGNI_SRC_INTEGRATIONS_VEYL_MODEL_EXPORT_H_
+#define AGNI_SRC_INTEGRATIONS_VEYL_MODEL_EXPORT_H_
+
+#include "driver/file_export.h"
 
 namespace crux::veyl {
-struct Selection {
-  std::string module, generated;
-  std::vector<std::string> enums;
-  std::vector<std::pair<std::string, std::vector<std::string>>> records;
-};
-
-Selection read_selection(Source& entry, const std::filesystem::path& file);
-
-// Keep imports available for a complete cycle diagnostic even on a clean build
-// where the generated module has no file yet. Never check a partial world.
-Program load_models(Source& entry, Module module,
-                    const std::filesystem::path& root, const BuildConfig& build,
-                    const Selection& selection);
-
-// All validation and rendering complete before the driver publishes any files.
-std::map<std::string, std::string> render(const Program& program,
-                                          const Selection& selection);
+// The SDK-free file adapter is shared by the installed and bootstrap tools.
+extern const FileExporter kModelExporter;
 }  // namespace crux::veyl
+
+#endif  // AGNI_SRC_INTEGRATIONS_VEYL_MODEL_EXPORT_H_

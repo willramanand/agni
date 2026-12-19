@@ -1,18 +1,43 @@
 #include "integrations/veyl/model_export.h"
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
+#include <limits>
+#include <map>
+#include <memory>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "crux.hpp"
+#include "diagnostics/diagnostic.h"
+#include "driver/file_export.h"
 #include "owned_string.hpp"
 #include "platform/files.h"
+#include "source/source_file.h"
+#include "source/span.h"
 #include "toml_include.hpp"
-
-#include <algorithm>
-#include <limits>
-#include <set>
 
 namespace crux::veyl {
 namespace fs = std::filesystem;
 namespace {
+struct Selection final : ModelSelection {
+  std::string module, generated;
+  std::vector<std::string> enums;
+  std::vector<std::pair<std::string, std::vector<std::string>>> records;
+  Program Load(Source& entry, Module module, const fs::path& root,
+               const BuildConfig& build) const override;
+  std::map<std::string, std::string> Render(
+      const Program& program) const override;
+};
 
-bool identifier(std::string_view s) {
+bool Identifier(std::string_view s) {
   auto alpha = [](char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
   };
@@ -21,10 +46,10 @@ bool identifier(std::string_view s) {
   });
 }
 
-bool qualified(std::string_view name, std::string_view separator) {
+bool Qualified(std::string_view name, std::string_view separator) {
   for (;;) {
     auto pos = name.find(separator);
-    if (!identifier(name.substr(0, pos))) {
+    if (!Identifier(name.substr(0, pos))) {
       return false;
     }
     if (pos == std::string_view::npos) {
@@ -34,7 +59,7 @@ bool qualified(std::string_view name, std::string_view separator) {
   }
 }
 
-std::vector<std::string> names(const toml::node& value, bool types) {
+std::vector<std::string> Names(const toml::node& value, bool types) {
   const auto* list = value.as_array();
   if (!list || list->empty()) {
     throw std::runtime_error("expected a nonempty array of names");
@@ -44,7 +69,7 @@ std::vector<std::string> names(const toml::node& value, bool types) {
   for (const auto& item : *list) {
     const auto* text = item.as_string();
     if (!text ||
-        (types ? !qualified(text->get(), "::") : !identifier(text->get()))) {
+        (types ? !Qualified(text->get(), "::") : !Identifier(text->get()))) {
       throw std::runtime_error(types ? "invalid Agni enum name"
                                      : "invalid field name");
     }
@@ -56,7 +81,7 @@ std::vector<std::string> names(const toml::node& value, bool types) {
   return selected;
 }
 
-[[noreturn]] void reject(Source& entry, const Unit& unit, Span span,
+[[noreturn]] void Reject(Source& entry, const Unit& unit, Span span,
                          const std::string& message) {
   entry.fail(Diagnostic{"E0005", "Veyl model: " + message, span,
                         unit.source->locate(span)});
@@ -66,7 +91,7 @@ struct DiskSources final : SourceProvider {
   const std::string* text(const fs::path&) const override { return nullptr; }
 };
 
-void check_imports(Program& program, const Selection& selection) {
+void CheckImports(Program& program, const Selection& selection) {
   // Follow both module and selected-symbol imports. Retain predecessor indices,
   // not a copy of the entire chain per module.
   std::vector<size_t> parent(program.units.size(), SIZE_MAX);
@@ -88,7 +113,7 @@ void check_imports(Program& program, const Selection& selection) {
         for (auto it = path.rbegin(); it != path.rend(); ++it) {
           chain += display_name(program.units[*it]->module.name) + " -> ";
         }
-        reject(*program.units[0]->source, unit, edge.span,
+        Reject(*program.units[0]->source, unit, edge.span,
                "generated import cycle: " + chain + display_name(edge.path) +
                    " -> " + display_name(program.units[0]->module.name));
       }
@@ -109,9 +134,7 @@ void check_imports(Program& program, const Selection& selection) {
   }
 }
 
-}  // namespace
-
-Selection read_selection(Source& entry, const fs::path& file) {
+std::unique_ptr<ModelSelection> Open(Source& entry, const fs::path& file) {
   try {
     const auto table = toml::parse(ReadWholeFile(file, size_t{1024} * 1024));
     for (const auto& [key, _] : table) {
@@ -128,18 +151,19 @@ Selection read_selection(Source& entry, const fs::path& file) {
       throw std::runtime_error(
           "source must be a relative path to the checked model file");
     }
-    Selection selection;
+    auto result = std::make_unique<Selection>();
+    auto& selection = *result;
     selection.module = table["module"].value_or<std::string>("");
     selection.generated = table.contains("generated")
                               ? table["generated"].value_or<std::string>("")
                               : "ui";
-    if (!qualified(selection.module, ".") || !identifier(selection.generated) ||
+    if (!Qualified(selection.module, ".") || !Identifier(selection.generated) ||
         selection.generated == "std" || selection.generated == "veyl_models") {
       throw std::runtime_error(
           "expected module = \"app.types\" and a valid generated module name");
     }
     if (const auto* enums = table.get("enums")) {
-      selection.enums = names(*enums, true);
+      selection.enums = Names(*enums, true);
       std::sort(selection.enums.begin(), selection.enums.end());
     }
     if (const auto* records = table.get("records")) {
@@ -147,10 +171,10 @@ Selection read_selection(Source& entry, const fs::path& file) {
         throw std::runtime_error("records must be a table");
       }
       for (const auto& [key, fields] : *records->as_table()) {
-        if (!qualified(key.str(), "::")) {
+        if (!Qualified(key.str(), "::")) {
           throw std::runtime_error("invalid Agni record name");
         }
-        selection.records.emplace_back(key.str(), names(fields, false));
+        selection.records.emplace_back(key.str(), Names(fields, false));
       }
       std::sort(selection.records.begin(), selection.records.end(),
                 [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -158,7 +182,7 @@ Selection read_selection(Source& entry, const fs::path& file) {
     if (selection.enums.empty() && selection.records.empty()) {
       throw std::runtime_error("select at least one record or enum");
     }
-    return selection;
+    return result;
   } catch (const std::exception& error) {
     entry.fail("E0005",
                "invalid Veyl selector '" + file.string() + "': " + error.what(),
@@ -166,18 +190,17 @@ Selection read_selection(Source& entry, const fs::path& file) {
   }
 }
 
-Program load_models(Source& entry, Module module, const fs::path& root,
-                    const BuildConfig& build, const Selection& selection) {
-  auto loaded = load_program_partial(entry, std::move(module), root, nullptr,
-                                     build, DiskSources{});
-  check_imports(loaded, selection);
+Program Selection::Load(Source& entry, Module entry_module,
+                        const fs::path& root, const BuildConfig& build) const {
+  auto loaded = load_program_partial(entry, std::move(entry_module), root,
+                                     nullptr, build, DiskSources{});
+  CheckImports(loaded, *this);
   if (!entry.diagnostics.empty()) {
     throw Stop{};
   }
   return loaded;
 }
 
-namespace {
 struct Exporter {
   const Program& program;
   const Selection& selection;
@@ -196,7 +219,7 @@ struct Exporter {
         entry(*p.units.front()->source),
         schema("@ui 2\n@module " + s.module + "\n") {}
 
-  const Unit& owner(const std::string& path) {
+  const Unit& Owner(const std::string& path) {
     const auto sep = path.rfind("::");
     if (sep != std::string::npos) {
       const auto prefix = path.substr(0, sep);
@@ -213,7 +236,7 @@ struct Exporter {
   }
 
   template <typename T>
-  const T& resolve(const Unit& unit, const std::string& path,
+  const T& Resolve(const Unit& unit, const std::string& path,
                    const std::vector<T>& decls) {
     const auto name = path.substr(path.rfind("::") + 2);
     for (const auto& type : decls) {
@@ -222,12 +245,12 @@ struct Exporter {
       }
       if (!type.public_symbol || unit.module.is_pkg_only(name) ||
           unit.module.is_std_only(name)) {
-        reject(entry, unit, type.span,
+        Reject(entry, unit, type.span,
                path + " must be public outside its package");
       }
       if (!type.generics.empty() || !type.target_conditions.empty() ||
           type.has_destructor()) {
-        reject(entry, unit, type.span,
+        Reject(entry, unit, type.span,
                path +
                    " must be unconditional, concrete and have no custom "
                    "destructor");
@@ -235,7 +258,7 @@ struct Exporter {
       if (!types.insert(name).second || name == "bool" || name == "f64" ||
           name == "i64" || name == "string" || name == "model" ||
           name == "list") {
-        reject(entry, unit, type.span,
+        Reject(entry, unit, type.span,
                "duplicate or reserved portable type name " + name);
       }
       imports.append("import ")
@@ -245,10 +268,10 @@ struct Exporter {
           .append(";\n");
       return type;
     }
-    reject(entry, unit, {}, "no declaration of the requested kind: " + path);
+    Reject(entry, unit, {}, "no declaration of the requested kind: " + path);
   }
 
-  void mark(const Unit& unit, const std::string& name, const std::string& kind,
+  void Mark(const Unit& unit, const std::string& name, const std::string& kind,
             Span span, const std::string& line, size_t offset,
             const std::string& details = {}) {
     const auto start = schema.size() + offset;
@@ -262,7 +285,7 @@ struct Exporter {
     const auto path = unit.runtime_path;
     if (path.empty() || fs::path(path).is_absolute() ||
         path.starts_with("../")) {
-      reject(entry, unit, span, "missing relative module path for " + name);
+      Reject(entry, unit, span, "missing relative module path for " + name);
     }
     origins += "    {\"id\":" + json_string(selection.module + "." + name) +
                ",\"kind\":" + json_string(kind) +
@@ -275,20 +298,20 @@ struct Exporter {
                "}";
   }
 
-  void helper(const Unit& unit, Span span, const std::string& name,
+  void Helper(const Unit& unit, Span span, const std::string& name,
               const std::string& signature) {
     if (!helpers.insert(name).second) {
-      reject(entry, unit, span, "duplicate projection function: " + name);
+      Reject(entry, unit, span, "duplicate projection function: " + name);
     }
     functions += "\npub fn " + name + signature + "\n";
   }
 
-  void emit_enum(const std::string& path) {
-    const auto& unit = owner(path);
-    const auto& type = resolve(unit, path, unit.module.enumerations);
+  void EmitEnum(const std::string& path) {
+    const auto& unit = Owner(path);
+    const auto& type = Resolve(unit, path, unit.module.enumerations);
     if (!type.has_backing_int() || type.repr_type->name != "i32" ||
         type.variants.empty()) {
-      reject(entry, unit, type.span,
+      Reject(entry, unit, type.span,
              path + " requires a closed native enum with i32 backing");
     }
     std::map<int32_t, const Variant*> variants;
@@ -298,7 +321,7 @@ struct Exporter {
           !variant.target_conditions.empty() ||
           variant.discriminant_value < std::numeric_limits<int32_t>::min() ||
           variant.discriminant_value > std::numeric_limits<int32_t>::max()) {
-        reject(entry, unit, variant.span,
+        Reject(entry, unit, variant.span,
                path + "." + variant.name +
                    " requires an explicit, unconditional signed 32-bit tag");
       }
@@ -307,27 +330,27 @@ struct Exporter {
     }
     const auto& name = type.name;
     enum_types.emplace(type.type.name.str(), name);
-    mark(unit, name, "enum", type.span, "\n@enum " + name + " {\n", 7);
+    Mark(unit, name, "enum", type.span, "\n@enum " + name + " {\n", 7);
     std::string mapping =
         "(value: &Native_" + name + "): i32 {\n    return match value {\n";
     for (const auto& [tag, variant] : variants) {
       mapping +=
           "        ." + variant->name + " => " + std::to_string(tag) + ",\n";
-      mark(unit, name + "." + variant->name, "member", variant->span,
+      Mark(unit, name + "." + variant->name, "member", variant->span,
            "    " + variant->name + " = " + std::to_string(tag) + ",\n", 4,
            ",\"tag\":" + std::to_string(tag));
     }
     schema += "}\n";
-    helper(unit, type.span, name + "_tag", mapping + "    };\n}");
-    helper(unit, type.span, name + "_from_tag",
+    Helper(unit, type.span, name + "_tag", mapping + "    };\n}");
+    Helper(unit, type.span, name + "_from_tag",
            "(tag: i32): Native_" + name + "? { return Native_" + name +
                ".from_raw(tag); }");
   }
 
-  void emit_field(const Unit& unit, const Structure& type, const Field& field) {
+  void EmitField(const Unit& unit, const Structure& type, const Field& field) {
     const auto label = type.name + "." + field.name;
     if (!field.public_symbol || field.package_only) {
-      reject(entry, unit, field.span,
+      Reject(entry, unit, field.span,
              label + " must be a public field outside its package");
     }
     const bool optional = field.type.form == Type::Optional;
@@ -338,7 +361,7 @@ struct Exporter {
     if (base.form != Type::Named ||
         (!text && member == enum_types.end() && key != "i64" && key != "bool" &&
          key != "f64")) {
-      reject(entry, unit, field.span,
+      Reject(entry, unit, field.span,
              label +
                  " has no lossless portable projection. "
                  "Use bool, i64, f64, owned String or a selected i32 enum, "
@@ -351,7 +374,7 @@ struct Exporter {
     const auto qualified_type = member == enum_types.end()
                                     ? portable
                                     : selection.module + "." + portable;
-    mark(unit, label, "field", field.span,
+    Mark(unit, label, "field", field.span,
          "    " + field.name + ": " + portable + suffix + ";\n", 4,
          ",\"type\":" + json_string(qualified_type) +
              ",\"optional\":" + (optional ? "true" : "false"));
@@ -375,45 +398,44 @@ struct Exporter {
       signature +=
           " { return " + field_access + (text ? ".view()" : "") + "; }";
     }
-    helper(unit, field.span, type.name + "_" + field.name, signature);
+    Helper(unit, field.span, type.name + "_" + field.name, signature);
   }
 
-  void emit_record(const std::string& path,
-                   const std::vector<std::string>& fields) {
-    const auto& unit = owner(path);
-    const auto& type = resolve(unit, path, unit.module.structures);
+  void EmitRecord(const std::string& path,
+                  const std::vector<std::string>& fields) {
+    const auto& unit = Owner(path);
+    const auto& type = Resolve(unit, path, unit.module.structures);
     if (type.c_layout || type.c_enum || type.c_opaque || type.ref_struct ||
         type.linear || type.distinct) {
-      reject(entry, unit, type.span, path + " requires an owned native struct");
+      Reject(entry, unit, type.span, path + " requires an owned native struct");
     }
-    mark(unit, type.name, "record", type.span,
+    Mark(unit, type.name, "record", type.span,
          "\n@record " + type.name + " {\n", 9,
          fields.size() == type.fields.size() ? ",\"partial\":false"
                                              : ",\"partial\":true");
     for (const auto& name : fields) {
       auto field = std::ranges::find(type.fields, name, &Field::name);
       if (field == type.fields.end()) {
-        reject(entry, unit, type.span,
+        Reject(entry, unit, type.span,
                std::string("unknown field ")
                    .append(path)
                    .append(".")
                    .append(name));
       }
-      emit_field(unit, type, *field);
+      EmitField(unit, type, *field);
     }
     schema += "}\n";
   }
 };
-}  // namespace
-
-std::map<std::string, std::string> render(const Program& program,
-                                          const Selection& selection) {
+std::map<std::string, std::string> Selection::Render(
+    const Program& program) const {
+  const auto& selection = *this;
   Exporter output(program, selection);
   for (const auto& path : selection.enums) {
-    output.emit_enum(path);
+    output.EmitEnum(path);
   }
   for (const auto& [path, fields] : selection.records) {
-    output.emit_record(path, fields);
+    output.EmitRecord(path, fields);
   }
   if (output.needs_view) {
     output.imports += "import std::string::StringView;\n";
@@ -425,4 +447,10 @@ std::map<std::string, std::string> render(const Program& program,
                output.origins + "\n  ]\n}\n"},
           {"veyl_models.agni", output.imports + output.functions}};
 }
+}  // namespace
+const FileExporter kModelExporter{
+    "--veyl-export", "--veyl-out",
+    "use check FILE --module-root DIR --veyl-export SELECTOR --veyl-out DIR "
+    "for a standalone model export",
+    "Veyl export conflicts with another file: ", Open};
 }  // namespace crux::veyl
