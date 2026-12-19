@@ -1022,7 +1022,7 @@ def generate(clang, arch):
            "// macro rows: %d (immediate: %d)" % (len(macros), immediates)]
     for reason, count in sorted(skipped.items()):
         out.append("//   skipped %-36s %d" % (reason + ":", count))
-    out.append("// CRUX_ARCH_ROW(name, features, crux result, crux params, IR result, IR params,")
+    out.append("// CRUX_ARCH_ROW(name, features, Agni result, Agni params, IR result, IR params,")
     out.append("//               body: clang -O1 IR lines, `%0..` = parameters)")
     out.append("// CRUX_ARCH_IMM_ROW(.., IR params without the immediate, templates (blank-line")
     out.append("//               separated; `$v` = the value, `$k` = hole k), immediate index,")
