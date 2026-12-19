@@ -14,7 +14,6 @@
 #include <vector>
 
 #include "config.hpp"
-#include "crux.hpp"
 #include "hash.hpp"
 #include "integrations/veyl/cache.h"
 #include "integrations/veyl/manifest.h"

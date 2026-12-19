@@ -9,7 +9,6 @@
 #include <utility>
 #include <vector>
 
-#include "crux.hpp"
 #include "git_source.hpp"
 #include "hash.hpp"
 #include "integrations/veyl/manifest.h"

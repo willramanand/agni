@@ -2,7 +2,6 @@
 #include <string>
 #include <vector>
 
-#include "crux.hpp"
 #include "hash.hpp"
 #include "integrations/veyl/project_build.h"
 #include "platform/file_lock.h"

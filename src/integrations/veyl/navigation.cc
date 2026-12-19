@@ -9,7 +9,6 @@
 #include <string_view>
 #include <utility>
 
-#include "crux.hpp"
 #include "diagnostic_render.hpp"
 #include "integrations/veyl/cache.h"
 #include "lsp/positions.hpp"
