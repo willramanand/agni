@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useCopyFeedback } from "../../lib/useCopyFeedback";
 import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useToast } from "../../context/ToastContext.tsx";
-import { isSafeHttpUrl } from "../../lib/format.ts";
+import type { PackageDetailResponse } from "../../api/types.ts";
+import { readmeHeadings, readmeUrl } from "../../lib/readme.ts";
 import { highlightCode } from "../../lib/highlight.tsx";
 import { CheckIcon, CopyIcon } from "../ui/Icons.tsx";
 
@@ -22,7 +23,7 @@ function extractText(node: ReactNode): string {
 }
 
 function CodeBlock({ language, code }: { language: string; code: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useCopyFeedback<boolean>(false, 1600);
   const { pushToast } = useToast();
 
   async function handleCopy() {
@@ -32,7 +33,6 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
       }
       setCopied(true);
       pushToast("Code copied", "success");
-      window.setTimeout(() => setCopied(false), 1600);
     } catch {
       pushToast("Copy failed", "error");
     }
@@ -69,29 +69,36 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
   );
 }
 
-export function ReadmeView({ markdown }: { markdown: string }) {
+interface ReadmeProps {
+  markdown: string;
+  pkg: PackageDetailResponse["package"];
+  version?: string;
+}
+
+export function ReadmeView({ markdown, pkg, version }: ReadmeProps) {
   return (
     <article className="min-w-0 break-words text-sm leading-relaxed text-text-secondary">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        rehypePlugins={[readmeHeadings]}
         components={{
-          h1: ({ children }) => (
-            <h1 className="font-display text-2xl font-bold text-text-primary border-b border-border-subtle pb-2 mb-4 mt-6 first:mt-0">
+          h1: ({ children, id }) => (
+            <h1 id={id} className="scroll-mt-20 font-display text-2xl font-bold text-text-primary border-b border-border-subtle pb-2 mb-4 mt-6 first:mt-0">
               {children}
             </h1>
           ),
-          h2: ({ children }) => (
-            <h2 className="font-display text-xl font-bold text-text-primary border-b border-border-subtle/70 pb-1.5 mb-3 mt-7 first:mt-0">
+          h2: ({ children, id }) => (
+            <h2 id={id} className="scroll-mt-20 font-display text-xl font-bold text-text-primary border-b border-border-subtle/70 pb-1.5 mb-3 mt-7 first:mt-0">
               {children}
             </h2>
           ),
-          h3: ({ children }) => (
-            <h3 className="font-display text-base font-bold text-text-primary mb-2 mt-5">
+          h3: ({ children, id }) => (
+            <h3 id={id} className="scroll-mt-20 font-display text-base font-bold text-text-primary mb-2 mt-5">
               {children}
             </h3>
           ),
-          h4: ({ children }) => (
-            <h4 className="font-display text-sm font-bold text-text-primary mb-1.5 mt-4">
+          h4: ({ children, id }) => (
+            <h4 id={id} className="scroll-mt-20 font-display text-sm font-bold text-text-primary mb-1.5 mt-4">
               {children}
             </h4>
           ),
@@ -105,9 +112,9 @@ export function ReadmeView({ markdown }: { markdown: string }) {
             </blockquote>
           ),
           hr: () => <hr className="my-6 border-border-subtle" />,
-          a: ({ href, children }) => {
-            const safe = href && (isSafeHttpUrl(href) || href.startsWith("#"));
-            if (!safe) {
+          a: ({ href: raw, children }) => {
+            const href = readmeUrl(raw, pkg, version);
+            if (!href) {
               return <span className="text-text-primary">{children}</span>;
             }
             const external = !href.startsWith("#");
@@ -122,8 +129,9 @@ export function ReadmeView({ markdown }: { markdown: string }) {
               </a>
             );
           },
-          img: ({ src, alt }) => {
-            if (!src || !isSafeHttpUrl(src)) {
+          img: ({ src: raw, alt }) => {
+            const src = readmeUrl(typeof raw === "string" ? raw : undefined, pkg, version, true);
+            if (!src) {
               return null;
             }
             return (

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCopyFeedback } from "../../lib/useCopyFeedback";
 import { useToast } from "../../context/ToastContext.tsx";
 import { CheckIcon, CopyIcon } from "./Icons.tsx";
 
@@ -17,7 +17,7 @@ export function CodeCopyBar({
   compact = false,
   className = "",
 }: CodeCopyBarProps) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useCopyFeedback<boolean>(false, 1800);
   const { pushToast } = useToast();
 
   async function handleCopy() {
@@ -27,7 +27,6 @@ export function CodeCopyBar({
       }
       setCopied(true);
       pushToast("Copied to clipboard", "success", command);
-      window.setTimeout(() => setCopied(false), 1800);
     } catch {
       pushToast("Copy failed", "error", "Copy text manually from the code block.");
     }

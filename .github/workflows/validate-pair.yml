@@ -52,7 +52,7 @@ jobs:
           echo '59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a  llvm.tar.zst' | sha256sum --check -
           zstd -dc --long=30 llvm.tar.zst | tar -xf - --wildcards \
             "$bundle"/bin/{clang,clang++,clang-23,ld.lld,lld} \
-            "$bundle"/bin/llvm-{ar,ranlib,nm,config,symbolizer} \
+            "$bundle"/bin/llvm-{ar,ranlib,nm,config,symbolizer,dwarfdump,objdump,objcopy,readobj} \
             "$bundle"/lib/{'libLLVM*.a','libPolly*.a','libclang.so*','clang/*'}
           bin="$PWD/$bundle/bin"
           lib="$PWD/$bundle/lib"

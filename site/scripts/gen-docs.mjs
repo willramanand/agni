@@ -300,7 +300,6 @@ export const ROUTE_META: Record<string, RouteMeta> = ${JSON.stringify(routeMeta)
 `;
 fs.writeFileSync(path.join(outDir, "route-meta.ts"), routeMetaTs, "utf8");
 
-const today = new Date().toISOString().slice(0, 10);
 const urls = [
   "https://agnilang.org/",
   "https://agnilang.org/install",
@@ -312,7 +311,7 @@ const urls = [
   ...errorCodes.map((c) => `https://agnilang.org/errors/${c}`),
 ];
 const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
-  .map((u) => `  <url><loc>${u}</loc><lastmod>${today}</lastmod></url>`)
+  .map((u) => `  <url><loc>${u}</loc></url>`)
   .join("\n")}\n</urlset>\n`;
 fs.writeFileSync(path.join(publicDir, "sitemap.xml"), sitemapXml, "utf8");
 fs.writeFileSync(

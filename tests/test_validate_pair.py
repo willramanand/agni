@@ -48,7 +48,7 @@ def discover_projects(root):
 """)
         write(self.pkg / pair.FIXTURES)
         for item in ("bin/clang", "bin/clang++", "bin/ld.lld", "bin/llvm-ar", "bin/llvm-nm",
-                     "bin/llvm-symbolizer", "lib/libLLVM-23.so", "lib/libclang.so"):
+                     "bin/llvm-symbolizer", "bin/llvm-readobj", "bin/llvm-objcopy", "lib/libLLVM-23.so", "lib/libclang.so"):
             write(self.llvm / item, item)
 
     def test_working_inputs_and_frozen_revisions(self):

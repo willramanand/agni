@@ -73,6 +73,8 @@ cmake -S "$repo" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAGNI_PWSH="$pwsh
   -DAGNI_LLVM_LIBRARY="$lib/libLLVM-23.so" -DAGNI_LIBCLANG_LIBRARY="$lib/libclang.so"
 cmake --build build --parallel "$AGNI_BUILD_JOBS"
 python3 -I "$repo/scripts/stage_vendors.py" "$work/build" --fetch
+python3 -IB "$repo/scripts/test_site_examples.py" "$work/build/agni"
+python3 -IB "$repo/scripts/test_release_plan.py"
 python3 -I "$repo/scripts/ci_linux_fast.py" "$work/build" "$shard"
 # Check the exact counters against the original upstream LLVM reference.
 ctest --test-dir "$work/build" -R '^perf-gate$' --no-tests=error --output-on-failure

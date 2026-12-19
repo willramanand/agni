@@ -1,0 +1,140 @@
+name: Check and deploy Agni sites
+
+on:
+  pull_request:
+    paths:
+      - 'site/**'
+      - 'registry/**'
+      - 'docs/manual/**'
+      - 'docs/std-index.md'
+      - 'docs/errors/**'
+      - 'stdlib/**'
+      - 'src/diagnostic*'
+      - '.github/workflows/web.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'registry/**'
+      - 'docs/manual/**'
+      - 'docs/std-index.md'
+      - 'docs/errors/**'
+      - 'stdlib/**'
+      - 'src/diagnostic*'
+      - '.github/workflows/web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: websites-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  WRANGLER_SEND_METRICS: 'false'
+  WRANGLER_HIDE_BANNER: 'true'
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            site/package-lock.json
+            registry/package-lock.json
+            registry/web/package-lock.json
+      - name: Generate documentation, type-check and build agnilang.org
+        working-directory: site
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+          test -s dist/install.sh
+          test -s dist/install.ps1
+          grep -q 'optional-veyl-uix-projects' src/generated/manifest.ts
+          npx --no-install wrangler deploy --dry-run
+      - name: Type-check the registry Worker
+        working-directory: registry
+        run: |
+          npm ci
+          npm run typecheck
+      - name: Test and build pkg.agnilang.org
+        working-directory: registry/web
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Test local migrations and the Worker with its production assets
+        working-directory: registry
+        run: |
+          npm test
+          npx --no-install wrangler deploy --dry-run
+      - name: Store the checked sites
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-assets
+          if-no-files-found: error
+          retention-days: 5
+          path: |
+            site/dist
+            site/src/generated
+            registry/web/dist
+
+  deploy:
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install locked Worker dependencies
+        run: |
+          npm ci --prefix site
+          npm ci --prefix registry
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-assets
+      - name: Check the deployed source has not been superseded
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$head" == "$GITHUB_SHA" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$head" > "$RUNNER_TEMP/compare.json"
+            if jq -e '.status == "ahead" and (.files | length < 300) and
+               all(.files[]; (.filename | test("^(site/|registry/|docs/|stdlib/|src/diagnostic|[.]github/workflows/web.yml)") | not))' "$RUNNER_TEMP/compare.json"; then
+              echo "ready=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - name: Deploy checked Workers and verify both sites
+        if: steps.current.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_API_TOKEN:?Set the Cloudflare deployment token in Actions secrets}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Set the Cloudflare account ID in Actions variables}"
+          (cd site && npx --no-install wrangler deploy --keep-vars)
+          (cd registry && npx --no-install wrangler deploy --keep-vars)
+          for url in https://agnilang.org/docs/02-toolchain https://pkg.agnilang.org/ https://pkg.agnilang.org/healthz; do
+            curl --fail --silent --show-error --location --retry 4 --max-time 20 "$url" -o /dev/null
+          done

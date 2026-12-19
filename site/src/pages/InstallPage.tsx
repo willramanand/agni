@@ -12,7 +12,8 @@ function detectDefaultTab(): InstallTabId {
   if (typeof navigator === "undefined") return "windows";
   const ua = (navigator.userAgent || "").toLowerCase();
   if (ua.includes("windows")) return "windows";
-  if (ua.includes("mac") || ua.includes("linux") || ua.includes("x11")) return "unix";
+  if (ua.includes("mac")) return "manual";
+  if (ua.includes("linux") || ua.includes("x11")) return "unix";
   return "windows";
 }
 
@@ -73,7 +74,7 @@ function CopyCommandBox({
 
 const TABS: { id: InstallTabId; label: string; subtitle: string }[] = [
   { id: "windows", label: "Windows PowerShell", subtitle: "Windows 10/11 x64" },
-  { id: "unix", label: "Linux / macOS", subtitle: "POSIX shell (sh)" },
+  { id: "unix", label: "Linux x64", subtitle: "POSIX shell (sh)" },
   { id: "manual", label: "Manual Downloads", subtitle: "Archives & SHA-256" },
   { id: "source", label: "Build from Source", subtitle: "CMake + Clang" },
 ];
@@ -88,16 +89,6 @@ const RELEASE_ASSETS = [
     platform: "Linux (x64)",
     filename: "agni-<ver>-linux-x64.tar.gz",
     notes: "bin/agni, standard library, debugger support and native libraries",
-  },
-  {
-    platform: "macOS (Apple Silicon)",
-    filename: "agni-<ver>-macos-arm64.tar.gz",
-    notes: "Target archive format for arm64 macOS releases",
-  },
-  {
-    platform: "macOS (Intel)",
-    filename: "agni-<ver>-macos-x64.tar.gz",
-    notes: "Target archive format for x86_64 macOS releases",
   },
   {
     platform: "Checksums",
@@ -242,7 +233,7 @@ export function InstallPage() {
               <div className="space-y-5">
                 <div>
                   <h2 className="font-display text-xl font-bold text-text-primary">
-                    Install on Linux or macOS
+                    Install on Linux x64
                   </h2>
                   <p className="mt-1 text-sm text-text-secondary">
                     The POSIX installer verifies the archive digest against{" "}
@@ -250,7 +241,7 @@ export function InstallPage() {
                     <code className="font-mono text-xs">~/.local/share/agni</code>, and tries to link{" "}
                     <code className="font-mono text-xs">agni</code> in{" "}
                     <code className="font-mono text-xs">~/.local/bin</code>.
-                    Check that your release includes the archive for your platform.
+                    The published binaries target Windows x64 and Linux x64.
                     Linux x64 native builds require LLVM 23, Clang 23, LLD 23 and GCC and libc
                     development files. Install libclang 23 with resource headers for C bindings.
                   </p>
@@ -349,7 +340,7 @@ export function InstallPage() {
                     language="pwsh"
                   />
                   <CopyCommandBox
-                    label="Verify on Linux / macOS"
+                    label="Verify on Linux x64"
                     command={`if command -v sha256sum >/dev/null; then sha256sum agni-*.tar.gz; else shasum -a 256 agni-*.tar.gz; fi\ncat SHA256SUMS.txt`}
                     language="sh"
                   />

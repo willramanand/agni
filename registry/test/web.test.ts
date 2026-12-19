@@ -32,7 +32,9 @@ describe("registry web UI and static assets", () => {
       expect(fallback.headers.get("cache-control")).toBe("public, max-age=86400");
       const svg = await fallback.text();
       expect(svg).toContain("<svg");
-      expect(svg).toContain("<polygon");
+      expect(svg).toContain('<linearGradient id="agni-fire"');
+      expect(svg).toContain('fill="url(#agni-fire)"');
+      expect(svg.match(/<path d=/g)).toHaveLength(2);
     }
 
     const pngSample = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useCopyFeedback } from "../lib/useCopyFeedback";
 import { Link, useParams } from "react-router-dom";
 import { useMe, usePackageDetail, useYankVersion } from "../api/hooks.ts";
 import type { PackageVersion } from "../api/types.ts";
@@ -21,7 +22,7 @@ export function PackageDetailPage() {
   const { pushToast } = useToast();
 
   const [yankTarget, setYankTarget] = useState<PackageVersion | null>(null);
-  const [copiedSha, setCopiedSha] = useState<string | null>(null);
+  const [copiedSha, setCopiedSha] = useCopyFeedback<string | null>(null, 1600);
   const [selectedTab, setSelectedTab] = useState<"readme" | "versions" | "dependencies" | "dependents" | null>(null);
 
   useEffect(() => {
@@ -35,7 +36,6 @@ export function PackageDetailPage() {
       }
       setCopiedSha(sha);
       pushToast("SHA-256 copied", "success", sha);
-      window.setTimeout(() => setCopiedSha(null), 1600);
     } catch {
       pushToast("Copy failed", "error");
     }
@@ -83,7 +83,11 @@ export function PackageDetailPage() {
   }
 
   const sortedVersions = [...data.versions].sort((a, b) => compareSemverDesc(a.version, b.version));
-  const latestActive = sortedVersions.find((item) => !item.yanked) ?? sortedVersions[0];
+  const latestActive = sortedVersions.find((item) => !item.yanked);
+  // The registry updates the package README on publish, even for a backport or later withdrawal.
+  const readmeRelease = data.versions.reduce<PackageVersion | undefined>(
+    (last, item) => !last || item.published_at > last.published_at ? item : last, undefined,
+  );
   const allYanked = sortedVersions.length > 0 && sortedVersions.every((item) => item.yanked);
   const isOwner = Boolean(me && data.owners.includes(me.github_login));
   const hasReadme = Boolean(data.package.readme_md && data.package.readme_md.trim().length > 0);
@@ -138,6 +142,8 @@ export function PackageDetailPage() {
             {sortedVersions.length > 0 ? (
               allYanked ? (
                 <Badge tone="yanked">All Versions Yanked</Badge>
+              ) : latestActive?.version.includes("-") ? (
+                <Badge tone="neutral">Prerelease</Badge>
               ) : (
                 <Badge tone="stable">Stable</Badge>
               )
@@ -151,14 +157,14 @@ export function PackageDetailPage() {
         </div>
 
         <div className="w-full min-w-0 lg:w-96 lg:shrink-0">
-          <CodeCopyBar
-            label="Install with Agni CLI"
-            command={
-              latestActive
-                ? `agni add ${data.package.name}@${latestActive.version}`
-                : `agni add ${data.package.name}`
-            }
-          />
+          {latestActive ? (
+            <CodeCopyBar
+              label="Run in your project directory"
+              command={`agni add ${data.package.name}@${latestActive.version}`}
+            />
+          ) : (
+            <p className="text-sm text-text-secondary">No release is available for new projects.</p>
+          )}
         </div>
       </div>
 
@@ -224,7 +230,16 @@ export function PackageDetailPage() {
 
           {activeTab === "readme" && hasReadme ? (
             <Card className="p-5 sm:p-7 min-w-0 overflow-hidden">
-              <ReadmeView markdown={data.package.readme_md ?? ""} />
+              {readmeRelease && readmeRelease.version !== latestActive?.version ? (
+                <p className="mb-5 text-sm text-text-secondary">
+                  README from v{readmeRelease.version}{readmeRelease.yanked ? " (yanked)" : ""}.
+                </p>
+              ) : null}
+              <ReadmeView
+                markdown={data.package.readme_md ?? ""}
+                pkg={data.package}
+                version={readmeRelease?.version}
+              />
             </Card>
           ) : activeTab === "dependencies" ? (
             <Card className="overflow-hidden min-w-0">
@@ -364,6 +379,8 @@ export function PackageDetailPage() {
                           <div className="space-y-1">
                             {ver.yanked ? (
                               <Badge tone="yanked">Yanked</Badge>
+                            ) : ver.version.includes("-") ? (
+                              <Badge tone="neutral">Prerelease</Badge>
                             ) : (
                               <Badge tone="stable">Stable</Badge>
                             )}

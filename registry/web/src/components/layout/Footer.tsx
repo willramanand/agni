@@ -18,6 +18,9 @@ export function Footer() {
         </div>
 
         <div className="flex flex-wrap items-center gap-5 text-xs text-text-secondary">
+          <a href="https://agnilang.org/docs/02-toolchain" className="hover:text-text-primary transition">
+            Agni CLI guide
+          </a>
           <Link to="/packages" className="hover:text-text-primary transition">
             Directory
           </Link>

@@ -1,27 +1,79 @@
 name: Release
 
 on:
+  workflow_run:
+    workflows: ["Linux x64"]
+    types: [completed]
+    branches: [main]
   push:
-    tags:
-      - 'v*'
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 0.5.0 or v0.5.0)'
+        description: Existing source version to publish or retry
         required: true
         type: string
 
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: agni-stable-release
   cancel-in-progress: false
 
 jobs:
+  prepare:
+    if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      ship: ${{ steps.plan.outputs.ship }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      sha: ${{ steps.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify source version or advance after successful main CI
+        id: plan
+        env:
+          REQUESTED: ${{ inputs.version || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            if [[ $(git rev-parse HEAD) != $(git rev-parse origin/main) ]]; then
+              echo 'Superseded by a newer main commit'
+              echo 'ship=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            python -IB scripts/release_plan.py
+            if ! git diff --quiet; then
+              git config user.name 'github-actions[bot]'
+              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+              git add CMakeLists.txt CHANGELOG.md
+              git diff --cached --check
+              git commit -m "chore(release): advance Agni after $GITHUB_SHA"
+              git push origin HEAD:refs/heads/main
+            fi
+          else
+            git merge-base --is-ancestor HEAD origin/main
+            python -IB scripts/release_plan.py --verify="$REQUESTED"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: prepare
+    if: needs.prepare.outputs.ship == 'true'
     name: Build & Package (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -38,20 +90,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
-
-      - name: Resolve release version
-        id: ver
-        shell: bash
-        run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            raw="${{ inputs.version }}"
-          else
-            raw="${GITHUB_REF_NAME}"
-          fi
-          clean="${raw#v}"
-          echo "version=${clean}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${clean}" >> "$GITHUB_OUTPUT"
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -86,19 +126,23 @@ jobs:
           $have23 = $false
           if (Test-Path -LiteralPath $clang) {
             $verLine = (& $clang --version | Select-Object -First 1)
-            if ($verLine -match '23\.1\.6') { $have23 = $true }
+            if ($verLine -match '^clang version 23\.1\.6(?:\s|$)') { $have23 = $true }
           }
           if (!$have23) {
             $url = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/LLVM-23.1.6-win64.msi'
             $msi = Join-Path $env:RUNNER_TEMP 'LLVM-23.1.6-win64.msi'
-            & curl.exe --fail --silent --show-error --location --retry 3 --output $msi $url
+            & curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 600 --output $msi $url
             if ($LASTEXITCODE -ne 0) { throw "Failed to download $url" }
-            $proc = Start-Process -FilePath 'msiexec.exe' -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart' -Wait -PassThru
+            $digest = '81f7eb520ca698eb2d5cd8bc4b8f24f7add9ed66ed40a6f722a6e6f060737c00'
+            if ((Get-FileHash -Algorithm SHA256 -LiteralPath $msi).Hash -ne $digest) {
+              throw 'LLVM MSI checksum mismatch'
+            }
+            $proc = Start-Process -WindowStyle Hidden -FilePath 'msiexec.exe' -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart' -Wait -PassThru
             if ($proc.ExitCode -ne 0) { throw "LLVM MSI installer failed with exit $($proc.ExitCode)" }
           }
           $finalVer = (& $clang --version | Select-Object -First 1)
           Write-Host "Using $clang ($finalVer)"
-          if ($finalVer -notmatch '23\.1\.6') { throw "Expected Clang 23.1.6, got: $finalVer" }
+          if ($finalVer -notmatch '^clang version 23\.1\.6(?:\s|$)') { throw "Expected Clang 23.1.6, got: $finalVer" }
 
       - name: Build, stage, and package (Windows x64)
         if: runner.os == 'Windows'
@@ -115,26 +159,40 @@ jobs:
             if ($line -match '^([^=]+)=(.*)$') { Set-Item -LiteralPath "Env:$($Matches[1])" -Value $Matches[2] }
           }
 
-          $clang = 'C:\Program Files\LLVM\bin\clang++.exe'
+          # vcvars can put Visual Studio's LLVM ahead of the selected release.
+          $bin = 'C:\Program Files\LLVM\bin'
+          foreach ($tool in 'clang.exe', 'clang++.exe', 'lld-link.exe', 'LLVM-C.dll', 'libclang.dll',
+                            'llvm-ar.exe', 'llvm-nm.exe', 'llvm-readobj.exe', 'llvm-objcopy.exe', 'llvm-symbolizer.exe') {
+            if (!(Test-Path -LiteralPath (Join-Path $bin $tool) -PathType Leaf)) { throw "Missing LLVM tool $tool" }
+          }
+          $env:PATH = "$bin;$env:PATH"
+          $env:AGNI_BUILD_JOBS = '2'
+          $env:AGNI_CLANG = Join-Path $bin 'clang.exe'
+          $env:AGNI_LLVM_AR = Join-Path $bin 'llvm-ar.exe'
+          $env:AGNI_LLVM_NM = Join-Path $bin 'llvm-nm.exe'
           & cmake -S . -B build -G Ninja `
             "-DCMAKE_BUILD_TYPE=Release" `
-            "-DCMAKE_CXX_COMPILER=$clang" `
+            "-DCMAKE_CXX_COMPILER=$bin\clang++.exe" `
+            "-DAGNI_CLANG=$env:AGNI_CLANG" `
+            "-DAGNI_LLVM_SYMBOLIZER=$bin\llvm-symbolizer.exe" `
             "-DAGNI_LLVM_VERSION=23.1.6"
           if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
 
-          & cmake --build build --parallel --target agni
+          & cmake --build build --parallel $env:AGNI_BUILD_JOBS --target agni
           if ($LASTEXITCODE -ne 0) { throw 'CMake build failed' }
 
           & python -I scripts/stage_vendors.py build --fetch
           if ($LASTEXITCODE -ne 0) { throw 'stage_vendors.py failed' }
 
+          # The installed Windows tool must find LLVM and the SDK by itself.
+          Remove-Item Env:AGNI_CLANG, Env:AGNI_LLVM_AR, Env:AGNI_LLVM_NM
           & python -I scripts/stage_install.py cmake build stage --release
           if ($LASTEXITCODE -ne 0) { throw 'stage_install.py verification failed' }
 
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           & python -I scripts/package_release.py `
-            --staged-dir stage `
-            --version '${{ steps.ver.outputs.version }}' `
+            --staged-dir stage --verify-install `
+            --version '${{ needs.prepare.outputs.version }}' `
             --target '${{ matrix.target }}' `
             --out-dir dist `
             --checksum-file "dist/SHA256SUMS-${{ matrix.target }}.txt"
@@ -168,6 +226,7 @@ jobs:
             "$bundle"/lib/{'libLLVM*.a','libPolly*.a','libclang.so*','clang/*'}
           bin="${llvm_work}/${bundle}/bin"
           lib="${llvm_work}/${bundle}/lib"
+          export PATH="${bin}:${PATH}"
           "${bin}/llvm-config" --link-static --libnames > components
           read -r -a libraries < components
           "${bin}/clang++" -fuse-ld=lld -shared -Wl,-z,defs \
@@ -175,7 +234,7 @@ jobs:
             -lrt -ldl -lm -l:libz.so.1 -l:libzstd.so.1 -l:libxml2.so.2 -o "${lib}/libLLVM-23.so"
           popd >/dev/null
 
-          export PATH="${bin}:${PATH}"
+          export AGNI_BUILD_JOBS=2
           export AGNI_CLANG="${bin}/clang"
           export AGNI_CXX="${bin}/clang++"
           export AGNI_LLVM_VERSION="${llvm_ver}"
@@ -192,18 +251,19 @@ jobs:
             -DAGNI_LLVM_VERSION="${llvm_ver}" \
             -DAGNI_LLVM_AR="${AGNI_LLVM_AR}" \
             -DAGNI_LLVM_NM="${AGNI_LLVM_NM}" \
+            -DAGNI_LLVM_SYMBOLIZER="${AGNI_LLVM_SYMBOLIZER}" \
             -DAGNI_LLD="${bin}/ld.lld" \
             -DAGNI_LLVM_LIBRARY="${lib}/libLLVM-23.so" \
             -DAGNI_LIBCLANG_LIBRARY="${lib}/libclang.so"
 
-          cmake --build build --parallel "$(nproc)" --target agni
+          cmake --build build --parallel "$AGNI_BUILD_JOBS" --target agni
           python3 -I scripts/stage_vendors.py build --fetch
           python3 -I scripts/stage_install.py cmake build stage --release
 
           mkdir -p dist
           python3 -I scripts/package_release.py \
-            --staged-dir stage \
-            --version "${{ steps.ver.outputs.version }}" \
+            --staged-dir stage --verify-install \
+            --version "${{ needs.prepare.outputs.version }}" \
             --target "${{ matrix.target }}" \
             --out-dir dist \
             --checksum-file "dist/SHA256SUMS-${{ matrix.target }}.txt"
@@ -219,26 +279,21 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: build
+    needs: [prepare, build]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
 
-      - name: Resolve release tag
-        id: ver
-        shell: bash
-        run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            raw="${{ inputs.version }}"
-          else
-            raw="${GITHUB_REF_NAME}"
-          fi
-          clean="${raw#v}"
-          echo "version=${clean}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${clean}" >> "$GITHUB_OUTPUT"
+      - name: Read notes for the selected release
+        run: python3 -IB scripts/release_plan.py --notes release-notes.md
 
       - name: Download build artifacts
         uses: actions/download-artifact@v4
@@ -250,7 +305,7 @@ jobs:
       - name: Combine SHA256SUMS.txt and verify archives
         shell: bash
         env:
-          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
           mkdir release-assets
@@ -271,13 +326,25 @@ jobs:
             release-assets/agni-*
             release-assets/SHA256SUMS.txt
 
+      - name: Refuse conflicting tags
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$(git rev-parse HEAD)"
+          fi
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           repository: willramanand/agni
-          tag_name: ${{ steps.ver.outputs.tag }}
-          name: Agni ${{ steps.ver.outputs.tag }}
-          generate_release_notes: true
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: Agni ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ needs.prepare.outputs.sha }}
+          body_path: release-notes.md
+          overwrite_files: false
           fail_on_unmatched_files: true
           files: |
             release-assets/agni-*

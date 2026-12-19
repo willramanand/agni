@@ -95,7 +95,7 @@ def verify_native(tool, work):
     invoke(*project, "--locked", want=42)
 
 
-def verify(prefix, work, build=None, native=False):
+def verify(prefix, work, build=None, native=False, *, expected_version=None):
     windows = os.name == "nt"
     entries = staged_files(prefix, windows, release=build is not None)
     if build is not None:
@@ -118,6 +118,10 @@ def verify(prefix, work, build=None, native=False):
                              f"{result.stdout[:400]!r} {result.stderr[:400]!r}")
         return result.stdout
 
+    if expected_version is not None:
+        actual = run("--version").decode("utf-8").strip()
+        if actual != f"agni {expected_version}":
+            raise ValueError(f"expected agni {expected_version}, got {actual!r}")
     caps = json.loads(run("capabilities", "--format", "json"))
     if caps.get("component") != "agni" or caps.get("compiler") != "agni":
         raise ValueError("expected a unified Agni installation")

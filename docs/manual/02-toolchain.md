@@ -5,7 +5,7 @@ source and starts the language server. Run `agni --help` anywhere for the comman
 
 ## Installation
 
-Choose the archive for your operating system and architecture from the
+Agni ships one command for Windows x64 and Linux x64. Choose the archive for your host from the
 [Agni releases](https://github.com/willramanand/agni/releases) or follow the
 [installer instructions](https://agnilang.org/install). Check the available assets for
 your release before choosing a platform. For a manual install, compare the archive's
@@ -61,6 +61,11 @@ The generated `src/main.agni` returns zero without printing anything. Change the
 value and rerun `agni run` to see the program's status in your shell.
 
 ## Choose a command
+
+Run `agni --version` to check the installed tool. For Agni 0.6.0 the output is
+`agni 0.6.0`. The same executable runs the compiler, project commands, editor
+server and terminal menu. See the [release notes](https://github.com/willramanand/agni/releases)
+for the changes in each version.
 
 `check`, `build`, `run` and `doc` accept a standalone file or a package.
 A positional file selects the standalone form, even inside a package. Options can
@@ -366,7 +371,12 @@ fn main(): i32 {
 
 ### Optional Veyl UIX projects
 
-An application can declare a Veyl UIX project in the root `agni.toml`. Ordinary Agni projects have no Veyl dependency. Point `AGNI_VEYL_SDK` at an absolute native SDK installation, or place `veyl-sdk` in the Agni installation root. The SDK version file identifies Veyl 0.2.0, the operating system and the producer compiler version. Use a matched SDK and native Windows or Linux target.
+An application can declare a Veyl UIX project in the root `agni.toml`. Ordinary Agni projects have no Veyl dependency. Point `AGNI_VEYL_SDK` at an absolute native SDK installation, or place `veyl-sdk` in the Agni installation root. The SDK version file records the package version (0.3.0 or newer), the UIX SDK 2 interface, the operating system and the exact producer compiler version. Use a matched SDK and native Windows or Linux target.
+
+The registry [Veyl package](https://pkg.agnilang.org) supplies Agni source.
+For UIX compilation, install the matching [native SDK](https://github.com/willramanand/agni-packages/blob/packages-v0.3.0/packages/veyl/docs/guides/standalone-sdk.md)
+built with the same Agni version. For direct rendering, the [Rhift guides](https://github.com/willramanand/agni-packages/tree/packages-v0.3.0/packages/rhift/docs/guide)
+cover the window, shader program, frame and presentation steps.
 
 ```toml
 [veyl]

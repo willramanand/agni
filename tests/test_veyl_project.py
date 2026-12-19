@@ -324,6 +324,26 @@ class VeylProject(unittest.TestCase):
         self.agni("check")
         self.assertEqual(signature, self.current()["bindings"])
 
+    def test_sdk_contract(self):
+        import shutil
+        sdk = self.root / "private SDK"
+        shutil.copytree(SDK, sdk)
+        marker = sdk / "VERSION"
+        version, protocol, platform, compiler = marker.read_text().splitlines()
+        self.assertEqual(protocol, "UIX SDK 2")
+        for invalid in ["Veyl 0.2.0", "Veyl v0.3.1", "Veyl 0.3.0-rc.1", "Veyl junk"]:
+            marker.write_text(f"{invalid}\n{protocol}\n{platform}\n{compiler}\n")
+            self.agni("check", sdk=sdk, fail="incompatible Veyl SDK")
+        for invalid in [f"{version}\nUIX SDK 3\n{platform}\n{compiler}\n",
+                        f"{version}\n{protocol}\nOther\n{compiler}\n",
+                        f"{version}\n{protocol}\n{platform}\nagni 0.1.0\n"]:
+            marker.write_text(invalid)
+            self.agni("check", sdk=sdk, fail="incompatible Veyl SDK")
+        self.assertFalse(self.cache.exists())
+        marker.write_text(f"Veyl 0.3.42\n{protocol}\n{platform}\n{compiler}\n")
+        self.agni("check", sdk=sdk)
+        self.assertEqual(self.current()["sdk_version"], "0.3.42")
+
     def test_opt_in_only(self):
         self.agni("check", sdk="missing", fail="AGNI_VEYL_SDK")
         self.write("agni.toml", MANIFEST + 'exec = "ignored"\n')

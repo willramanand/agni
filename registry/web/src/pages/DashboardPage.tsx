@@ -467,13 +467,11 @@ export function DashboardPage() {
               1. Authenticate local CLI
             </h2>
             <p className="text-sm text-text-secondary">
-              Use interactive device flow or store a scoped CI token from the API Tokens tab.
+              Use your browser or sign in from a second device. In CI, supply a scoped
+              <code className="font-mono"> AGNI_REGISTRY_TOKEN</code> from your secret store.
             </p>
-            <CodeCopyBar label="Interactive GitHub login" command="agni login" />
-            <CodeCopyBar
-              label="CI token environment variable"
-              command="export AGNI_REGISTRY_TOKEN=agni_your_token_here"
-            />
+            <CodeCopyBar label="Sign in with a browser" command="agni login" />
+            <CodeCopyBar label="Sign in from another device" command="agni login --device" />
           </Card>
 
           <Card className="p-5 sm:p-6 min-w-0 space-y-4">
@@ -481,10 +479,12 @@ export function DashboardPage() {
               2. Publish &amp; manage releases
             </h2>
             <p className="text-sm text-text-secondary">
-              Run inside any directory containing a valid <code className="font-mono">agni.toml</code>.
+              From the directory containing <code className="font-mono">agni.toml</code>,
+              check the package contents and version before uploading.
             </p>
+            <CodeCopyBar label="Preview package contents" command="agni publish --dry-run" />
             <CodeCopyBar label="Publish package" command="agni publish" />
-            <CodeCopyBar label="Yank a broken release" command="agni yank mypkg@1.0.0" />
+            <CodeCopyBar label="Review withdrawal and restore options" command="agni yank --help" />
           </Card>
         </section>
       ) : null}

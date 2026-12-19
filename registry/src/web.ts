@@ -179,7 +179,7 @@ function renderLayout(title: string, bodyHtml: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
-<link rel="icon" type="image/svg+xml" href="/agni-registry-dark.svg">
+<link rel="icon" href="/favicon.ico">
 <style>
   :root {
     color-scheme: dark;
@@ -291,7 +291,7 @@ function renderLayout(title: string, bodyHtml: string): string {
 <div class="wrap">
   <header class="topbar">
     <a class="brand" href="/">
-      <img src="/agni-registry-dark.svg" alt="Agni logo">
+      <img src="/logo.png" alt="Agni logo">
       <span>Agni Registry</span>
     </a>
     <span class="brand-sub">pkg.agnilang.org</span>

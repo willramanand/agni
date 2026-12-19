@@ -20,6 +20,7 @@ import hashlib
 import os
 from pathlib import Path
 import platform
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -27,6 +28,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from release_payload import staged_files, verify_archive  # noqa: E402
+import stage_install  # noqa: E402
 import vendor_c  # noqa: E402
 
 
@@ -103,6 +105,21 @@ def update_checksums(checksum_path: Path, filename: str, digest: str) -> None:
     checksum_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
+def verify_install(candidate: Path, windows: bool, version: str) -> None:
+    """Smoke-test the already verified archive outside the build and staging trees."""
+    with tempfile.TemporaryDirectory(prefix="agni release ") as scratch:
+        work = Path(scratch)
+        prefix = work / "installed tool"
+        if windows:
+            with zipfile.ZipFile(candidate) as archive:
+                archive.extractall(prefix)
+        else:
+            with tarfile.open(candidate, "r:gz") as archive:
+                archive.extractall(prefix, filter="data")
+        stage_install.verify(prefix, work, native=True, expected_version=version)
+        print(f"Verified relocated {candidate.name}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Package a staged Agni toolchain release archive.")
     parser.add_argument("staged_pos", nargs="?", help="Path to staged install directory")
@@ -111,6 +128,8 @@ def main() -> int:
     parser.add_argument("--target", default="", help="Target triple (windows-x64, linux-x64, macos-arm64, macos-x64)")
     parser.add_argument("--out-dir", default=".", help="Output directory for archive and SHA256SUMS.txt")
     parser.add_argument("--checksum-file", default="", help="Checksum file path (default: <out-dir>/SHA256SUMS.txt)")
+    parser.add_argument("--verify-install", action="store_true",
+                        help="run a trusted, native archive in a fresh prefix and check its release version")
     args = parser.parse_args()
 
     raw_staged = args.staged_flag or args.staged_pos
@@ -124,6 +143,8 @@ def main() -> int:
 
     version = normalize_version(args.version)
     target = args.target.strip() or detect_target()
+    if args.verify_install and target != detect_target():
+        parser.error("--verify-install requires a native target")
     is_windows = target.startswith("windows-")
 
     out_dir = Path(args.out_dir).resolve()
@@ -142,8 +163,10 @@ def main() -> int:
             else:
                 write_tar_gz(candidate, entries)
             verify_archive(candidate, entries, is_windows)
+            if args.verify_install:
+                verify_install(candidate, is_windows, version)
             candidate.replace(archive_path)
-    except (OSError, ValueError, vendor_c.Refused, zipfile.BadZipFile, tarfile.TarError) as exc:
+    except (OSError, ValueError, vendor_c.Refused, zipfile.BadZipFile, tarfile.TarError, subprocess.SubprocessError) as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 2
 

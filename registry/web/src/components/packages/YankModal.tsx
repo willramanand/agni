@@ -43,7 +43,7 @@ export function YankModal({
       title={currentlyYanked ? `Unyank ${packageName}@${version}` : `Yank ${packageName}@${version}`}
       description={
         currentlyYanked
-          ? "Restore this version so new `agni add` resolutions can pick it again."
+          ? "Restore this version so new projects can add it again."
           : "Yanked versions remain in existing lockfiles, but new dependency resolutions will skip them."
       }
     >

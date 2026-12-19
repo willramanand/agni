@@ -160,7 +160,8 @@ def validate(args):
     env = environment(work, packages, llvm, args.llvm_version, args.jobs)
     for key in ("HOME", "TMPDIR", "XDG_RUNTIME_DIR", "AGNI_HOME"):
         Path(env[key]).mkdir(mode=0o700)
-    tools = ["bin/" + n for n in ("clang", "clang++", "llvm-ar", "llvm-nm", "ld.lld", "llvm-symbolizer")]
+    tools = ["bin/" + n for n in ("clang", "clang++", "llvm-ar", "llvm-nm", "ld.lld", "llvm-symbolizer",
+                                            "llvm-readobj", "llvm-objcopy")]
     tools += ["lib/libLLVM-23.so", "lib/libclang.so"]
 
     def inputs():

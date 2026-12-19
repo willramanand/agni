@@ -174,7 +174,7 @@ export function HomePage({ onOpenSearch: _onOpenSearch }: { onOpenSearch: () => 
   const [installOs, setInstallOs] = useState<"windows" | "unix">(() => {
     if (typeof navigator !== "undefined") {
       const ua = (navigator.userAgent || "").toLowerCase();
-      if (ua.includes("mac") || ua.includes("linux") || ua.includes("x11")) return "unix";
+      if (ua.includes("linux") || ua.includes("x11")) return "unix";
     }
     return "windows";
   });
@@ -242,7 +242,7 @@ export function HomePage({ onOpenSearch: _onOpenSearch }: { onOpenSearch: () => 
                           : "text-text-muted hover:text-text-primary"
                       }`}
                     >
-                      Linux / macOS
+                      Linux x64
                     </button>
                   </div>
                   <Link
@@ -457,8 +457,17 @@ export function HomePage({ onOpenSearch: _onOpenSearch }: { onOpenSearch: () => 
                   Official Package Registry — pkg.agnilang.org
                 </h2>
                 <p className="mt-1 max-w-xl text-sm text-text-secondary">
-                  Discover 27+ first-party Agni packages including Rhift (GPU), Veyl (UI), Weft
-                  (HTTP), Warp (RPC), SQL drivers, QUIC, and YAML — served over a fast sparse index.
+                  Use Rhift for rendering, Veyl for typed interfaces, or Weft for HTTP.
+                  Find the current dependency declaration on each package page.
+                </p>
+                <p className="mt-3 text-sm text-text-secondary">
+                  <Link className="underline" to="/docs/02-toolchain#optional-veyl-uix-projects">
+                    Set up a Veyl UIX project
+                  </Link>
+                  {" · "}
+                  <a className="underline" href="https://github.com/willramanand/agni/blob/main/CHANGELOG.md">
+                    Agni release notes
+                  </a>
                 </p>
               </div>
             </div>

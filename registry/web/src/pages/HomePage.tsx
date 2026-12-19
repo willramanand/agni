@@ -50,7 +50,7 @@ export function HomePage() {
                     type="search"
                     value={liveQuery}
                     onChange={(event) => setLiveQuery(event.target.value)}
-                    placeholder="Filter or search packages (e.g. knot, http, json)..."
+                    placeholder="Search packages by name or description"
                     aria-label="Search registry packages"
                     className="w-full rounded-xl border border-border-subtle bg-surface-elevated py-3 pl-10 pr-4 text-sm text-text-primary placeholder:text-text-muted focus:border-agni-orange focus:outline-none focus:ring-2 focus:ring-agni-crimson/40"
                   />
@@ -101,9 +101,17 @@ export function HomePage() {
                   </div>
                 </div>
 
+                <p className="text-sm leading-relaxed text-text-secondary">
+                  <a href="https://agnilang.org/install" className="font-semibold text-agni-orange underline underline-offset-2">
+                    Install Agni
+                  </a>{" "}
+                  and open a project containing <code>agni.toml</code>. Public packages need no sign-in.
+                </p>
                 <CodeCopyBar label="Add a dependency" command="agni add knot" />
-                <CodeCopyBar label="Sign in with CLI" command="agni login" />
-                <CodeCopyBar label="Publish a package" command="agni publish" />
+                <CodeCopyBar label="Build with the new lockfile" command="agni build --locked" />
+                <Link to="/packages/knot" className="inline-block text-sm font-medium text-agni-orange underline underline-offset-2">
+                  Read the knot examples
+                </Link>
               </Card>
             </div>
           </div>
@@ -120,7 +128,7 @@ export function HomePage() {
             <p className="mt-1 text-sm text-text-secondary">
               {trimmed
                 ? "Live results from the registry index."
-                : "Latest published libraries ready for `agni add`."}
+                : "Open a package for its install command, examples and version history."}
             </p>
           </div>
           <Link

@@ -1,6 +1,7 @@
 #include "veyl_project.hpp"
 
 #include "config.hpp"
+#include "git_source.hpp"
 #include "hash.hpp"
 #include "lsp_json.hpp"
 #include "toml_include.hpp"
@@ -18,7 +19,15 @@ using lsp::parse_json;
 
 struct Sdk {
     fs::path cli, runtime, veneer, version;
+    std::string package_version;
 };
+
+bool compatible_veyl_version(const std::string& version) {
+    const auto parsed = parse_semver(version);
+    return parsed && parsed->pre.empty() && version.find('+') == std::string::npos &&
+           (parsed->major > 0 || parsed->minor >= 3);
+}
+
 Sdk sdk_for(const std::string& target) {
     if (target != host_target().name) {
         throw Error("PKG0001", "[veyl] requires a native SDK for target " + target);
@@ -49,10 +58,14 @@ Sdk sdk_for(const std::string& target) {
     }
     auto info = read_file(version, 4096);
     std::erase(info, '\r');
-    if (info != std::string("Veyl 0.2.0\n") + system + "\nagni " CRUX_COMPILER_VERSION "\n") {
+    const auto end = info.find('\n');
+    if (!info.starts_with("Veyl ") || end == std::string::npos ||
+        info.substr(end) !=
+            std::string("\nUIX SDK 2\n") + system + "\nagni " CRUX_COMPILER_VERSION "\n" ||
+        !compatible_veyl_version(info.substr(5, end - 5))) {
         throw Error("PKG0002", "incompatible Veyl SDK platform or version in " + version.string());
     }
-    return {cli, runtime, veneer, version};
+    return {cli, runtime, veneer, version, info.substr(5, end - 5)};
 }
 
 void run(const std::vector<std::string>& command, const char* phase) {
@@ -326,12 +339,13 @@ void generate(const Package& package, const Sdk& sdk, const fs::path& revision, 
     replace_file(src / "lib.agni", facade(revision, embed));
 }
 
-void attach(Graph& graph, const fs::path& src, const fs::path& verify = {}) {
+void attach(Graph& graph, const std::string& sdk_version, const fs::path& src,
+            const fs::path& verify = {}) {
     auto& owner = graph.packages.at(graph.entry);
     Package generated;
     generated.name = owner.veyl->module;
     generated.id = "veyl_generated_" + generated.name;
-    generated.version = "0.2.0";
+    generated.version = sdk_version;
     generated.root = generated.logical_root = generated.source_root = fs::canonical(src);
     generated.entry = generated.root / "lib.agni";
     if (!owner.veyl->models.empty()) {
@@ -524,7 +538,7 @@ VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
         }
     }
     if (intact && matches(current, "inputs", before)) {
-        attach(graph, *previous / "src");
+        attach(graph, sdk.package_version, *previous / "src");
         index_veyl(owner, *revision, *previous / "src");
         return artifacts(*revision, true);
     }
@@ -574,9 +588,10 @@ VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
                                 tree_hash(*previous / "src") == signature);
     const auto src = fs::canonical((same ? *previous : fresh) / "src");
     index_veyl(owner, fresh, src);
-    attach(graph, src, !same || !options.models.empty() ? fresh : fs::path{});
+    attach(graph, sdk.package_version, src, !same || !options.models.empty() ? fresh : fs::path{});
     auto update = Json::object();
     update.set("revision", Json::number(next));
+    update.set("sdk_version", Json::string(sdk.package_version));
     update.set("sources", Json::number(same ? *current.integer_at("sources") : next));
     update.set("generator", Json::string(generator));
     if (generator_key(owner, sdk, target, embed) != generator ||
@@ -606,8 +621,10 @@ fs::path attach_cached_veyl(Graph& graph) {
         const auto published = parse_json(read_file(pointer, 16384));
         const auto revision = generation(cache, published, "revision");
         const auto sources = generation(cache, published, "sources");
-        if (revision && sources && matches(published, "bindings", tree_hash(*sources / "src"))) {
-            attach(graph, *sources / "src");
+        const auto sdk_version = published.string_at("sdk_version");
+        if (revision && sources && sdk_version && compatible_veyl_version(*sdk_version) &&
+            matches(published, "bindings", tree_hash(*sources / "src"))) {
+            attach(graph, *sdk_version, *sources / "src");
             return *revision / "symbols.json";
         }
     }

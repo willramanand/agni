@@ -27,7 +27,7 @@ function injectSeoHtml(html: string, pathname: string): string {
           "@type": "SoftwareApplication",
           name: "Agni Programming Language",
           applicationCategory: "DeveloperApplication",
-          operatingSystem: "Windows, Linux, macOS",
+          operatingSystem: "Windows x64, Linux x64",
           url: "https://agnilang.org/",
           description: meta.description,
           sameAs: ["https://github.com/willramanand/agni", "https://pkg.agnilang.org/"],

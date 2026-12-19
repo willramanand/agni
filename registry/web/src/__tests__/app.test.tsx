@@ -10,6 +10,7 @@ import { setCsrfToken } from "../api/client.ts";
 import { ThemeToggle } from "../components/ui/ThemeToggle.tsx";
 import { ThemeProvider } from "../context/ThemeContext.tsx";
 import { ToastProvider } from "../context/ToastContext.tsx";
+import { readmeUrl } from "../lib/readme.ts";
 
 interface MockRequestRecord {
   url: string;
@@ -133,9 +134,71 @@ describe("Agni Registry SPA", () => {
     expect(screen.getByText("v0.2.0")).toBeInTheDocument();
     expect(screen.getByText(/Zero-copy cryptographic utilities/i)).toBeInTheDocument();
 
+    expect(screen.getByRole("link", { name: "Install Agni" })).toHaveAttribute("href", "https://agnilang.org/install");
+    expect(screen.getByRole("link", { name: "Agni CLI guide" })).toHaveAttribute("href", "https://agnilang.org/docs/02-toolchain");
+    expect(screen.getByRole("link", { name: "Read the knot examples" })).toHaveAttribute("href", "/packages/knot");
+    expect(screen.getByRole("button", { name: "Copy agni build --locked" })).toBeInTheDocument();
     const copyBtn = screen.getByRole("button", { name: "Copy agni add knot" });
     await user.click(copyBtn);
     expect(copySpy).toHaveBeenCalledWith("agni add knot");
+  });
+
+  it.each([false, true])("keeps README provenance separate from installs (all yanked %s)", async (allYanked) => {
+    const published = (version: string, yanked: boolean, day: number) => ({
+      version, yanked, published_at: `2026-12-${day}T00:00:00.000Z`,
+    });
+    const repo = "https://github.com/willramanand/agni-packages";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (!String(input).endsWith("/api/v1/packages/knot")) return makeJsonResponse({}, 401);
+      return makeJsonResponse({
+        package: {
+          name: "knot", official: true, repository: repo,
+          readme_md: [
+            "[Get started](#quick-start)", "## Quick `start`", "## Quick start",
+            "[Guide](./docs/guide.md#setup)", "![Diagram](img/diagram.png)",
+            "[Source](https://example.org/path)", "[Unresolved](../../../missing.md)",
+            "[Bad link](//invalid.example.org)",
+          ].join("\n\n"),
+        },
+        owners: [],
+        versions: [published("0.4.0-rc.1", allYanked, 14), published("0.3.1", true, 15)],
+      });
+    });
+    renderApp("/packages/knot");
+    expect(await screen.findByText("README from v0.3.1 (yanked).")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "#readme-quick-start");
+    const headings = screen.getAllByRole("heading", { name: "Quick start" });
+    expect(headings.map((h) => h.id)).toEqual(["readme-quick-start", "readme-quick-start-1"]);
+    expect(screen.getByRole("link", { name: "Guide" })).toHaveAttribute(
+      "href", `${repo}/blob/packages-v0.3.1/packages/knot/docs/guide.md#setup`,
+    );
+    expect(screen.getByAltText("Diagram")).toHaveAttribute(
+      "src", "https://raw.githubusercontent.com/willramanand/agni-packages/packages-v0.3.1/packages/knot/img/diagram.png",
+    );
+    expect(screen.getByRole("link", { name: "Source" })).toHaveAttribute("href", "https://example.org/path");
+    expect(screen.queryByRole("link", { name: /Unresolved|Bad link/ })).not.toBeInTheDocument();
+    if (allYanked) {
+      expect(screen.queryByRole("button", { name: /Copy agni add/ })).not.toBeInTheDocument();
+      expect(screen.getByText("No release is available for new projects.")).toBeInTheDocument();
+    } else {
+      expect(screen.getByRole("button", { name: "Copy agni add knot@0.4.0-rc.1" })).toBeInTheDocument();
+      expect(screen.getByText("Prerelease")).toBeInTheDocument();
+    }
+  });
+
+  it("keeps README paths inside a known source repository", () => {
+    const repository = "https://github.com/willramanand/agni-packages";
+    const pkg = { name: "rhift_vulkan", repository, official: true };
+    expect(readmeUrl("../../README.md", pkg, "0.3.0")).toBe(
+      `${repository}/blob/packages-v0.3.0/packages/rhift/README.md`,
+    );
+    expect(readmeUrl("src/", pkg, "0.4.0")).toBe(
+      `${repository}/tree/packages-v0.4.0/packages/rhift/bindings/vulkan/src/`,
+    );
+    expect(readmeUrl("intro.md", { ...pkg, official: false }, "0.3.0")).toBeUndefined();
+    expect(readmeUrl("./intro.md", { name: "demo", repository: "https://github.com/example/demo.git" }))
+      .toBe("https://github.com/example/demo/blob/HEAD/intro.md");
+    expect(readmeUrl("./intro.md", { name: "demo", repository: "" })).toBeUndefined();
   });
 
   it("renders PackageDetailPage with SemVer order and owner yank + add-owner controls", async () => {
@@ -368,6 +431,11 @@ describe("Agni Registry SPA", () => {
       expect(requests.some((r) => r.url.endsWith("/api/v1/packages/knot/0.1.0/yank"))).toBe(true);
     });
     await user.click(screen.getByRole("button", { name: "Close modal" }));
+
+    await user.click(screen.getByRole("tab", { name: "Publish Setup" }));
+    for (const command of ["login", "login --device", "publish --dry-run", "publish", "yank --help"]) {
+      expect(screen.getByRole("button", { name: `Copy agni ${command}` })).toBeInTheDocument();
+    }
 
     // 2. API Tokens tab: mint + one-time copy + revoke
     await user.click(screen.getByRole("tab", { name: /API Tokens/i }));
