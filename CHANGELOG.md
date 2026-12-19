@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.7.0
+
+- fix(std): reuse integer formatting without growing the UUID import closure ([12b735512](https://github.com/willramanand/agni/commit/12b7355129ede6ba6ffe49aa6ef6ae7edcbb71b7))
+- ci: exercise Agni with migrated first-party package consumers ([6ad6bd971](https://github.com/willramanand/agni/commit/6ad6bd9713319ce17310a88ae61134a9ee049346))
+- feat(std)!: name HTTP writer options and check public failure contracts ([950159f1d](https://github.com/willramanand/agni/commit/950159f1dbcb3b079c3f8cb46d3496d8b1a5a9a0))
+- fix(quality): cover annotated fields and ABI types, remove unused std helpers ([f6fe9d726](https://github.com/willramanand/agni/commit/f6fe9d726b1ced4e37930465524a1585f4557d9c))
+- fix(doc): distinguish method anchors and preserve package source pages ([7a88f2318](https://github.com/willramanand/agni/commit/7a88f23181719e87b93afa5e0dd589faba2969d2))
+- style(test): format HTTP stream assertions ([ecee752e4](https://github.com/willramanand/agni/commit/ecee752e45a67cefa857b7dafaa88825d1aa141d))
+- feat(lint): enforce first-party checks and simplify standard library paths ([104877d85](https://github.com/willramanand/agni/commit/104877d85041f722a2e03b20ffac82e809cac453))
+- docs(policy): demonstrate a scoped recursion exception in a complete program ([fead129b5](https://github.com/willramanand/agni/commit/fead129b5da317ce3868ec60e3d431b8b2f988bb))
+- test(lsp): require both project policy and formatter file watches ([32b9906da](https://github.com/willramanand/agni/commit/32b9906da6bbb22fa9e483774b8cabda4d200fc1))
+- fix(docs): escape operators in the diagnostic table and restore roadmap status ([0c3e9d6d8](https://github.com/willramanand/agni/commit/0c3e9d6d85ce7a017a9a7d958315f8e5067e89cf))
+- fix(cli): fit lint policy guidance within terminal help width ([f3fd63286](https://github.com/willramanand/agni/commit/f3fd63286e09ee14e9ba8122599e1098d2ea993c))
+- test: track formatted std contracts and lint-clean editor overlays ([fc0b124b2](https://github.com/willramanand/agni/commit/fc0b124b2590154fff7c899ddfb7a9a464e5dff7))
+- docs: refresh diagnostic links to the project policy guide ([ac88ec909](https://github.com/willramanand/agni/commit/ac88ec909848b05c247cff89de5381835230b17d))
+- refactor(std): use slice emptiness checks at 54 reviewed sites ([663e8f609](https://github.com/willramanand/agni/commit/663e8f609724d1dcce0d0a9b75f3873c674b6841))
+- fix(lint): move policy layers without per-rule map allocations ([18bd8f4ca](https://github.com/willramanand/agni/commit/18bd8f4caa6cf06a73d3485be01d9341610fa949))
+- style: format the lint declaration and COM return emission ([1ada3041a](https://github.com/willramanand/agni/commit/1ada3041abf8fc6c1f4cb1fdd92a292e1b5bc1f4))
+- refactor(std): enforce strict policy across the standard library ([91717ab87](https://github.com/willramanand/agni/commit/91717ab875429f71a141f21a42d2144036294294))
+- feat(lint): enforce project policy and check formatting on strict builds ([8213d52a3](https://github.com/willramanand/agni/commit/8213d52a3260eb5501fc4d84701a66d53fba4faa))
+
 ## 0.6.0
 
 - Use a single Agni executable for standalone programs, project builds, editor services and the interactive terminal menu.
