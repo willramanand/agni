@@ -216,6 +216,46 @@ class VeylProject(unittest.TestCase):
         self.agni("check", fail="private_note")
         self.assertEqual(second, self.current())
 
+    def test_editor(self):
+        # Use the existing stdio client including negotiated UTF-16 positions.
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import test_lsp as rpc
+
+        self.agni("check")
+        path = self.root / "src/main.agni"
+        view = self.root / "ui/Settings.uix"
+        client = rpc.Client(self.root, tool=AGNI)
+        self.addCleanup(client.stop)
+        client.initialize(folders=[self.root])
+        text = CLIENT  # Editors may present Windows files with LF only.
+        client.open(path, text)
+        self.assertFalse(rpc.errors(client.diagnostics(path)))
+        args = dict(textDocument={"uri": rpc.uri(path)},
+                    position=rpc.position(text, text.index("set_selected") + 6, False))
+
+        def query(method, **extra):
+            return client.result("textDocument/" + method, {**args, **extra})
+
+        definition = query("definition")
+        self.assertEqual(rpc.uri_key(definition["uri"]), rpc.uri_key(rpc.uri(view)))
+        self.assertEqual(definition["range"]["start"]["line"], 4)
+        self.assertIn("selected: i64", query("hover")["contents"]["value"])
+        self.assertEqual(query("prepareRename")["placeholder"], "selected")
+        refs = query("references", context={"includeDeclaration": True})
+        self.assertEqual(len(refs), 5, refs)
+        edits = query("rename", newName="active")["documentChanges"]
+        self.assertEqual(len(edits), 2)
+        self.assertEqual(sum(len(f["edits"]) for f in edits), 5)
+        for change in edits:
+            self.assertNotIn(".agni/veyl/", change["textDocument"]["uri"])
+            for edit in change["edits"]:
+                self.assertEqual(edit["newText"], "active")
+                self.assertEqual(edit["range"]["end"]["character"] -
+                                 edit["range"]["start"]["character"], len("selected"))
+        self.write("ui/Settings.uix", "// changed\n" + SETTINGS)
+        result = client.request("textDocument/rename", {**args, "newName": "chosen"})
+        self.assertIn("error", result, result)
+
     def test_opt_in_only(self):
         self.agni("check", sdk="missing", fail="AGNI_VEYL_SDK")
         self.write("agni.toml", MANIFEST + 'exec = "ignored"\n')

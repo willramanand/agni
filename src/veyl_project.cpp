@@ -4,6 +4,7 @@
 #include "hash.hpp"
 #include "lsp_json.hpp"
 #include "toml_include.hpp"
+#include "veyl_symbols.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -130,7 +131,7 @@ std::string tree_hash(const fs::path& root) {
         if (entry.is_symlink()) {
             throw Error("PKG0003", "unexpected link in Veyl artifacts: " + entry.path().string());
         }
-        if (entry.is_regular_file()) {
+        if (entry.is_regular_file() && entry.path() != root / "symbols.json") {
             files.insert(entry.path());
         }
     }
@@ -389,6 +390,7 @@ VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
     }
     if (hit) {
         attach(graph, *previous / "src", false);
+        index_veyl(owner, *revision, *previous / "src");
         return artifacts(*revision, true);
     }
     int64_t next = 1;
@@ -401,6 +403,7 @@ VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
     const bool same = previous && fs::is_directory(*previous / "src") &&
                       tree_hash(*previous / "src") == signature;
     attach(graph, (same ? *previous : fresh) / "src", !same || !options.models.empty());
+    index_veyl(owner, fresh, (same ? *previous : fresh) / "src");
     auto update = Json::object();
     update.set("revision", Json::number(next));
     update.set("sources", Json::number(same ? *current.integer_at("sources") : next));
@@ -409,6 +412,29 @@ VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
     update.set("bindings", Json::string(signature));
     replace_file(pointer, update.dump());
     return artifacts(fresh, false);
+}
+
+fs::path attach_cached_veyl(Graph& graph) {
+    const auto& owner = graph.packages.at(graph.entry);
+    if (!owner.veyl) {
+        return {};
+    }
+    for (const auto* profile : {"dev", "release"}) {
+        const auto cache = owner.root / ".agni/veyl" / profile;
+        const auto pointer = cache / "current.json";
+        if (!fs::is_regular_file(pointer)) {
+            continue;
+        }
+        require_no_links(owner.root, pointer.lexically_relative(owner.root), "Veyl build cache");
+        const auto published = parse_json(read_file(pointer, 16384));
+        const auto revision = generation(cache, published, "revision");
+        const auto sources = generation(cache, published, "sources");
+        if (revision && sources && matches(published, "bindings", tree_hash(*sources / "src"))) {
+            attach(graph, *sources / "src", false);
+            return *revision / "symbols.json";
+        }
+    }
+    throw Error("PKG0002", "run agni check to prepare the Veyl interface");
 }
 
 void deploy_veyl(const VeylBuild& build, const fs::path& binary) {

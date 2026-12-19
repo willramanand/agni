@@ -175,6 +175,9 @@ std::optional<Server::RenameTarget> Server::rename_target(Document& document, co
     return renamed;
 }
 Json Server::prepare_rename(Document& document, const Json& params) {
+    if (auto ui = veyl_request(document, params, VeylRequest::PrepareRename)) {
+        return std::move(*ui);
+    }
     const auto renamed = rename_target(document, params);
     if (!renamed) {
         return {};
@@ -200,6 +203,9 @@ Json Server::rename(Document& document, const Json& params) {
     }
     if (is_builtin_type_name(name)) {
         return refuse("'" + name + "' is a builtin type name");
+    }
+    if (auto ui = veyl_request(document, params, VeylRequest::Rename)) {
+        return std::move(*ui);
     }
     const auto renamed = rename_target(document, params);
     if (!renamed) {

@@ -3,6 +3,7 @@
 #include "async_checks.hpp"
 #include "doc/check.hpp"
 #include "server.hpp"
+#include "veyl_project.hpp"
 
 namespace crux::lsp {
 namespace {
@@ -49,6 +50,7 @@ std::vector<Stamp> root_stamps(const fs::path& root) {
     return {stamp(root / "agni.toml"), stamp(root / "agni.lock")};
 }
 struct CachedGraph {
+    fs::path veyl_index;
     cp::Graph graph;
     std::vector<Stamp> stamps;
 };
@@ -106,6 +108,12 @@ std::shared_ptr<const CachedGraph> resolved_graph(const fs::path& root) {
     // R6a.9e: c-import modules come from the build cache only (never libclang); a cold cache is
     // one PKG0002 "run agni build" project diagnostic.
     cp::attach_c_imports(entry->graph);
+    if (entry->graph.packages.at(entry->graph.entry).veyl) {
+        for (const auto* profile : {"dev", "release"}) {
+            entry->stamps.push_back(stamp(root / ".agni/veyl" / profile / "current.json"));
+        }
+        entry->veyl_index = cp::attach_cached_veyl(entry->graph);
+    }
     std::lock_guard guard(cache.lock);
     cache.graphs[root] = entry;
     return entry;
@@ -244,6 +252,7 @@ ProjectContext project_context(const fs::path& file) {
             return context;
         }
         // The open document is analyzed as the root of its own package.
+        context.veyl_index = cached->veyl_index;
         context.plan = plan_for(graph, *owner, file);
         context.root = normal(owner->source_root);
     } catch (const cp::Error& error) {
@@ -518,6 +527,7 @@ std::shared_ptr<Analysis> analyze_once(const fs::path& path, const std::string& 
         result->context_note = std::move(context.note);
         result->outside_roots = context.outside_roots;
         result->project = project_identity(context);
+        result->veyl_index = std::move(context.veyl_index);
         if (context.plan) {
             result->spellings = package_spellings(*context.plan);
         }

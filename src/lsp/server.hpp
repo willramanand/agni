@@ -88,6 +88,8 @@ class Server {
     void collect_overlays(Overlays& result) const;
     const std::string* refusal(const std::string& file) const;
     Analysis* current(Document& document);
+    enum class VeylRequest { Definition, Hover, References, PrepareRename, Rename };
+    std::optional<Json> veyl_request(Document& document, const Json& params, VeylRequest kind);
     // ----- analysis worker (D212) -----
     // The one job the worker holds, as the main thread submitted it.
     struct InFlight {

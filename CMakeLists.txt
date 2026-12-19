@@ -409,7 +409,7 @@ add_library(crux_tool STATIC src/project.cpp src/c_source.cpp src/git_source.cpp
   src/lsp/features_navigation.cpp src/lsp/features_signature.cpp src/lsp/features_systems.cpp src/lsp/features_structure.cpp src/lsp/features_builtins.cpp
   src/lsp/features_symbols.cpp src/lsp/interval_index.cpp src/lsp/positions.cpp src/lsp/protocol.cpp src/lsp/server.cpp
   src/lsp/text_scan.cpp src/lsp/transport.cpp src/lsp/worker.cpp src/lsp/features_workspace.cpp src/lsp/features_rename.cpp src/lsp/features_tokens.cpp src/lsp/features_hints.cpp src/lsp/features_actions.cpp src/lsp/features_hierarchy.cpp
-  src/lsp/workspace.cpp src/veyl_project.cpp)
+  src/lsp/workspace.cpp src/veyl_project.cpp src/veyl_symbols.cpp src/veyl_navigation.cpp)
 add_dependencies(crux_tool agni_formatter_objects)
 target_include_directories(crux_tool PRIVATE "${AGNI_FMT_DIR}")
 target_link_libraries(crux_tool PUBLIC crux_frontend crux_noop crux_codegen agni_formatter)
@@ -587,6 +587,13 @@ if(BUILD_TESTING)
     target_link_libraries(crux-type-tests PRIVATE "${CRUX_BUILTINS}")
   endif()
   add_test(NAME type-parser COMMAND crux-type-tests)
+  add_executable(veyl-symbol-tests tests/veyl_symbols.cpp)
+  target_link_libraries(veyl-symbol-tests PRIVATE crux_tool crux_frontend)
+  if(WIN32)
+    target_link_libraries(veyl-symbol-tests PRIVATE "${CRUX_BUILTINS}")
+  endif()
+  add_test(NAME veyl-symbols COMMAND veyl-symbol-tests "${CMAKE_CURRENT_BINARY_DIR}/veyl-symbol-work")
+  set_tests_properties(veyl-symbols PROPERTIES LABELS fast)
   add_executable(crux-capability-tests tests/capability_graph.cpp)
   target_link_libraries(crux-capability-tests PRIVATE crux_frontend)
   target_compile_options(crux-capability-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
