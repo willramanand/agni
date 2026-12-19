@@ -282,7 +282,10 @@ class VeylProject(unittest.TestCase):
         self.agni("check")
         path = self.root / "src/main.agni"
         view = self.root / "ui/Settings.uix"
-        client = rpc.Client(self.root, tool=AGNI)
+        # Only the preparation step has access to the SDK. A query can read the
+        # published index, even when generation is no longer available.
+        environment = {"AGNI_VEYL_SDK": str(self.root / "missing SDK"), "AGNI_DAEMON": "off"}
+        client = rpc.Client(self.root, environment, tool=AGNI)
         self.addCleanup(client.stop)
         client.initialize(folders=[self.root])
         text = CLIENT  # Editors may present Windows files with LF only.
@@ -310,9 +313,38 @@ class VeylProject(unittest.TestCase):
                 self.assertEqual(edit["newText"], "active")
                 self.assertEqual(edit["range"]["end"]["character"] -
                                  edit["range"]["start"]["character"], len("selected"))
+        rejected = client.request("textDocument/rename", {**args, "newName": "tabs"})
+        self.assertIn("sibling", rejected["error"]["message"])
         self.write("ui/Settings.uix", "// changed\n" + SETTINGS)
         result = client.request("textDocument/rename", {**args, "newName": "chosen"})
         self.assertIn("error", result, result)
+
+    def test_cached_editor_utf8_without_versioned_edits(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import test_lsp as rpc
+
+        text = CLIENT.replace("try settings.set_selected", 'discard io::println("é"); try settings.set_selected')
+        self.write("src/main.agni", text)
+        self.agni("check")
+        index = self.cache / str(self.current()["revision"]) / "symbols.json"
+        before = {f: (f.read_bytes(), f.stat().st_mtime_ns) for f in (self.cache / "current.json", index)}
+        environment = {"AGNI_VEYL_SDK": str(self.root / "missing SDK"), "AGNI_DAEMON": "off"}
+        client = rpc.Client(self.root, environment, tool=AGNI)
+        self.addCleanup(client.stop)
+        client.initialize(encodings=["utf-8"], folders=[self.root], document_changes=False)
+        path = self.root / "src/main.agni"
+        client.open(path, text)
+        self.assertFalse(rpc.errors(client.diagnostics(path)))
+        cursor = rpc.position(text, text.index("set_selected") + 6, True)
+        args = dict(textDocument={"uri": rpc.uri(path)}, position=cursor)
+        rename = client.result("textDocument/rename", {**args, "newName": "active"})
+        self.assertEqual(len(rename["changes"]), 2)
+        self.assertEqual(sum(len(edits) for edits in rename["changes"].values()), 5)
+        self.assertEqual(before, {f: (f.read_bytes(), f.stat().st_mtime_ns) for f in before})
+        index.unlink()
+        rejected = client.request("textDocument/rename", {**args, "newName": "other"})
+        self.assertIn("index unavailable", rejected["error"]["message"])
+        self.assertFalse(index.exists())
 
     def test_typed_views(self):
         self.write("src/main.agni", CLIENT.replace(
