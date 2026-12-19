@@ -23,6 +23,7 @@ doc = "base language model protocol source"
 lsp = "analysis base/concurrency borrow diagnostics doc ffi/bind_c lint lsp/internal protocol sema source syntax platform"
 "lsp/internal" = "format lsp package protocol support"
 "driver/exports" = "source"
+"driver/link" = "model partition platform source target"
 "integrations/veyl" = "driver/exports source base diagnostics lsp model package protocol support platform target"
 ir = "base model target"
 lowering = "base ir partition target model"
@@ -40,7 +41,7 @@ cache = "base base/concurrency cache/snapshot daemon driver model partition plat
 daemon = "base base/concurrency cache cache/snapshot driver model partition platform source"
 package = "base base/concurrency cache diagnostics model platform protocol support target"
 cli = "driver/exports base base/concurrency cache cache/snapshot daemon diagnostics doc driver ffi ffi/bind_c format integrations/veyl lint lsp model package platform protocol support"
-driver = "driver/exports source target analysis backend backend/llvm backend/x64 base/concurrency borrow cache cache/snapshot cli daemon debug diagnostics doc ffi integrations/veyl ir language link lint model partition platform runtime sema support syntax"
+driver = "driver/exports driver/link source target analysis backend backend/llvm backend/x64 base/concurrency borrow cache cache/snapshot cli daemon debug diagnostics doc ffi integrations/veyl ir language link lint model partition platform runtime sema support syntax"
 
 # Each exception has a single responsible module (the source file's owner),
 # a specific dependency path and a removal condition. Never match by basename.
@@ -57,7 +58,7 @@ driver = "driver/exports source target analysis backend backend/llvm backend/x64
 "source.cpp" = { "crux.hpp" = "Separate text indexing from host operations", "progress.hpp" = "Extract reporting sinks" }
 "stack.cpp" = { "crux.hpp" = "Separate stack limits from worker state" }
 "target.cpp" = { "crux.hpp" = "Use plain target descriptors" }
-"modules.cpp" = { "codegen/cgu.hpp" = "Move partition orchestration to the driver", "codegen/link.hpp" = "Resolve link inputs in the driver", "daemon_cache.hpp" = "Inject source provider", "progress.hpp" = "Pass reporting sink", "stage_timer.hpp" = "Supply timing observer", "std_snapshot.hpp" = "Separate snapshot reuse from module resolution" }
+"modules.cpp" = { "daemon_cache.hpp" = "Inject source provider", "progress.hpp" = "Pass reporting sink", "stage_timer.hpp" = "Supply timing observer", "std_snapshot.hpp" = "Separate snapshot reuse from module resolution" }
 "body_result.hpp" = { "platform/environment.h" = "Pass analysis options through the checking session", "summary.hpp" = "Extract surface dependency facts" }
 "borrowing.cpp" = { "platform/environment.h" = "Pass engine selection through borrow options", "progress.hpp" = "Supply reporting observer", "summary.hpp" = "Separate borrow facts from storage", "work_counts.hpp" = "Inject counters" }
 "checker.cpp" = { "platform/environment.h" = "Move diagnostic switches into the check request", "progress.hpp" = "Supply reporting observer", "stage_timer.hpp" = "Pass timing observer", "summary.hpp" = "Separate surface facts from storage", "work_counts.hpp" = "Inject counters" }

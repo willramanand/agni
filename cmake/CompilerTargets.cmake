@@ -71,7 +71,7 @@ target_link_libraries(crux_codegen PUBLIC crux_frontend crux_noop ${CMAKE_DL_LIB
 target_compile_options(crux_codegen PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # Compile the compiler once. A private, build-only entry point compiles the
 # formatter before it can be linked into the installed project and file tool.
-add_library(agni_compiler OBJECT src/main.cpp src/driver/file_export.cc src/driver/file_request.cc src/cli_help.cpp src/verify_incremental.cpp)
+add_library(agni_compiler OBJECT src/main.cpp src/driver/file_export.cc src/driver/file_request.cc src/driver/link_demands.cc src/cli_help.cpp src/verify_incremental.cpp)
 target_link_libraries(agni_compiler PUBLIC crux_frontend crux_codegen crux_runtime)
 target_compile_options(agni_compiler PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 # Both entry points support SDK-free model export. The frontend and

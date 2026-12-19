@@ -30,6 +30,7 @@
 #include "doc/model.hpp"
 #include "driver/file_export.h"
 #include "driver/file_request.h"
+#include "driver/link_demands.h"
 #include "feature_inventory.inc"
 #include "lint_policy.hpp"
 #include "lowering/ir.hpp"

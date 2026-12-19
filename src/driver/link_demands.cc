@@ -1,0 +1,255 @@
+#include "driver/link_demands.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "codegen/cgu.hpp"
+#include "crux.hpp"
+#include "platform/environment.h"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "target.hpp"
+
+namespace crux {
+namespace fs = std::filesystem;
+namespace {
+void collect_annotation_library_names(const BuiltinAnnotation& a,
+                                      std::vector<std::string_view>& out) {
+    if (a.text) {
+        out.push_back(*a.text);
+    }
+    for (const auto& extra : a.more_texts) {
+        out.push_back(extra);
+    }
+}
+
+void append_unique(std::vector<std::string>& out, std::string_view value) {
+    if (std::find(out.begin(), out.end(), value) == out.end()) {
+        out.emplace_back(value);
+    }
+}
+
+void append_fixture_vendor_links(std::string_view fixture, std::string_view module,
+                                 std::vector<std::string>& libs) {
+    std::string_view rest = fixture;
+    while (!rest.empty()) {
+        const auto end = rest.find(';');
+        const auto entry = rest.substr(0, end);
+        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
+        const auto equals = entry.find('=');
+        if (equals == std::string_view::npos || entry.substr(0, equals) != module) {
+            continue;
+        }
+        auto names = entry.substr(equals + 1);
+        while (!names.empty()) {
+            const auto comma = names.find(',');
+            if (const auto name = names.substr(0, comma); !name.empty()) {
+                append_unique(libs, name);
+            }
+            names = comma == std::string_view::npos ? std::string_view{} : names.substr(comma + 1);
+        }
+    }
+}
+} // namespace
+
+bool valid_declared_link_library(std::string_view name) {
+    if (name.empty() || name.size() > max_link_library_name || name.front() == '-' ||
+        name.front() == '.' || name.back() == '.' || name.find("..") != std::string_view::npos) {
+        return false;
+    }
+    for (const char c : name) {
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                        (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.';
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void validate_declared_link_libraries(const Program& program) {
+    Source* root_source = program.units.empty() ? nullptr : program.units[0]->source;
+    auto fail_at = [&](const Unit& unit, std::string message, Span span) -> void {
+        try {
+            unit.source->fail("E0801", std::move(message), span);
+        } catch (const Stop&) {
+            if (root_source && unit.source != root_source && !unit.source->diagnostics.empty()) {
+                root_source->diagnostics.push_back(unit.source->diagnostics.back());
+            }
+            throw;
+        }
+    };
+    std::set<std::string, std::less<>> program_libs;
+    std::vector<std::string_view> names;
+    auto check_annotations = [&](const Unit& unit, const std::vector<BuiltinAnnotation>& anns,
+                                 bool allow_extern, std::set<std::string, std::less<>>& mod_libs) {
+        std::optional<Span> vendor_span;
+        bool has_library = false;
+        for (const auto& a : anns) {
+            if (a.space == "link" && a.name == "vendor") {
+                if (!allow_extern) {
+                    fail_at(unit,
+                            "'@link::vendor' attaches only to an 'extern' function or 'extern' "
+                            "variable",
+                            a.span);
+                }
+                vendor_span = a.span;
+                continue;
+            }
+            if (a.space != "link" || a.name != "library") {
+                continue;
+            }
+            has_library = true;
+            if (!allow_extern) {
+                fail_at(
+                    unit,
+                    "'@link::library' attaches only to an 'extern' function or 'extern' variable",
+                    a.span);
+            }
+            names.clear();
+            collect_annotation_library_names(a, names);
+            if (names.size() > max_link_libraries) {
+                fail_at(unit,
+                        "'@link::library' lists more than " + std::to_string(max_link_libraries) +
+                            " libraries",
+                        a.span);
+            }
+            for (const auto name : names) {
+                if (!valid_declared_link_library(name)) {
+                    fail_at(unit,
+                            "invalid library name '" + std::string(name) +
+                                "' in '@link::library': use 1.." +
+                                std::to_string(max_link_library_name) +
+                                " ASCII alphanumeric, '_', '-', or '.' characters (no leading '-' "
+                                "or '.', no trailing '.', no '..')",
+                            a.span);
+                }
+                mod_libs.emplace(name);
+                if (mod_libs.size() > max_link_libraries) {
+                    fail_at(unit,
+                            "module exceeds maximum of " + std::to_string(max_link_libraries) +
+                                " distinct '@link::library' libraries",
+                            a.span);
+                }
+                program_libs.emplace(name);
+                if (program_libs.size() > max_link_libraries) {
+                    fail_at(unit,
+                            "program exceeds maximum of " + std::to_string(max_link_libraries) +
+                                " distinct '@link::library' libraries",
+                            a.span);
+                }
+            }
+        }
+        if (vendor_span && !has_library) {
+            fail_at(unit, "'@link::vendor' requires '@link::library(...)' on the same declaration",
+                    *vendor_span);
+        }
+    };
+    for (const auto& unit : program.units) {
+        std::set<std::string, std::less<>> mod_libs;
+        for (const auto& f : unit->module.functions) {
+            check_annotations(*unit, f.annotations, f.c_abi == Function::CAbi::Extern && !f.builtin,
+                              mod_libs);
+        }
+        for (const auto& g : unit->module.globals) {
+            check_annotations(*unit, g.annotations, g.c_extern, mod_libs);
+        }
+    }
+}
+
+ProgramLinkDemands collect_program_link_demands(const Program& program, const Partition& cgus,
+                                                fs::path (*resolve_vendor_root)()) {
+    ProgramLinkDemands out;
+    std::optional<fs::path> resolved_vendor_dir;
+    auto vendor_dir = [&]() -> const fs::path& {
+        if (!resolved_vendor_dir) {
+            resolved_vendor_dir = resolve_vendor_root ? resolve_vendor_root() : fs::path{};
+        }
+        return *resolved_vendor_dir;
+    };
+    auto record_from_annotations = [&](size_t unit_idx,
+                                       const std::vector<BuiltinAnnotation>& anns) {
+        if (unit_idx >= program.units.size()) {
+            return;
+        }
+        bool marked_vendor = false;
+        for (const auto& a : anns) {
+            if (a.space == "link" && a.name == "vendor") {
+                marked_vendor = true;
+                break;
+            }
+        }
+        std::vector<std::string_view> names;
+        for (const auto& a : anns) {
+            if (a.space != "link" || a.name != "library") {
+                continue;
+            }
+            names.clear();
+            collect_annotation_library_names(a, names);
+            for (const auto name : names) {
+                if (!valid_declared_link_library(name)) {
+                    continue;
+                }
+                bool is_vendor = marked_vendor;
+                if (!is_vendor) {
+                    std::error_code ec;
+                    const auto& vdir = vendor_dir();
+                    is_vendor = !vdir.empty() && fs::is_regular_file(vdir / name / "DEPS", ec);
+                }
+                if (is_vendor) {
+                    append_unique(out.vendor_needed, name);
+                } else {
+                    append_unique(out.system_links, name);
+                }
+            }
+        }
+    };
+    for (const auto& [unit_idx, fn] : cgus.reached_extern_functions) {
+        if (fn) {
+            record_from_annotations(unit_idx, fn->annotations);
+        }
+    }
+    for (const auto& [unit_idx, gl] : cgus.reached_extern_globals) {
+        if (gl) {
+            record_from_annotations(unit_idx, gl->annotations);
+        }
+    }
+    if (const auto fixture = EnvironmentValue("AGNI_INTERNAL_VENDOR_LINKS");
+        fixture && !fixture->empty()) {
+        for (const auto& unit : program.units) {
+            append_fixture_vendor_links(*fixture, unit->module.name, out.vendor_needed);
+        }
+    }
+    return out;
+}
+
+std::vector<std::string_view> vendor_archive_system_links(std::string_view vendor_lib,
+                                                          std::string_view os) {
+    if (vendor_lib == "aws-lc") {
+        if (os == "windows") {
+            return {"advapi32"};
+        }
+        if (os == "linux") {
+            return {"pthread"};
+        }
+    } else if (vendor_lib == "argon2" || vendor_lib == "sqlite") {
+        if (os == "linux") {
+            return {"pthread"};
+        }
+    } else if (vendor_lib == "ngtcp2") {
+        if (os == "windows") {
+            return {"ws2_32"};
+        }
+    }
+    return {};
+}
+} // namespace crux
