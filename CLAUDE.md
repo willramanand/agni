@@ -1,5 +1,9 @@
 # Agni compiler and standard library
 
+Before creating a branch, follow the [repository branch-naming rule](AGENTS.md).
+Use a purpose-based name such as `feat-project-policy` or `fix-glyph-atlas-bounds`.
+Omit assistant names and use the same branch name across coordinated repositories.
+
 ## Building Agni
 
 Build the `agni` target for file and project commands. See [Build the toolchain](README.md#build-the-toolchain)
