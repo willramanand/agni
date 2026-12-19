@@ -9,6 +9,15 @@ target_compile_options(agni-cache-record-tests PRIVATE -Wall -Wextra -Wconversio
 add_test(NAME cache-records COMMAND agni-cache-record-tests)
 set_tests_properties(cache-records PROPERTIES LABELS fast)
 
+# Replay stored input probes independently of the compiler and build cache.
+add_executable(agni-filesystem-probe-tests
+  tests/source/filesystem_probe_test.cc src/source/filesystem_probe.cc src/hash.cpp)
+target_link_libraries(agni-filesystem-probe-tests PRIVATE agni_platform crux_blake3)
+target_compile_options(agni-filesystem-probe-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME filesystem-probes COMMAND agni-filesystem-probe-tests
+  "${CMAKE_CURRENT_BINARY_DIR}/filesystem-probes")
+set_tests_properties(filesystem-probes PROPERTIES LABELS fast)
+
 # Compile each record header as the first include in its own translation unit.
 add_executable(agni-source-record-tests
   tests/source/span_test.cc
