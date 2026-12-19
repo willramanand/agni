@@ -110,7 +110,7 @@ class LangItemInventory(unittest.TestCase):
                 self.fail(f'{source} uses a sealed role by spelling: {match[0]}')
 
     def test_literal_predicates_require_traits(self):
-        header = INDEX['crux.hpp'].read_text(encoding='utf-8')
+        header = INDEX['model/type.hpp'].read_text(encoding='utf-8')
         for predicate in ('string_view', 'c_string'):
             body = re.search(r'bool ' + predicate + r'\(\) const \{([^{}]*)\}', header)
             self.assertIsNotNone(body)

@@ -308,3 +308,11 @@ src/crux.hpp,src/syntax/lexer.h,syntax,src/syntax/lexer.h,3,all,,extract syntax 
 src/crux.hpp,src/syntax/layout.h,syntax,src/syntax/layout.h,3,all,,extract syntax contracts
 src/source.cpp,src/base/cancellation.cc,base,src/base/cancellation.cc,3,all,,extract base contracts
 src/source.cpp,src/source/source_limits.cc,source,src/source/source_limits.cc,3,all,,extract source contracts
+src/crux.hpp,src/model/traits.h,model,src/model/traits.h,3,all,,extract model contracts
+src/crux.hpp,src/model/type_name.h,model,src/model/type_name.h,3,all,,extract model contracts
+src/crux.hpp,src/model/type.h,model,src/model/type.h,3,all,,extract model contracts
+src/crux.hpp,src/model/generic_param.h,model,src/model/generic_param.h,3,all,,extract model contracts
+src/crux.hpp,src/model/wide_constant.h,model,src/model/wide_constant.h,3,all,,extract model contracts
+src/crux.hpp,src/model/storage_layout.h,model,src/model/storage_layout.h,3,all,,extract model contracts
+src/source.cpp,src/model/type.cc,model,src/model/type.cc,3,all,,extract model contracts
+src/source.cpp,src/model/wide_constant.cc,model,src/model/wide_constant.cc,3,all,,extract model contracts
