@@ -5064,6 +5064,25 @@ int run_project(int argc, char** argv) {
                     fs::create_directories(destination.parent_path());
                 }
             }
+            const bool copy_product = executable_command && !checking && !fuzz &&
+                                      !is_unit_tests && !is_bench_build && !skip_run &&
+                                      !effective_copy_to.empty();
+            const auto ui_copy_to = copy_product ? effective_copy_to : fs::path{};
+            if (ui && !checking) {
+                if (copy_product) {
+                    const auto inside_copy = effective_copy_to.lexically_relative(root);
+                    if (!inside_copy.empty() &&
+                        (*inside_copy.begin() == ".agni" || *inside_copy.begin() == ".crux")) {
+                        crux::require_no_links(root, inside_copy, "copy_to directory");
+                    }
+                    guard_metadata(effective_copy_to / destination.filename(), "copy output");
+                    if (fs::exists(effective_copy_to) && !fs::is_directory(effective_copy_to)) {
+                        throw cp::Error("PKG0002", "cannot create copy_to directory: " +
+                                                       effective_copy_to.string());
+                    }
+                }
+                cp::preflight_veyl(*ui, destination, ui_copy_to);
+            }
             // H1.3a: the flag wins, else the root package's profile, else the profile default:
             // dev = full, release = none (D79, flipped at H1.4 once the budgets held: D298).
             const auto& profiles = report.graph->packages.at(report.graph->entry);
@@ -5514,14 +5533,14 @@ int run_project(int argc, char** argv) {
                 out.exit_code = out.compiler->exit_code;
                 return out.exit_code;
             }
-            if (ui && !checking && !destination.empty()) {
-                cp::deploy_veyl(*ui, destination);
+            if (ui && !checking && !copy_product) {
+                cp::deploy_veyl(*ui, destination, ui_copy_to, out.copied_artifacts);
             }
             if (is_unit_tests || is_bench_build || skip_run) {
                 out.exit_code = 0;
                 return 0; // L3 / G1b / test-bundle: caller drives the binary
             }
-            if (executable_command && !checking && !fuzz && !effective_copy_to.empty()) {
+            if (copy_product) {
                 const auto inside_copy = effective_copy_to.lexically_relative(root);
                 if (!inside_copy.empty() &&
                     (*inside_copy.begin() == ".agni" || *inside_copy.begin() == ".crux")) {
@@ -5647,6 +5666,9 @@ int run_project(int argc, char** argv) {
                     }
                 }
                 try {
+                    if (ui) {
+                        cp::deploy_veyl(*ui, destination, ui_copy_to, out.copied_artifacts);
+                    }
                     copy_artifact(destination, "copy output");
                     if (!header.empty()) {
                         copy_artifact(fs::path(header), "copy C header");
@@ -5679,9 +5701,6 @@ int run_project(int argc, char** argv) {
                     }
                     throw;
                 }
-            }
-            if (ui && executable_command && !checking && !fuzz && !effective_copy_to.empty()) {
-                cp::deploy_veyl(*ui, effective_copy_to / destination.filename());
             }
             if (report.command == "run" || report.command == "test") {
                 phase_start = std::chrono::steady_clock::now();

@@ -158,6 +158,56 @@ class VeylProject(unittest.TestCase):
     def current(self):
         return json.loads((self.cache / "current.json").read_text())
 
+    def test_deploy_preflight_and_switch(self):
+        app = self.root / ".agni/build/dev" / ("hello" + EXE)
+        sidecar = Path(str(app) + ".uib")
+        dist = self.root / "copied"
+        copied = dist / app.name
+        bundle = dist / sidecar.name
+        args = ("build", "-j", "1", "--copy-to", str(dist), "--json")
+        # A late conflict in the copy directory must not install even the local runtime.
+        self.write(bundle, "mine")
+        self.agni(*args, fail="PKG0003")
+        self.assertEqual(bundle.read_bytes(), b"mine")
+        for path in (app, sidecar, app.with_name(RUNTIME), copied, dist / RUNTIME):
+            self.assertFalse(path.exists(), path)
+        bundle.unlink()
+        result = json.loads(self.agni(*args))
+        self.assertTrue({copied, bundle, dist / RUNTIME}.issubset(
+            map(Path, result["copied_artifacts"])))
+        self.assertEqual(sidecar.read_bytes(), bundle.read_bytes())
+        # Test a real change to both binary and assets, not just an unchanged no-op.
+        self.write("src/main.agni", CLIENT.replace("Settings ready", "Updated settings"))
+        self.write("ui/Settings.uix", SETTINGS + "<style>\ncolumn { background-color: #3366ffff; }\n</style>\n")
+        self.write(bundle, "mine")
+        before = {p: p.read_bytes() for p in (app, copied, sidecar, bundle)}
+        self.agni(*args, fail="PKG0003")
+        for path, data in before.items():
+            self.assertEqual(path.read_bytes(), data, path)
+        self.write("agni.toml", MANIFEST + 'assets = "embed"\n')
+        result = json.loads(self.agni(*args))
+        self.assertFalse(sidecar.exists())
+        self.assertEqual(bundle.read_bytes(), b"mine")
+        self.assertNotIn(bundle, list(map(Path, result["copied_artifacts"])))
+        self.assertNotEqual(app.read_bytes(), before[app])
+
+    def test_deploy_interrupted_stamp(self):
+        args = ("build", "-j", "1")
+        self.agni(*args)
+        stamps = {path: path.read_bytes() for path in self.cache.parent.glob("deploy-*")}
+        self.assertEqual(len(stamps), 2)
+        # Interrupted immediately before or after replacing the output. The next
+        # no-op must recover the committed digest from the actual bytes in either case.
+        other = b"0" * 64
+        for i, (path, digest) in enumerate(stamps.items()):
+            path.write_bytes(other + b"\n" + digest if i else digest + b"\n" + other)
+        self.agni(*args)
+        for path, digest in stamps.items():
+            self.assertEqual(path.read_bytes(), digest)
+        self.write("ui/Settings.uix", SETTINGS + "<style>\ncolumn { background-color: #3366ffff; }\n</style>\n")
+        self.agni(*args)
+        self.assertEqual(sum(path.read_bytes() != d for path, d in stamps.items()), 1)
+
     def test_external_and_incremental(self):
         self.agni("fetch")
         self.agni("check", "--locked")
