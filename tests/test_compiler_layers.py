@@ -49,6 +49,14 @@ class LayersTest(unittest.TestCase):
             layers.enforce(owners, edges, {"base": set(), "model": set()},
                            {("old.h", "model.h"): "Extract values"})
 
+    def test_migration_exemption_does_not_grant_the_next_hop(self):
+        owners = {"document.cc": "lsp", "project.h": "integrations/veyl",
+                  "symbols.h": "integrations/veyl"}
+        rules = {"lsp": set(), "integrations/veyl": set()}
+        edges = defaultdict(set, {"document.cc": {"project.h"}, "project.h": {"symbols.h"}})
+        with self.assertRaisesRegex(ValueError, "forbidden transitive"):
+            layers.enforce(owners, edges, rules, {("document.cc", "project.h"): "Move query"})
+
     def test_ninja_requires_every_object_and_known_headers(self):
         root = Path.cwd()
         build = root / "build"
@@ -56,7 +64,8 @@ class LayersTest(unittest.TestCase):
         edges = defaultdict(set, {"src/a.cc": {"src/a.h"}})
         record = f"a.o: #deps 2, deps mtime 5 (VALID)\n    {root}/src/a.cc\n    {root}/src/a.h\n"
         self.assertEqual(layers.verify_deps(build, commands, record, edges, root)["objects"], 1)
-        for broken in ("", record.replace("VALID", "STALE"), record.replace("a.h", "b.h"),
+        for broken in ("", record + "\n" + record, record.replace("#deps 2", "#deps 3"),
+                       record.replace("VALID", "STALE"), record.replace("a.h", "b.h"),
                        record.replace("a.cc", "a.h")):
             with self.subTest(record=broken), self.assertRaises(ValueError):
                 layers.verify_deps(build, commands, broken, edges, root)

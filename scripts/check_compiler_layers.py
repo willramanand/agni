@@ -16,14 +16,14 @@ import check_cpp
 from check_compiler_graph import MAP, require
 
 
-def reachable(edges, node, exempt=frozenset()):
+def reachable(edges, node):
     seen = set()
     pending = [node]
     while pending:
         current = pending.pop()
         if current not in seen:
             seen.add(current)
-            pending.extend(dep for dep in edges[current] if (current, dep) not in exempt)
+            pending.extend(edges[current])
     return seen - {node}
 
 
@@ -73,15 +73,12 @@ def enforce(owners, edges, allowed, debt):
             blocked.update({"backend", "backend/llvm", "backend/x64", "link"})
         if group == "model":
             blocked.update({"cache", "cache/snapshot"})
-        if source.startswith("src/base/") and group == "base":
-            blocked.update(allowed.keys() - {"base"})
-        for dep in reachable(edges, source, used):
-            require(owners[dep] not in blocked, f"forbidden transitive include: {source} -> {dep}")
-        if source.startswith("src/base/") and group == "base":
-            # Legacy files classified as base still have outgoing debt. A
-            # migrated leaf may not silently inherit it via another header.
-            for dep in reachable(edges, source):
+        # Allow only the reviewed endpoint. Always inspect its descendants.
+        for dep in reachable(edges, source):
+            if source.startswith("src/base/") and group == "base":
                 require(owners[dep] == "base", f"base reaches {dep} from {source}")
+            require(owners[dep] not in blocked or (source, dep) in used,
+                    f"forbidden transitive include: {source} -> {dep}")
     return used
 
 
@@ -107,6 +104,8 @@ def verify_deps(build, commands, records, edges, root=ROOT):
         if obj not in objects:
             continue
         require(separator and status.endswith("(VALID)"), f"stale Ninja record: {heading}")
+        require(obj not in checked, f"duplicate Ninja dependency record: {obj}")
+        require(status.partition(",")[0] == str(len(lines)), f"incomplete dependencies: {heading}")
         source = objects[obj]
         possible = reachable(edges, source)
         inputs = set()
