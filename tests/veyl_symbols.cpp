@@ -1,10 +1,9 @@
 // UTF-8 offsets, generated aliases, UIX scoping and consumer-only refresh.
-#include "integrations/veyl/symbol_index.h"
-#include "project.hpp"
-
 #include "diagnostic_render.hpp"
+#include "integrations/veyl/symbol_index.h"
 #include "lsp_json.hpp"
 #include "platform/files.h"
+#include "project.hpp"
 
 #include <cstdio>
 #include <set>

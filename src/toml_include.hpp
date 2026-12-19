@@ -23,4 +23,4 @@
     ((expr) ? static_cast<void>(0) : crux_toml_assert_failed(#expr, __FILE__, __LINE__))
 #endif
 
-#include <toml.hpp>  // IWYU pragma: export
+#include <toml.hpp> // IWYU pragma: export
