@@ -227,6 +227,8 @@ class VeylProject(unittest.TestCase):
         styled = self.current()
         self.assertNotEqual(styled["revision"], first["revision"])
         self.assertEqual(styled["sources"], first["sources"])
+        self.assertFalse((self.cache / str(styled["revision"]) / "src").exists(),
+                         "a CSS edit must skip wrapper emission, including transient copies")
         self.assertEqual(mtime, generated.stat().st_mtime_ns)
         self.assertNotEqual(before, sidecar.read_bytes())
         sidecar.unlink()

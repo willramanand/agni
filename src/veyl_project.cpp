@@ -88,18 +88,26 @@ void watch(Hasher& key, const fs::path& path) {
     }
 }
 
-std::string inputs(const Package& package, const Sdk& sdk, const fs::path& revision,
-                   const std::string& target, bool embed) {
+std::string generator_key(const Package& package, const Sdk& sdk, const std::string& target,
+                          bool embed) {
     const auto& options = *package.veyl;
     Hasher key;
     part(key, target);
     part(key, options.module);
     part(key, embed ? "embedded" : "external");
-    for (const auto& path :
-         {sdk.version, sdk.cli, sdk.veneer, sdk.veneer.parent_path() / "veyl_views.agni",
-          executable_path(), options.project}) {
+    for (const auto& path : {sdk.version, sdk.cli, sdk.veneer,
+                             sdk.veneer.parent_path() / "veyl_views.agni", executable_path()}) {
         watch(key, path);
     }
+    part(key, options.models.generic_string());
+    return key.hex_digest();
+}
+
+std::string inputs(const Package& package, const fs::path& revision, const std::string& generator) {
+    const auto& options = *package.veyl;
+    Hasher key;
+    part(key, generator);
+    watch(key, options.project);
     if (!options.models.empty()) {
         watch(key, options.models);
         std::set<fs::path> files;
@@ -259,7 +267,8 @@ pub fn reload(app: &App, bundle: &Bundle): VeylReloadReport fails VeylError {
 )";
 }
 
-void generate(const Package& package, const Sdk& sdk, const fs::path& revision, bool embed) {
+void generate(const Package& package, const Sdk& sdk, const fs::path& revision, bool embed,
+              bool bindings) {
     const auto& options = *package.veyl;
     const auto src = revision / "src";
     const auto bundle = revision / "bundle.uib";
@@ -268,14 +277,13 @@ void generate(const Package& package, const Sdk& sdk, const fs::path& revision, 
                                      options.project.string(),
                                      "-o",
                                      bundle.string(),
-                                     "--bindings-dir",
-                                     src.string(),
                                      "--meta-dir",
                                      (revision / "meta").string(),
-                                     "--lang",
-                                     "agni",
                                      "--inputs",
                                      (revision / "inputs.json").string()};
+    if (bindings) {
+        command.insert(command.end(), {"--bindings-dir", src.string(), "--lang", "agni"});
+    }
     if (!options.models.empty()) {
         auto selection = toml::parse(read_file(options.models, 1024 * 1024));
         auto source = fs::weakly_canonical(options.models.parent_path() /
@@ -291,10 +299,15 @@ void generate(const Package& package, const Sdk& sdk, const fs::path& revision, 
              package.source_root.string(), "--veyl-export", options.models.string(), "--veyl-out",
              models.string()},
             "model export");
-        command.insert(command.end(), {"--types", (models / "types.uix").string(), "--origins",
-                                       (models / "types.origin.json").string()});
+        command.insert(command.end(), {"--types", (models / "types.uix").string()});
+        if (bindings) {
+            command.insert(command.end(), {"--origins", (models / "types.origin.json").string()});
+        }
     }
     run(command, "compilation");
+    if (!bindings) {
+        return;
+    }
     fs::copy_file(sdk.veneer, src / "veyl.agni");
     const auto views = sdk.veneer.parent_path() / "veyl_views.agni";
     if (fs::is_regular_file(views)) {
@@ -483,7 +496,8 @@ VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
     const auto pointer = cache / "current.json";
     Json current;
     std::optional<fs::path> previous;
-    bool hit = false;
+    const auto generator = generator_key(owner, sdk, target, embed);
+    bool intact = false;
     std::string before;
     const auto artifacts = [&](const fs::path& revision, bool cached) {
         return VeylBuild{sdk.runtime, embed ? fs::path{} : revision / "bundle.uib",
@@ -496,17 +510,16 @@ VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
             revision = generation(cache, current, "revision");
             previous = generation(cache, current, "sources");
             if (revision) {
-                before = inputs(owner, sdk, *revision, target, embed);
+                before = inputs(owner, *revision, generator);
             }
-            hit = revision && previous && matches(current, "outputs", tree_hash(*revision)) &&
-                  matches(current, "bindings", tree_hash(*previous / "src")) &&
-                  matches(current, "inputs", before);
+            intact = revision && previous && matches(current, "outputs", tree_hash(*revision)) &&
+                     matches(current, "bindings", tree_hash(*previous / "src"));
         } catch (const std::exception&) {
             // A missing or damaged local cache is a miss, never permission to use stale output.
             previous.reset();
         }
     }
-    if (hit) {
+    if (intact && matches(current, "inputs", before)) {
         attach(graph, *previous / "src");
         index_veyl(owner, *revision, *previous / "src");
         return artifacts(*revision, true);
@@ -531,25 +544,34 @@ VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
         }
     } cleanup{fresh};
 
-    generate(owner, sdk, fresh, embed);
-    const auto discovered = inputs(owner, sdk, fresh, target, embed);
-    if (before != discovered) {
-        // First build or a changed dependency graph. Only publish output made
-        // with the complete input set observed on both sides of generation.
+    // The discovery pass never emits wrappers. External style-only edits can use
+    // its bundle directly when the complete generator inputs still match.
+    const bool reusable = intact && !embed && matches(current, "generator", generator);
+    const bool discover = reusable || before.empty();
+    generate(owner, sdk, fresh, embed, !discover);
+    const auto discovered = inputs(owner, fresh, generator);
+    const bool reuse =
+        reusable && before == discovered &&
+        tree_hash(fresh / "meta") == tree_hash(*revision / "meta") &&
+        (options.models.empty() || tree_hash(fresh / "models") == tree_hash(*revision / "models"));
+    if (!reuse && (discover || before != discovered)) {
+        // First build, a contract edit or a newly discovered dependency.
         fs::remove_all(fresh);
         fs::create_directory(fresh);
-        generate(owner, sdk, fresh, embed);
+        generate(owner, sdk, fresh, embed, true);
     }
-    const auto signature = tree_hash(fresh / "src");
-    const bool same = previous && fs::is_directory(*previous / "src") &&
-                      tree_hash(*previous / "src") == signature;
+    const auto signature = reuse ? *current.string_at("bindings") : tree_hash(fresh / "src");
+    const bool same = reuse || (previous && fs::is_directory(*previous / "src") &&
+                                tree_hash(*previous / "src") == signature);
     const auto src = fs::canonical((same ? *previous : fresh) / "src");
     index_veyl(owner, fresh, src);
     attach(graph, src, !same || !options.models.empty() ? fresh : fs::path{});
     auto update = Json::object();
     update.set("revision", Json::number(next));
     update.set("sources", Json::number(same ? *current.integer_at("sources") : next));
-    if (inputs(owner, sdk, fresh, target, embed) != discovered) {
+    update.set("generator", Json::string(generator));
+    if (generator_key(owner, sdk, target, embed) != generator ||
+        inputs(owner, fresh, generator) != discovered) {
         throw Error("PKG0002", "Veyl inputs changed during generation. Run the build again.");
     }
     update.set("inputs", Json::string(discovered));
