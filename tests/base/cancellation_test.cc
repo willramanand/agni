@@ -4,7 +4,9 @@
 #include <thread>
 
 int main() {
-  if (crux::CancellationBound()) return 1;
+  if (crux::CancellationBound()) {
+    return 1;
+  }
   const std::atomic<bool> stop{true};
   {
     crux::CancellationScope outer(&stop);
@@ -15,7 +17,9 @@ int main() {
     bool bound = true;
     std::thread worker([&bound] { bound = crux::CancellationBound(); });
     worker.join();
-    if (bound) return 2;
+    if (bound) {
+      return 2;
+    }
     int calls = 0;
     crux::PollObserver observer([&calls] {
       ++calls;
@@ -27,7 +31,9 @@ int main() {
         crux::PollCancellation();
         return 3;
       } catch (const crux::AnalysisCancelled&) {
-        if (calls != i) return 4;
+        if (calls != i) {
+          return 4;
+        }
       }
     }
   }
