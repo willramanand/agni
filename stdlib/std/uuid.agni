@@ -554,6 +554,7 @@ pub fn Uuid.v7(): Uuid fails UuidError {
             },
         }
     }
+    // Both the random seed and incremented sequence fit the 12-bit field.
     return ok(encode_v7(chosen_ts, chosen_seq as u16, (&rand)[2..10]));
 }
 

@@ -199,7 +199,10 @@ fn registry_unregister<L: Share + Transfer>(
     taken = null;
 }
 
-fn registry_dispatch<L: Share + Transfer, F: Fn(&L): void>(reg: &Registry<L>, invoke: F) {
+fn registry_dispatch<
+    L: Share + Transfer,
+    F: FnMut(&L): void
+>(reg: &Registry<L>, var invoke: F) {
     let me = thread::current_id().as_u64();
     var first: Snapshot<L>? = null;
     var rest: ArrayList<Snapshot<L>>? = null;

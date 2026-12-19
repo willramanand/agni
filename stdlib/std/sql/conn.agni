@@ -643,7 +643,7 @@ fn is_plain_identifier(name: StringView): bool {
     if (b.is_empty() || b.len() > 128 || b[0].is_ascii_digit()) {
         return false;
     }
-    for (var i: usize = 0; i < b.len(); i += 1) {
+    for (i in 0..b.len()) {
         let ch = b[i];
         let ok_ch = ch.is_ascii_alphanumeric() || ch == b'_';
         if (!ok_ch) {

@@ -79,7 +79,9 @@ def main(agni: Path) -> None:
             raise RuntimeError("incomplete or dirty standard library formatting check")
     # Every module is an entry, even unreferenced, generated and target-specific files.
     for source in sources:
-        check(agni, source)
+        diagnostics = check(agni, source)["diagnostics"]
+        if diagnostics:
+            raise RuntimeError(f"unreviewed stdlib diagnostics in {source}: {diagnostics}")
     print(f"Checked {len(sources)} stdlib roots, {len(authored)} authored files, "
           f"{len(GENERATED)} generated files")
 

@@ -4,6 +4,8 @@
 /// Layer: os.
 module std::log::json_logger;
 
+import std::string::push_padded_u64;
+import std::string::push_i64_dec;
 import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::fs;
@@ -62,43 +64,6 @@ pub ref struct Field impl Copy {
 /// Constructs a `Field` from `(key, value)`.
 pub fn Field.of(key: StringView, value: StringView): Self {
     return Field { key: key, value: value };
-}
-
-fn push_u64_dec(dst: &mut ArrayList<u8>, value: u64) {
-    if (value == 0) {
-        dst.push(b'0');
-        return;
-    }
-    var digits: u8[24] = [0; 24];
-    var count: usize = 0;
-    var v = value;
-    while (v > 0) {
-        digits[count] = b'0' + ((v % 10) as u8);
-        v = v / 10;
-        count += 1;
-    }
-    while (count > 0) {
-        count -= 1;
-        dst.push(digits[count]);
-    }
-}
-
-const I64_MIN_VAL: i64 = -9223372036854775808;
-const I64_MAX_VAL: i64 = 9223372036854775807;
-
-fn push_i64_dec(dst: &mut ArrayList<u8>, value: i64) {
-    if (value < 0) {
-        dst.push(b'-');
-        // Handle I64_MIN safely without signed negation overflow.
-        let mag = if (value == I64_MIN_VAL) {
-            (I64_MAX_VAL as u64) + 1
-        } else {
-            (-value) as u64
-        };
-        push_u64_dec(dst, mag);
-        return;
-    }
-    push_u64_dec(dst, value as u64);
 }
 
 fn push_json_escaped_str(dst: &mut ArrayList<u8>, sv: StringView) {
@@ -172,7 +137,7 @@ fn backup_path(base: StringView, index: usize): String {
     bytes.reserve(base.byte_len() + 24);
     bytes.extend_from_slice(base.bytes());
     bytes.push(b'.');
-    push_u64_dec(&mut bytes, index as u64);
+    push_padded_u64(&mut bytes, index as u64, 1);
     return String.from_utf8_lossy(bytes.as_slice());
 }
 
@@ -233,14 +198,13 @@ fn rotate_sink(s: &mut RotatingSink) {
             _ => {},
         }
     }
+    s.bytes_written = 0;
     match open_fresh_file(s.path.view()) {
         ok(f) => {
             s.file = move f;
-            s.bytes_written = 0;
         },
-        err(_) => {
-            s.bytes_written = 0;
-        },
+        // A failed rotation leaves the handle absent. Retry in append mode on the next write.
+        err(_) => {},
     }
 }
 
@@ -358,6 +322,17 @@ pub fn JsonLogger.log(
         .file { sink } => {
             if (sink.max_bytes > 0 && sink.bytes_written >= sink.max_bytes) {
                 rotate_sink(sink);
+            }
+            if (sink.file == null) {
+                match open_append_file(sink.path.view()) {
+                    ok(f) => {
+                        sink.file = move f;
+                    },
+                    // Logging remains best effort while the destination is unavailable.
+                    err(_) => {
+                        return;
+                    },
+                }
             }
             if let f = &mut sink.file {
                 match io_stream::write_all(f, bytes) {

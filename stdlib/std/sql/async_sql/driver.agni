@@ -625,6 +625,7 @@ pub fn AsyncIoRecvOp.poll(
                                 ok() => {
                                     res_out = ok(n);
                                 },
+                                // The I/O driver reports malformed receive data through IoError.
                                 err(_) => {
                                     res_out = err(
                                         io_error::IoError { kind: .invalid_data, code: 0 }

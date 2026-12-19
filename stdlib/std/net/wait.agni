@@ -197,11 +197,7 @@ fn poll_once(
         var rc: c_int = 0;
         /// SAFETY(ffi): `pair` holds two contiguous initialized `PollFd` structs and `count <= 2` in `sys_poll`.
         unsafe {
-            rc = sys_poll(
-                (&raw mut pair).cast<PollFd>(),
-                count as c_ulong,
-                timeout_ms
-            );
+            rc = sys_poll((&raw mut pair).cast<PollFd>(), count, timeout_ms);
         }
         if (rc < 0) {
             let code = posix_errno();

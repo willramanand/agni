@@ -292,7 +292,7 @@ pub interface DerefMut {
 }
 
 /// Chains a lazy comparison: `self` when non-equal, else `f()`.
-pub fn Ordering.then_with<F: Fn(): Ordering>(self: Ordering, f: F): Ordering {
+pub fn Ordering.then_with<F: FnOnce(): Ordering>(self: Ordering, f: F): Ordering {
     match (self) {
         .equal => {
             return f();

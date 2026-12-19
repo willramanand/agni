@@ -329,10 +329,7 @@ pub(pkg) fn parse_hms_fields(
 }
 
 fn bytes_to_string(out: ArrayList<u8>): String {
-    return match String.from_utf8(move out) {
-        ok(s) => s,
-        err(_) => String.new(),
-    };
+    return String.from_formatted(move out);
 }
 
 // ---------------------------------------------------------------- UtcOffset
@@ -723,9 +720,9 @@ pub fn Date.add_years(self: &Self, years: i32): Date? {
 fn push_date_bytes(out: &mut ArrayList<u8>, d: &Date) {
     push_iso_year(out, d.year_val);
     out.push(b'-');
-    push_padded_u64(out, d.month_val as u64, 2);
+    push_padded_u64(out, d.month_val, 2);
     out.push(b'-');
-    push_padded_u64(out, d.day_val as u64, 2);
+    push_padded_u64(out, d.day_val, 2);
 }
 
 /// Formats this date as ISO-8601 `YYYY-MM-DD`.
@@ -902,11 +899,11 @@ pub fn TimeOfDay.nanos_since_midnight(self: &Self): u64 {
 }
 
 fn push_time_bytes(out: &mut ArrayList<u8>, t: &TimeOfDay) {
-    push_padded_u64(out, t.hour_val as u64, 2);
+    push_padded_u64(out, t.hour_val, 2);
     out.push(b':');
-    push_padded_u64(out, t.minute_val as u64, 2);
+    push_padded_u64(out, t.minute_val, 2);
     out.push(b':');
-    push_padded_u64(out, t.second_val as u64, 2);
+    push_padded_u64(out, t.second_val, 2);
     if (t.nanosecond_val > 0) {
         var frac = t.nanosecond_val;
         var width: usize = 9;
@@ -915,7 +912,7 @@ fn push_time_bytes(out: &mut ArrayList<u8>, t: &TimeOfDay) {
             width -= 1;
         }
         out.push(b'.');
-        push_padded_u64(out, frac as u64, width);
+        push_padded_u64(out, frac, width);
     }
 }
 

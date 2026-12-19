@@ -4,6 +4,7 @@
 /// Layer: coll.
 module std::toml::typed;
 
+import std::math;
 import std::collection::array_list::ArrayList;
 import std::serial::field_mask::FieldMask;
 import std::collection::array_list;
@@ -51,30 +52,6 @@ const SERIAL: serial::Support = serial::Support {
 type BytePtr = u8*;
 type FieldPtr<T> = T*;
 const F64_EXP_MASK: u64 = 0x7FF0000000000000;
-
-fn decode_signed_range(val: &Value, min_v: i64, max_v: i64): i64 fails Error {
-    if let iv = val.as_i64() {
-        if (iv < min_v || iv > max_v) {
-            return err(Error.from_kind(.number_out_of_range));
-        }
-        return ok(iv);
-    }
-    return err(Error.from_kind(.type_mismatch));
-}
-
-fn decode_unsigned_range(val: &Value, max_v: u64): u64 fails Error {
-    if let iv = val.as_i64() {
-        if (iv < 0) {
-            return err(Error.from_kind(.number_out_of_range));
-        }
-        let uv = iv as u64;
-        if (uv > max_v) {
-            return err(Error.from_kind(.number_out_of_range));
-        }
-        return ok(uv);
-    }
-    return err(Error.from_kind(.type_mismatch));
-}
 
 /// Typed TOML decoder. Structs implementing `Decode` without custom methods derive a
 /// `const for` table decoder honoring `@toml::{Rename, Skip, Default, DenyUnknown}`.
@@ -354,8 +331,11 @@ pub fn i8.default_toml(): i8 fails Error {
 /// Decodes a TOML integer in `-128..=127`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
 pub fn i8.decode_toml(val: &Value): i8 fails Error {
-    let v = try decode_signed_range(val, -128, 127);
-    return ok(v as i8);
+    let raw = try i64.decode_toml(val);
+    if let value = raw.checked_to_i8() {
+        return ok(value);
+    }
+    return err(Error.from_kind(.number_out_of_range));
 }
 /// Encodes an `i8` as `Value.integer`.
 /// @fails Error never fails.
@@ -372,8 +352,11 @@ pub fn i16.default_toml(): i16 fails Error {
 /// Decodes a TOML integer in `-32768..=32767`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
 pub fn i16.decode_toml(val: &Value): i16 fails Error {
-    let v = try decode_signed_range(val, -32768, 32767);
-    return ok(v as i16);
+    let raw = try i64.decode_toml(val);
+    if let value = raw.checked_to_i16() {
+        return ok(value);
+    }
+    return err(Error.from_kind(.number_out_of_range));
 }
 /// Encodes an `i16` as `Value.integer`.
 /// @fails Error never fails.
@@ -390,8 +373,11 @@ pub fn i32.default_toml(): i32 fails Error {
 /// Decodes a TOML integer in `-2147483648..=2147483647`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
 pub fn i32.decode_toml(val: &Value): i32 fails Error {
-    let v = try decode_signed_range(val, -2147483648, 2147483647);
-    return ok(v as i32);
+    let raw = try i64.decode_toml(val);
+    if let value = raw.checked_to_i32() {
+        return ok(value);
+    }
+    return err(Error.from_kind(.number_out_of_range));
 }
 /// Encodes an `i32` as `Value.integer`.
 /// @fails Error never fails.
@@ -428,8 +414,11 @@ pub fn isize.default_toml(): isize fails Error {
 /// Decodes a TOML integer as `isize`.
 /// @fails Error `type_mismatch` if `val` is not `.integer`.
 pub fn isize.decode_toml(val: &Value): isize fails Error {
-    let v = try i64.decode_toml(val);
-    return ok(v as isize);
+    let raw = try i64.decode_toml(val);
+    if let value = raw.checked_to_isize() {
+        return ok(value);
+    }
+    return err(Error.from_kind(.number_out_of_range));
 }
 /// Encodes an `isize` as `Value.integer`.
 /// @fails Error never fails.
@@ -446,8 +435,11 @@ pub fn u8.default_toml(): u8 fails Error {
 /// Decodes a TOML integer in `0..=255`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
 pub fn u8.decode_toml(val: &Value): u8 fails Error {
-    let v = try decode_unsigned_range(val, 255);
-    return ok(v as u8);
+    let raw = try i64.decode_toml(val);
+    if let value = raw.checked_to_u8() {
+        return ok(value);
+    }
+    return err(Error.from_kind(.number_out_of_range));
 }
 /// Encodes a `u8` as `Value.integer`.
 /// @fails Error never fails.
@@ -464,8 +456,11 @@ pub fn u16.default_toml(): u16 fails Error {
 /// Decodes a TOML integer in `0..=65535`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
 pub fn u16.decode_toml(val: &Value): u16 fails Error {
-    let v = try decode_unsigned_range(val, 65535);
-    return ok(v as u16);
+    let raw = try i64.decode_toml(val);
+    if let value = raw.checked_to_u16() {
+        return ok(value);
+    }
+    return err(Error.from_kind(.number_out_of_range));
 }
 /// Encodes a `u16` as `Value.integer`.
 /// @fails Error never fails.
@@ -482,8 +477,11 @@ pub fn u32.default_toml(): u32 fails Error {
 /// Decodes a TOML integer in `0..=4294967295`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
 pub fn u32.decode_toml(val: &Value): u32 fails Error {
-    let v = try decode_unsigned_range(val, 4294967295);
-    return ok(v as u32);
+    let raw = try i64.decode_toml(val);
+    if let value = raw.checked_to_u32() {
+        return ok(value);
+    }
+    return err(Error.from_kind(.number_out_of_range));
 }
 /// Encodes a `u32` as `Value.integer`.
 /// @fails Error never fails.
@@ -500,15 +498,19 @@ pub fn u64.default_toml(): u64 fails Error {
 /// Decodes a non-negative TOML integer (`0..=i64::MAX`) as `u64`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
 pub fn u64.decode_toml(val: &Value): u64 fails Error {
-    return decode_unsigned_range(val, 9223372036854775807);
+    let raw = try i64.decode_toml(val);
+    if let value = raw.checked_to_u64() {
+        return ok(value);
+    }
+    return err(Error.from_kind(.number_out_of_range));
 }
 /// Encodes a `u64` as `Value.integer` (`<= i64::MAX`).
 /// @fails Error `number_out_of_range` if `*self > i64::MAX`.
 pub fn u64.encode_toml(self: &Self): Value fails Error {
-    if (*self > 9223372036854775807) {
-        return err(Error.from_kind(.number_out_of_range));
+    if let value = (*self).checked_to_i64() {
+        return ok(Value.integer { value: value });
     }
-    return ok(Value.integer { value: (*self) as i64 });
+    return err(Error.from_kind(.number_out_of_range));
 }
 
 usize impl Decode, Encode;
@@ -520,16 +522,19 @@ pub fn usize.default_toml(): usize fails Error {
 /// Decodes a non-negative TOML integer (`0..=i64::MAX`) as `usize`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
 pub fn usize.decode_toml(val: &Value): usize fails Error {
-    let v = try u64.decode_toml(val);
-    return ok(v as usize);
+    let raw = try i64.decode_toml(val);
+    if let value = raw.checked_to_usize() {
+        return ok(value);
+    }
+    return err(Error.from_kind(.number_out_of_range));
 }
 /// Encodes a `usize` as `Value.integer` (`<= i64::MAX`).
 /// @fails Error `number_out_of_range` if `*self > i64::MAX`.
 pub fn usize.encode_toml(self: &Self): Value fails Error {
-    if ((*self as u64) > 9223372036854775807) {
-        return err(Error.from_kind(.number_out_of_range));
+    if let value = (*self).checked_to_i64() {
+        return ok(Value.integer { value: value });
     }
-    return ok(Value.integer { value: (*self) as i64 });
+    return err(Error.from_kind(.number_out_of_range));
 }
 
 f32 impl Decode, Encode;
@@ -547,6 +552,7 @@ pub fn f32.decode_toml(val: &Value): f32 fails Error {
         if (!is_non_finite && (fv > 3.4028234663852886e+38 || fv < -3.4028234663852886e+38)) {
             return err(Error.from_kind(.number_out_of_range));
         }
+        // Finite inputs are range checked. Conversion rounds to the requested precision.
         return ok(fv as f32);
     }
     return err(Error.from_kind(.type_mismatch));

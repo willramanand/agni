@@ -138,7 +138,7 @@ pub struct AutoIncrement impl Copy {}
 pub fn decode_enum<
     E,
     I: SqlDecode,
-    F: Fn(I): E?
+    F: FnOnce(I): E?
 >(val: &SqlValue, from_raw: F): E fails SqlError {
     let raw = try I.from_sql(val);
     if let parsed = from_raw(move raw) {
@@ -1007,46 +1007,54 @@ pub interface SqlDecode {
     }
 }
 
-/// Storage class of a backend cell (`ColReader.col_type`): SQLite's codes (1-5), then the typed
-/// cells only native wire drivers yield (they read them from the binary row, no text round trip).
-pub const COL_INTEGER: i32 = 1;
-/// Column storage tag for floating-point numbers.
-pub const COL_FLOAT: i32 = 2;
-/// Column storage tag for UTF-8 text.
-pub const COL_TEXT: i32 = 3;
-/// Column storage tag for binary data.
-pub const COL_BLOB: i32 = 4;
-/// Column storage tag for SQL NULL.
-pub const COL_NULL: i32 = 5;
-/// Column storage tag for Booleans.
-pub const COL_BOOL: i32 = 6;
-/// Column storage tag for calendar dates.
-pub const COL_DATE: i32 = 7;
-/// Column storage tag for times of day.
-pub const COL_TIME: i32 = 8;
-/// Column storage tag for timestamps without a time zone.
-pub const COL_TIMESTAMP: i32 = 9;
-/// Column storage tag for exact decimal numbers.
-pub const COL_DECIMAL: i32 = 10;
-/// Column storage tag for UUIDs.
-pub const COL_UUID: i32 = 11;
+/// Storage class returned by a SQL driver. Values 1 through 5 preserve SQLite's
+/// storage codes. Wire drivers can expose the remaining kinds without a text conversion.
+pub enum ColumnKind: i32 impl Eq, Copy {
+    /// Signed 64-bit integer.
+    integer = 1,
+    /// Double-precision floating-point number.
+    floating = 2,
+    /// UTF-8 text.
+    text = 3,
+    /// Binary data.
+    blob = 4,
+    /// SQL NULL.
+    null_value = 5,
+    /// Boolean.
+    boolean = 6,
+    /// Calendar date.
+    date = 7,
+    /// Time of day.
+    time = 8,
+    /// Timestamp without a time zone.
+    timestamp = 9,
+    /// Exact decimal.
+    decimal = 10,
+    /// Universally unique identifier.
+    uuid = 11,
+}
+
+/// Compares column storage classes by their stable representation.
+pub fn ColumnKind.eq(self: &Self, other: &Self): bool {
+    return self.raw() == other.raw();
+}
 
 /// A backend result row read in place (SQLite statement on a row). Kept as an interface so this
 /// module never imports a vendored backend: an ODBC-only program links no SQLite.
 /// Implementations guarantee every `idx` below the column count is readable while they live.
 pub interface ColReader {
-    /// Storage class of column `idx` (`COL_*`).
-    fn col_type(self: &Self, idx: usize): i32;
-    /// Column `idx` as `i64` (caller checked `COL_INTEGER`).
+    /// Storage class of column `idx` (`ColumnKind`).
+    fn col_type(self: &Self, idx: usize): ColumnKind;
+    /// Column `idx` as `i64` (caller checked `ColumnKind.integer`).
     fn col_int64(self: &Self, idx: usize): i64;
-    /// Column `idx` as `f64` (caller checked `COL_FLOAT`).
+    /// Column `idx` as `f64` (caller checked `ColumnKind.floating`).
     fn col_double(self: &Self, idx: usize): f64;
-    /// Validated text of column `idx` (caller checked `COL_TEXT`), no copy.
+    /// Validated text of column `idx` (caller checked `ColumnKind.text`), no copy.
     /// @fails SqlError `sqlite_error` when the text is not valid UTF-8.
     fn col_text(self: &Self, idx: usize): StringView fails SqlError from self;
-    /// Bytes of column `idx` (caller checked `COL_BLOB`), no copy.
+    /// Bytes of column `idx` (caller checked `ColumnKind.blob`), no copy.
     fn col_blob(self: &Self, idx: usize): Slice<u8>;
-    /// Column `idx` (a typed kind, `COL_BOOL` ..= `COL_UUID`) as the `SqlValue` ODBC yields for it;
+    /// Column `idx` (a typed kind, `ColumnKind.boolean` ..= `ColumnKind.uuid`) as the `SqlValue` ODBC yields for it;
     /// readers that yield typed cells implement it as `typed_cell_value(self, idx)`. Readers that
     /// never yield the typed kinds (SQLite) keep this and the getters below as defaults, which are
     /// unreachable through a correct caller and link none of the rendering.
@@ -1055,25 +1063,25 @@ pub interface ColReader {
         no_typed_cells();
         return SqlValue.null_val;
     }
-    /// Column `idx` as `bool` (caller checked `COL_BOOL`).
+    /// Column `idx` as `bool` (caller checked `ColumnKind.boolean`).
     fn col_bool(self: &Self, idx: usize): bool {
         discard idx;
         no_typed_cells();
         return false;
     }
-    /// Column `idx` as a `Date` (caller checked `COL_DATE`).
+    /// Column `idx` as a `Date` (caller checked `ColumnKind.date`).
     fn col_date(self: &Self, idx: usize): Date {
         discard idx;
         no_typed_cells();
         return Date { year: 1, month: 1, day: 1 };
     }
-    /// Column `idx` as a `Time` (caller checked `COL_TIME`).
+    /// Column `idx` as a `Time` (caller checked `ColumnKind.time`).
     fn col_time(self: &Self, idx: usize): Time {
         discard idx;
         no_typed_cells();
         return Time { hour: 0, minute: 0, second: 0, nanosecond: 0 };
     }
-    /// Column `idx` as a zoneless `Timestamp` (caller checked `COL_TIMESTAMP`).
+    /// Column `idx` as a zoneless `Timestamp` (caller checked `ColumnKind.timestamp`).
     fn col_timestamp(self: &Self, idx: usize): Timestamp {
         discard idx;
         no_typed_cells();
@@ -1082,14 +1090,14 @@ pub interface ColReader {
             time: Time { hour: 0, minute: 0, second: 0, nanosecond: 0 },
         };
     }
-    /// Canonical decimal text of column `idx` (caller checked `COL_DECIMAL`; what
+    /// Canonical decimal text of column `idx` (caller checked `ColumnKind.decimal`; what
     /// `Decimal.parse` accepts, e.g. `-12.50`), no copy.
     fn col_decimal(self: &Self, idx: usize): StringView from self {
         discard idx;
         no_typed_cells();
         return "";
     }
-    /// Column `idx` as a `Uuid` (caller checked `COL_UUID`).
+    /// Column `idx` as a `Uuid` (caller checked `ColumnKind.uuid`).
     fn col_uuid(self: &Self, idx: usize): Uuid {
         discard idx;
         no_typed_cells();
@@ -1106,26 +1114,15 @@ fn no_typed_cells() {
 /// materialize identical rows: BOOL -> `bool_val`, DATE / TIME / TIMESTAMP / UUID -> their
 /// canonical text (`Date.to_text` ...), DECIMAL -> its text.
 pub fn typed_cell_value(r: &ColReader, idx: usize): SqlValue {
-    let ty = r.col_type(idx);
-    if (ty == COL_BOOL) {
-        return SqlValue.bool_val { v: r.col_bool(idx) };
-    }
-    if (ty == COL_DATE) {
-        return SqlValue.text_val { v: r.col_date(idx).to_text() };
-    }
-    if (ty == COL_TIME) {
-        return SqlValue.text_val { v: r.col_time(idx).to_text() };
-    }
-    if (ty == COL_TIMESTAMP) {
-        return SqlValue.text_val { v: r.col_timestamp(idx).to_text() };
-    }
-    if (ty == COL_DECIMAL) {
-        return SqlValue.text_val { v: String.from(r.col_decimal(idx)) };
-    }
-    if (ty == COL_UUID) {
-        return SqlValue.text_val { v: r.col_uuid(idx).to_string() };
-    }
-    return SqlValue.null_val;
+    return match r.col_type(idx) {
+        .boolean => SqlValue.bool_val { v: r.col_bool(idx) },
+        .date => SqlValue.text_val { v: r.col_date(idx).to_text() },
+        .time => SqlValue.text_val { v: r.col_time(idx).to_text() },
+        .timestamp => SqlValue.text_val { v: r.col_timestamp(idx).to_text() },
+        .decimal => SqlValue.text_val { v: String.from(r.col_decimal(idx)) },
+        .uuid => SqlValue.text_val { v: r.col_uuid(idx).to_string() },
+        _ => SqlValue.null_val,
+    };
 }
 
 /// Borrowed handle to one cell of the current result row, handed to `SqlDecode.from_col` (valid
@@ -1155,12 +1152,12 @@ pub fn SqlCol.as_value(self: &Self): &SqlValue? {
     return self.val;
 }
 
-/// Storage class of a reader cell (`COL_NULL` for value cells).
-fn SqlCol.col_type(self: &Self): i32 {
+/// Storage class of a reader cell (`ColumnKind.null_value` for value cells).
+fn SqlCol.col_type(self: &Self): ColumnKind {
     if let r = self.src {
         return r.col_type(self.idx);
     }
-    return COL_NULL;
+    return ColumnKind.null_value;
 }
 
 /// True when the cell is SQL NULL.
@@ -1175,7 +1172,7 @@ pub fn SqlCol.is_null(self: &Self): bool {
             },
         }
     }
-    return self.col_type() == COL_NULL;
+    return self.col_type() == ColumnKind.null_value;
 }
 
 /// Owned copy of the cell (TEXT validated and copied once, BLOB copied once, numbers in place);
@@ -1190,23 +1187,23 @@ pub fn SqlCol.to_value(self: &Self): SqlValue fails SqlError {
     }
     if let r = self.src {
         let ty = r.col_type(self.idx);
-        if (ty == COL_INTEGER) {
+        if (ty == ColumnKind.integer) {
             return ok(SqlValue.i64_val { v: r.col_int64(self.idx) });
         }
-        if (ty == COL_FLOAT) {
+        if (ty == ColumnKind.floating) {
             return ok(SqlValue.f64_val { v: r.col_double(self.idx) });
         }
-        if (ty == COL_TEXT) {
+        if (ty == ColumnKind.text) {
             let t = try r.col_text(self.idx);
             return ok(SqlValue.text_val { v: String.from(t) });
         }
-        if (ty == COL_BLOB) {
+        if (ty == ColumnKind.blob) {
             let b = r.col_blob(self.idx);
             var out = ArrayList<u8>.with_capacity(b.len());
             out.extend_from_slice(b);
             return ok(SqlValue.bytes_val { v: move out });
         }
-        if (ty >= COL_BOOL && ty <= COL_UUID) {
+        if (ty != ColumnKind.null_value) {
             return ok(r.col_typed_value(self.idx));
         }
     }
@@ -1447,7 +1444,7 @@ pub fn bool.from_sql(val: &SqlValue): bool fails SqlError {
 /// @fails SqlError like `from_sql`.
 pub fn bool.from_col(col: &SqlCol): bool fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == COL_BOOL) {
+        if (r.col_type(col.idx) == ColumnKind.boolean) {
             return ok(r.col_bool(col.idx));
         }
     }
@@ -1518,7 +1515,7 @@ pub fn i64.from_sql(val: &SqlValue): i64 fails SqlError {
 /// @fails SqlError like `from_sql`.
 pub fn i64.from_col(col: &SqlCol): i64 fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == COL_INTEGER) {
+        if (r.col_type(col.idx) == ColumnKind.integer) {
             return ok(r.col_int64(col.idx));
         }
     }
@@ -1628,10 +1625,10 @@ pub fn f64.from_sql(val: &SqlValue): f64 fails SqlError {
 pub fn f64.from_col(col: &SqlCol): f64 fails SqlError {
     if let r = col.src {
         let ty = r.col_type(col.idx);
-        if (ty == COL_FLOAT) {
+        if (ty == ColumnKind.floating) {
             return ok(r.col_double(col.idx));
         }
-        if (ty == COL_INTEGER) {
+        if (ty == ColumnKind.integer) {
             return ok(r.col_int64(col.idx) as f64);
         }
     }
@@ -1694,7 +1691,7 @@ pub fn std::string::String.from_sql(val: &SqlValue): std::string::String fails S
 /// @fails SqlError like `from_sql`.
 pub fn std::string::String.from_col(col: &SqlCol): std::string::String fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == COL_TEXT) {
+        if (r.col_type(col.idx) == ColumnKind.text) {
             let t = try r.col_text(col.idx);
             return ok(String.from(t));
         }
@@ -1751,7 +1748,7 @@ pub fn SqlBytes.from_sql(val: &SqlValue): SqlBytes fails SqlError {
 /// @fails SqlError like `from_sql`.
 pub fn SqlBytes.from_col(col: &SqlCol): SqlBytes fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == COL_BLOB) {
+        if (r.col_type(col.idx) == ColumnKind.blob) {
             let b = r.col_blob(col.idx);
             var copy = ArrayList<u8>.with_capacity(b.len());
             copy.extend_from_slice(b);
@@ -2205,7 +2202,7 @@ pub fn types::Date.from_sql(val: &SqlValue): Date fails SqlError {
 /// @fails SqlError like `from_sql`.
 pub fn types::Date.from_col(col: &SqlCol): Date fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == COL_DATE) {
+        if (r.col_type(col.idx) == ColumnKind.date) {
             return ok(r.col_date(col.idx));
         }
     }
@@ -2245,7 +2242,7 @@ pub fn types::Time.from_sql(val: &SqlValue): Time fails SqlError {
 /// @fails SqlError like `from_sql`.
 pub fn types::Time.from_col(col: &SqlCol): Time fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == COL_TIME) {
+        if (r.col_type(col.idx) == ColumnKind.time) {
             return ok(r.col_time(col.idx));
         }
     }
@@ -2295,7 +2292,7 @@ pub fn types::Timestamp.from_sql(val: &SqlValue): Timestamp fails SqlError {
 /// @fails SqlError like `from_sql`.
 pub fn types::Timestamp.from_col(col: &SqlCol): Timestamp fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == COL_TIMESTAMP) {
+        if (r.col_type(col.idx) == ColumnKind.timestamp) {
             return ok(r.col_timestamp(col.idx));
         }
     }
@@ -2383,7 +2380,7 @@ pub fn std_decimal::Decimal.from_sql(val: &SqlValue): Decimal fails SqlError {
 /// @fails SqlError like `from_sql`.
 pub fn std_decimal::Decimal.from_col(col: &SqlCol): Decimal fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == COL_DECIMAL) {
+        if (r.col_type(col.idx) == ColumnKind.decimal) {
             return types::parse_decimal(r.col_decimal(col.idx));
         }
     }
@@ -2434,7 +2431,7 @@ pub fn std_uuid::Uuid.from_sql(val: &SqlValue): Uuid fails SqlError {
 /// @fails SqlError like `from_sql`.
 pub fn std_uuid::Uuid.from_col(col: &SqlCol): Uuid fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == COL_UUID) {
+        if (r.col_type(col.idx) == ColumnKind.uuid) {
             return ok(r.col_uuid(col.idx));
         }
     }

@@ -11,8 +11,8 @@ import std::sql::async_sql::driver::AsyncDriver;
 import std::sql::async_sql::driver::AsyncWireConn;
 import std::sql::dialect::Dialect;
 import std::sql::error::SqlError;
-import std::sql::value::COL_INTEGER;
 import std::sql::value::ColReader;
+import std::sql::value::ColumnKind;
 import std::sql::value::RowHeader;
 import std::sql::value::TxOptions;
 import std::sql::wire::driver::WireArgs;
@@ -183,7 +183,7 @@ fn Script.AsyncDriver.poll_unit(
     return .pending;
 }
 
-fn Script.ColReader.col_type(self: &Self, _idx: usize): i32 => COL_INTEGER;
+fn Script.ColReader.col_type(self: &Self, _idx: usize): ColumnKind => ColumnKind.integer;
 fn Script.ColReader.col_int64(self: &Self, _idx: usize): i64 => 42;
 fn Script.ColReader.col_double(self: &Self, _idx: usize): f64 => 0.0;
 fn Script.ColReader.col_text(
@@ -285,7 +285,28 @@ fn cases() fails SqlError {
     return ok();
 }
 
+fn check_column(kind: ColumnKind, tag: i32) {
+    assert(kind.raw() == tag);
+    if let decoded = ColumnKind.from_raw(tag) {
+        assert(decoded == kind);
+    } else {
+        assert(false, "known storage class must decode");
+    }
+}
+
 fn main(): i32 {
+    check_column(ColumnKind.integer, 1);
+    check_column(ColumnKind.floating, 2);
+    check_column(ColumnKind.text, 3);
+    check_column(ColumnKind.blob, 4);
+    check_column(ColumnKind.null_value, 5);
+    check_column(ColumnKind.boolean, 6);
+    check_column(ColumnKind.date, 7);
+    check_column(ColumnKind.time, 8);
+    check_column(ColumnKind.timestamp, 9);
+    check_column(ColumnKind.decimal, 10);
+    check_column(ColumnKind.uuid, 11);
+    assert(ColumnKind.from_raw(0) == null && ColumnKind.from_raw(12) == null);
     match cases() {
         ok() => {
             discard io::println("sql_async_cursor_cleanup=ok");

@@ -9,6 +9,7 @@
 /// Layer: coll.
 module std::math::decimal;
 
+import std::math;
 import std::collection::array_list::ArrayList;
 import std::string::push_padded_u64;
 import std::fmt;
@@ -25,7 +26,7 @@ import std::string::ascii;
 
 /// Maximum decimal exponent / scale supported by `Decimal` (`131072`, matching PostgreSQL NUMERIC).
 pub const MAX_SCALE: usize = 131072;
-const MAX_DECIMAL_EXPONENT: i64 = 131072;
+const MAX_DECIMAL_EXPONENT: usize = 131072;
 const DEFAULT_DIV_EXTRA_SCALE: usize = 28;
 const FAST_U128_MAX_DIGITS: usize = 37;
 const LIMB_BASE: u64 = 1000000000;
@@ -140,7 +141,7 @@ fn from_digit_parts(
         start += 1;
     }
     var zero = start == int_digits.len();
-    for (var k: usize = 0; k < frac_digits.len(); k += 1) {
+    for (k in 0..frac_digits.len()) {
         if (frac_digits[k] != b'0') {
             zero = false;
             break;
@@ -179,7 +180,7 @@ fn format_u128_with_scale(negative: bool, mag: u128, scale: usize): Decimal {
         var out = ArrayList<u8>.with_capacity(scale + 2);
         out.push(b'0');
         out.push(b'.');
-        for (var i: usize = 0; i < scale; i += 1) {
+        for (_i in 0..scale) {
             out.push(b'0');
         }
         return Decimal { text: String.from_utf8_lossy(out.as_slice()) };
@@ -220,7 +221,7 @@ fn format_u128_with_scale(negative: bool, mag: u128, scale: usize): Decimal {
     } else {
         let int_count = n - scale;
         var i = n;
-        for (var j: usize = 0; j < int_count; j += 1) {
+        for (_j in 0..int_count) {
             i -= 1;
             out.push(buf[i]);
         }
@@ -307,17 +308,17 @@ pub fn Decimal.parse(text: StringView): Decimal fails DecimalError {
         }
         return ok(from_digit_parts(negative, int_slice, frac_slice));
     }
-    var exp: i64 = 0;
+    var exp: usize = 0;
+    var exp_neg = false;
     if (i < b.len() && (b[i] == b'e' || b[i] == b'E')) {
         i += 1;
-        var exp_neg = false;
         if (i < b.len() && (b[i] == b'-' || b[i] == b'+')) {
             exp_neg = b[i] == b'-';
             i += 1;
         }
         let start = i;
         while (i < b.len() && b[i].is_ascii_digit()) {
-            exp = exp * 10 + ((b[i] - b'0') as i64);
+            exp = exp * 10 + ((b[i] - b'0') as usize);
             if (exp > MAX_DECIMAL_EXPONENT) {
                 return err(DecimalError.exponent_out_of_range);
             }
@@ -325,9 +326,6 @@ pub fn Decimal.parse(text: StringView): Decimal fails DecimalError {
         }
         if (i == start) {
             return err(DecimalError.invalid_syntax);
-        }
-        if (exp_neg) {
-            exp = -exp;
         }
     }
     if (i != b.len()) {
@@ -342,29 +340,28 @@ pub fn Decimal.parse(text: StringView): Decimal fails DecimalError {
     var all = ArrayList<u8>.with_capacity(int_slice.len() + frac_slice.len());
     all.extend_from_slice(int_slice);
     all.extend_from_slice(frac_slice);
-    let point = (int_slice.len() as i64) + exp;
     var ip = ArrayList<u8>.new();
     var fp = ArrayList<u8>.new();
-    if (point <= 0) {
-        let lead_zeros = (-point) as usize;
+    if (exp_neg && exp >= int_slice.len()) {
+        let lead_zeros = exp - int_slice.len();
         if (lead_zeros > MAX_SCALE || all.len() > MAX_SCALE - lead_zeros) {
             return err(DecimalError.overflow);
         }
-        for (var z: usize = 0; z < lead_zeros; z += 1) {
+        for (_z in 0..lead_zeros) {
             fp.push(b'0');
         }
         fp.extend_from_slice(all.as_slice());
-    } else if ((point as usize) >= all.len()) {
-        let p = point as usize;
+    } else if (!exp_neg && exp >= frac_slice.len()) {
+        let p = int_slice.len() + exp;
         if (p - all.len() > (MAX_SCALE * 2)) {
             return err(DecimalError.overflow);
         }
         ip.extend_from_slice(all.as_slice());
-        for (var z: usize = all.len(); z < p; z += 1) {
+        for (_z in all.len()..p) {
             ip.push(b'0');
         }
     } else {
-        let p = point as usize;
+        let p = if (exp_neg) { int_slice.len() - exp } else { int_slice.len() + exp };
         if (all.len() - p > MAX_SCALE) {
             return err(DecimalError.overflow);
         }
@@ -388,7 +385,7 @@ pub fn Decimal.parse_str(text: StringView): Decimal fails DecimalError {
 /// Constructs an exact `Decimal` from an `i64`.
 pub fn Decimal.from_i64(v: i64): Decimal {
     var out = ArrayList<u8>.with_capacity(20);
-    let mag: u64 = if (v < 0) { ((-(v + 1)) as u64) + 1 } else { v as u64 };
+    let mag = v.unsigned_abs();
     push_padded_u64(&mut out, mag, 1);
     let none: u8[0] = [];
     return from_digit_parts(v < 0, out.as_slice(), (&none)[0..0]);
@@ -405,11 +402,7 @@ pub fn Decimal.from_u64(v: u64): Decimal {
 /// Constructs an exact `Decimal` from an `i128`.
 pub fn Decimal.from_i128(v: i128): Decimal {
     let neg = v < 0;
-    let mag: u128 = if (neg) {
-        (((-(v + (1 as i128))) as u128) + (1 as u128))
-    } else {
-        v as u128
-    };
+    let mag = v.unsigned_abs();
     return format_u128_with_scale(neg, mag, 0);
 }
 
@@ -428,11 +421,7 @@ pub fn Decimal.from_parts(mantissa: i128, scale: usize): Decimal fails DecimalEr
         return err(DecimalError.invalid_scale);
     }
     let neg = mantissa < 0;
-    let mag: u128 = if (neg) {
-        (((-(mantissa + (1 as i128))) as u128) + (1 as u128))
-    } else {
-        mantissa as u128
-    };
+    let mag = mantissa.unsigned_abs();
     return ok(format_u128_with_scale(neg, mag, scale));
 }
 
@@ -508,7 +497,7 @@ fn split_canonical(d: &Decimal): (bool, Slice<u8>, Slice<u8>) {
 /// Digits after the point (`1.250` -> `3`, `7` -> `0`).
 pub fn Decimal.scale(self: &Self): usize {
     let b = self.text.view().bytes();
-    for (var i: usize = 0; i < b.len(); i += 1) {
+    for (i in 0..b.len()) {
         if (b[i] == b'.') {
             return b.len() - i - 1;
         }
@@ -540,7 +529,7 @@ pub fn Decimal.precision(self: &Self): usize {
 /// Returns `true` if this decimal equals zero (`0`, `0.00`, ...).
 pub fn Decimal.is_zero(self: &Self): bool {
     let b = self.text.view().bytes();
-    for (var i: usize = 0; i < b.len(); i += 1) {
+    for (i in 0..b.len()) {
         if (b[i] >= b'1' && b[i] <= b'9') {
             return false;
         }
@@ -562,7 +551,7 @@ pub fn Decimal.is_positive(self: &Self): bool {
 /// Returns `true` if this decimal has no non-zero fractional digits (`12.00` is `true`).
 pub fn Decimal.is_integer(self: &Self): bool {
     let (_neg, _ip, fp) = split_canonical(self);
-    for (var i: usize = 0; i < fp.len(); i += 1) {
+    for (i in 0..fp.len()) {
         if (fp[i] != b'0') {
             return false;
         }
@@ -599,7 +588,7 @@ pub fn Decimal.eq(self: &Self, other: &Self): bool {
     }
     let a = self.text.view().bytes();
     let b = other.text.view().bytes();
-    for (var i: usize = 0; i < n; i += 1) {
+    for (i in 0..n) {
         if (a[i] != b[i]) {
             return false;
         }
@@ -622,7 +611,7 @@ fn compare_abs_slices(
         return ops::Ordering.greater;
     }
     if (a_eff > 0) {
-        for (var i: usize = 0; i < a_eff; i += 1) {
+        for (i in 0..a_eff) {
             if (a_int[i] < b_int[i]) {
                 return ops::Ordering.less;
             }
@@ -632,7 +621,7 @@ fn compare_abs_slices(
         }
     }
     let max_f = if (a_frac.len() > b_frac.len()) { a_frac.len() } else { b_frac.len() };
-    for (var i: usize = 0; i < max_f; i += 1) {
+    for (i in 0..max_f) {
         let da = if (i < a_frac.len()) { a_frac[i] } else { b'0' };
         let db = if (i < b_frac.len()) { b_frac[i] } else { b'0' };
         if (da < db) {
@@ -692,7 +681,7 @@ pub fn Decimal.to_i64(self: &Self): i64 fails DecimalError {
     if (v < (min_i64 as i128) || v > (max_i64 as i128)) {
         return err(DecimalError.overflow);
     }
-    return ok(v as i64);
+    return ok(v as i64); // Both signed endpoints were checked in i128.
 }
 
 /// Converts this decimal to an exact `i128`.
@@ -703,7 +692,7 @@ pub fn Decimal.to_i64(self: &Self): i64 fails DecimalError {
 /// shared error type.
 pub fn Decimal.to_i128(self: &Self): i128 fails DecimalError {
     let (neg, ip, fp) = split_canonical(self);
-    for (var k: usize = 0; k < fp.len(); k += 1) {
+    for (k in 0..fp.len()) {
         if (fp[k] != b'0') {
             return err(DecimalError.invalid_syntax);
         }
@@ -711,7 +700,7 @@ pub fn Decimal.to_i128(self: &Self): i128 fails DecimalError {
     let max_u: u128 = ((0 as u128) -% 1) >> 1;
     let limit: u128 = if (neg) { max_u + (1 as u128) } else { max_u };
     var mag: u128 = 0;
-    for (var i: usize = 0; i < ip.len(); i += 1) {
+    for (i in 0..ip.len()) {
         let d = (ip[i] - b'0') as u128;
         if (mag > (limit - d) / (10 as u128)) {
             return err(DecimalError.overflow);
@@ -719,16 +708,16 @@ pub fn Decimal.to_i128(self: &Self): i128 fails DecimalError {
         mag = mag * (10 as u128) + d;
     }
     if (!neg) {
-        return ok(mag as i128);
+        return ok(mag.cast_signed());
     }
     if (mag == 0) {
         return ok(0 as i128);
     }
     if (mag == limit) {
-        let min_i128 = -(max_u as i128) - (1 as i128);
+        let min_i128 = -(max_u.cast_signed()) - (1 as i128);
         return ok(min_i128);
     }
-    return ok(-(mag as i128));
+    return ok(-(mag.cast_signed()));
 }
 
 /// Negates `self` (preserving scale; zero remains non-negative).
@@ -759,7 +748,7 @@ pub fn Decimal.abs(self: &Self): Decimal {
 
 fn pow10_u128(exp: usize): u128 {
     var p: u128 = 1;
-    for (var i: usize = 0; i < exp; i += 1) {
+    for (_i in 0..exp) {
         p *= (10 as u128);
     }
     return p;
@@ -783,10 +772,10 @@ fn try_parse_u128_scaled(
         return false;
     }
     var v: u128 = 0;
-    for (var i: usize = 0; i < eff_int; i += 1) {
+    for (i in 0..eff_int) {
         v = v * (10 as u128) + ((int_digits[i] - b'0') as u128);
     }
-    for (var i: usize = 0; i < target_scale; i += 1) {
+    for (i in 0..target_scale) {
         let d = if (i < frac_digits.len()) {
             (frac_digits[i] - b'0') as u128
         } else {
@@ -826,7 +815,7 @@ fn BigUint.from_digits_padded(
     var digits = ArrayList<u8>.with_capacity(total);
     digits.extend_from_slice(int_digits);
     digits.extend_from_slice(frac_digits);
-    for (var i: usize = 0; i < pad_zeros; i += 1) {
+    for (_i in 0..pad_zeros) {
         digits.push(b'0');
     }
     let sl = digits.as_slice();
@@ -844,7 +833,7 @@ fn BigUint.from_digits_padded(
     while (pos > 0) {
         let chunk_start = if (pos >= 9) { pos - 9 } else { 0 };
         var val: u32 = 0;
-        for (var j: usize = chunk_start; j < pos; j += 1) {
+        for (j in chunk_start..pos) {
             val = val * 10 + ((nz[j] - b'0') as u32);
         }
         limbs.push(val);
@@ -883,7 +872,7 @@ fn BigUint.add(self: &Self, other: &Self): BigUint {
     };
     var out = ArrayList<u32>.with_capacity(n + 1);
     var carry: u32 = 0;
-    for (var i: usize = 0; i < n; i += 1) {
+    for (i in 0..n) {
         let a = if (i < self.limbs.len()) { self.limbs[i] } else { 0 };
         let b = if (i < other.limbs.len()) { other.limbs[i] } else { 0 };
         let sum = a + b + carry;
@@ -907,7 +896,7 @@ fn BigUint.add(self: &Self, other: &Self): BigUint {
 fn BigUint.sub_ge(self: &Self, other: &Self): BigUint {
     var out = ArrayList<u32>.with_capacity(self.limbs.len());
     var borrow: i64 = 0;
-    for (var i: usize = 0; i < self.limbs.len(); i += 1) {
+    for (i in 0..self.limbs.len()) {
         let a = self.limbs[i] as i64;
         let b = if (i < other.limbs.len()) { other.limbs[i] as i64 } else { 0 };
         var diff = a - b - borrow;
@@ -917,7 +906,7 @@ fn BigUint.sub_ge(self: &Self, other: &Self): BigUint {
         } else {
             borrow = 0;
         }
-        out.push(diff as u32);
+        out.push(diff as u32); // Borrow normalization bounds the digit to [0, LIMB_BASE).
     }
     var res = BigUint { limbs: move out };
     res.trim();
@@ -934,15 +923,16 @@ fn BigUint.mul(self: &Self, other: &Self): BigUint {
     for (var k: usize = 0; k < na + nb; k += 1) {
         out.push(0);
     }
-    for (var i: usize = 0; i < na; i += 1) {
+    for (i in 0..na) {
         let av = self.limbs[i] as u64;
         var carry: u64 = 0;
-        for (var j: usize = 0; j < nb; j += 1) {
+        for (j in 0..nb) {
             let prod = av * (other.limbs[j] as u64) + (out[i + j] as u64) + carry;
             out[i + j] = (prod % LIMB_BASE) as u32;
             carry = prod / LIMB_BASE;
         }
-        out[i + nb] = out[i + nb] + (carry as u32);
+        // The product plus the previous digit and carry is below LIMB_BASE squared.
+        out[i + nb] = carry as u32; // The carry fits one new high digit.
     }
     var res = BigUint { limbs: move out };
     res.trim();
@@ -956,13 +946,13 @@ fn BigUint.mul_u32(self: &Self, m: u32): BigUint {
     var out = ArrayList<u32>.with_capacity(self.limbs.len() + 1);
     var carry: u64 = 0;
     let m64 = m as u64;
-    for (var i: usize = 0; i < self.limbs.len(); i += 1) {
+    for (i in 0..self.limbs.len()) {
         let prod = (self.limbs[i] as u64) * m64 + carry;
         out.push((prod % LIMB_BASE) as u32);
         carry = prod / LIMB_BASE;
     }
     if (carry > 0) {
-        out.push(carry as u32);
+        out.push(carry as u32); // The carry is bounded by the u32 multiplier.
     }
     var res = BigUint { limbs: move out };
     res.trim();
@@ -977,13 +967,13 @@ fn BigUint.add_u32(self: &Self, v: u32): BigUint {
     }
     var out = ArrayList<u32>.with_capacity(self.limbs.len() + 1);
     var carry = v as u64;
-    for (var i: usize = 0; i < self.limbs.len(); i += 1) {
+    for (i in 0..self.limbs.len()) {
         let sum = (self.limbs[i] as u64) + carry;
         out.push((sum % LIMB_BASE) as u32);
         carry = sum / LIMB_BASE;
     }
     if (carry > 0) {
-        out.push(carry as u32);
+        out.push(carry as u32); // The u32 addend bounds the outgoing carry.
     }
     var res = BigUint { limbs: move out };
     res.trim();
@@ -999,7 +989,7 @@ fn BigUint.mul_pow10(self: &Self, exp: usize): BigUint {
     let whole_limbs = exp / 9;
     let rem_digits = exp % 9;
     var rem_pow: u32 = 1;
-    for (var k: usize = 0; k < rem_digits; k += 1) {
+    for (_k in 0..rem_digits) {
         rem_pow *= 10;
     }
     let scaled = if (rem_pow > 1) {
@@ -1012,7 +1002,7 @@ fn BigUint.mul_pow10(self: &Self, exp: usize): BigUint {
         return scaled;
     }
     var out = ArrayList<u32>.with_capacity(whole_limbs + scaled.limbs.len());
-    for (var z: usize = 0; z < whole_limbs; z += 1) {
+    for (_z in 0..whole_limbs) {
         out.push(0);
     }
     out.extend_from_slice(scaled.limbs.as_slice());
@@ -1037,7 +1027,7 @@ fn BigUint.div_mod_u32(self: &Self, d: u32): (BigUint, u32) {
     while (i > 0) {
         i -= 1;
         let cur = rem * LIMB_BASE + (self.limbs[i] as u64);
-        q_rev.push((cur / d64) as u32);
+        q_rev.push((cur / d64) as u32); // rem < d64 bounds the quotient below LIMB_BASE.
         rem = cur % d64;
     }
     var q_limbs = ArrayList<u32>.with_capacity(q_rev.len());
@@ -1048,7 +1038,7 @@ fn BigUint.div_mod_u32(self: &Self, d: u32): (BigUint, u32) {
     }
     var q = BigUint { limbs: move q_limbs };
     q.trim();
-    return (move q, rem as u32);
+    return (move q, rem as u32); // The remainder fits below the u32 divisor.
 }
 
 // Multi-limb BigUint division (`self / other`, `self % other`), binary-searching each base-10^9
@@ -1118,12 +1108,12 @@ fn BigUint.to_decimal_digits(self: &Self): ArrayList<u8> {
     }
     let top = self.limbs.len() - 1;
     var first = ArrayList<u8>.with_capacity(9);
-    push_padded_u64(&mut first, self.limbs[top] as u64, 1);
+    push_padded_u64(&mut first, self.limbs[top], 1);
     digits.extend_from_slice(first.as_slice());
     var i = top;
     while (i > 0) {
         i -= 1;
-        push_padded_u64(&mut digits, self.limbs[i] as u64, 9);
+        push_padded_u64(&mut digits, self.limbs[i], 9);
     }
     return digits;
 }
@@ -1137,7 +1127,7 @@ fn format_biguint_with_scale(negative: bool, mag: &BigUint, scale: usize): Decim
     }
     if (mag.is_zero()) {
         var fp = ArrayList<u8>.with_capacity(scale);
-        for (var i: usize = 0; i < scale; i += 1) {
+        for (_i in 0..scale) {
             fp.push(b'0');
         }
         let zero_ip: u8[1] = [b'0'];
@@ -1146,7 +1136,7 @@ fn format_biguint_with_scale(negative: bool, mag: &BigUint, scale: usize): Decim
     if (ds.len() <= scale) {
         var fp = ArrayList<u8>.with_capacity(scale);
         let pad = scale - ds.len();
-        for (var i: usize = 0; i < pad; i += 1) {
+        for (_i in 0..pad) {
             fp.push(b'0');
         }
         fp.extend_from_slice(ds);
@@ -1281,25 +1271,24 @@ fn div_core(
     let (b_neg, b_int, b_frac) = split_canonical(b);
 
     let out_neg = a_neg != b_neg;
-    let shift = (target_scale as i64) + (b_frac.len() as i64) - (a_frac.len() as i64);
+    // Cancel the common power of ten before scaling either operand.
+    let numerator_scale = target_scale + b_frac.len();
+    let num_shift = numerator_scale.saturating_sub(a_frac.len());
+    let den_shift = a_frac.len().saturating_sub(numerator_scale);
 
     let a_eff: usize = if (a_int.len() == 1 && a_int[0] == b'0') { 0 } else { a_int.len() };
     let b_eff: usize = if (b_int.len() == 1 && b_int[0] == b'0') { 0 } else { b_int.len() };
     let a_digits = a_eff + a_frac.len();
     let b_digits = b_eff + b_frac.len();
-    let num_len_est = if (shift >= 0) { (a_digits as i64) + shift } else { a_digits as i64 };
-    let den_len_est = if (shift < 0) { (b_digits as i64) - shift } else { b_digits as i64 };
-
     if (
-        num_len_est <= (FAST_U128_MAX_DIGITS as i64) &&
-            den_len_est <= (FAST_U128_MAX_DIGITS as i64)
+        a_digits + num_shift <= FAST_U128_MAX_DIGITS && b_digits + den_shift <= FAST_U128_MAX_DIGITS
     ) {
         var ua: u128 = 0;
         var ub: u128 = 0;
         try_parse_u128_scaled(a_int, a_frac, a_frac.len(), &mut ua);
         try_parse_u128_scaled(b_int, b_frac, b_frac.len(), &mut ub);
-        let num = if (shift > 0) { ua * pow10_u128(shift as usize) } else { ua };
-        let den = if (shift < 0) { ub * pow10_u128((-shift) as usize) } else { ub };
+        let num = if (num_shift > 0) { ua * pow10_u128(num_shift) } else { ua };
+        let den = if (den_shift > 0) { ub * pow10_u128(den_shift) } else { ub };
         var q = num / den;
         let r = num % den;
         if (r != 0) {
@@ -1319,17 +1308,13 @@ fn div_core(
 
     var ba = BigUint.from_digits_padded(a_int, a_frac, 0);
     var bb = BigUint.from_digits_padded(b_int, b_frac, 0);
-    if (shift > 0) {
-        if ((shift as usize) > MAX_SCALE * 2) {
-            return err(DecimalError.overflow);
-        }
-        ba = ba.mul_pow10(shift as usize);
-    } else if (shift < 0) {
-        let neg_shift = (-shift) as usize;
-        if (neg_shift > MAX_SCALE * 2) {
-            return err(DecimalError.overflow);
-        }
-        bb = bb.mul_pow10(neg_shift);
+    if (num_shift > MAX_SCALE * 2 || den_shift > MAX_SCALE * 2) {
+        return err(DecimalError.overflow);
+    }
+    if (num_shift > 0) {
+        ba = ba.mul_pow10(num_shift);
+    } else if (den_shift > 0) {
+        bb = bb.mul_pow10(den_shift);
     }
     let (q0, r) = ba.div_mod(&bb);
     var q = move q0;
@@ -1436,7 +1421,7 @@ fn round_digits_to_scale(
         }
         var fp = ArrayList<u8>.with_capacity(scale);
         fp.extend_from_slice(frac_digits);
-        for (var i: usize = frac_digits.len(); i < scale; i += 1) {
+        for (_i in frac_digits.len()..scale) {
             fp.push(b'0');
         }
         return from_digit_parts(negative, int_digits, fp.as_slice());
@@ -1444,7 +1429,7 @@ fn round_digits_to_scale(
     // Discarded digits start at `frac_digits[scale]`.
     let disc = frac_digits[scale..frac_digits.len()];
     var has_nonzero_rem = false;
-    for (var i: usize = 0; i < disc.len(); i += 1) {
+    for (i in 0..disc.len()) {
         if (disc[i] != b'0') {
             has_nonzero_rem = true;
             break;
@@ -1455,7 +1440,7 @@ fn round_digits_to_scale(
         rem_cmp_half = 1;
     } else if (disc[0] == b'5') {
         var tail_nz = false;
-        for (var i: usize = 1; i < disc.len(); i += 1) {
+        for (i in 1..disc.len()) {
             if (disc[i] != b'0') {
                 tail_nz = true;
                 break;

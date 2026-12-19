@@ -17,6 +17,7 @@ pub import std::sql::types::parse_decimal;
 pub import std::sql::types::parse_uuid;
 pub import std::sql::value::AutoIncrement;
 pub import std::sql::value::Column;
+pub import std::sql::value::ColumnKind;
 pub import std::sql::value::DenyExtraColumns;
 pub import std::sql::value::Dialect;
 pub import std::sql::value::IsolationLevel;

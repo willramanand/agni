@@ -14,6 +14,7 @@ import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::memory::core as memory;
 import std::meta;
+import std::ops::Eq;
 import std::sql::async_sql::driver::AsyncConnector;
 import std::sql::async_sql::driver::AsyncDriver;
 import std::sql::async_sql::driver::AsyncWireConn;
@@ -1086,20 +1087,29 @@ async fn exec_stmt_owned_params(
     return await (ConnExecOp { conn: move conn, done: false });
 }
 
+struct CursorStatement {
+    is_open: bool;
+    owned: bool = false;
+}
+
 async fn open_cursor_stmt_owned_params(
     conn: AtomicShared<AsyncConnBox>,
     stmt_id: u32,
-    is_open: bool,
-    owns_stmt: bool,
+    statement: CursorStatement,
     params_res: Result<ArrayList<SqlParam>, SqlError>
 ): AsyncRows fails SqlError {
     let plist = try move params_res;
-    if (!is_open || stmt_id == 0) {
+    if (!statement.is_open || stmt_id == 0) {
         return err(SqlError.with_detail(.invalid_argument, 0, "AsyncStatement is closed"));
     }
     try await ensure_ready_async(conn.clone());
-    try start_open_cursor_params(conn.get(), stmt_id, owns_stmt, plist.as_slice());
-    return await finish_open_cursor(move conn, stmt_id, owns_stmt);
+    try start_open_cursor_params(
+        conn.get(),
+        stmt_id,
+        statement.owned,
+        plist.as_slice()
+    );
+    return await finish_open_cursor(move conn, stmt_id, statement.owned);
 }
 
 async fn exec_sql_owned_params(
@@ -1123,8 +1133,7 @@ async fn open_cursor_sql_owned_params(
     match await open_cursor_stmt_owned_params(
         conn.clone(),
         stmt_id,
-        true,
-        true,
+        CursorStatement { is_open: true, owned: true },
         ok(move plist)
     ) {
         ok(r) => {
@@ -1278,13 +1287,26 @@ pub fn AsyncConnection.query_args<T: meta::Record + Transfer>(
     return into_result_op(erase_op(move op));
 }
 
-const QO_INIT: u8 = 0;
-const QO_DRAIN_CURSOR: u8 = 1;
-const QO_PREP: u8 = 2;
-const QO_POLL_OPEN: u8 = 3;
-const QO_POLL_FETCH1: u8 = 4;
-const QO_POLL_FETCH2: u8 = 5;
-const QO_POLL_CLOSE: u8 = 6;
+enum QueryPhase: u8 impl Eq {
+    initial = 0,
+    draining,
+    preparing,
+    opening,
+    first_row,
+    second_row,
+    closing,
+}
+
+fn QueryPhase.eq(self: &Self, other: &Self): bool {
+    return self.raw() == other.raw();
+}
+
+// Only pending may leave the poll loop without releasing the connection.
+enum QueryProgress: u8 {
+    advanced = 0,
+    pending,
+    complete,
+}
 
 /// Single-allocation state machine executing `query_opt` and `query_one` end-to-end without spawning nested
 /// `async fn` coroutines or allocating `AsyncRows` / `RowHeader` / column name `String`s.
@@ -1299,7 +1321,7 @@ struct QueryOptOp<T: meta::Record + Transfer> impl task::Operation, unsafe Trans
     stmt_id: u32;
     stmt_is_open: bool;
     owns_stmt: bool;
-    phase: u8;
+    phase: QueryPhase;
     acquired: bool;
     done: bool;
     col_map: ArrayList<usize>;
@@ -1316,7 +1338,7 @@ drop fn QueryOptOp(self: &mut QueryOptOp<T>) {
             var g = bx.inner.lock();
             let st = g.get_mut();
             st.wire.driver().abort_inflight();
-            if (self.phase == QO_DRAIN_CURSOR) {
+            if (self.phase == .draining) {
                 // This is the preceding cursor's statement, not the new query's.
                 st.wire.driver().mark_broken();
                 finish_cursor_close_locked(st, false);
@@ -1353,7 +1375,7 @@ fn QueryOptOp.release_query(
         self.stmt_id = 0;
     }
     // A busy rejection at entry never took ownership of the live cursor.
-    if (self.phase != QO_INIT) {
+    if (self.phase != .initial) {
         st.cursor_stmt_id = 0;
         st.cursor_owns_stmt = false;
     }
@@ -1386,334 +1408,293 @@ fn QueryOptOp.finish_row(
     return task::Poll<Result<T?, SqlError>>.ready { value: ok(move value) };
 }
 
+fn QueryOptOp.acquire_query(pin self: &mut Self, bx: &AsyncConnBox) fails SqlError {
+    if let params = memory::replace(&mut self.params_res, null) {
+        self.params = try move params;
+    }
+    if (!self.owns_stmt && (!self.stmt_is_open || self.stmt_id == 0)) {
+        return err(SqlError.with_detail(.invalid_argument, 0, "AsyncStatement is closed"));
+    }
+    if (!bx.try_acquire()) {
+        return err(conn_err_busy());
+    }
+    self.acquired = true;
+    return ok();
+}
+
+fn QueryOptOp.start_cursor(
+    pin self: &mut Self,
+    st: &mut AsyncConnState
+): QueryProgress fails SqlError {
+    let args = WireArgs.params { p: self.params.as_slice() };
+    try st.wire.driver().start_open_cursor(self.stmt_id, &args);
+    st.cursor_stmt_id = self.stmt_id;
+    st.cursor_owns_stmt = self.owns_stmt;
+    self.phase = .opening;
+    return ok(.advanced);
+}
+
+fn QueryOptOp.start_query(
+    pin self: &mut Self,
+    st: &mut AsyncConnState
+): QueryProgress fails SqlError {
+    if (!self.owns_stmt) {
+        return self.start_cursor(st);
+    }
+    let sql = if let text = &self.sql { text.view() } else { "" };
+    try st.wire.driver().start_prepare(sql);
+    self.phase = .preparing;
+    return ok(.advanced);
+}
+
+fn QueryOptOp.initialize_query(
+    pin self: &mut Self,
+    st: &mut AsyncConnState
+): QueryProgress fails SqlError {
+    if (st.uncommitted_tx_dropped) {
+        return err(
+            conn_err_broken("async connection poisoned by dropped uncommitted transaction")
+        );
+    }
+    if (st.broken || st.wire.driver_ref().is_broken()) {
+        st.broken = true;
+        return err(conn_err_broken("async SQL connection is broken"));
+    }
+    flush_deferred_closes_locked(st);
+    if (st.open_cursor_dropped) {
+        st.wire.driver().start_close_cursor();
+        self.phase = .draining;
+        return ok(.advanced);
+    }
+    if (st.wire.driver_ref().has_open_cursor()) {
+        return err(conn_err_busy());
+    }
+    return self.start_query(st);
+}
+
+fn QueryOptOp.poll_drain(
+    pin self: &mut Self,
+    st: &mut AsyncConnState,
+    cx: &mut task::Cx
+): QueryProgress fails SqlError {
+    match st.wire.driver().poll_close_cursor(cx) {
+        .pending => {
+            return ok(.pending);
+        },
+        .ready { value } => {
+            finish_cursor_close_locked(st, value);
+        },
+    }
+    if (st.broken) {
+        return err(conn_err_broken("async SQL connection is broken"));
+    }
+    return self.start_query(st);
+}
+
+fn QueryOptOp.poll_prepare(
+    pin self: &mut Self,
+    st: &mut AsyncConnState,
+    cx: &mut task::Cx
+): QueryProgress fails SqlError {
+    match st.wire.driver().poll_prepare(cx) {
+        .pending => {
+            return ok(.pending);
+        },
+        .ready { value } => {
+            self.stmt_id = try move value;
+        },
+    }
+    return self.start_cursor(st);
+}
+
+fn QueryOptOp.begin_close(
+    pin self: &mut Self,
+    st: &mut AsyncConnState,
+    failure: SqlError?
+): QueryProgress fails SqlError {
+    self.pending_err = move failure;
+    st.wire.driver().start_close_cursor();
+    self.phase = .closing;
+    return ok(.advanced);
+}
+
+fn QueryOptOp.after_fetch_error(
+    pin self: &mut Self,
+    st: &mut AsyncConnState,
+    e: SqlError
+): QueryProgress fails SqlError {
+    if (st.wire.driver_ref().has_open_cursor()) {
+        return self.begin_close(st, move e);
+    }
+    return err(e);
+}
+
+fn QueryOptOp.poll_open(
+    pin self: &mut Self,
+    st: &mut AsyncConnState,
+    cx: &mut task::Cx
+): QueryProgress fails SqlError {
+    match st.wire.driver().poll_open_cursor(cx) {
+        .pending => {
+            return ok(.pending);
+        },
+        .ready { value } => {
+            if let e = move value {
+                return err(e);
+            }
+        },
+    }
+    match value::build_col_map<T>(st.wire.driver_ref().header(), &mut self.col_map) {
+        err(e) => {
+            return self.begin_close(st, move e);
+        },
+        ok() => {},
+    }
+    match st.wire.driver().start_fetch() {
+        err(e) => {
+            return self.begin_close(st, move e);
+        },
+        ok() => {
+            self.phase = .first_row;
+        },
+    }
+    return ok(.advanced);
+}
+
+fn QueryOptOp.consume_row(
+    pin self: &mut Self,
+    st: &mut AsyncConnState,
+    present: bool
+): QueryProgress fails SqlError {
+    if (!present) {
+        if (st.wire.driver_ref().has_open_cursor()) {
+            return self.begin_close(st, null);
+        }
+        return ok(.complete);
+    }
+    if (self.phase == .second_row) {
+        return self.begin_close(st, SqlError.of(.multiple_rows));
+    }
+    match value::decode_reader_row<T>(
+        st.wire.driver_ref().row(),
+        self.col_map.as_slice()
+    ) {
+        err(e) => {
+            return self.begin_close(st, move e);
+        },
+        ok(row) => {
+            self.first_val = move row;
+        },
+    }
+    match st.wire.driver().start_fetch() {
+        err(e) => {
+            return self.after_fetch_error(st, move e);
+        },
+        ok() => {
+            self.phase = .second_row;
+        },
+    }
+    return ok(.advanced);
+}
+
+fn QueryOptOp.poll_fetch(
+    pin self: &mut Self,
+    st: &mut AsyncConnState,
+    cx: &mut task::Cx
+): QueryProgress fails SqlError {
+    match st.wire.driver().poll_fetch(cx) {
+        .pending => {
+            return ok(.pending);
+        },
+        .ready { value } => {
+            match move value {
+                ok(present) => {
+                    return self.consume_row(st, present);
+                },
+                err(e) => {
+                    return self.after_fetch_error(st, move e);
+                },
+            }
+        },
+    }
+}
+
+fn QueryOptOp.poll_close(
+    pin self: &mut Self,
+    st: &mut AsyncConnState,
+    cx: &mut task::Cx
+): QueryProgress fails SqlError {
+    match st.wire.driver().poll_close_cursor(cx) {
+        .pending => {
+            return ok(.pending);
+        },
+        .ready { value } => {
+            if (!value || st.wire.driver_ref().is_broken()) {
+                st.broken = true;
+            }
+        },
+    }
+    // Preserve the first error even if cleanup also broke the connection.
+    if let e = memory::replace(&mut self.pending_err, null) {
+        return err(e);
+    }
+    if (st.broken) {
+        return err(conn_err_broken("failed to close async query cursor"));
+    }
+    return ok(.complete);
+}
+
+fn QueryOptOp.advance(
+    pin self: &mut Self,
+    st: &mut AsyncConnState,
+    cx: &mut task::Cx
+): QueryProgress fails SqlError {
+    return match self.phase {
+        .initial => self.initialize_query(st),
+        .draining => self.poll_drain(st, cx),
+        .preparing => self.poll_prepare(st, cx),
+        .opening => self.poll_open(st, cx),
+        .first_row => self.poll_fetch(st, cx),
+        .second_row => self.poll_fetch(st, cx),
+        .closing => self.poll_close(st, cx),
+    };
+}
+
 fn QueryOptOp.poll(
     pin self: &mut Self,
     cx: &mut task::Cx
 ): task::Poll<Result<T?, SqlError>> {
     if (self.done) {
-        return task::Poll<Result<T?, SqlError>>.ready { value: err(conn_err_busy()), };
+        return task::Poll<Result<T?, SqlError>>.ready { value: err(conn_err_busy()) };
     }
     let conn_ref = self.conn.clone();
     let bx = conn_ref.get();
     if (!self.acquired) {
-        if let pr = memory::replace(&mut self.params_res, null) {
-            match move pr {
-                ok(plist) => {
-                    self.params = move plist;
-                },
-                err(e) => {
-                    self.done = true;
-                    return task::Poll<Result<T?, SqlError>>.ready { value: err(move e) };
-                },
-            }
+        match self.acquire_query(bx) {
+            ok() => {},
+            err(e) => {
+                self.done = true;
+                return task::Poll<Result<T?, SqlError>>.ready { value: err(move e) };
+            },
         }
-        if (!self.owns_stmt && (!self.stmt_is_open || self.stmt_id == 0)) {
-            self.done = true;
-            return task::Poll<Result<T?, SqlError>>.ready {
-                value: err(
-                    SqlError.with_detail(.invalid_argument, 0, "AsyncStatement is closed")
-                ),
-            };
-        }
-        if (!bx.try_acquire()) {
-            self.done = true;
-            return task::Poll<Result<T?, SqlError>>.ready { value: err(conn_err_busy()) };
-        }
-        self.acquired = true;
     }
-
     var g = bx.inner.lock();
     let st = g.get_mut();
     while (true) {
-        if (self.phase == QO_INIT) {
-            if (st.uncommitted_tx_dropped) {
-                return self.finish_err(
-                    bx,
-                    st,
-                    conn_err_broken("async connection poisoned by dropped uncommitted transaction")
-                );
-            }
-            if (st.broken || st.wire.driver_ref().is_broken()) {
-                st.broken = true;
-                return self.finish_err(
-                    bx,
-                    st,
-                    conn_err_broken("async SQL connection is broken")
-                );
-            }
-            flush_deferred_closes_locked(st);
-            if (st.open_cursor_dropped) {
-                st.wire.driver().start_close_cursor();
-                self.phase = QO_DRAIN_CURSOR;
-                continue;
-            }
-            if (st.wire.driver_ref().has_open_cursor()) {
-                return self.finish_err(bx, st, conn_err_busy());
-            }
-            if (self.owns_stmt) {
-                let s = if let sq = &self.sql { sq.view() } else { "" };
-                match st.wire.driver().start_prepare(s) {
-                    ok() => {
-                        self.phase = QO_PREP;
-                        continue;
-                    },
-                    err(e) => {
-                        return self.finish_err(bx, st, move e);
-                    },
-                }
-            }
-            let wa = WireArgs.params { p: self.params.as_slice() };
-            match st.wire.driver().start_open_cursor(self.stmt_id, &wa) {
-                ok() => {
-                    st.cursor_stmt_id = self.stmt_id;
-                    st.cursor_owns_stmt = false;
-                    self.phase = QO_POLL_OPEN;
-                    continue;
-                },
-                err(e) => {
-                    return self.finish_err(bx, st, move e);
-                },
-            }
-        }
-        if (self.phase == QO_DRAIN_CURSOR) {
-            match st.wire.driver().poll_close_cursor(cx) {
-                .pending => {
-                    return task::Poll<Result<T?, SqlError>>.pending;
-                },
-                .ready { value: ok_flag } => {
-                    finish_cursor_close_locked(st, ok_flag);
-                    if (st.broken) {
-                        return self.finish_err(
-                            bx,
-                            st,
-                            conn_err_broken("async SQL connection is broken")
-                        );
-                    }
-                    if (self.owns_stmt) {
-                        let s = if let sq = &self.sql { sq.view() } else { "" };
-                        match st.wire.driver().start_prepare(s) {
-                            ok() => {
-                                self.phase = QO_PREP;
-                                continue;
-                            },
-                            err(e) => {
-                                return self.finish_err(bx, st, move e);
-                            },
-                        }
-                    }
-                    st.cursor_stmt_id = self.stmt_id;
-                    st.cursor_owns_stmt = false;
-                    let wa = WireArgs.params { p: self.params.as_slice() };
-                    match st.wire.driver().start_open_cursor(self.stmt_id, &wa) {
-                        ok() => {
-                            self.phase = QO_POLL_OPEN;
-                            continue;
-                        },
-                        err(e) => {
-                            return self.finish_err(bx, st, move e);
-                        },
-                    }
-                },
-            }
-        }
-        if (self.phase == QO_PREP) {
-            match st.wire.driver().poll_prepare(cx) {
-                .pending => {
-                    return task::Poll<Result<T?, SqlError>>.pending;
-                },
-                .ready { value: f1_res } => {
-                    match move f1_res {
-                        ok(id) => {
-                            self.stmt_id = id;
-                            st.cursor_stmt_id = id;
-                            st.cursor_owns_stmt = true;
-                            let wa = WireArgs.params { p: self.params.as_slice() };
-                            match st.wire.driver().start_open_cursor(id, &wa) {
-                                ok() => {
-                                    self.phase = QO_POLL_OPEN;
-                                    continue;
-                                },
-                                err(e) => {
-                                    return self.finish_err(bx, st, move e);
-                                },
-                            }
-                        },
-                        err(e) => {
-                            return self.finish_err(bx, st, move e);
-                        },
-                    }
-                },
-            }
-        }
-        if (self.phase == QO_POLL_OPEN) {
-            match st.wire.driver().poll_open_cursor(cx) {
-                .pending => {
-                    return task::Poll<Result<T?, SqlError>>.pending;
-                },
-                .ready { value: open_err } => {
-                    if let oe = move open_err {
-                        return self.finish_err(bx, st, move oe);
-                    }
-                    match value::build_col_map<T>(
-                        st.wire.driver_ref().header(),
-                        &mut self.col_map
-                    ) {
-                        ok() => {
-                            match st.wire.driver().start_fetch() {
-                                ok() => {
-                                    self.phase = QO_POLL_FETCH1;
-                                    continue;
-                                },
-                                err(e) => {
-                                    self.pending_err = move e;
-                                    st.wire.driver().start_close_cursor();
-                                    self.phase = QO_POLL_CLOSE;
-                                    continue;
-                                },
-                            }
-                        },
-                        err(e) => {
-                            self.pending_err = move e;
-                            st.wire.driver().start_close_cursor();
-                            self.phase = QO_POLL_CLOSE;
-                            continue;
-                        },
-                    }
-                },
-            }
-        }
-        if (self.phase == QO_POLL_FETCH1) {
-            match st.wire.driver().poll_fetch(cx) {
-                .pending => {
-                    return task::Poll<Result<T?, SqlError>>.pending;
-                },
-                .ready { value: f1_res } => {
-                    match move f1_res {
-                        ok(has_row) => {
-                            if (!has_row) {
-                                if (st.wire.driver_ref().has_open_cursor()) {
-                                    st.wire.driver().start_close_cursor();
-                                    self.phase = QO_POLL_CLOSE;
-                                    continue;
-                                }
-                                return self.finish_row(bx, st);
-                            }
-                            match value::decode_reader_row<T>(
-                                st.wire.driver_ref().row(),
-                                self.col_map.as_slice()
-                            ) {
-                                ok(v) => {
-                                    self.first_val = move v;
-                                    match st.wire.driver().start_fetch() {
-                                        ok() => {
-                                            self.phase = QO_POLL_FETCH2;
-                                            continue;
-                                        },
-                                        err(e) => {
-                                            self.pending_err = move e;
-                                            if (st.wire.driver_ref().has_open_cursor()) {
-                                                st.wire.driver().start_close_cursor();
-                                                self.phase = QO_POLL_CLOSE;
-                                                continue;
-                                            }
-                                            let err_out = memory::replace(
-                                                &mut self.pending_err,
-                                                null
-                                            );
-                                            if let se = move err_out {
-                                                return self.finish_err(bx, st, move se);
-                                            }
-                                            return self.finish_err(
-                                                bx,
-                                                st,
-                                                SqlError.of(.not_found)
-                                            );
-                                        },
-                                    }
-                                },
-                                err(e) => {
-                                    self.pending_err = move e;
-                                    st.wire.driver().start_close_cursor();
-                                    self.phase = QO_POLL_CLOSE;
-                                    continue;
-                                },
-                            }
-                        },
-                        err(e) => {
-                            self.pending_err = move e;
-                            if (st.wire.driver_ref().has_open_cursor()) {
-                                st.wire.driver().start_close_cursor();
-                                self.phase = QO_POLL_CLOSE;
-                                continue;
-                            }
-                            let err_out = memory::replace(&mut self.pending_err, null);
-                            if let se = move err_out {
-                                return self.finish_err(bx, st, move se);
-                            }
-                            return self.finish_err(bx, st, SqlError.of(.not_found));
-                        },
-                    }
-                },
-            }
-        }
-        if (self.phase == QO_POLL_FETCH2) {
-            match st.wire.driver().poll_fetch(cx) {
-                .pending => {
-                    return task::Poll<Result<T?, SqlError>>.pending;
-                },
-                .ready { value: f1_res } => {
-                    match move f1_res {
-                        ok(has_extra) => {
-                            if (has_extra) {
-                                self.pending_err = SqlError.of(.multiple_rows);
-                                st.wire.driver().start_close_cursor();
-                                self.phase = QO_POLL_CLOSE;
-                                continue;
-                            }
-                            if (st.wire.driver_ref().has_open_cursor()) {
-                                st.wire.driver().start_close_cursor();
-                                self.phase = QO_POLL_CLOSE;
-                                continue;
-                            }
-                            return self.finish_row(bx, st);
-                        },
-                        err(e) => {
-                            self.pending_err = move e;
-                            if (st.wire.driver_ref().has_open_cursor()) {
-                                st.wire.driver().start_close_cursor();
-                                self.phase = QO_POLL_CLOSE;
-                                continue;
-                            }
-                            let err_out = memory::replace(&mut self.pending_err, null);
-                            if let se = move err_out {
-                                return self.finish_err(bx, st, move se);
-                            }
-                            return self.finish_err(bx, st, SqlError.of(.not_found));
-                        },
-                    }
-                },
-            }
-        }
-        match st.wire.driver().poll_close_cursor(cx) {
-            .pending => {
-                return task::Poll<Result<T?, SqlError>>.pending;
+        match self.advance(st, cx) {
+            err(e) => {
+                return self.finish_err(bx, st, move e);
             },
-            .ready { value: ok_flag } => {
-                if (!ok_flag || st.wire.driver_ref().is_broken()) {
-                    st.broken = true;
+            ok(progress) => {
+                match progress {
+                    .pending => {
+                        return task::Poll<Result<T?, SqlError>>.pending;
+                    },
+                    .complete => {
+                        return self.finish_row(bx, st);
+                    },
+                    .advanced => {},
                 }
-                // Preserve a decode, fetch or duplicate error over a later close failure.
-                if let se = memory::replace(&mut self.pending_err, null) {
-                    return self.finish_err(bx, st, move se);
-                }
-                if (st.broken) {
-                    return self.finish_err(
-                        bx,
-                        st,
-                        conn_err_broken("failed to close async query cursor")
-                    );
-                }
-                return self.finish_row(bx, st);
             },
         }
     }
@@ -1765,7 +1746,7 @@ fn query_record_op<T: meta::Record + Transfer>(
         stmt_id: stmt_id,
         stmt_is_open: is_open,
         owns_stmt: owns,
-        phase: QO_INIT,
+        phase: .initial,
         acquired: false,
         done: false,
         col_map: ArrayList<usize>.new(),
@@ -2047,8 +2028,7 @@ async fn stmt_query_rows_owned(
     let rows = try await open_cursor_stmt_owned_params(
         move conn,
         stmt_id,
-        is_open,
-        false,
+        CursorStatement { is_open: is_open },
         move params_res
     );
     return await collect_rows_and_close(move rows);
@@ -2064,8 +2044,7 @@ async fn stmt_query_typed_owned<T: meta::Record + Transfer>(
     let rows = try await open_cursor_stmt_owned_params(
         move conn,
         stmt_id,
-        is_open,
-        false,
+        CursorStatement { is_open: is_open },
         move params_res
     );
     return await collect_typed_and_close<T>(move rows);
@@ -2081,8 +2060,7 @@ async fn stmt_scalar_opt_owned<T: SqlDecode + Transfer>(
     let rows = try await open_cursor_stmt_owned_params(
         move conn,
         stmt_id,
-        is_open,
-        false,
+        CursorStatement { is_open: is_open },
         move params_res
     );
     return await scalar_opt_and_close<T>(move rows);
@@ -2139,8 +2117,7 @@ pub fn AsyncStatement.cursor(
     let op = open_cursor_stmt_owned_params(
         self.conn.clone(),
         self.stmt_id,
-        !self.closed,
-        false,
+        CursorStatement { is_open: !self.closed },
         ok(clone_params_owned(params))
     );
     return into_result_op(erase_op(move op));
@@ -2154,8 +2131,7 @@ pub fn AsyncStatement.cursor_args(
     let op = open_cursor_stmt_owned_params(
         self.conn.clone(),
         self.stmt_id,
-        !self.closed,
-        false,
+        CursorStatement { is_open: !self.closed },
         encode_args_owned(args)
     );
     return into_result_op(erase_op(move op));

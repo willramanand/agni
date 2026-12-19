@@ -146,7 +146,7 @@ fn rebuild_writer_attr_buckets(
         while (nb[slot] != 0) {
             slot = (slot + 1) & mask;
         }
-        nb[slot] = (i + 1) as u32;
+        nb[slot] = (i + 1) as u32; // Insertions are bounded to u32::MAX attributes.
         i += 1;
     }
     *attr_buckets = move nb;
@@ -155,7 +155,7 @@ fn rebuild_writer_attr_buckets(
 
 fn Writer.record_attr_name(self: &mut Self, name: Slice<u8>) fails Error {
     let n = self.attr_names_ends.len();
-    if (n >= self.options.max_attributes) {
+    if (n >= self.options.max_attributes || n >= 4294967295) {
         return err(Error.from_kind(.too_many_attributes));
     }
     var use_hash = false;
@@ -219,7 +219,7 @@ fn Writer.record_attr_name(self: &mut Self, name: Slice<u8>) fails Error {
     match self.attr_names_ends.try_push(self.attr_names_buf.len()) {
         ok() => {
             if (use_hash) {
-                self.attr_buckets[insert_slot] = (n + 1) as u32;
+                self.attr_buckets[insert_slot] = (n + 1) as u32; // The count was checked before appending the attribute.
             }
             return ok();
         },
@@ -280,7 +280,7 @@ pub fn Writer.start_element_view(self: &mut Self, view: StringView) fails Error 
     }
     let nb = view.bytes();
     try self.validate_name_slice(nb);
-    if ((self.stack_ends.len() as u32) >= self.options.limits.max_depth) {
+    if (self.stack_ends.len() >= (self.options.limits.max_depth as usize)) {
         return err(Error.from_kind(.too_deep));
     }
     try self.close_open_start_tag();

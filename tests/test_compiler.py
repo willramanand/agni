@@ -36410,7 +36410,13 @@ fn main(): i32 {
                 for (v in move vs) { *v += 1; }
             }
             if let g = m.get(&k) { if (*g != 133) { return 12; } } else { return 13; }
-            m.retain(fn(key: &u64, v: &mut i32): bool => *key % 2 == 0);
+            let initial = m.len();
+            var visits: usize = 0;
+            m.retain(fn(key: &u64, v: &mut i32): bool {
+                visits += 1;
+                return *key % 2 == 0;
+            });
+            if (visits != initial) { return 90; }
             if (m.len() != 20 || m.contains_key(&k)) { return 14; }
 
             // SWAR probe: constant hash, 300 random ops on 40 keys vs a model (runs cross groups).
@@ -62024,7 +62030,9 @@ fn main(): i32 {
             "    let v30: i32 = 30;\n"
             "    let v99: i32 = 99;\n"
             "    if ((v.rfind(&v20) ?? 999) != 2 || v.rfind(&v99) != null) { return 1; }\n"
-            "    if ((v.position(fn(x: &i32): bool => *x >= 30) ?? 999) != 3) { return 2; }\n"
+            "    var calls: usize = 0;\n"
+            "    let index = v.position(fn(x: &i32): bool { calls += 1; return *x >= 30; });\n"
+            "    if ((index ?? 999) != 3 || calls != 4) { return 2; }\n"
             "    if ((v.rposition(fn(x: &i32): bool => *x == 20) ?? 999) != 2) { return 3; }\n"
             "    if (v.partition_point(fn(x: &i32): bool => *x <= 25) != 3) { return 4; }\n"
             "    let f1 = v.binary_search(&v30);\n"

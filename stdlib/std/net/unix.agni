@@ -675,13 +675,8 @@ fn stream_abort_hook(data: usize) {
                 wsa_shutdown(sock, 2);
             }
         }
-        @target::os("linux") {
-            let fd = sock as c_int;
-            if (fd >= 0) {
-                discard posix::unix_shutdown(fd, 2);
-            }
-        }
-        @target::os("macos") {
+        @target::family("posix") {
+            // The POSIX descriptor is stored in the shared abort hook's socket slot.
             let fd = sock as c_int;
             if (fd >= 0) {
                 discard posix::unix_shutdown(fd, 2);
@@ -978,8 +973,9 @@ fn connect_ctx(ctx: &Context, addr: &UnixAddr): UnixStream fails io_error::IoErr
                     var waiting = true;
                     while (waiting) {
                         if let e = wait_error(
+                            // The POSIX socket was opened successfully before entering this wait.
                             try net_wait::wait(fd as usize, .writable, ctx)
-                        ) { // ffi: range checked for C ABI / wire boundary
+                        ) {
                             return err(e);
                         }
                         match posix::unix_connect_result(fd) {

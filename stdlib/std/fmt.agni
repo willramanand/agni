@@ -218,6 +218,40 @@ pub fn write_uint_digits(
     return at;
 }
 
+/// Decimal digits exclude the sign. Invert the bits before adding one so
+/// the magnitude of i64::MIN fits without signed overflow.
+pub(pkg) fn decimal_magnitude(value: i64): u64 {
+    let raw = memory::bitcast<u64>(value);
+    if (value < 0) {
+        return ~raw + 1;
+    }
+    return raw;
+}
+
+/// For a binary or hex hole, strip sign extension above its original width.
+pub(pkg) fn integer_bits(value: i64, bits: u64): u64 {
+    let raw = memory::bitcast<u64>(value);
+    if (value >= 0 || bits == 64) {
+        return raw;
+    }
+    return raw & (((1 as u64) << bits) - 1);
+}
+
+/// Writes a signed decimal into a 20-byte buffer, including the sign of i64::MIN.
+pub(pkg) fn write_i64_digits(value: i64, out: &mut u8[20]): usize {
+    let start = write_uint_digits(
+        decimal_magnitude(value),
+        10,
+        false,
+        &mut (*out)[..]
+    );
+    if (value < 0) {
+        (*out)[start - 1] = b'-';
+        return start - 1;
+    }
+    return start;
+}
+
 // Appends `b` whole, or marks the write full.
 fn Buffer.append(self: &mut Self, b: Slice<u8>) {
     if (self.full || b.len() > self.bytes.len() - self.used) {
@@ -337,20 +371,11 @@ pub fn Buffer.fmt_signed(
     spec: u8,
     digits: u64
 ): bool {
-    if (value >= 0) {
-        return self.fmt_unsigned(value as u64, align, spec, digits); // bounded: value range validated by invariant
-    }
-    // |value| without overflow (|i64::MIN| = 2^63 fits in u64).
-    let magnitude = ((0 - (value + 1)) as u64) + 1;
-    if (spec == 0x44) {
-        self.digits(magnitude, 0x2D, 10, true, digits, align);
+    if (value < 0 && spec == 0x44) {
+        self.digits(decimal_magnitude(value), 0x2D, 10, true, digits, align);
         return true;
     }
-    // `X` / `x` / `B`: the two's-complement bits of the hole's own width (.NET).
-    if (bits == 64) {
-        return self.fmt_unsigned((18446744073709551615 - magnitude) + 1, align, spec, digits);
-    }
-    return self.fmt_unsigned(((1 as u64) << bits) - magnitude, align, spec, digits);
+    return self.fmt_unsigned(integer_bits(value, bits), align, spec, digits);
 }
 
 /// A float hole: `spec` 0 = the shortest text that parses back to the same value (`f32` digits when
@@ -727,17 +752,10 @@ pub fn Formatter.fmt_signed(
     spec: u8,
     digits: u64
 ): bool {
-    if (value >= 0) {
-        return self.fmt_unsigned(value as u64, align, spec, digits); // bounded: value range validated by invariant
+    if (value < 0 && spec == 0x44) {
+        return self.write_digits(decimal_magnitude(value), 0x2D, 10, true, digits, align);
     }
-    let magnitude = ((0 - (value + 1)) as u64) + 1;
-    if (spec == 0x44) {
-        return self.write_digits(magnitude, 0x2D, 10, true, digits, align);
-    }
-    if (bits == 64) {
-        return self.fmt_unsigned((18446744073709551615 - magnitude) + 1, align, spec, digits);
-    }
-    return self.fmt_unsigned(((1 as u64) << bits) - magnitude, align, spec, digits);
+    return self.fmt_unsigned(integer_bits(value, bits), align, spec, digits);
 }
 
 /// Floating-point hole (`fmt::Handler`).

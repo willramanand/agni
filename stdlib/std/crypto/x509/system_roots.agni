@@ -53,6 +53,7 @@ fn try_load_ca_file(store: awslc::X509_STORE*, path: StringView): bool {
 fn try_load_ca_dir(store: awslc::X509_STORE*, path: StringView): bool {
     let is_dir = match fs::metadata(path) {
         ok(m) => m.is_dir(),
+        // An inaccessible optional directory cannot supply system roots.
         err(_) => false,
     };
     if (!is_dir) {

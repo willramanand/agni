@@ -98,6 +98,21 @@ pub fn Controller.upload() {}
                          {"raw_integer_discriminant", "inconsistent_api_naming", "parameter_count"})
         self.assertFalse(list(audit.regressions(rows, [])))
 
+    def test_structural_growth(self):
+        def measure(*scores):
+            return audit.review_metrics([
+                audit.Finding("complexity", "a.agni", 1, f"fn f{i}", str(score))
+                for i, score in enumerate(scores)])
+        limits = measure(20, 30)
+        self.assertFalse(audit.exceeded(measure(19, 28), limits))
+        self.assertIn("complexity.peak", audit.exceeded(measure(31), limits))
+        self.assertIn("complexity.count", audit.exceeded(measure(16, 16, 16), limits))
+        self.assertIn("complexity.total", audit.exceeded(measure(26, 26), limits))
+        self.assertIn("nesting.count", audit.exceeded({"nesting.count": 1}, limits))
+        for corrupt in ({}, {"nesting.count": -1}, {"nesting.count": True}):
+            with self.assertRaises(ValueError):
+                audit.exceeded({}, corrupt)
+
     def test_duplicate_literals_and_order(self):
         body = "\n".join(f'    out.append("entry_{i:02}");' for i in range(10))
         text = "fn first() {\n" + body + "\n}\nfn second() {\n" + body + "\n}\n"

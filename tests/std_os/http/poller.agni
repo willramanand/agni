@@ -156,7 +156,7 @@ fn check_tcp(): i32 {
 }
 
 // Bit 64: a waker on another thread ends an unbounded wait promptly.
-fn check_waker(): bool {
+fn check_waker(timeout: Duration?): bool {
     var p = match poll::Poller.new() {
         ok(p) => move p,
         err(_) => { return false; },
@@ -170,7 +170,7 @@ fn check_waker(): bool {
     var evs = ArrayList<poll::PollEvent>.new();
     let t0 = Instant.now();
     var ok_wait = false;
-    match p.wait(&mut evs, null) {
+    match p.wait(&mut evs, timeout) {
         ok(n) => {
             ok_wait = n == 0;
         },
@@ -298,7 +298,9 @@ fn check_modify_after_deregister(): bool {
 
 fn main(): i32 {
     var bad = check_tcp();
-    if (!check_waker()) {
+    // Rounding a saturated millisecond count up must not overflow before waiting.
+    let huge = Duration.from_secs(18446744073709551615).saturating_add(Duration.from_nanos(1));
+    if (!check_waker(null) || !check_waker(huge)) {
         bad = bad | 64;
     }
     if (!check_udp()) {

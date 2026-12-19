@@ -7,6 +7,8 @@
 /// Layer: os.
 module std::http::core::h2;
 
+import std::math;
+import std::string::push_padded_u64;
 import std::http::types::h2_string_from_c_slice;
 import std::collection::array_list::ArrayList;
 import std::collection::deque::Deque;
@@ -364,6 +366,7 @@ extern C fn core_on_header(
                 }
                 match s.headers.append(nv, vv) {
                     ok() => {},
+                    // Reject the field without echoing the header value to the peer.
                     err(_) => {
                         s.err_status = 400;
                         s.err_detail = String.from("invalid HTTP/2 header field");
@@ -728,13 +731,7 @@ fn init_session(role: H2Role, cfg: H2Config): H2SessionCore fails HttpError {
 
     // Queue initial SETTINGS + connection flow-control window update.
     if (role == .server) {
-        let max_hdr_u32_limit: usize = 4294967295;
-        let max_hdr_u32_val: u32 = 4294967295;
-        let clamped_hdr = if (cfg.limits.max_header_bytes > max_hdr_u32_limit) {
-            max_hdr_u32_val
-        } else {
-            cfg.limits.max_header_bytes as u32
-        };
+        let clamped_hdr = cfg.limits.max_header_bytes.saturating_to_u32();
         var settings: nghttp2::nghttp2_settings_entry[4] = [
             nghttp2::nghttp2_settings_entry {
                 settings_id: nghttp2::nghttp2_settings_id.NGHTTP2_SETTINGS_MAX_CONCURRENT_STREAMS.raw() as i32,
@@ -830,7 +827,7 @@ pub fn H2SessionCore.feed(self: &mut Self, bytes: Slice<u8>): usize fails HttpEr
         n = nghttp2::nghttp2_session_mem_recv2(
             self.session,
             &raw bytes[0],
-            bytes.len() as c_size
+            bytes.len()
         );
     }
     if (n < 0) {
@@ -935,7 +932,7 @@ pub fn H2SessionCore.consume_recv(self: &mut Self, stream_id: i32, len: usize) {
     }
     /// SAFETY(ffi): `self.session` is live; `len` passed to `nghttp2_session_consume`.
     unsafe {
-        nghttp2::nghttp2_session_consume(self.session, stream_id, len as c_size);
+        nghttp2::nghttp2_session_consume(self.session, stream_id, len);
     }
 }
 
@@ -968,26 +965,9 @@ fn make_nv(name: StringView, val: StringView): nghttp2::nghttp2_nv {
 }
 
 fn status_u16_str(code: u16): String {
-    var d: u8[8] = [0; 8];
-    var len: usize = 0;
-    var v = code;
-    if (v == 0) {
-        return String.from("0");
-    }
-    while (v > 0) {
-        d[len] = (48 + (v % 10)) as u8;
-        v = v / 10;
-        len += 1;
-    }
-    var out = ArrayList<u8>.new();
-    while (len > 0) {
-        len -= 1;
-        out.push(d[len]);
-    }
-    return match String.from_utf8(move out) {
-        ok(s) => s,
-        err(_) => String.from("200"),
-    };
+    var out = ArrayList<u8>.with_capacity(5);
+    push_padded_u64(&mut out, code, 1);
+    return String.from_formatted(move out);
 }
 
 fn append_regular_headers(

@@ -6,6 +6,7 @@
 @target::os("windows")
 module std::os::windows::eventlog;
 
+import std::sys::windows as sys;
 import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::io::error as io_error;
@@ -107,7 +108,7 @@ pub fn EventLog.open(source_name: StringView): Self fails io_error::IoError {
         }
     }
     if (handle == 0) {
-        return err(io_error::IoError.from_os(err_code as i32));
+        return err(io_error::IoError.from_os(sys::win32_code(err_code)));
     }
     return ok(EventLog { handle: handle });
 }
@@ -143,7 +144,7 @@ pub fn EventLog.report(
         }
     }
     if (ok_call == 0) {
-        return err(io_error::IoError.from_os(err_code as i32));
+        return err(io_error::IoError.from_os(sys::win32_code(err_code)));
     }
     return ok();
 }

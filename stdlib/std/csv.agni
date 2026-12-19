@@ -1994,28 +1994,9 @@ fn map_parse_int_err(e: ParseIntError): Error {
 }
 
 fn push_signed_i64(out: &mut ArrayList<u8>, value: i64) fails Error {
-    var scratch: u8[24] = [0; 24];
-    var at: usize = 24;
-    var mag: u64 = 0;
-    let neg = value < 0;
-    if (neg) {
-        mag = ((0 - (value + 1)) as u64) + 1;
-    } else {
-        mag = value as u64;
-    }
-    while (true) {
-        at -= 1;
-        scratch[at] = b'0' + ((mag % 10) as u8);
-        mag = mag / 10;
-        if (mag == 0) {
-            break;
-        }
-    }
-    if (neg) {
-        at -= 1;
-        scratch[at] = b'-';
-    }
-    match out.try_extend_from_slice((&scratch)[at..24]) {
+    var scratch: u8[20] = [0; 20];
+    let at = fmt::write_i64_digits(value, &mut scratch);
+    match out.try_extend_from_slice((&scratch)[at..20]) {
         ok() => {
             return ok();
         },
@@ -2026,18 +2007,9 @@ fn push_signed_i64(out: &mut ArrayList<u8>, value: i64) fails Error {
 }
 
 fn push_unsigned_u64(out: &mut ArrayList<u8>, value: u64) fails Error {
-    var scratch: u8[24] = [0; 24];
-    var at: usize = 24;
-    var mag = value;
-    while (true) {
-        at -= 1;
-        scratch[at] = b'0' + ((mag % 10) as u8);
-        mag = mag / 10;
-        if (mag == 0) {
-            break;
-        }
-    }
-    match out.try_extend_from_slice((&scratch)[at..24]) {
+    var scratch: u8[20] = [0; 20];
+    let at = fmt::write_uint_digits(value, 10, false, &mut scratch[..]);
+    match out.try_extend_from_slice((&scratch)[at..20]) {
         ok() => {
             return ok();
         },

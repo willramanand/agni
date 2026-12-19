@@ -743,18 +743,44 @@ pub fn WebSocket.close(
     body.push((code & 0xFF) as u8);
     body.extend_from_slice(reason.bytes());
 
+    return self.finish_close(ctx, body.as_slice());
+}
+
+/// Sends an empty 0-byte `Close` frame and drains the peer's Close reply (bounded by `ctx`).
+/// @fails Reports WebSocket protocol, connection state or transport errors.
+pub fn WebSocket.close_empty(self: &mut Self, ctx: &Context) fails WsError {
+    if let r = (*ctx).reason() {
+        return err(WsError.from_reason(r));
+    }
+    return self.finish_close(ctx, "".bytes());
+}
+
+fn WebSocket.finish_close(
+    self: &mut Self,
+    ctx: &Context,
+    payload: Slice<u8>
+) fails WsError {
     match self.transport.set_upgrade_context(ctx) {
         ok() => {},
         err(e) => {
             return err(WsError.from_io(e));
         },
     }
+    let result = self.send_and_drain_close(ctx, payload);
+    self.transport.clear_upgrade_context();
+    return result;
+}
+
+fn WebSocket.send_and_drain_close(
+    self: &mut Self,
+    ctx: &Context,
+    payload: Slice<u8>
+) fails WsError {
     if (!self.close_sent) {
         self.close_sent = true;
-        match self.write_frame_raw(true, .close, body.as_slice()) {
+        match self.write_frame_raw(true, .close, payload) {
             ok() => {},
             err(e) => {
-                self.transport.clear_upgrade_context();
                 return err(e);
             },
         }
@@ -767,7 +793,6 @@ pub fn WebSocket.close(
             drained_bytes < MAX_CLOSE_DRAIN_BYTES
     ) {
         if let r = (*ctx).reason() {
-            self.transport.clear_upgrade_context();
             return err(WsError.from_reason(r));
         }
         let rem_budget = MAX_CLOSE_DRAIN_BYTES - drained_bytes;
@@ -785,18 +810,15 @@ pub fn WebSocket.close(
                     drained_frames += 1;
                     drained_bytes += pair.1.len();
                     if (pair.0.opcode == .close) {
+                        self.close_recvd = true;
                         match parse_close_payload(pair.1.as_slice()) {
                             ok(cf) => {
                                 self.peer_close = move cf;
                             },
-                            err(_) => {
-                                self.peer_close = CloseFrame {
-                                    code: null,
-                                    reason: String.new()
-                                };
+                            err(e) => {
+                                return err(e);
                             },
                         }
-                        self.close_recvd = true;
                         break;
                     }
                 }
@@ -817,98 +839,9 @@ pub fn WebSocket.close(
                         _ => {},
                     }
                 }
-                self.transport.clear_upgrade_context();
                 return err(e);
             },
         }
     }
-    self.transport.clear_upgrade_context();
-    return ok();
-}
-
-/// Sends an empty 0-byte `Close` frame and drains the peer's Close reply (bounded by `ctx`).
-/// @fails Reports WebSocket protocol, connection state or transport errors.
-pub fn WebSocket.close_empty(self: &mut Self, ctx: &Context) fails WsError {
-    if let r = (*ctx).reason() {
-        return err(WsError.from_reason(r));
-    }
-    match self.transport.set_upgrade_context(ctx) {
-        ok() => {},
-        err(e) => {
-            return err(WsError.from_io(e));
-        },
-    }
-    if (!self.close_sent) {
-        self.close_sent = true;
-        match self.write_frame_raw(true, .close, "".bytes()) {
-            ok() => {},
-            err(e) => {
-                self.transport.clear_upgrade_context();
-                return err(e);
-            },
-        }
-    }
-    var drained_frames: usize = 0;
-    var drained_bytes: usize = 0;
-    while (
-        !self.close_recvd && drained_frames < MAX_CLOSE_DRAIN_FRAMES &&
-            drained_bytes < MAX_CLOSE_DRAIN_BYTES
-    ) {
-        if let r = (*ctx).reason() {
-            self.transport.clear_upgrade_context();
-            return err(WsError.from_reason(r));
-        }
-        let rem_budget = MAX_CLOSE_DRAIN_BYTES - drained_bytes;
-        let drain_cap = if (self.max_frame_bytes < rem_budget) {
-            self.max_frame_bytes
-        } else {
-            rem_budget
-        };
-        match self.read_next_frame_capped(drain_cap) {
-            ok(fopt) => {
-                if (fopt == null) {
-                    break;
-                }
-                if let pair = move fopt {
-                    drained_frames += 1;
-                    drained_bytes += pair.1.len();
-                    if (pair.0.opcode == .close) {
-                        match parse_close_payload(pair.1.as_slice()) {
-                            ok(cf) => {
-                                self.peer_close = move cf;
-                            },
-                            err(_) => {
-                                self.peer_close = CloseFrame {
-                                    code: null,
-                                    reason: String.new()
-                                };
-                            },
-                        }
-                        self.close_recvd = true;
-                        break;
-                    }
-                }
-            },
-            err(e) => {
-                if (e.kind == .message_too_large) {
-                    break;
-                }
-                if let ik = e.io_kind {
-                    match ik {
-                        .unexpected_eof => {
-                            break;
-                        },
-                        .connection_reset => {
-                            break;
-                        },
-                        _ => {},
-                    }
-                }
-                self.transport.clear_upgrade_context();
-                return err(e);
-            },
-        }
-    }
-    self.transport.clear_upgrade_context();
     return ok();
 }

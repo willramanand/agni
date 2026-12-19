@@ -659,12 +659,12 @@ pub fn Poller.wait(
     out.clear();
     var millis = FOREVER_MS;
     if let limit = timeout {
-        var ms = limit.as_millis();
-        if (limit.subsec_nanos() % 1000000 != 0) {
-            ms += 1;
-        }
+        let ms = limit.as_millis();
         if (ms < FOREVER_MS) {
             millis = ms;
+            if (limit.subsec_nanos() % 1000000 != 0) {
+                millis += 1;
+            }
         }
     }
     @target::os("windows") {
@@ -685,7 +685,7 @@ pub fn Poller.wait(
                 &raw mut entries[0],
                 BATCH as u32,
                 &raw mut removed,
-                millis as u32,
+                millis as u32, // Bounded above by the Win32 INFINITE sentinel.
                 0
             );
         }
@@ -822,7 +822,7 @@ fn last_error(): i32 {
     unsafe {
         code = GetLastError();
     }
-    return code as i32;
+    return sys::win32_code(code);
 }
 
 // The base provider socket AFD polls (a layered service provider may wrap `sock`).

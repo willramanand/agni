@@ -8,6 +8,7 @@
 /// Layer: os.
 module std::http::h2;
 
+import std::fs::File;
 import std::http::types::h2_string_from_c_slice;
 import std::atomic::Atomic;
 import std::string::push_padded_u64;
@@ -490,7 +491,7 @@ fn remove_upgraded_stream(
                         inc
                     );
                 }
-                rem -= inc as usize;
+                rem -= inc as usize; // Bounded by the remaining bytes and i32::MAX.
             }
         }
     }
@@ -539,7 +540,7 @@ fn pump_upgraded_streams(
             did_work = true;
             /// SAFETY(ffi): `session` is live `nghttp2_session*` and `consume_delta > 0` for stream `sid`.
             unsafe {
-                nghttp2::nghttp2_session_consume(session, sid, consume_delta as c_size);
+                nghttp2::nghttp2_session_consume(session, sid, consume_delta);
             }
         }
         if (do_resume) {
@@ -1092,154 +1093,177 @@ fn next_stream_chunk(
     return (*produce).next(buf);
 }
 
+// A borrowed destination valid only for the duration of nghttp2's data callback.
+struct H2Output {
+    buf: u8*?;
+    limit: usize;
+    flags: u32*?;
+}
+
+unsafe fn H2Output.flag(self: &Self, flag: u32) {
+    if let df = self.flags {
+        /// SAFETY(raw-rw): nghttp2 owns the writable flag word for this callback.
+        unsafe {
+            *df = *df | flag;
+        }
+    }
+}
+
+unsafe fn H2Output.eof(self: &Self) {
+    /// SAFETY(ffi): this is the active callback's destination.
+    unsafe {
+        self.flag(nghttp2::nghttp2_data_flag.NGHTTP2_DATA_FLAG_EOF.raw());
+    }
+}
+
+unsafe fn H2Output.copy_bytes(self: &Self, data: Slice<u8>, offset: usize): usize {
+    if (offset >= data.len()) {
+        return 0;
+    }
+    let remaining = data.len() - offset;
+    let count = if (remaining > self.limit) { self.limit } else { remaining };
+    if let dst = self.buf {
+        /// SAFETY(raw-rw): count fits both the callback buffer and the source suffix.
+        unsafe {
+            for (i in 0..count) {
+                *dst.add(i) = data[offset + i];
+            }
+        }
+    }
+    return count;
+}
+
+fn H2DuplexInner.consume_tx(self: &mut Self, count: usize) {
+    self.tx_off += count;
+    if (self.tx_off >= self.tx_buf.len()) {
+        self.tx_buf.clear();
+        self.tx_off = 0;
+        return;
+    }
+    let rem = self.tx_buf.len() - self.tx_off;
+    if (self.tx_off > 32768 && self.tx_off >= rem) {
+        for (i in 0..rem) {
+            self.tx_buf[i] = self.tx_buf[self.tx_off + i];
+        }
+        self.tx_buf.truncate(rem);
+        self.tx_off = 0;
+    }
+}
+
+unsafe fn H2Output.read_duplex(
+    self: &Self,
+    ch: &H2DuplexChannel,
+    deferred: &mut bool
+): nghttp2::nghttp2_ssize {
+    var count: usize = 0;
+    var empty = false;
+    var eof = false;
+    {
+        var guard = ch.mu.lock();
+        let st = guard.get_mut();
+        /// SAFETY(raw-rw): the mutex keeps the transmit buffer stable during the copy.
+        unsafe {
+            count = self.copy_bytes(st.tx_buf.as_slice(), st.tx_off);
+        }
+        if (count > 0) {
+            st.consume_tx(count);
+        }
+        empty = st.tx_buf.len() == st.tx_off;
+        eof = empty && st.tx_eof;
+    }
+    if (count > 0) {
+        ch.tx_cv.notify_all();
+    }
+    if (empty && !eof && count == 0) {
+        *deferred = true;
+        return nghttp2::nghttp2_error.NGHTTP2_ERR_DEFERRED.raw();
+    }
+    /// SAFETY(ffi): the callback flag word remains live after releasing the channel lock.
+    unsafe {
+        if (eof) {
+            self.eof();
+        } else {
+            self.flag(nghttp2::nghttp2_data_flag.NGHTTP2_DATA_FLAG_NO_END_STREAM.raw());
+        }
+    }
+    return count as nghttp2::nghttp2_ssize; // Bounded by nghttp2's frame limit.
+}
+
+unsafe fn H2Output.read_file(
+    self: &Self,
+    file: &mut File,
+    remaining: &mut u64
+): nghttp2::nghttp2_ssize {
+    if (*remaining == 0) {
+        /// SAFETY(ffi): the callback flag word is live for this read.
+        unsafe {
+            self.eof();
+        }
+        return 0;
+    }
+    var want: usize = 16384;
+    if (self.limit < want) {
+        want = self.limit;
+    }
+    if (*remaining < (want as u64)) {
+        want = *remaining as usize;
+    }
+    if (want == 0) {
+        return 0;
+    }
+    var tmp: u8[16384] = [0; 16384];
+    match file.read(&mut tmp[0..want]) {
+        ok(got) => {
+            if (got == 0) {
+                return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
+            }
+            *remaining -= got as u64;
+            /// SAFETY(raw-rw): got is bounded by want and the live callback buffer.
+            unsafe {
+                self.copy_bytes(tmp[0..got], 0);
+                if (*remaining == 0) {
+                    self.eof();
+                }
+            }
+            return got as nghttp2::nghttp2_ssize; // Bounded by the 16 KiB scratch buffer.
+        },
+        err(_) => {
+            return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
+        },
+    }
+}
+
 unsafe fn read_outbound_body(
     b: &mut H2OutboundBody,
     buf: u8*?,
     max_len: usize,
     data_flags: u32*?
 ): nghttp2::nghttp2_ssize {
-    /// SAFETY(raw-rw): `b.duplex` is live `AtomicShared`, `buf` has capacity `max_len` (`copy_n <= max_len`), and `data_flags` is non-null.
+    let out = H2Output { buf: buf, limit: max_len, flags: data_flags };
+    /// SAFETY(ffi): nghttp2 supplies max_len writable bytes and a live flag word for this callback.
     unsafe {
-        if let ch_sh = &b.duplex {
-            let ch = (*ch_sh).get();
-            var copy_n: usize = 0;
-            var eof_now = false;
-            var need_defer = false;
-            var freed = false;
-            {
-                var g = ch.mu.lock();
-                let st = g.get_mut();
-                let avail = st.tx_buf.len() - st.tx_off;
-                if (avail > 0) {
-                    copy_n = avail;
-                    if (copy_n > max_len) {
-                        copy_n = max_len;
-                    }
-                    if let dst = buf {
-                        var k: usize = 0;
-                        while (k < copy_n) {
-                            *dst.add(k) = st.tx_buf[st.tx_off + k];
-                            k += 1;
-                        }
-                    }
-                    st.tx_off += copy_n;
-                    if (st.tx_off >= st.tx_buf.len()) {
-                        st.tx_buf.clear();
-                        st.tx_off = 0;
-                    } else if (st.tx_off > 32768 && st.tx_off * 2 >= st.tx_buf.len()) {
-                        let rem = st.tx_buf.len() - st.tx_off;
-                        var wi: usize = 0;
-                        while (wi < rem) {
-                            st.tx_buf[wi] = st.tx_buf[st.tx_off + wi];
-                            wi += 1;
-                        }
-                        st.tx_buf.truncate(rem);
-                        st.tx_off = 0;
-                    }
-                    freed = true;
-                }
-                if (st.tx_buf.len() == st.tx_off) {
-                    if (st.tx_eof) {
-                        eof_now = true;
-                    } else if (copy_n == 0) {
-                        need_defer = true;
-                    }
-                }
-            }
-            if (freed) {
-                ch.tx_cv.notify_all();
-            }
-            if (need_defer) {
-                b.deferred = true;
-                return nghttp2::nghttp2_error.NGHTTP2_ERR_DEFERRED.raw();
-            }
-            if (eof_now) {
-                if let df = data_flags {
-                    *df = *df | (nghttp2::nghttp2_data_flag.NGHTTP2_DATA_FLAG_EOF.raw() as u32);
-                }
-            } else {
-                if let df = data_flags {
-                    *df = *df | (nghttp2::nghttp2_data_flag.NGHTTP2_DATA_FLAG_NO_END_STREAM.raw() as u32);
-                }
-            }
-            return copy_n as nghttp2::nghttp2_ssize; // ffi: range checked for C ABI / wire boundary
+        if let ch = &b.duplex {
+            return out.read_duplex((*ch).get(), &mut b.deferred);
         }
         match &mut b.body {
             .empty => {
-                if let df = data_flags {
-                    *df = *df | (nghttp2::nghttp2_data_flag.NGHTTP2_DATA_FLAG_EOF.raw() as u32);
-                }
+                out.eof();
+                return 0;
+            },
+            .upgrade { on_upgrade: _ } => {
+                out.eof();
                 return 0;
             },
             .bytes { data } => {
-                let total = (*data).len();
-                var rem: usize = 0;
-                if (b.offset < total) {
-                    rem = total - b.offset;
+                let count = out.copy_bytes(data.as_slice(), b.offset);
+                b.offset += count;
+                if (b.offset >= data.len()) {
+                    out.eof();
                 }
-                var copy_n = rem;
-                if (copy_n > max_len) {
-                    copy_n = max_len;
-                }
-                if (copy_n > 0) {
-                    if let dst = buf {
-                        var k: usize = 0;
-                        while (k < copy_n) {
-                            *dst.add(k) = (*data)[b.offset + k];
-                            k += 1;
-                        }
-                    }
-                    b.offset += copy_n;
-                }
-                if (b.offset >= total) {
-                    if let df = data_flags {
-                        *df = *df | (nghttp2::nghttp2_data_flag.NGHTTP2_DATA_FLAG_EOF.raw() as u32);
-                    }
-                }
-                return copy_n as nghttp2::nghttp2_ssize; // ffi: range checked for C ABI / wire boundary
+                return count as nghttp2::nghttp2_ssize; // Bounded by nghttp2's frame limit.
             },
             .file { file, content_len: _ } => {
-                if (b.file_rem == 0) {
-                    if let df = data_flags {
-                        *df = *df | (nghttp2::nghttp2_data_flag.NGHTTP2_DATA_FLAG_EOF.raw() as u32);
-                    }
-                    return 0;
-                }
-                var want: usize = 16384;
-                if (max_len < want) {
-                    want = max_len;
-                }
-                if (b.file_rem < (want as u64)) {
-                    want = b.file_rem as usize;
-                }
-                if (want == 0) {
-                    return 0;
-                }
-                var tmp: u8[16384] = [0; 16384];
-                match (*file).read(&mut tmp[0..want]) {
-                    ok(got) => {
-                        if (got == 0) {
-                            return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
-                        }
-                        if let dst = buf {
-                            var k: usize = 0;
-                            while (k < got) {
-                                *dst.add(k) = tmp[k];
-                                k += 1;
-                            }
-                        }
-                        b.file_rem -= got as u64;
-                        if (b.file_rem == 0) {
-                            if let df = data_flags {
-                                *df = *df | (nghttp2::nghttp2_data_flag.NGHTTP2_DATA_FLAG_EOF.raw() as u32);
-                            }
-                        }
-                        return got as nghttp2::nghttp2_ssize; // ffi: range checked for C ABI / wire boundary
-                    },
-                    err(_) => { // non-fatal: caller handles fallback state directly
-                        return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
-                    },
-                }
+                return out.read_file(file, &mut b.file_rem);
             },
             .stream { produce } => {
                 if (b.pending_off >= b.pending.len() && !b.stream_eof) {
@@ -1249,42 +1273,16 @@ unsafe fn read_outbound_body(
                     if (poll == ChunkPoll.done) {
                         b.stream_eof = true;
                     } else if (b.pending.is_empty()) {
-                        // Nothing ready (design review B2): defer this DATA stream instead of
-                        // ending it; the serve loop calls nghttp2_session_resume_data.
                         b.deferred = true;
                         return nghttp2::nghttp2_error.NGHTTP2_ERR_DEFERRED.raw();
                     }
                 }
-                var avail: usize = 0;
-                if (b.pending_off < b.pending.len()) {
-                    avail = b.pending.len() - b.pending_off;
-                }
-                var copy_n = avail;
-                if (copy_n > max_len) {
-                    copy_n = max_len;
-                }
-                if (copy_n > 0) {
-                    if let dst = buf {
-                        var k: usize = 0;
-                        while (k < copy_n) {
-                            *dst.add(k) = b.pending[b.pending_off + k];
-                            k += 1;
-                        }
-                    }
-                    b.pending_off += copy_n;
-                }
+                let count = out.copy_bytes(b.pending.as_slice(), b.pending_off);
+                b.pending_off += count;
                 if (b.pending_off >= b.pending.len() && b.stream_eof) {
-                    if let df = data_flags {
-                        *df = *df | (nghttp2::nghttp2_data_flag.NGHTTP2_DATA_FLAG_EOF.raw() as u32);
-                    }
+                    out.eof();
                 }
-                return copy_n as nghttp2::nghttp2_ssize; // ffi: range checked for C ABI / wire boundary
-            },
-            .upgrade { on_upgrade: _ } => {
-                if let df = data_flags {
-                    *df = *df | (nghttp2::nghttp2_data_flag.NGHTTP2_DATA_FLAG_EOF.raw() as u32);
-                }
-                return 0;
+                return count as nghttp2::nghttp2_ssize; // Bounded by nghttp2's frame limit.
             },
         }
     }
@@ -1378,11 +1376,24 @@ fn make_nv(name: &String, value: &String): nghttp2::nghttp2_nv {
     }
 }
 
+enum H2BodyKind: u8 {
+    regular = 0,
+    no_body = 1,
+    upgrade = 2,
+}
+
 fn build_h2_response_headers(
     mut_resp: &Response,
-    no_body_status: bool,
-    is_upgrade: bool
+    body: H2BodyKind
 ): (ArrayList<String>, ArrayList<String>) {
+    let is_upgrade = match body {
+        .upgrade => true,
+        _ => false,
+    };
+    let no_body_status = match body {
+        .regular => false,
+        _ => true,
+    };
     var owned_names = ArrayList<String>.new();
     var owned_vals = ArrayList<String>.new();
     owned_names.push(String.from(":status"));
@@ -1424,7 +1435,7 @@ fn build_h2_response_headers(
         owned_vals.push(http_date_now_string());
     }
 
-    if (!is_upgrade && !no_body_status && !saw_content_len) {
+    if (!no_body_status && !saw_content_len) {
         match &(*mut_resp).body {
             .empty => {
                 owned_names.push(String.from("content-length"));
@@ -1482,6 +1493,7 @@ fn spawn_h2_upgrade_worker(
                 H2UpgradeThreadEntry { handle: move jh, finished: move done_flag }
             );
         },
+        // No worker owns the slot. Finish the channel and resume its session here.
         err(_) => {
             release_h2_ws_slot();
             let ch = ch_sh.get();
@@ -1526,7 +1538,7 @@ fn submit_h2_response<E: Fn(&ServerEvent): void>(
                 return;
             }
             let ch_sh = state.upgraded[ui].chan.clone();
-            let (owned_names, owned_vals) = build_h2_response_headers(&mut_resp, true, true);
+            let (owned_names, owned_vals) = build_h2_response_headers(&mut_resp, .upgrade);
             var nva = ArrayList<nghttp2::nghttp2_nv>.new();
             nva.reserve(owned_names.len());
             var ni: usize = 0;
@@ -1614,7 +1626,11 @@ fn submit_h2_response<E: Fn(&ServerEvent): void>(
         .upgrade { on_upgrade: _ } => false,
     };
 
-    let (owned_names, owned_vals) = build_h2_response_headers(&mut_resp, no_body_status, false);
+    var kind = H2BodyKind.regular;
+    if (no_body_status) {
+        kind = H2BodyKind.no_body;
+    }
+    let (owned_names, owned_vals) = build_h2_response_headers(&mut_resp, kind);
 
     var nva = ArrayList<nghttp2::nghttp2_nv>.new();
     nva.reserve(owned_names.len());
@@ -2148,7 +2164,7 @@ fn submit_shutdown_goaway(session: nghttp2::nghttp2_session*?) {
 
 fn serve_h2_conn_core<
     S: io_stream::Read + io_stream::Write,
-    G: Fn(): bool,
+    G: FnMut(): bool,
     R: Fn(&mut S): bool,
     D: FnMut(nghttp2::nghttp2_session*?, &mut H2ConnState, &mut S, &R, &E): void,
     P: FnMut(nghttp2::nghttp2_session*?, &mut H2ConnState, &E): bool,
@@ -2159,7 +2175,7 @@ fn serve_h2_conn_core<
     stream: &mut S,
     limits: ServerLimits,
     remote_addr: StringView,
-    is_shutdown: G,
+    var is_shutdown: G,
     input_ready: R,
     dispatch_batch: D,
     drain_ready: P,

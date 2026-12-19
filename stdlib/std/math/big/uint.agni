@@ -194,7 +194,7 @@ pub(pkg) fn add_limbs(a: Slice<u64>, b: Slice<u64>): ArrayList<u64> fails BigInt
         i += 1;
     }
     if (carry != 0) {
-        try push_limb(&mut out, carry as u64);
+        try push_limb(&mut out, carry as u64); // A two-limb sum shifted by 64 leaves a single carry bit.
     }
     trim_limbs(&mut out);
     return ok(out);
@@ -228,10 +228,10 @@ pub(pkg) fn sub_limbs(a: Slice<u64>, b: Slice<u64>): ArrayList<u64> fails BigInt
         let bv: u128 = if (i < nb) { b[i] as u128 } else { 0 };
         let rhs = bv + borrow;
         if (av >= rhs) {
-            try push_limb(&mut out, (av - rhs) as u64);
+            try push_limb(&mut out, (av - rhs) as u64); // av is one limb and the checked subtraction cannot underflow.
             borrow = 0;
         } else {
-            try push_limb(&mut out, ((LIMB_BASE_U128 + av) - rhs) as u64);
+            try push_limb(&mut out, ((LIMB_BASE_U128 + av) - rhs) as u64); // Since av < rhs, adding the base before subtraction fits one limb.
             borrow = 1;
         }
         i += 1;
@@ -298,7 +298,7 @@ fn mul_add_u64_limbs(
         i += 1;
     }
     if (carry != 0) {
-        try push_limb(&mut out, carry as u64);
+        try push_limb(&mut out, carry as u64); // The carry fits the high half of a u128 product plus the preceding carry.
     }
     trim_limbs(&mut out);
     return ok(out);
@@ -330,7 +330,7 @@ fn mul_schoolbook_limbs(a: Slice<u64>, b: Slice<u64>): ArrayList<u64> fails BigI
                 carry = prod >> 64;
                 j += 1;
             }
-            out_m[i + nb] = carry as u64;
+            out_m[i + nb] = carry as u64; // The high 64 bits of the multiply-add are the next limb.
         }
         i += 1;
     }
@@ -368,7 +368,7 @@ fn sqr_schoolbook_limbs(a: Slice<u64>): ArrayList<u64> fails BigIntError {
                 carry = prod >> 64;
                 j += 1;
             }
-            out_m[i + na] = carry as u64;
+            out_m[i + na] = carry as u64; // The high 64 bits of the multiply-add are the next limb.
         }
         i += 1;
     }
@@ -499,11 +499,11 @@ fn div_rem_u64_limbs(a: Slice<u64>, d: u64): (ArrayList<u64>, u64) fails BigIntE
     while (i > 0) {
         i -= 1;
         let cur = (rem << 64) | (a[i] as u128);
-        q[i] = (cur / dw) as u64;
+        q[i] = (cur / dw) as u64; // rem < dw bounds this quotient to a single limb.
         rem = cur % dw;
     }
     trim_limbs(&mut q);
-    return ok((move q, rem as u64));
+    return ok((move q, rem as u64)); // The remainder fits below the u64 divisor.
 }
 
 /// Knuth TAOCP Vol. 2 §4.3.1 Algorithm D for `na >= nb >= 2` and `cmp_limbs(a, b) != .less`.
@@ -610,7 +610,7 @@ fn div_rem_knuth_limbs(
             i += 1;
         }
         let top = un[j + nb];
-        let b64 = borrow as u64;
+        let b64 = borrow as u64; // The carry plus borrow is bounded by the trial quotient.
         un[j + nb] = top -% b64;
         let negative = top < b64;
 
@@ -625,10 +625,10 @@ fn div_rem_knuth_limbs(
                 carry = sum >> 64;
                 i += 1;
             }
-            un[j + nb] = un[j + nb] +% (carry as u64);
+            un[j + nb] = un[j + nb] +% (carry as u64); // The sum of two limbs and one carry produces one carry bit.
         }
 
-        q[j] = qhat as u64;
+        q[j] = qhat as u64; // The initial estimate is capped at u64::MAX and corrections only narrow it.
     }
 
     // D8: unnormalize remainder from un[0..nb].
@@ -1992,10 +1992,10 @@ fn mon_mul_cios(
             let av = t[j] as u128;
             let rhs = (m[j] as u128) + borrow;
             if (av >= rhs) {
-                out[j] = (av - rhs) as u64;
+                out[j] = (av - rhs) as u64; // av is one limb and the checked subtraction cannot underflow.
                 borrow = 0;
             } else {
-                out[j] = ((LIMB_BASE_U128 + av) - rhs) as u64;
+                out[j] = ((LIMB_BASE_U128 + av) - rhs) as u64; // Since av < rhs, adding the base before subtraction fits one limb.
                 borrow = 1;
             }
             j += 1;
@@ -2116,10 +2116,10 @@ fn mod_pow_odd_montgomery(
         while (limb_rem > 0) {
             limb_rem -= 1;
             let word = exp[limb_rem];
-            var nib_rem: usize = 16;
+            var nib_rem: u32 = 16;
             while (nib_rem > 0) {
                 nib_rem -= 1;
-                let nib = ((word >> ((nib_rem * 4) as u32)) & 0xF) as usize;
+                let nib = ((word >> (nib_rem * 4)) & 0xF) as usize;
                 if (!started) {
                     if (nib == 0) {
                         continue;
@@ -2235,10 +2235,10 @@ fn mod_pow_even(
     while (limb_rem > 0) {
         limb_rem -= 1;
         let word = exp[limb_rem];
-        var nib_rem: usize = 16;
+        var nib_rem: u32 = 16;
         while (nib_rem > 0) {
             nib_rem -= 1;
-            let nib = ((word >> ((nib_rem * 4) as u32)) & 0xF) as usize;
+            let nib = ((word >> (nib_rem * 4)) & 0xF) as usize;
             if (!started) {
                 if (nib == 0) {
                     continue;
@@ -2397,14 +2397,14 @@ fn digit_value(b: u8, radix: u32): u32? {
 }
 
 fn radix_chunk_info(radix: u32): (u64, usize) {
-    let r = radix as u128;
-    var base: u128 = r;
+    let r = radix as u64;
+    var base = r;
     var digits: usize = 1;
-    while (base <= U64_MAX_U128 / r) {
+    while (base <= 18446744073709551615 / r) {
         base = base * r;
         digits += 1;
     }
-    return (base as u64, digits);
+    return (base, digits);
 }
 
 /// Parses unsigned `radix` (`2..=36`) digit bytes into a `BigUint` under `limits`.
@@ -2635,7 +2635,7 @@ fn format_pow2_limbs(
         if (bit_off + bits_per_digit > 64 && limb_idx + 1 < limbs.len()) {
             raw = raw | (limbs[limb_idx + 1] << (64 - bit_off));
         }
-        let digit = (raw & mask) as u8;
+        let digit = (raw & mask) as u8; // Power-of-two radix <= 32 needs at most five bits.
         match out.try_push(digit_char(digit)) {
             ok() => {},
             err(_e) => {
@@ -2702,7 +2702,7 @@ pub(pkg) fn format_radix_digits(
         if (cur.len() > 0) {
             var k: usize = 0;
             while (k < chunk_digits) {
-                let d = (rem % r64) as u8;
+                let d = (rem % r64) as u8; // Radix is checked to be in 2..=36.
                 rem = rem / r64;
                 match rev.try_push(digit_char(d)) {
                     ok() => {},
@@ -2714,7 +2714,7 @@ pub(pkg) fn format_radix_digits(
             }
         } else {
             while (rem > 0) {
-                let d = (rem % r64) as u8;
+                let d = (rem % r64) as u8; // Radix is checked to be in 2..=36.
                 rem = rem / r64;
                 match rev.try_push(digit_char(d)) {
                     ok() => {},

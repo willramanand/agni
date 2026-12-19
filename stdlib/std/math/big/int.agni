@@ -3,6 +3,7 @@
 /// Layer: coll.
 module std::math::big::int;
 
+import std::math;
 import std::collection::array_list::ArrayList;
 import std::hash;
 import std::io::stream::Write;
@@ -85,11 +86,8 @@ pub fn BigInt.from_i64(v: i64): BigInt {
     if (v == 0) {
         return BigInt.zero();
     }
-    if (v > 0) {
-        return BigInt { sign_val: Sign.positive, mag: BigUint.from_u64(v as u64) };
-    }
-    let mag = ((0 - (v + 1)) as u64) + 1;
-    return BigInt { sign_val: Sign.negative, mag: BigUint.from_u64(mag) };
+    let sign = if (v < 0) { Sign.negative } else { Sign.positive };
+    return BigInt { sign_val: sign, mag: BigUint.from_u64(v.unsigned_abs()) };
 }
 
 /// Constructs a `BigInt` from a `u64`.
@@ -105,11 +103,8 @@ pub fn BigInt.from_i128(v: i128): BigInt {
     if (v == 0) {
         return BigInt.zero();
     }
-    if (v > 0) {
-        return BigInt { sign_val: Sign.positive, mag: BigUint.from_u128(v as u128) };
-    }
-    let mag = ((0 - (v + 1)) as u128) + 1;
-    return BigInt { sign_val: Sign.negative, mag: BigUint.from_u128(mag) };
+    let sign = if (v < 0) { Sign.negative } else { Sign.positive };
+    return BigInt { sign_val: sign, mag: BigUint.from_u128(v.unsigned_abs()) };
 }
 
 /// Constructs a `BigInt` from a `u128`.

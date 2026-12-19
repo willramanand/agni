@@ -426,7 +426,7 @@ pub fn Deque.clear(self: &mut Self) {
 }
 
 /// Keeps only the elements where `keep(&elem)` is true, preserving order. Never allocates.
-pub fn Deque.retain<F: Fn(&T): bool>(self: &mut Self, keep: F) {
+pub fn Deque.retain<F: FnMut(&T): bool>(self: &mut Self, var keep: F) {
     let orig = self.count;
     let zst = memory_core::size_of<T>() == 0;
     var read: usize = 0;

@@ -85,6 +85,14 @@ struct Slot {
 
 const NO_SLOT: u32 = 4294967295;
 
+fn hook_slot(index: usize): u32 {
+    if (index < (NO_SLOT as usize)) {
+        return index as u32;
+    }
+    assert(false, "context hook capacity exhausted");
+    return NO_SLOT;
+}
+
 /// The mutable part of a `State`, all under its mutex.
 struct Hooks {
     slots: ArrayList<Slot>;
@@ -166,7 +174,7 @@ fn State.add(self: &Self, hook: Hook): Added {
         hs.slots[i].hook = move hook;
         return Added.slot { slot: slot, gen: hs.slots[i].gen };
     }
-    let slot = hs.slots.len() as u32;
+    let slot = hook_slot(hs.slots.len());
     hs.slots.push(Slot { gen: 0, hook: move hook });
     return Added.slot { slot: slot, gen: 0 };
 }
@@ -189,7 +197,7 @@ fn Hooks.remove(self: &mut Self, slot: u32, gen: u32): Hook? {
 
 fn Hook.is_child(self: &Self): bool {
     return match self {
-        .child { s } => true,
+        .child { s: _ } => true,
         _ => false,
     };
 }
@@ -269,7 +277,7 @@ fn fire(st: &State, work: &mut ArrayList<AtomicShared<State>>) {
                     if (h.is_child()) {
                         run_hook(move h, .cancelled, work);
                     } else {
-                        hs.running_slot = cursor as u32;
+                        hs.running_slot = hook_slot(cursor);
                         hs.running_gen = hs.slots[cursor].gen;
                         hs.running_tid = me;
                         next = move h;
@@ -767,9 +775,9 @@ pub fn Done.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Reason> {
                     self.timer = move registration;
                 }
             },
+            // A rejected timer must leave this infallible operation runnable
+            // so the next poll can check the deadline and retry registration.
             err(_) => {
-                // A custom reactor can reject a timer. Keep the infallible operation
-                // runnable so the next poll can check the clock and try again.
                 cx.waker().wake();
             },
         }

@@ -30,6 +30,7 @@ import std::http::message::ChunkPoll;
 import std::http::message::Request;
 import std::http::message::Response;
 import std::http::message::ResponseBody;
+import std::http::message::ResponseWriteOptions;
 import std::http::message::Scheme;
 import std::http::message::TransferChunkProducer;
 import std::http::message::TransferUpgradeCallback;
@@ -669,7 +670,8 @@ fn BridgeUpgradeStream.set_upgrade_context(self: &mut Self, ctx: &Context) fails
     self.done_hook = (*ctx).on_done(
         fn [move b](_r: Reason) {
             let st_ref = b.get();
-            var g = st_ref.mu.lock();
+            // Synchronize with the receiver until notification completes.
+            let _guard = st_ref.mu.lock();
             st_ref.rx_cv.notify_all();
         }
     );
@@ -2897,10 +2899,7 @@ pub async fn Exchange.upgrade_ws(
                 &mut head,
                 Status.from_code(status),
                 &hdrs,
-                0,
-                false,
-                false,
-                true
+                H1ResponseHead { is_upgrade: true }
             );
             /// SAFETY(confined): `wire` & `core` outlive `handle(&mut ex)` on `serve_h1_wire`'s stack.
             unsafe {
@@ -3720,14 +3719,18 @@ async fn flush_wire_with_timeout(wire: &mut H1Wire, timeout: Duration): IoError?
     }
 }
 
+struct H1ResponseHead {
+    clen: u64 = 0;
+    chunked: bool = false;
+    keep_alive: bool = false;
+    is_upgrade: bool = false;
+}
+
 fn append_h1_response_head(
     dst: &mut ArrayList<u8>,
     status: Status,
     headers: &Headers,
-    clen: u64,
-    chunked: bool,
-    keep_alive: bool,
-    is_upgrade: bool
+    options: H1ResponseHead
 ) {
     dst.extend_from_slice("HTTP/1.1 ".bytes());
     push_padded_u64(dst, status.code, 0);
@@ -3735,7 +3738,7 @@ fn append_h1_response_head(
     dst.extend_from_slice(status.reason().bytes());
     dst.extend_from_slice("\r\n".bytes());
 
-    let allow_conn_hdr = status.code == 101 || is_upgrade;
+    let allow_conn_hdr = status.code == 101 || options.is_upgrade;
     let hdrs = headers.as_slice();
     var has_date = false;
     var explicit_clen: StringView? = null;
@@ -3766,12 +3769,12 @@ fn append_h1_response_head(
         append_http_date_now(dst);
         dst.extend_from_slice("\r\n".bytes());
     }
-    let no_body_status = is_upgrade || status.code == 204 || status.code == 304 ||
+    let no_body_status = options.is_upgrade || status.code == 204 || status.code == 304 ||
         (status.code >= 100 && status.code < 200);
     if (!no_body_status) {
-        if (chunked) {
+        if (options.chunked) {
             dst.extend_from_slice("Transfer-Encoding: chunked\r\n".bytes());
-        } else if (clen == 0) {
+        } else if (options.clen == 0) {
             if let ecl = explicit_clen {
                 dst.extend_from_slice("Content-Length: ".bytes());
                 dst.extend_from_slice(ecl.bytes());
@@ -3781,13 +3784,13 @@ fn append_h1_response_head(
             }
         } else {
             dst.extend_from_slice("Content-Length: ".bytes());
-            push_padded_u64(dst, clen, 0);
+            push_padded_u64(dst, options.clen, 0);
             dst.extend_from_slice("\r\n".bytes());
         }
     }
     if (allow_conn_hdr) {
         dst.extend_from_slice("\r\n".bytes());
-    } else if (keep_alive) {
+    } else if (options.keep_alive) {
         dst.extend_from_slice("Connection: keep-alive\r\n\r\n".bytes());
     } else {
         dst.extend_from_slice("Connection: close\r\n\r\n".bytes());
@@ -3928,8 +3931,7 @@ async fn pool_run_waking<
 async fn write_h1_response(
     wire: &mut H1Wire,
     resp_in: Response,
-    keep_alive: bool,
-    is_head: bool,
+    options: ResponseWriteOptions,
     pool: &AtomicShared<blocking::Pool>,
     rw: &AtomicShared<Mutex<task::Waker?>>,
     write_timeout: Duration
@@ -3953,13 +3955,15 @@ async fn write_h1_response(
         &mut out,
         status,
         &resp.headers,
-        clen,
-        is_stream,
-        keep_alive,
-        is_upgrade
+        H1ResponseHead {
+            clen: clen,
+            chunked: is_stream,
+            keep_alive: options.keep_alive,
+            is_upgrade: is_upgrade,
+        }
     );
 
-    if (is_head || no_body_status) {
+    if (options.is_head || no_body_status) {
         if let e = await write_wire_with_timeout(wire, out.as_slice(), write_timeout) {
             return e;
         }
@@ -4641,7 +4645,7 @@ async fn h2_stream_task<H: AsyncHandler>(
             h2_conn_release_stream(&h2_local, stream_id);
             return 0;
         },
-        .file { file, content_len } => {
+        .file { file: _, content_len } => {
             if (is_head_req || *content_len == 0) {
                 discard h2_conn_submit_response(
                     &h2_local,
@@ -4860,6 +4864,34 @@ fn h2_try_parse_uri(target: StringView, h2: &H2ConnHandle, stream_id: i32): Uri?
             return null;
         },
     }
+}
+
+fn feed_h2_input<H: AsyncHandler>(
+    h: &H,
+    peer: StringView,
+    h2: &H2ConnHandle,
+    bytes: Slice<u8>
+): bool {
+    var failure: HttpError? = null;
+    /// SAFETY(confined): feed has exclusive session access on this shard.
+    unsafe {
+        let cp = h2.as_ptr();
+        match (*cp).core.feed(bytes) {
+            ok(_) => {
+                return true;
+            },
+            err(e) => {
+                failure = move e;
+            },
+        }
+    }
+    // Release session access before dispatching a potentially reentrant event.
+    if let e = move failure {
+        if (e.kind == HttpErrorKind.protocol) {
+            emit_async_event(h, .protocol_error, peer, e.description(), 0);
+        }
+    }
+    return false;
 }
 
 @task::local
@@ -5222,7 +5254,7 @@ async fn serve_h2_wire<H: AsyncHandler>(
         }
 
         // Wait cleanly for next inbound frame, outbound stream chunk, idle/GOAWAY deadline, or shutdown.
-        var got_rx: usize? = null;
+        var received: Result<usize, IoError>? = null;
         if (r_done) {
             if let dl = wake_dl {
                 let now = Instant.now();
@@ -5256,14 +5288,7 @@ async fn serve_h2_wire<H: AsyncHandler>(
                 )
             ) {
                 .left { value } => {
-                    match value {
-                        ok(n) => {
-                            got_rx = n;
-                        },
-                        err(_) => {
-                            r_done = true;
-                        },
-                    }
+                    received = move value;
                 },
                 .right { value: _ } => {},
             }
@@ -5271,48 +5296,36 @@ async fn serve_h2_wire<H: AsyncHandler>(
             let rop = async_tcp::read(&mut wire_local, rx_buf.as_mut_slice());
             match await task::select(move rop, conn_n.notified()) {
                 .left { value } => {
-                    match value {
-                        ok(n) => {
-                            got_rx = n;
-                        },
-                        err(_) => {
-                            r_done = true;
-                        },
-                    }
+                    received = move value;
                 },
                 .right { value: _ } => {},
             }
         }
-        if let n = got_rx {
-            if (n == 0) {
-                r_done = true;
-            } else {
-                last_activity = Instant.now();
-                var decode_error: HttpError? = null;
-                /// SAFETY(confined): single-shard access under `LocalCell`.
-                unsafe {
-                    let cp = h2.as_ptr();
-                    match (*cp).core.feed(rx_buf.as_slice()[0..n]) {
-                        ok(_) => {},
-                        err(e) => {
-                            r_done = true;
-                            decode_error = move e;
-                        },
-                    }
-                }
-                // Invoke the handler after releasing access to the session. A malformed
-                // frame or connection preface has no HTTP response status.
-                if let e = move decode_error {
-                    if (e.kind == HttpErrorKind.protocol) {
-                        emit_async_event(
+        if let result = move received {
+            match move result {
+                err(e) => {
+                    r_done = true;
+                    emit_async_event(
+                        h,
+                        .read_error,
+                        peer_str.view(),
+                        e.description(),
+                        0
+                    );
+                },
+                ok(n) => {
+                    if (n == 0) {
+                        r_done = true;
+                    } else {
+                        last_activity = Instant.now();
+                        r_done = !feed_h2_input(
                             h,
-                            .protocol_error,
                             peer_str.view(),
-                            e.description(),
-                            0
+                            &h2,
+                            rx_buf.as_slice()[0..n]
                         );
                     }
-                }
+                },
             }
         }
     }
@@ -5606,8 +5619,7 @@ async fn drive_h1_active<H: AsyncHandler>(
                     await write_h1_response(
                         w,
                         move problem,
-                        false,
-                        false,
+                        ResponseWriteOptions {},
                         &pool,
                         &rw,
                         limits.write_timeout
@@ -5647,8 +5659,7 @@ async fn drive_h1_active<H: AsyncHandler>(
                             await write_h1_response(
                                 w,
                                 move p408,
-                                false,
-                                false,
+                                ResponseWriteOptions {},
                                 &pool,
                                 &rw,
                                 limits.write_timeout
@@ -5694,8 +5705,7 @@ async fn drive_h1_active<H: AsyncHandler>(
                             await write_h1_response(
                                 w,
                                 move p408,
-                                false,
-                                false,
+                                ResponseWriteOptions {},
                                 &pool,
                                 &rw,
                                 limits.write_timeout
@@ -5857,10 +5867,7 @@ async fn drive_h1_active<H: AsyncHandler>(
                     &mut upg_head,
                     mresp.status,
                     &mresp.headers,
-                    0,
-                    false,
-                    false,
-                    true
+                    H1ResponseHead { is_upgrade: true }
                 );
                 let upg_wr_ok = await send_h1_upgrade_head(
                     &mut wire_slot,
@@ -5892,8 +5899,7 @@ async fn drive_h1_active<H: AsyncHandler>(
             if let we = await write_h1_response(
                 w,
                 move resp,
-                can_keep,
-                is_head_method,
+                ResponseWriteOptions { keep_alive: can_keep, is_head: is_head_method },
                 &pool,
                 &rw,
                 limits.write_timeout
@@ -6899,7 +6905,6 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(
                 }
                 if let oc = move old_ctrl {
                     let old = oc.get();
-                    var expected = false;
                     match old.handed_off.compare_exchange_weak_explicit(
                         false,
                         true,

@@ -8,6 +8,7 @@
 /// no inheritable security attributes; POSIX: O_CLOEXEC).
 module std::fs;
 
+import std::math;
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
 import std::io::buffered as io_buffered;
@@ -242,11 +243,11 @@ pub fn File.seek(self: &mut Self, pos: io_stream::SeekFrom): u64 fails io_error:
     var offset: i64 = 0;
     match (pos) {
         .start { offset: off } => {
-            if (off > 9223372036854775807) {
+            if let signed = off.checked_to_i64() {
+                offset = signed;
+            } else {
                 return err(invalid());
             }
-            whence = 0;
-            offset = off as i64;
         },
         .current { offset: off } => {
             whence = 1;

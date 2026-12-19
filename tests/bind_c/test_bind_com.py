@@ -658,7 +658,7 @@ def status_legs(agni, work):
     expect("derived ISwap3.Present inherits the base [[status]] entry",
            wrapper_line(text, "ISwap3.Present") ==
            "pub fn ISwap3.Present(self: &ISwap3, SyncInterval: UINT, Flags: UINT)" + status and
-           "return com::status(((*self.lpVtbl).Present)(com_this, SyncInterval, Flags) as i32);"
+           "return com::status(((*self.lpVtbl).Present)(com_this, SyncInterval, Flags));"
            in text, text)
     expect("other methods and unrelated interfaces keep com::require",
            wrapper_line(text, "ISwap3.Present1").endswith(" fails com::HResult {") and
@@ -796,6 +796,14 @@ def windows_legs(agni, work):
     text = bound.read_text(encoding="utf-8")
     expect("output == golden", text == golden.read_text(encoding="utf-8"),
            f"re-record: copy {bound} to {golden}")
+    # The Windows binding also appears in cross-platform source inventories.
+    # HRESULT stays a signed 32-bit result even when the checking target is LP64.
+    for target in ("windows-x64", "linux-x64"):
+        checked = subprocess.run([str(agni), "check", str(bound), "--target", target,
+                                  "--no-daemon", "--lint", "--deny-warnings"],
+                                 capture_output=True, text=True, timeout=120)
+        expect(f"generated client and server lint cleanly on {target}", checked.returncode == 0,
+               checked.stdout + checked.stderr)
     expect("conflicting DEFINE_GUID drops the IID",
            "IID_IOrphan is defined twice with different values" in text and
            "IOrphan impl unsafe com::Interface" not in text and "IOrphan.iid" not in text)
@@ -909,7 +917,7 @@ def windows_legs(agni, work):
            and "no DEFINE_GUID IID_IShort or MIDL_INTERFACE(..) IShort" in text)
     expect("no Share without a citation; Transfer with it",
            "ICounter impl unsafe Share" not in text and
-           "/// Invariant: test twin: refcounts are touched only by the thread holding the "
+           "/// SAFETY(ffi): test twin: refcounts are touched only by the thread holding the "
            "reference\nICounter impl unsafe Transfer;" in text)
     clang = vendor_c.find_tool(None, ["clang"])
     ar = vendor_c.find_tool(None, ["llvm-ar"])

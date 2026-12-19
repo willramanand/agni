@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: willramanand/agni-packages
-          ref: fa7d76cbfb19ccaf6bd346b10d653a904949326f
+          ref: 287d2db153b8946e4e47eaeac7371758450bbe0c
           path: agni-packages
           persist-credentials: false
       - name: Isolate package sources from repository scans
@@ -42,7 +42,7 @@ jobs:
       - name: Audit first-party stdlib contracts and review candidates
         if: matrix.clang == '23.1.7'
         run: |
-          python3 -IB scripts/audit_first_party.py --scope stdlib --enforce \
+          python3 -IB scripts/audit_first_party.py --scope stdlib --enforce --limits scripts/first_party_limits.json \
             --json "$RUNNER_TEMP/quality-stdlib.json"
       - name: Save first-party stdlib audit
         if: always() && matrix.clang == '23.1.7'

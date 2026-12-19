@@ -3,6 +3,7 @@
 /// Layer: coll.
 module std::toml::writer;
 
+import std::fmt;
 import std::collection::array_list::ArrayList;
 import std::toml::error::Error;
 import std::toml::value::Date;
@@ -128,28 +129,9 @@ fn write_dotted_path(w: &mut WriteRef, path: Slice<String>) fails Error {
 }
 
 fn write_i64(w: &mut WriteRef, v: i64) fails Error {
-    var scratch: u8[24] = [0; 24];
-    var at: usize = 24;
-    var mag: u64 = 0;
-    let neg = v < 0;
-    if (neg) {
-        mag = ((0 - (v + 1)) as u64) + 1;
-    } else {
-        mag = v as u64;
-    }
-    while (true) {
-        at -= 1;
-        scratch[at] = b'0' + ((mag % 10) as u8);
-        mag = mag / 10;
-        if (mag == 0) {
-            break;
-        }
-    }
-    if (neg) {
-        at -= 1;
-        scratch[at] = b'-';
-    }
-    return write_raw(w, (&scratch)[at..24]);
+    var scratch: u8[20] = [0; 20];
+    let at = fmt::write_i64_digits(v, &mut scratch);
+    return write_raw(w, (&scratch)[at..20]);
 }
 
 fn write_f64(w: &mut WriteRef, v: f64) fails Error {

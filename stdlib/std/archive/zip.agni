@@ -185,7 +185,7 @@ fn unix_secs_to_dos(mtime: i64, out_time: &mut u16, out_date: &mut u16) {
         *out_date = 0x0021;
         return;
     }
-    let y = (dt.year - 1980) as u16;
+    let y = (dt.year - 1980) as u16; // DOS year range 1980..=2107.
     let m = dt.month as u16;
     let d = dt.day as u16;
     let hh = dt.hour as u16;

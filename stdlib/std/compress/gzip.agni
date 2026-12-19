@@ -110,7 +110,7 @@ fn compress_with_wbits(
         unsafe {
             let bound = sys::zng_deflateBound(
                 &raw mut state.strm,
-                src.len() as c_ulong
+                src.len() as c_ulong // Checked against the 1 GiB bound above.
             ) as usize;
             var cap = bound;
             if (cap > 65536 && cap > src.len() + 64) {
@@ -145,7 +145,7 @@ fn compress_with_wbits(
             } else {
                 state.strm.next_in = &raw dummy_in;
             }
-            state.strm.avail_in = chunk_in as u32;
+            state.strm.avail_in = chunk_in as u32; // MAX_CHUNK_IN bounds each zlib input to 1 GiB.
             while (true) {
                 state.strm.next_out = &raw mut scratch[0];
                 state.strm.avail_out = SCRATCH_BYTES as u32;
@@ -213,7 +213,7 @@ fn decompress_with_wbits(
         /// SAFETY(ffi): `state.strm` points into live `src[pos..]` and stack `scratch` for `zng_inflate` loop.
         unsafe {
             state.strm.next_in = &raw src[pos];
-            state.strm.avail_in = chunk_in as u32;
+            state.strm.avail_in = chunk_in as u32; // MAX_CHUNK_IN bounds each zlib input to 1 GiB.
             while (true) {
                 state.strm.next_out = &raw mut scratch[0];
                 state.strm.avail_out = SCRATCH_BYTES as u32;

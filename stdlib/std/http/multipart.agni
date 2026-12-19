@@ -50,11 +50,16 @@ fn is_valid_boundary_bytes(raw: Slice<u8>): bool {
     return true;
 }
 
-fn unquote_param_value(
-    raw: Slice<u8>,
-    allow_ws: bool,
-    only_quote_escape: bool
-): String fails HttpError {
+enum ParameterKind: u8 {
+    boundary = 0,
+    disposition = 1,
+}
+
+fn unquote_param_value(raw: Slice<u8>, kind: ParameterKind): String fails HttpError {
+    let disposition = match kind {
+        .boundary => false,
+        .disposition => true,
+    };
     if (raw.len() >= 2 && raw[0] == 34) {
         if (raw[raw.len() - 1] != 34) {
             return err(
@@ -73,7 +78,7 @@ fn unquote_param_value(
             }
             if (b == 92) {
                 if (i + 1 >= last) {
-                    if (only_quote_escape) {
+                    if (disposition) {
                         out.push(b);
                         i += 1;
                         continue;
@@ -91,7 +96,7 @@ fn unquote_param_value(
                         HttpError.with_detail(.invalid_request, "control byte in quoted escape")
                     );
                 }
-                if (only_quote_escape && esc != 34) {
+                if (disposition && esc != 34) {
                     out.push(b);
                     i += 1;
                 } else {
@@ -130,7 +135,7 @@ fn unquote_param_value(
                 HttpError.with_detail(.invalid_request, "invalid byte in parameter value")
             );
         }
-        if (!allow_ws && is_ows(b)) {
+        if (!disposition && is_ows(b)) {
             return err(
                 HttpError.with_detail(
                     .invalid_request,
@@ -236,7 +241,7 @@ pub fn parse_multipart_boundary(content_type: StringView): String fails HttpErro
                                 )
                             );
                         }
-                        let val_s = try unquote_param_value(b[vs..ve], false, false);
+                        let val_s = try unquote_param_value(b[vs..ve], .boundary);
                         if (!is_valid_boundary_bytes(val_s.view().bytes())) {
                             return err(
                                 HttpError.with_detail(
@@ -875,9 +880,9 @@ fn parse_content_disposition(val: StringView): (String, String?) fails HttpError
                 unsafe {
                     let pname = StringView.from_utf8_unchecked(b[ns..ne]);
                     if (pname.eq_ignore_ascii_case("name")) {
-                        part_name = try unquote_param_value(b[vs..ve], true, true);
+                        part_name = try unquote_param_value(b[vs..ve], .disposition);
                     } else if (pname.eq_ignore_ascii_case("filename")) {
-                        file_name = try unquote_param_value(b[vs..ve], true, true);
+                        file_name = try unquote_param_value(b[vs..ve], .disposition);
                     }
                 }
             }

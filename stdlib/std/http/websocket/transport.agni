@@ -626,7 +626,7 @@ extern C fn h2_ws_cli_data_read_cb(
                 if let df = data_flags {
                     *df = *df | (nghttp2::nghttp2_data_flag.NGHTTP2_DATA_FLAG_EOF.raw() as u32);
                 }
-                return 0 as nghttp2::nghttp2_ssize;
+                return 0;
             }
             if let df = data_flags {
                 *df = *df | (nghttp2::nghttp2_data_flag.NGHTTP2_DATA_FLAG_NO_END_STREAM.raw() as u32);
@@ -736,11 +736,7 @@ fn WsClientH2Stream.consume_if_needed(self: &mut Self, force: bool) fails IoErro
     self.state.rx_to_consume = 0;
     /// SAFETY(ffi): `self.session` is live `nghttp2_session*` and `amt` is the consumed byte count on `self.state.stream_id`.
     unsafe {
-        nghttp2::nghttp2_session_consume(
-            self.session,
-            self.state.stream_id,
-            amt as c_size
-        );
+        nghttp2::nghttp2_session_consume(self.session, self.state.stream_id, amt);
     }
     return h2_ws_flush_send(self.session, &mut self.tls);
 }
@@ -1556,7 +1552,7 @@ fn try_h2_extended_connect(
             h2_stream.session,
             null,
             &raw nva_s[0],
-            nva_s.len() as c_size,
+            nva_s.len(),
             &raw prd,
             null
         );

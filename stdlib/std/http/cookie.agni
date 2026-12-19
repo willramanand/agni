@@ -4,6 +4,8 @@
 /// Layer: os.
 module std::http::cookie;
 
+import std::math;
+import std::string::push_i64_dec;
 import std::collection::array_list::ArrayList;
 import std::http::types::HttpError;
 import std::http::types::is_valid_header_name;
@@ -98,50 +100,6 @@ fn is_valid_attr_value(raw: Slice<u8>, allow_ws_and_comma: bool): bool {
         i += 1;
     }
     return true;
-}
-
-const COOKIE_I64_MAX: i64 = 9223372036854775807;
-const COOKIE_I64_MIN: i64 = -9223372036854775808;
-
-fn push_i64_dec(dst: &mut ArrayList<u8>, value: i64) {
-    var v = value;
-    if (v < 0) {
-        dst.push(45);
-        // Avoid signed overflow on I64_MIN by printing via u64 magnitude.
-        let mag: u64 = if (v == COOKIE_I64_MIN) {
-            (COOKIE_I64_MAX as u64) + 1
-        } else {
-            (-v) as u64
-        };
-        var digits: u8[24] = [0; 24];
-        var count: usize = 0;
-        var m = mag;
-        while (m > 0) {
-            digits[count] = 48 + ((m % 10) as u8);
-            m = m / 10;
-            count += 1;
-        }
-        while (count > 0) {
-            count -= 1;
-            dst.push(digits[count]);
-        }
-        return;
-    }
-    if (v == 0) {
-        dst.push(48);
-        return;
-    }
-    var digits: u8[24] = [0; 24];
-    var count: usize = 0;
-    while (v > 0) {
-        digits[count] = 48 + ((v % 10) as u8);
-        v = v / 10;
-        count += 1;
-    }
-    while (count > 0) {
-        count -= 1;
-        dst.push(digits[count]);
-    }
 }
 
 fn sv_from_ascii_slice(raw: Slice<u8>): StringView {
@@ -331,12 +289,7 @@ pub fn SetCookie.to_header_value(self: &Self): String fails HttpError {
         buf.extend_from_slice(raw);
     }
     if let ma = self.max_age_val {
-        let secs = ma.as_secs();
-        let clamped: i64 = if (secs > 9223372036854775807) {
-            9223372036854775807
-        } else {
-            secs as i64
-        };
+        let clamped = ma.as_secs().saturating_to_i64();
         buf.extend_from_slice("; Max-Age=".bytes());
         push_i64_dec(&mut buf, clamped);
     }

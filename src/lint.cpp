@@ -12,6 +12,7 @@
 #include "lint_policy.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <initializer_list>
 #include <string>
@@ -264,10 +265,14 @@ bool comment_allows(std::string_view raw_comment, std::string_view lower_code,
     return false;
 }
 
+enum class CommentScope { Full, Arm, Outer };
+
 bool has_intentional_comment(const Source& source, const SourceIndex& index, Span target,
                              std::string_view code, std::string_view rule_name,
                              std::initializer_list<std::string_view> extra_keywords,
-                             Span doc_span = {}) {
+                             Span doc_span = {}, CommentScope scope = CommentScope::Full) {
+    const bool outer_only = scope == CommentScope::Outer;
+    const bool arm_only = scope == CommentScope::Arm;
     const std::string_view text = source.text;
     const std::string lower_code = to_lower_ascii(code);
     if (doc_span.end <= text.size() && doc_span.start < doc_span.end) {
@@ -286,9 +291,13 @@ bool has_intentional_comment(const Source& source, const SourceIndex& index, Spa
     const size_t end_le = line_end_of(text, target.end);
 
     // 1. Same-line leading comments (`/* unused */ x: i32`) and comments inside `target`.
-    collect_comments_overlapping(index, {ls, target.end}, candidate_comments);
+    collect_comments_overlapping(
+        index, {arm_only ? target.start : ls, outer_only ? target.start : target.end},
+        candidate_comments);
     // 2. Trailing comment on the first line of `target` (e.g. multi-line `fn unused() { // keep`).
-    collect_comments_overlapping(index, {target.start, first_le}, candidate_comments);
+    if (!outer_only && !arm_only) {
+        collect_comments_overlapping(index, {target.start, first_le}, candidate_comments);
+    }
     // 3. Trailing comment after `target.end` on its ending line (`let x = 1; // keep`).
     for (const auto& c : index.comments) {
         if (c.start < target.end) {
@@ -304,7 +313,7 @@ bool has_intentional_comment(const Source& source, const SourceIndex& index, Spa
 
     // 4. Contiguous comment lines (or `@attr` lines directly beneath comments) above
     // `target.start`.
-    size_t cursor = ls;
+    size_t cursor = arm_only && !line_is_blank(text.substr(ls, target.start - ls)) ? 0 : ls;
     while (cursor > 0) {
         const size_t prev_end = cursor - 1;
         const size_t prev_start = line_start_of(text, prev_end);
@@ -504,7 +513,7 @@ bool expr_is_nonneg(const Expr& expr, int depth = 0) {
     if (expr.kind == Expr::Cast && expr.args.size() == 1 && expr.args[0]) {
         const Type& inner = expr.args[0]->type;
         if (inner.integer() && !inner.signed_int() && expr.type.integer() &&
-            expr.type.bits() >= inner.bits()) {
+            expr.type.bits() > inner.bits()) {
             return true;
         }
     }
@@ -521,6 +530,42 @@ bool expr_is_nonneg(const Expr& expr, int depth = 0) {
     return false;
 }
 
+// Bound nonnegative arithmetic against the target before doing it. This
+// catches byte/digit assembly and bit offsets without assuming wrapping
+// arithmetic or evaluating an unbounded product in Wide.
+std::optional<Wide> unsigned_limit(const Expr& e, Wide cap, int depth) {
+    if (depth > 16 || !e.type.integer() || e.type.signed_int()) {
+        return std::nullopt;
+    }
+    if (e.constant) {
+        return *e.constant >= 0 && *e.constant <= cap ? std::optional<Wide>{*e.constant}
+                                                      : std::nullopt;
+    }
+    if (e.kind != Expr::Binary || !e.link_name.empty() || e.args.size() != 2) {
+        return std::nullopt;
+    }
+    const auto& right = *e.args[1];
+    if (right.constant && *right.constant >= 0 && (e.text == "%" || e.text == "&")) {
+        const Wide bound = *right.constant - (e.text == "%" ? 1 : 0);
+        if (bound >= 0 && bound <= cap) {
+            return bound;
+        }
+    }
+    if (e.text == "+" || e.text == "*") {
+        const auto lhs = unsigned_limit(*e.args[0], cap, depth + 1);
+        const auto rhs = unsigned_limit(right, cap, depth + 1);
+        if (lhs && rhs) {
+            if (e.text == "+" && *lhs <= cap - *rhs) {
+                return *lhs + *rhs;
+            }
+            if (e.text == "*" && (*rhs == 0 || *lhs <= cap / *rhs)) {
+                return *lhs * *rhs;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 bool expr_fits_integer(const Expr& expr, int dst_bits, bool dst_signed, int depth = 0) {
     if (depth > 16 || dst_bits <= 0 || dst_bits > 128) {
         return false;
@@ -528,10 +573,15 @@ bool expr_fits_integer(const Expr& expr, int dst_bits, bool dst_signed, int dept
     if (expr.constant) {
         return integer_fits(*expr.constant, dst_bits, dst_signed);
     }
+    if (expr.kind == Expr::Binary && (expr.text == "+" || expr.text == "*") &&
+        unsigned_limit(expr, (Wide{1} << (dst_bits - (dst_signed ? 1 : 0))) - 1, depth)) {
+        return true;
+    }
     if (expr.kind == Expr::Cast && expr.args.size() == 1 && expr.args[0]) {
         const Type& inner = expr.args[0]->type;
         if (inner.integer() && expr.type.integer() && expr.type.bits() >= inner.bits() &&
-            (!inner.signed_int() || expr.type.signed_int())) {
+            (inner.signed_int() == expr.type.signed_int() ||
+             (!inner.signed_int() && expr.type.bits() > inner.bits()))) {
             if (expr_fits_integer(*expr.args[0], dst_bits, dst_signed, depth + 1)) {
                 return true;
             }
@@ -584,6 +634,126 @@ bool expr_fits_integer(const Expr& expr, int dst_bits, bool dst_signed, int dept
     }
     return false;
 }
+
+// Carry only predicates on resolved scalar locals. These facts are lint evidence,
+// never instructions to elide a runtime check. Bounds use Wide so +/-1 at a
+// 128-bit endpoint cannot overflow. An unknown expression leaves the warning.
+struct IntegerInterval {
+    Wide low;
+    Wide high;
+
+    void narrow(const Expr& test, bool truth, int symbol, int depth = 0) {
+        if (depth >= 16 || test.kind != Expr::Binary || test.args.size() != 2) {
+            return;
+        }
+        const Expr* name = test.args[0].get();
+        const Expr* limit = test.args[1].get();
+        std::string_view op = test.text;
+        if (op == (truth ? "&&" : "||")) {
+            narrow(*name, truth, symbol, depth + 1);
+            narrow(*limit, truth, symbol, depth + 1);
+            return;
+        }
+        const bool reversed = static_cast<bool>(name->constant);
+        if (reversed) {
+            std::swap(name, limit);
+        }
+        if (name->kind != Expr::Name || name->symbol != symbol || !limit->constant ||
+            !limit->type.integer() || !name->type.integer() ||
+            !integer_fits(*limit->constant, name->type.bits(), name->type.signed_int())) {
+            return;
+        }
+        const Wide value = *limit->constant;
+        if ((op == "==" && truth) || (op == "!=" && !truth)) {
+            low = std::max(low, value);
+            high = std::min(high, value);
+        } else if (op == "<" || op == "<=" || op == ">" || op == ">=") {
+            const bool less = (op.front() == '<') != reversed;
+            const bool strict = (op.size() == 1) == truth;
+            if (less == truth) {
+                high = std::min(high, value - (strict ? 1 : 0));
+            } else {
+                low = std::max(low, value + (strict ? 1 : 0));
+            }
+        }
+    }
+};
+
+// A guard can establish facts only when both operands are read without calls,
+// user-defined operators or stores. Dropping evidence is always conservative.
+bool plain_guard(const Expr* e, int depth = 0) {
+    if (!e || depth >= 16 || !e->link_name.empty()) {
+        return false;
+    }
+    if (e->kind == Expr::Name || e->constant) {
+        return e->type.integer();
+    }
+    if (e->kind != Expr::Binary || e->args.size() != 2) {
+        return false;
+    }
+    const std::string_view op = e->text;
+    return (op == "||" || op == "&&" || op == "<" || op == "<=" || op == ">" || op == ">=" ||
+            op == "==" || op == "!=") &&
+           plain_guard(e->args[0].get(), depth + 1) && plain_guard(e->args[1].get(), depth + 1);
+}
+
+// A fact about an immutable scalar is valid throughout its lexical scope.
+// Mutable names are retained only until a possible write or escape.
+bool immutable_guard(const Expr& test) {
+    if (test.kind == Expr::Name && !test.constant) {
+        return !test.mutable_place && test.symbol >= 0;
+    }
+    return test.constant || std::all_of(test.args.begin(), test.args.end(), [](const auto& arg) {
+               return arg && immutable_guard(*arg);
+           });
+}
+
+struct IntegerGuards {
+    struct Predicate {
+        const Expr* condition;
+        bool truth;
+        bool immutable;
+    };
+    // Bound both storage and inference cost even for very long chains of guards.
+    std::array<Predicate, 8> predicates{};
+    size_t size = 0;
+
+    void add(const Expr& condition, bool truth) {
+        if (size < predicates.size()) {
+            predicates[size++] = {&condition, truth, immutable_guard(condition)};
+        }
+    }
+
+    void invalidate_writable() {
+        size_t kept = 0;
+        for (size_t i = 0; i < size; ++i) {
+            if (predicates[i].immutable) {
+                predicates[kept++] = predicates[i];
+            }
+        }
+        size = kept;
+    }
+
+    bool fits(const Expr& value, const Type& dst) const {
+        if (size == 0 || value.kind != Expr::Name || value.symbol < 0 || !value.type.integer() ||
+            !dst.integer()) {
+            return false;
+        }
+        const int width = value.type.bits();
+        if (width < 1 || width > 128) {
+            return false;
+        }
+        const bool sign = value.type.signed_int();
+        const Wide boundary = Wide{1} << (width - (sign ? 1 : 0));
+        IntegerInterval interval{sign ? -boundary : Wide{0}, boundary - 1};
+        for (size_t i = 0; i < size; ++i) {
+            interval.narrow(*predicates[i].condition, predicates[i].truth, value.symbol);
+        }
+        return interval.low <= interval.high &&
+               integer_fits(interval.low, dst.bits(), dst.signed_int()) &&
+               integer_fits(interval.high, dst.bits(), dst.signed_int());
+    }
+};
 
 struct LocalUse {
     size_t last = 0;
@@ -1278,6 +1448,7 @@ struct Linter {
     std::optional<borrow_results::Storage> result_storage = {};
     std::optional<const Function*> slice_empty = {}, option_ok_or = {};
     size_t loop_depth = 0;
+    IntegerGuards integer_guards = {};
     const bool quality_enabled = std::any_of(
         rules.policy.settings.begin() + static_cast<size_t>(Idiom::unnecessary_mutability),
         rules.policy.settings.end(),
@@ -1423,6 +1594,33 @@ struct Linter {
         emit("W0923", "unused variable `" + std::string(name) + "`", id_span, std::move(fix));
     }
 
+    // Only a resolved literal variant has a known raw value. An open C enum
+    // variable can contain a value outside the set of declared discriminants.
+    bool literal_repr_fits(const Expr& e, const Type& dst) const {
+        if (e.kind != Expr::PointerMethod || e.text != "distinct_repr" || e.args.size() != 1) {
+            return false;
+        }
+        const auto& v = *e.args.front();
+        // Open C enumerators lower to a resolved representation round trip.
+        if (v.kind == Expr::PointerMethod && v.text == "distinct_repr" && v.args.size() == 1 &&
+            v.args.front()->constant && v.args.front()->type == e.type) {
+            return integer_fits(*v.args.front()->constant, dst.bits(), dst.signed_int());
+        }
+        if (v.kind != Expr::Variant || v.symbol < 0 || v.type.form != Type::Named ||
+            !program.enumerations) {
+            return false;
+        }
+        const auto it = program.enumerations->find(v.type.name);
+        const auto ordinal = static_cast<size_t>(v.symbol);
+        if (it == program.enumerations->end() || !it->second->repr_type ||
+            ordinal >= it->second->variants.size()) {
+            return false;
+        }
+        const auto& choice = it->second->variants[ordinal];
+        return integer_fits(choice.has_discriminant ? choice.discriminant_value : Wide{ordinal},
+                            dst.bits(), dst.signed_int());
+    }
+
     void check_lossy_cast(const Expr& e) {
         if (e.redundant_cast || e.dyn_interface != nullptr || e.args.size() != 1) {
             return;
@@ -1439,7 +1637,9 @@ struct Linter {
         if ((src.bits() == 0 && !src.pointer()) || (dst.bits() == 0 && !dst.pointer())) {
             return;
         }
-        if (dst.integer() && expr_fits_integer(*e.args[0], dst.bits(), dst.signed_int())) {
+        if (dst.integer() &&
+            (expr_fits_integer(*e.args[0], dst.bits(), dst.signed_int()) ||
+             integer_guards.fits(*e.args[0], dst) || literal_repr_fits(*e.args[0], dst))) {
             return;
         }
         std::string reason;
@@ -1480,6 +1680,116 @@ struct Linter {
              e.span);
     }
 
+    static bool builtin_failure(const Expr* expr) {
+        // The checker rewrites only the built-in assert. A user function called
+        // assert, a debug-only check or an arbitrary predicate may return normally.
+        return expr && expr->kind == Expr::PointerMethod && expr->text == "assert" &&
+               !expr->args.empty() && expr->args[0]->kind == Expr::Boolean &&
+               expr->args[0]->text == "false";
+    }
+
+    // A straight-line reporting helper may print diagnostics before failing.
+    // Do not infer termination by name, through indirect calls, or past any
+    // expression that could return from the enclosing function.
+    static bool reporting_expression(const Expr& e) {
+        if (!e.arms.empty() || e.kind == Expr::Try || e.count) {
+            return false;
+        }
+        return std::all_of(e.args.begin(), e.args.end(),
+                           [](const auto& arg) { return arg && reporting_expression(*arg); });
+    }
+
+    bool assertion_failure(const Expr* expr) const {
+        if (!expr || builtin_failure(expr)) {
+            return expr != nullptr;
+        }
+        const auto* target = targets.find(program, *expr);
+        if (!target || target->owner != &unit || target->function->async_function) {
+            return false;
+        }
+        const auto* body = target->function->body.get();
+        if (!body || body->kind != Stmt::Block || body->statements.empty()) {
+            return false;
+        }
+        const auto& last = body->statements.back();
+        if (last->kind != Stmt::Expression || !builtin_failure(last->expr.get()) ||
+            is_inactive(last->span)) {
+            return false;
+        }
+        return std::all_of(
+            body->statements.begin(), body->statements.end() - 1, [](const auto& stmt) {
+                return (stmt->kind == Stmt::Discard || stmt->kind == Stmt::Expression) &&
+                       stmt->expr && reporting_expression(*stmt->expr);
+            });
+    }
+
+    static bool projects_result(const Expr& e) {
+        // An explicit two-arm success test or conversion to an optional uses the
+        // discriminant. A default scalar or identical arms can still hide failure.
+        if (e.arms.size() != 2 || !e.arms[0] || !e.arms[1] || !plain_arm(*e.arms[0]) ||
+            !plain_arm(*e.arms[1])) {
+            return false;
+        }
+        const MatchArm* success = e.arms[0].get();
+        const MatchArm* failure = e.arms[1].get();
+        if (success->variant == ".err" || success->variant == "err") {
+            std::swap(success, failure);
+        }
+        if ((success->variant != ".ok" && success->variant != "ok") ||
+            (failure->variant != ".err" && failure->variant != "err") || !success->expr ||
+            !failure->expr) {
+            return false;
+        }
+        const auto& yes = *success->expr;
+        const auto& no = *failure->expr;
+        if (yes.kind == Expr::Boolean && no.kind == Expr::Boolean) {
+            return yes.text != no.text;
+        }
+        return e.type.form == Type::Optional && no.kind == Expr::Null &&
+               (yes.kind == Expr::Present ||
+                (success->symbols.size() == 1 && bound_value(&yes, success->symbols.front()) &&
+                 yes.type.form != Type::Optional));
+    }
+
+    bool has_arm_rationale(Span span) const {
+        // Accept prose attached directly to the error arm, regardless of which
+        // verbs the author uses. Ignore headings, work markers and directives.
+        const std::string_view text = source.text;
+        if (span.start >= text.size()) {
+            return false;
+        }
+        size_t pos = line_start_of(text, span.start);
+        if (!line_is_blank(text.substr(pos, span.start - pos))) {
+            return false;
+        }
+        size_t words = 0;
+        bool sentence = false;
+        while (pos > 0) {
+            const size_t start = line_start_of(text, pos - 1);
+            auto line = strip_space(text.substr(start, pos - 1 - start));
+            if (!line.starts_with("//") || line.starts_with("///") || is_lint_directive(line)) {
+                break;
+            }
+            line = strip_space(line.substr(2));
+            const auto lower = to_lower_ascii(line);
+            if (line.empty() || lower.find("todo") != std::string::npos ||
+                lower.find("fixme") != std::string::npos ||
+                lower.find("xxx") != std::string::npos) {
+                return false;
+            }
+            sentence =
+                sentence || line.ends_with('.') || line.ends_with('!') || line.ends_with(')');
+            bool in_word = false;
+            for (const char c : line) {
+                const bool word = word_byte(c);
+                words += word && !in_word;
+                in_word = word;
+            }
+            pos = start;
+        }
+        return sentence && words >= 4;
+    }
+
     void check_discarded_error(const Expr& e, Span statement) {
         if (e.args.empty()) {
             return;
@@ -1488,7 +1798,8 @@ struct Linter {
         if (scrut.reference() && scrut.element) {
             scrut = *scrut.element;
         }
-        if (scrut.form != Type::Result || !scrut.error || scrut.error->name == "void") {
+        if (scrut.form != Type::Result || !scrut.error || scrut.error->name == "void" ||
+            projects_result(e)) {
             return;
         }
         static constexpr std::initializer_list<std::string_view> kDiscardErrWords = {
@@ -1507,7 +1818,7 @@ struct Linter {
                 return true;
             case Stmt::Expression:
             case Stmt::Match:
-                return st->expr && st->expr->terminates;
+                return st->expr && (st->expr->terminates || assertion_failure(st->expr.get()));
             case Stmt::Block:
                 for (const auto& sub : st->statements) {
                     if (self(self, sub.get())) {
@@ -1527,7 +1838,7 @@ struct Linter {
                 return true;
             }
             if (arm.expr) {
-                if (arm.expr->terminates) {
+                if (arm.expr->terminates || assertion_failure(arm.expr.get())) {
                     return true;
                 }
                 if (arm.expr->kind == Expr::Variant && arm.expr->result_constructor &&
@@ -1555,10 +1866,11 @@ struct Linter {
             if (!discarded || arm_diverges_or_returns_err(*arm)) {
                 continue;
             }
-            if (has_intentional_comment(source, index, arm->span, "W0928", "discarded_error",
-                                        kDiscardErrWords) ||
+            if (has_arm_rationale(arm->span) ||
+                has_intentional_comment(source, index, arm->span, "W0928", "discarded_error",
+                                        kDiscardErrWords, {}, CommentScope::Arm) ||
                 has_intentional_comment(source, index, e.span, "W0928", "discarded_error",
-                                        kDiscardErrWords)) {
+                                        kDiscardErrWords, {}, CommentScope::Outer)) {
                 continue;
             }
             Diagnostic d;
@@ -1713,7 +2025,70 @@ struct Linter {
 
 #include "lint_idioms.inc"
 #include "lint_quality.inc"
+    // A continuing arm cannot export its own bounds. The negated predicate of
+    // an unconditional early exit dominates the rest of this block.
+    void visit_guard(const Stmt& st) {
+        const auto before = integer_guards;
+        lambda(st.condition.get(), st.span);
+        integer_guards.add(*st.condition, true);
+        stmt(st.body.get());
+        integer_guards = before;
+        integer_guards.add(*st.condition, false);
+        stmt(st.otherwise.get());
+        integer_guards = before;
+        if (!st.otherwise && st.body && stmt_terminates(source, *st.body)) {
+            integer_guards.add(*st.condition, false);
+        } else {
+            integer_guards.invalidate_writable();
+        }
+    }
+
     void stmt(const Stmt* st, bool restrictions_only = false) {
+        if (!st) {
+            return;
+        }
+        if (!restrictions_only && st->kind == Stmt::If && plain_guard(st->condition.get())) {
+            visit_guard(*st);
+            return;
+        }
+        if (integer_guards.size == 0) {
+            visit_statement(st, restrictions_only);
+            integer_guards.size = 0;
+            remember_assertion(*st, restrictions_only);
+            return;
+        }
+        const bool simple =
+            st->kind == Stmt::Return || st->kind == Stmt::Binding || st->kind == Stmt::Expression ||
+            (st->kind == Stmt::Assign && st->place && st->place->kind == Expr::Name);
+        if (simple) {
+            Touched effects;
+            effects.expr(st->expr.get());
+            if (effects.calls || !effects.names.empty() ||
+                (st->expr && st->expr->kind == Expr::Match)) {
+                integer_guards.invalidate_writable();
+            }
+        } else if (st->kind != Stmt::Block || st->unsafe_block || st->range_for || st->for_in) {
+            integer_guards.invalidate_writable();
+        }
+        const auto before = integer_guards;
+        visit_statement(st, restrictions_only);
+        integer_guards = before;
+        if (!simple || st->kind == Stmt::Assign) {
+            integer_guards.invalidate_writable();
+        }
+        remember_assertion(*st, restrictions_only);
+    }
+
+    void remember_assertion(const Stmt& st, bool restrictions_only) {
+        if (restrictions_only || st.kind != Stmt::Expression || !st.expr ||
+            st.expr->kind != Expr::PointerMethod || st.expr->text != "assert" ||
+            st.expr->args.empty() || !plain_guard(st.expr->args.front().get())) {
+            return;
+        }
+        integer_guards.add(*st.expr->args.front(), true);
+    }
+
+    void visit_statement(const Stmt* st, bool restrictions_only) {
         if (!st) {
             return;
         }

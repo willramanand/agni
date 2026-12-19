@@ -139,6 +139,20 @@ pub fn String.from_utf8(bytes: ArrayList<u8>): Self fails Utf8Error {
     return ok(String { bytes: move bytes });
 }
 
+/// Consumes output assembled from decimal digits, ASCII separators and valid text.
+/// An invalid sequence here means a formatter violated its own invariant.
+pub(pkg) fn String.from_formatted(bytes: ArrayList<u8>): Self {
+    match String.from_utf8(move bytes) {
+        ok(s) => {
+            return s;
+        },
+        err(_) => {
+            assert(false, "formatter emitted invalid UTF-8");
+        },
+    }
+    return String.new();
+}
+
 /// Length in bytes (not scalars).
 pub fn String.len(self: &Self): usize {
     return self.bytes.len();
@@ -486,17 +500,17 @@ pub fn String.fmt_signed(
     spec: u8,
     digits: u64
 ): bool {
-    if (value >= 0) {
-        return self.fmt_unsigned(value as u64, align, spec, digits); // bounded: value range validated by invariant
+    if (value < 0 && spec == 0x44) {
+        return self.fmt_digits(
+            fmt::decimal_magnitude(value),
+            0x2D,
+            10,
+            true,
+            digits,
+            align
+        );
     }
-    let magnitude = ((0 - (value + 1)) as u64) + 1;
-    if (spec == 0x44) {
-        return self.fmt_digits(magnitude, 0x2D, 10, true, digits, align);
-    }
-    if (bits == 64) {
-        return self.fmt_unsigned((18446744073709551615 - magnitude) + 1, align, spec, digits);
-    }
-    return self.fmt_unsigned(((1 as u64) << bits) - magnitude, align, spec, digits);
+    return self.fmt_unsigned(fmt::integer_bits(value, bits), align, spec, digits);
 }
 
 /// Appends a floating-point hole (`{v}` shortest round-trip or `{v:F[n]}` fixed).
@@ -1319,9 +1333,16 @@ pub(pkg) fn push_padded_u64(out: &mut ArrayList<u8>, value: u64, width: usize) {
     let start = fmt::write_uint_digits(value, 10, false, &mut digits[..]);
     let count = 20 - start;
     if (width > count) {
-        for (i in count..width) {
+        for (_i in count..width) {
             out.push(b'0');
         }
     }
+    out.extend_from_slice(digits[start..20]);
+}
+
+/// Appends the complete signed decimal without constructing a temporary string.
+pub(pkg) fn push_i64_dec(out: &mut ArrayList<u8>, value: i64) {
+    var digits: u8[20] = [0; 20];
+    let start = fmt::write_i64_digits(value, &mut digits);
     out.extend_from_slice(digits[start..20]);
 }
