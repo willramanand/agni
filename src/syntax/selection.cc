@@ -257,7 +257,7 @@ void select_target(Source& source, Module& module, const BuildConfig& build,
       if (*decl.owner >= remap.size() || !remap[*decl.owner]) {
         return true;
       }
-      decl.owner = *remap[*decl.owner];
+      decl.owner = remap[*decl.owner];
     }
     return false;
   });
