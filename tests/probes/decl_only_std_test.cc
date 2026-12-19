@@ -1,0 +1,235 @@
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "crux.hpp"
+#include "std_snapshot.hpp"
+
+using namespace crux;
+namespace fs = std::filesystem;
+
+static void check_or_die(bool cond, const char* msg) {
+  if (!cond) {
+    std::cerr << "FAIL: " << msg << '\n';
+    std::exit(1);
+  }
+}
+
+static bool has_import_alias(const Module& m, std::string_view alias) {
+  for (const auto& imp : m.imports) {
+    if (imp.alias == alias) return true;
+  }
+  return false;
+}
+
+static bool has_closure_fn(const Module& m) {
+  for (const auto& f : m.functions) {
+    if (f.closure && f.name.rfind("$closure", 0) == 0) return true;
+  }
+  return false;
+}
+
+int main() {
+  const fs::path& std_root = shipped_std_root();
+  check_or_die(!std_root.empty(),
+               "probe must discover the staged standard library");
+
+  // 1. Regression: `..`/`..=` for/slice must NOT trigger `$Range` or
+  // `$RangeInclusive` imports.
+  {
+    const std::string src = R"(
+module regr::ranges;
+fn loop_only(xs: Slice<i32>): i32 {
+    var acc: i32 = 0;
+    for (i in 0..3) { acc = acc + i; }
+    let sub = xs[0..=1];
+    return acc + sub[0];
+}
+fn plain_skippable(x: i32): i32 {
+    return x + 42;
+}
+)";
+    Source s_full{"ranges_full.agni", src, {}};
+    s_full.validate();
+    Module m_full = parse(s_full, lex(s_full));
+    check_or_die(s_full.diagnostics.empty(), "ranges full parse clean");
+
+    Source s_decl{"ranges_decl.agni", src, {}};
+    s_decl.validate();
+    Module m_decl = parse_decl_only(s_decl, lex(s_decl));
+    check_or_die(s_decl.diagnostics.empty(), "ranges decl parse clean");
+
+    check_or_die(!has_import_alias(m_full, "$Range"),
+                 "full must not inject $Range");
+    check_or_die(!has_import_alias(m_decl, "$Range"),
+                 "decl_only must NOT inject spurious $Range on for/slice ..");
+    check_or_die(!has_import_alias(m_full, "$RangeInclusive"),
+                 "full must not inject $RangeInclusive on slice ..=");
+    check_or_die(
+        !has_import_alias(m_decl, "$RangeInclusive"),
+        "decl_only must NOT inject spurious $RangeInclusive on slice ..=");
+
+    const Function* loop_fn = nullptr;
+    Function* skip_fn = nullptr;
+    for (auto& f : m_decl.functions) {
+      if (f.name == "loop_only") loop_fn = &f;
+      if (f.name == "plain_skippable") skip_fn = &f;
+    }
+    check_or_die(loop_fn && loop_fn->lazy_body.end == 0,
+                 "loop_only with ../..= must fall back cleanly");
+    check_or_die(skip_fn && skip_fn->lazy_body.end != 0,
+                 "plain_skippable must skip");
+    AstArenaScope scope(m_decl.arena.get());
+    check_or_die(parse_lazy_body(s_decl, *skip_fn),
+                 "plain_skippable lazy reparse");
+  }
+
+  // 2. Regression: closure literals `fn(` / `fn[` and interpolated strings
+  // `$"..."` must fall back cleanly so `$closureN` lifting is preserved and
+  // `parse_lazy_body` never drops closures.
+  {
+    const std::string src = R"(
+module regr::closures;
+fn with_closure(x: i32): i32 {
+    let f = fn(n: i32): i32 => n + x;
+    return f(1);
+}
+fn with_block_closure(x: i32): i32 {
+    let f = fn(n: i32): i32 { return n + x; };
+    return f(2);
+}
+fn with_interp(x: i32): StringView {
+    return $"val={x}";
+}
+struct GenBox<T> { value: T; }
+fn GenBox.get(self: &GenBox<T>): T { return self.value; }
+const fn cadd(a: i32, b: i32): i32 { return a + b; }
+struct Foo { x: i32; }
+fn Foo.inc(self: Foo): i32 { return self.x + 1; }
+drop fn Foo(self: &mut Foo) {}
+)";
+    Source s{"closures.agni", src, {}};
+    s.validate();
+    Module m = parse_decl_only(s, lex(s));
+    check_or_die(s.diagnostics.empty(), "closures parse clean");
+    check_or_die(has_closure_fn(m),
+                 "decl_only must preserve lifted $closureN functions");
+    check_or_die(has_import_alias(m, "$text"),
+                 "decl_only must preserve $text import");
+
+    auto find_fn = [&](std::string_view name) -> Function* {
+      for (auto& f : m.functions) {
+        if (f.name == name) return &f;
+      }
+      return nullptr;
+    };
+    Function* w_cl = find_fn("with_closure");
+    Function* w_cap = find_fn("with_block_closure");
+    Function* w_int = find_fn("with_interp");
+    Function* gen_m = find_fn("GenBox.get");
+    Function* c_fn = find_fn("cadd");
+    Function* f_drop = find_fn("$drop.Foo");
+    Function* f_inc = find_fn("Foo.inc");
+    check_or_die(w_cl && w_cl->lazy_body.end == 0,
+                 "with_closure must fall back cleanly");
+    check_or_die(w_cap && w_cap->lazy_body.end == 0,
+                 "with_capture_closure must fall back cleanly");
+    check_or_die(w_int && w_int->lazy_body.end == 0,
+                 "with_interp must fall back cleanly");
+    check_or_die(gen_m && gen_m->lazy_body.end == 0,
+                 "GenBox.get must NOT skip");
+    check_or_die(c_fn && c_fn->lazy_body.end == 0,
+                 "const fn cadd must NOT skip");
+    check_or_die(f_drop && f_drop->lazy_body.end == 0,
+                 "drop Foo must NOT skip");
+    check_or_die(f_inc && f_inc->lazy_body.end != 0, "Foo.inc must skip");
+
+    AstArenaScope scope(m.arena.get());
+    check_or_die(parse_lazy_body(s, *f_inc),
+                 "Foo.inc lazy reparse must succeed");
+  }
+
+  // 3. Full vs decl_only closure on std::uuid::Uuid: exact module/import
+  // parity, 100% lazy-reparse, and serialize_std_snapshot refusal when any
+  // `lazy_body.end != 0`.
+  {
+    const std::string entry_text =
+        "module app::main;\nimport std::uuid::Uuid;\nfn main() { let u = "
+        "Uuid.nil(); discard u.is_nil(); }\n";
+    TargetDescription target = host_target();
+    BuildConfig cfg{&target};
+    const fs::path app_root = fs::temp_directory_path();
+
+    Source e_decl{"app.agni", entry_text, {}};
+    e_decl.validate();
+    Module m_decl_entry = parse(e_decl, lex(e_decl));
+    Program p_decl = load_program_decl_only_std(e_decl, std::move(m_decl_entry),
+                                                app_root, nullptr, cfg);
+
+    Source e_full{"app.agni", entry_text, {}};
+    e_full.validate();
+    Module m_full_entry = parse(e_full, lex(e_full));
+    Program p_full =
+        load_program(e_full, std::move(m_full_entry), app_root, nullptr, cfg);
+
+    check_or_die(p_full.units.size() == p_decl.units.size(),
+                 "closure unit count mismatch");
+    size_t std_total = 0, std_skipped = 0, std_reparsed = 0;
+    for (size_t i = 0; i < p_decl.units.size(); ++i) {
+      auto& du = *p_decl.units[i];
+      const auto& fu = *p_full.units[i];
+      check_or_die(du.module.name == fu.module.name,
+                   "unit name order mismatch");
+      check_or_die(du.module.imports.size() == fu.module.imports.size(),
+                   "decl_only must match full import count per unit (no "
+                   "spurious $Range)");
+      for (size_t j = 0; j < du.module.imports.size(); ++j) {
+        check_or_die(
+            du.module.imports[j].path == fu.module.imports[j].path &&
+                du.module.imports[j].alias == fu.module.imports[j].alias,
+            "import entry mismatch");
+      }
+      if (i == 0) {
+        for (const auto& f : du.module.functions) {
+          check_or_die(f.lazy_body.end == 0, "entry unit must not skip bodies");
+        }
+      } else if (du.shipped_std) {
+        check_or_die(du.module.functions.size() == fu.module.functions.size(),
+                     "std fn count mismatch (no dropped $closureN)");
+        AstArenaScope scope(du.module.arena.get());
+        for (auto& f : du.module.functions) {
+          ++std_total;
+          if (f.lazy_body.end != 0) {
+            ++std_skipped;
+            check_or_die(
+                parse_lazy_body(*du.source, f),
+                "every decl_only skipped std body must reparse cleanly");
+            ++std_reparsed;
+          }
+        }
+      }
+    }
+    std::cout << "REGR: uuid_units=" << p_decl.units.size()
+              << " std_fns=" << std_total << " std_skipped=" << std_skipped
+              << " std_reparsed=" << std_reparsed << '\n';
+    check_or_die(std_skipped > 100 && std_skipped == std_reparsed,
+                 "expected >100 skipped std bodies with 100% lazy reparse");
+
+    // Reload decl-only (since we reparsed above) and verify snapshot refusal.
+    Source e_decl2{"app2.agni", entry_text, {}};
+    e_decl2.validate();
+    Module m_decl2 = parse(e_decl2, lex(e_decl2));
+    Program p_decl2 = load_program_decl_only_std(e_decl2, std::move(m_decl2),
+                                                 app_root, nullptr, cfg);
+    Digest secret{};
+    Digest ctx{};
+    check_or_die(
+        !serialize_std_snapshot(secret, ctx, p_decl2, std_root).has_value(),
+        "serialize_std_snapshot must refuse unit with lazy_body");
+  }
+
+  std::cout << "L53_REGR_OK\n";
+  return 0;
+}

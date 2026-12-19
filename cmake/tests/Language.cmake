@@ -76,9 +76,11 @@ set_tests_properties(l5-1a-import-hygiene PROPERTIES LABELS fast TIMEOUT 180
 add_test(NAME l5-2-export-index COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_2_export_index.py")
 set_tests_properties(l5-2-export-index PROPERTIES LABELS fast TIMEOUT 240
   ENVIRONMENT "AGNI_CLI=$<TARGET_FILE:agni>")
+add_executable(agni-decl-only-std-probe tests/probes/decl_only_std_test.cc)
+target_link_libraries(agni-decl-only-std-probe PRIVATE crux_frontend crux_codegen crux_noop)
 add_test(NAME l5-3-decl-only-std COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_3_decl_only_std.py")
 set_tests_properties(l5-3-decl-only-std PROPERTIES LABELS fast TIMEOUT 240
-  ENVIRONMENT "AGNI_CLI=$<TARGET_FILE:agni>")
+  ENVIRONMENT "AGNI_CLI=$<TARGET_FILE:agni>;AGNI_FRONTEND_PROBE=$<TARGET_FILE:agni-decl-only-std-probe>")
 add_test(NAME l7-6-cleanup-hovers COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_6_cleanup_and_hovers.py")
 set_tests_properties(l7-6-cleanup-hovers PROPERTIES LABELS fast TIMEOUT 240
   ENVIRONMENT "AGNI_CLI=$<TARGET_FILE:agni>")
@@ -148,9 +150,11 @@ set_tests_properties(l10-5-async-borrow-defer PROPERTIES LABELS fast TIMEOUT 300
 add_test(NAME l10-4-pin-parser COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_4_pin_parser.py")
 set_tests_properties(l10-4-pin-parser PROPERTIES LABELS fast TIMEOUT 300
   ENVIRONMENT "AGNI_BUILD_DIR=$<TARGET_FILE_DIR:agni>")
+add_executable(agni-pinning-probe tests/probes/pinning_test.cc)
+target_link_libraries(agni-pinning-probe PRIVATE crux_frontend crux_codegen crux_noop)
 add_test(NAME l10-4-pinning-matrix COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_4_pinning_matrix.py")
 set_tests_properties(l10-4-pinning-matrix PROPERTIES LABELS fast TIMEOUT 300
-  ENVIRONMENT "AGNI_BUILD_DIR=$<TARGET_FILE_DIR:agni>")
+  ENVIRONMENT "AGNI_BUILD_DIR=$<TARGET_FILE_DIR:agni>;AGNI_FRONTEND_PROBE=$<TARGET_FILE:agni-pinning-probe>")
 add_test(NAME l10-8-defer-await COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_8_defer_await.py")
 set_tests_properties(l10-8-defer-await PROPERTIES LABELS fast TIMEOUT 300
   ENVIRONMENT "AGNI_BUILD_DIR=$<TARGET_FILE_DIR:agni>")
@@ -181,12 +185,16 @@ set_tests_properties(l7-9-ffi-callback PROPERTIES LABELS fast TIMEOUT 300)
 add_test(NAME l7-10-callable-fails COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_10_callable_fails.py"
   "$<TARGET_FILE:agni>")
 set_tests_properties(l7-10-callable-fails PROPERTIES LABELS fast TIMEOUT 300)
+add_executable(agni-body-result-probe tests/probes/body_result_test.cc)
+target_link_libraries(agni-body-result-probe PRIVATE crux_frontend crux_codegen crux_noop)
 add_test(NAME l4-10-body-result COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_10_body_result.py")
 set_tests_properties(l4-10-body-result PROPERTIES LABELS fast TIMEOUT 300
-  ENVIRONMENT "AGNI_BUILD_DIR=$<TARGET_FILE_DIR:agni>")
+  ENVIRONMENT "AGNI_BUILD_DIR=$<TARGET_FILE_DIR:agni>;AGNI_FRONTEND_PROBE=$<TARGET_FILE:agni-body-result-probe>")
+add_executable(agni-pkg-snapshot-probe tests/probes/pkg_snapshot_test.cc)
+target_link_libraries(agni-pkg-snapshot-probe PRIVATE crux_frontend crux_codegen crux_noop)
 add_test(NAME l4-9-pkg-snapshot COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_9_pkg_snapshot.py")
 set_tests_properties(l4-9-pkg-snapshot PROPERTIES LABELS fast TIMEOUT 300
-  ENVIRONMENT "AGNI_BUILD_DIR=$<TARGET_FILE_DIR:agni>")
+  ENVIRONMENT "AGNI_BUILD_DIR=$<TARGET_FILE_DIR:agni>;AGNI_FRONTEND_PROBE=$<TARGET_FILE:agni-pkg-snapshot-probe>")
 add_test(NAME l10-8-tls-close-notify COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_8_tls_close_notify.py"
   "$<TARGET_FILE:agni>")
 set_tests_properties(l10-8-tls-close-notify PROPERTIES LABELS fast TIMEOUT 300)
