@@ -3661,7 +3661,8 @@ void check(Program& program, bool executable);
 void check_package_for_snapshot(Program& program);
 // Lints of the entry package's units after a clean check (src/lint.cpp): warnings, each with
 // its location; W0920 (D-C219) carries a fix. `only` = just that unit (the editor).
-std::vector<Diagnostic> lint(const Program& program, const Source* only = nullptr, bool check_format = false);
+std::vector<Diagnostic> lint(const Program& program, const Source* only = nullptr,
+                             bool check_format = false);
 // D266: respells the item paths in root's diagnostics from `start` on (messages + notes) the way
 // source writes them: `lib.Point` -> `lib::Point`, `p_<id>.a.b.Item.method` ->
 // `p_<id>::a::b::Item.method` (user_text then spells the identity), an import alias `d.Value` ->
