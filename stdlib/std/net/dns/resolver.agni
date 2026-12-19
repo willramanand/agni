@@ -1,6 +1,5 @@
-/// Context-bounded DNS wire resolver (`Resolver`): UDP + `std::net::wait`, TCP `TC=1`
-/// fallback, EDNS0 `FORMERR`/`NOTIMP`/`BADVERS` fallback, `hosts`, `search`/`ndots`, and
-/// CNAME chasing (`docs/architecture/std-net-dns.md`).
+/// Context-bounded DNS wire resolver (`Resolver`): UDP + `std::net::wait`, TCP `TC=1` fallback,
+/// EDNS0 `FORMERR`/`NOTIMP`/`BADVERS` fallback, `hosts`, `search`/`ndots`, and CNAME chasing.
 ///
 /// Layer: os.
 module std::net::dns::resolver;
@@ -48,7 +47,7 @@ import std::net::tcp::TcpStream;
 import std::net::udp::RecvPacket;
 import std::net::udp::UdpOptions;
 import std::net::udp::UdpSocket;
-import std::os::wait::WaitOutcome;
+
 import std::random::os as os_rng;
 import std::string::String;
 import std::string::StringView;
@@ -77,16 +76,22 @@ pub fn Resolver.with_config(config: DnsConfig): Self fails DnsError {
         return err(DnsError.of(.no_nameservers));
     }
     if (config.attempts == 0) {
-        return err(DnsError.with_detail(.limit_exceeded, "DnsConfig.attempts must be >= 1"));
+        return err(
+            DnsError.with_detail(.limit_exceeded, "DnsConfig.attempts must be >= 1")
+        );
     }
     if (config.timeout <= Duration.from_nanos(0)) {
         return err(DnsError.with_detail(.limit_exceeded, "DnsConfig.timeout must be > 0"));
     }
     if (config.ndots > MAX_NDOTS) {
-        return err(DnsError.with_detail(.limit_exceeded, "DnsConfig.ndots exceeds MAX_NDOTS (15)"));
+        return err(
+            DnsError.with_detail(.limit_exceeded, "DnsConfig.ndots exceeds MAX_NDOTS (15)")
+        );
     }
     if (config.max_cname_hops > MAX_CNAME_HOPS_LIMIT) {
-        return err(DnsError.with_detail(.limit_exceeded, "DnsConfig.max_cname_hops exceeds 16"));
+        return err(
+            DnsError.with_detail(.limit_exceeded, "DnsConfig.max_cname_hops exceeds 16")
+        );
     }
     return ok(Resolver { cfg: move config });
 }
@@ -188,7 +193,9 @@ fn query_tcp_single(
     let resp_len = (((len_buf[0] as usize) << 8) | (len_buf[1] as usize));
     if (resp_len < 12) {
         stream.clear_context();
-        return err(DnsError.with_detail(.malformed_packet, "TCP DNS response shorter than 12 bytes"));
+        return err(
+            DnsError.with_detail(.malformed_packet, "TCP DNS response shorter than 12 bytes")
+        );
     }
     var rbuf = ArrayList<u8>.with_capacity(resp_len);
     var ri: usize = 0;
@@ -206,12 +213,14 @@ fn query_tcp_single(
     stream.clear_context();
     var resp = try decode_response(rbuf.as_slice());
     if (!response_matches_query(&resp, txid, qname_norm, rtype)) {
-        return err(DnsError.with_detail(.malformed_packet, "TCP DNS response TXID or question mismatch"));
+        return err(
+            DnsError.with_detail(.malformed_packet, "TCP DNS response TXID or question mismatch")
+        );
     }
     if (resp.truncated) {
         return err(DnsError.of(.truncated));
     }
-    return ok(move resp);
+    return ok(resp);
 }
 
 fn Resolver.query_udp_or_tcp_once(
@@ -286,7 +295,12 @@ fn Resolver.query_udp_or_tcp_once(
             if (recvd.from != ns) {
                 spurious_pkts += 1;
                 if (spurious_pkts >= max_spurious_pkts) {
-                    return err(DnsError.with_detail(.malformed_packet, "spurious DNS UDP packet limit exceeded"));
+                    return err(
+                        DnsError.with_detail(
+                            .malformed_packet,
+                            "spurious DNS UDP packet limit exceeded"
+                        )
+                    );
                 }
                 continue;
             }
@@ -294,7 +308,12 @@ fn Resolver.query_udp_or_tcp_once(
             if (slice.len() < 12) {
                 spurious_pkts += 1;
                 if (spurious_pkts >= max_spurious_pkts) {
-                    return err(DnsError.with_detail(.malformed_packet, "spurious DNS UDP packet limit exceeded"));
+                    return err(
+                        DnsError.with_detail(
+                            .malformed_packet,
+                            "spurious DNS UDP packet limit exceeded"
+                        )
+                    );
                 }
                 continue;
             }
@@ -303,7 +322,12 @@ fn Resolver.query_udp_or_tcp_once(
             if (pkt_id != txid || (slice[2] & 0x80) == 0) {
                 spurious_pkts += 1;
                 if (spurious_pkts >= max_spurious_pkts) {
-                    return err(DnsError.with_detail(.malformed_packet, "spurious DNS UDP packet limit exceeded"));
+                    return err(
+                        DnsError.with_detail(
+                            .malformed_packet,
+                            "spurious DNS UDP packet limit exceeded"
+                        )
+                    );
                 }
                 continue;
             }
@@ -315,7 +339,7 @@ fn Resolver.query_udp_or_tcp_once(
                 err(de) => {
                     spurious_pkts += 1;
                     if (spurious_pkts >= max_spurious_pkts) {
-                        return err(move de);
+                        return err(de);
                     }
                     continue;
                 },
@@ -324,14 +348,26 @@ fn Resolver.query_udp_or_tcp_once(
                 if (!response_matches_query(&resp, txid, qname_norm, rtype)) {
                     spurious_pkts += 1;
                     if (spurious_pkts >= max_spurious_pkts) {
-                        return err(DnsError.with_detail(.malformed_packet, "spurious DNS UDP packet limit exceeded"));
+                        return err(
+                            DnsError.with_detail(
+                                .malformed_packet,
+                                "spurious DNS UDP packet limit exceeded"
+                            )
+                        );
                     }
                     continue;
                 }
                 if (resp.truncated) {
-                    return query_tcp_single(&attempt_ctx, ns, txid, qname_norm, rtype, pkt.as_slice());
+                    return query_tcp_single(
+                        &attempt_ctx,
+                        ns,
+                        txid,
+                        qname_norm,
+                        rtype,
+                        pkt.as_slice()
+                    );
                 }
-                return ok(move resp);
+                return ok(resp);
             }
         }
     }
@@ -347,11 +383,19 @@ fn Resolver.query_ns_with_edns_fallback(
     if (!self.cfg.edns0) {
         return self.query_udp_or_tcp_once(ctx, ns, qname_norm, rtype, null);
     }
-    let resp = try self.query_udp_or_tcp_once(ctx, ns, qname_norm, rtype, DEFAULT_EDNS_UDP_PAYLOAD);
-    if (resp.rcode == RCODE_BADVERS || resp.rcode == RCODE_FORMERR || resp.rcode == RCODE_NOTIMP) {
+    let resp = try self.query_udp_or_tcp_once(
+        ctx,
+        ns,
+        qname_norm,
+        rtype,
+        DEFAULT_EDNS_UDP_PAYLOAD
+    );
+    if (
+        resp.rcode == RCODE_BADVERS || resp.rcode == RCODE_FORMERR || resp.rcode == RCODE_NOTIMP
+    ) {
         return self.query_udp_or_tcp_once(ctx, ns, qname_norm, rtype, null);
     }
-    return ok(move resp);
+    return ok(resp);
 }
 
 fn Resolver.query_with_retries(
@@ -372,7 +416,7 @@ fn Resolver.query_with_retries(
             match self.query_ns_with_edns_fallback(ctx, ns, qname_norm, rtype) {
                 ok(resp) => {
                     if (resp.rcode == RCODE_NOERROR) {
-                        return ok(move resp);
+                        return ok(resp);
                     }
                     if (resp.rcode == RCODE_NXDOMAIN) {
                         return err(rcode_to_error(resp.rcode));
@@ -382,16 +426,16 @@ fn Resolver.query_with_retries(
                 },
                 err(e) => {
                     if (e.kind == .cancelled) {
-                        return err(move e);
+                        return err(e);
                     }
                     if let r = ctx.reason() {
                         return err(DnsError.from_reason(r));
                     }
-                    if (e.kind == .invalid_name
-                        || e.kind == .malformed_packet
-                        || e.kind == .truncated
-                        || e.kind == .limit_exceeded) {
-                        return err(move e);
+                    if (
+                        e.kind == .invalid_name || e.kind == .malformed_packet ||
+                            e.kind == .truncated || e.kind == .limit_exceeded
+                    ) {
+                        return err(e);
                     }
                     last_err = move e;
                     has_err = true;
@@ -402,7 +446,7 @@ fn Resolver.query_with_retries(
         att += 1;
     }
     if (has_err) {
-        return err(move last_err);
+        return err(last_err);
     }
     return err(DnsError.of(.no_nameservers));
 }
@@ -425,24 +469,20 @@ fn clone_rdata(r: &RData): RData {
             return RData.ns { target: String.from(target.view()) };
         },
         .txt { chunks } => {
-            var out_chunks = ArrayList<ArrayList<u8>>.new();
-            out_chunks.reserve(chunks.len());
-            var i: usize = 0;
-            while (i < chunks.len()) {
-                var c = ArrayList<u8>.with_capacity(chunks[i].len());
-                var j: usize = 0;
-                while (j < chunks[i].len()) {
-                    c.push(chunks[i][j]);
-                    j += 1;
-                }
-                out_chunks.push(move c);
-                i += 1;
+            var out_chunks = ArrayList<ArrayList<u8>>.with_capacity(chunks.len());
+            for (chunk in chunks.as_slice()) {
+                var bytes = ArrayList<u8>.new();
+                bytes.extend_from_slice(chunk.as_slice());
+                out_chunks.push(move bytes);
             }
             return RData.txt { chunks: move out_chunks };
         },
         .mx { value } => {
             return RData.mx {
-                value: MxRecord { preference: value.preference, exchange: String.from(value.exchange.view()) },
+                value: MxRecord {
+                    preference: value.preference,
+                    exchange: String.from(value.exchange.view())
+                },
             };
         },
         .srv { value } => {
@@ -463,7 +503,11 @@ fn clone_rdata(r: &RData): RData {
                 k += 1;
             }
             return RData.caa {
-                value: CaaRecord { flags: value.flags, tag: String.from(value.tag.view()), value: move vb },
+                value: CaaRecord {
+                    flags: value.flags,
+                    tag: String.from(value.tag.view()),
+                    value: move vb
+                },
             };
         },
         .unknown { rtype, data } => {
@@ -518,15 +562,16 @@ fn Resolver.resolve_exact_with_cname(
             var i: usize = 0;
             while (i < resp.answers.len()) {
                 let rec = &resp.answers[i];
-                if (rec.rclass == DNS_CLASS_IN
-                    && rec.name.view().eq_ignore_ascii_case(cur.view())
-                    && rec.rtype == rtype) {
+                if (
+                    rec.rclass == DNS_CLASS_IN &&
+                        rec.name.view().eq_ignore_ascii_case(cur.view()) && rec.rtype == rtype
+                ) {
                     matches.push(clone_record(rec));
                 }
                 i += 1;
             }
             if (!matches.is_empty()) {
-                return ok(move matches);
+                return ok(matches);
             }
             if (rtype == .cname) {
                 return err(DnsError.of(.no_records));
@@ -536,7 +581,10 @@ fn Resolver.resolve_exact_with_cname(
             i = 0;
             while (i < resp.answers.len()) {
                 let rec = &resp.answers[i];
-                if (rec.rclass == DNS_CLASS_IN && rec.name.view().eq_ignore_ascii_case(cur.view())) {
+                if (
+                    rec.rclass == DNS_CLASS_IN &&
+                        rec.name.view().eq_ignore_ascii_case(cur.view())
+                ) {
                     match &rec.rdata {
                         .cname { target } => {
                             next_target = String.from(target.view());
@@ -592,16 +640,20 @@ fn try_join_search(name_norm: StringView, suffix_norm: StringView): String? {
     var combined = String.from(name_norm);
     combined.push_str(".");
     combined.push_str(suffix_norm);
-    return move combined;
+    return combined;
 }
 
-fn Resolver.build_search_candidates(self: &Self, raw_name: StringView, norm: StringView): ArrayList<String> {
+fn Resolver.build_search_candidates(
+    self: &Self,
+    raw_name: StringView,
+    norm: StringView
+): ArrayList<String> {
     var out = ArrayList<String>.new();
     let raw_bytes = raw_name.bytes();
     let trailing_dot = raw_bytes.len() > 0 && raw_bytes[raw_bytes.len() - 1] == 46;
     if (trailing_dot || norm == "." || self.cfg.search.is_empty()) {
         out.push(String.from(norm));
-        return move out;
+        return out;
     }
     let dots = count_dots(norm);
     if (dots >= (self.cfg.ndots as usize)) {
@@ -623,7 +675,7 @@ fn Resolver.build_search_candidates(self: &Self, raw_name: StringView, norm: Str
         }
         out.push(String.from(norm));
     }
-    return move out;
+    return out;
 }
 
 fn err_precedence(ctx: &Context, kind: DnsErrorKind): u8 {
@@ -655,11 +707,11 @@ fn err_precedence(ctx: &Context, kind: DnsErrorKind): u8 {
 fn pick_better_err(ctx: &Context, current: DnsError?, next: DnsError): DnsError {
     if let cur = move current {
         if (err_precedence(ctx, next.kind) < err_precedence(ctx, cur.kind)) {
-            return move next;
+            return next;
         }
-        return move cur;
+        return cur;
     }
-    return move next;
+    return next;
 }
 
 /// Sends a single wire query (with retry across configured nameservers, TCP fallback on `TC=1`,
@@ -713,7 +765,7 @@ fn Resolver.resolve_view(
         try check_ctx(ctx);
         match self.resolve_exact_with_cname(ctx, cands[ci].view(), rtype) {
             ok(recs) => {
-                return ok(move recs);
+                return ok(recs);
             },
             err(e) => {
                 let kind = e.kind;
@@ -730,7 +782,7 @@ fn Resolver.resolve_view(
         ci += 1;
     }
     if let err_out = move best_err {
-        return err(move err_out);
+        return err(err_out);
     }
     return err(DnsError.of(.no_records));
 }
@@ -757,8 +809,9 @@ fn Resolver.lookup_ip_view(
         ok(ip) => {
             var out = ArrayList<IpAddr>.new();
             out.push(ip);
-            return ok(move out);
+            return ok(out);
         },
+        // A nonliteral host takes the DNS name lookup fallback below.
         err(_) => {},
     }
     let norm = try normalize_name(host);
@@ -768,7 +821,7 @@ fn Resolver.lookup_ip_view(
         while (hi < cands.len()) {
             var hips = lookup_hosts_ips(&self.cfg.hosts, cands[hi].view());
             if (!hips.is_empty()) {
-                return ok(move hips);
+                return ok(hips);
             }
             hi += 1;
         }
@@ -798,7 +851,7 @@ fn Resolver.lookup_ip_view(
             },
             err(e) => {
                 if (e.kind == .cancelled) {
-                    return err(move e);
+                    return err(e);
                 }
                 v4_err = move e;
             },
@@ -824,7 +877,7 @@ fn Resolver.lookup_ip_view(
                 },
                 err(e) => {
                     if (e.kind == .cancelled) {
-                        return err(move e);
+                        return err(e);
                     }
                     v6_err = move e;
                 },
@@ -832,7 +885,7 @@ fn Resolver.lookup_ip_view(
         }
 
         if (!merged.is_empty()) {
-            return ok(move merged);
+            return ok(merged);
         }
         var cand_advance = true;
         if let e4 = move v4_err {
@@ -855,7 +908,7 @@ fn Resolver.lookup_ip_view(
         ci += 1;
     }
     if let err_out = move best_err {
-        return err(move err_out);
+        return err(err_out);
     }
     return err(DnsError.of(.no_records));
 }
@@ -884,13 +937,14 @@ fn Resolver.lookup_a_view(
             match ip {
                 .v4 { addr } => {
                     out.push(addr);
-                    return ok(move out);
+                    return ok(out);
                 },
                 .v6 { addr: _ } => {
                     return err(DnsError.of(.no_records));
                 },
             }
         },
+        // A nonliteral host takes the A record lookup fallback below.
         err(_) => {},
     }
     let norm = try normalize_name(host);
@@ -912,7 +966,7 @@ fn Resolver.lookup_a_view(
                     k += 1;
                 }
                 if (!out.is_empty()) {
-                    return ok(move out);
+                    return ok(out);
                 }
                 return err(DnsError.of(.no_records));
             }
@@ -934,7 +988,7 @@ fn Resolver.lookup_a_view(
     if (out.is_empty()) {
         return err(DnsError.of(.no_records));
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// Resolves `host` into IPv6 addresses (`AAAA` records), honoring IPv6 literals, `hosts`,
@@ -961,13 +1015,14 @@ fn Resolver.lookup_aaaa_view(
             match ip {
                 .v6 { addr } => {
                     out.push(addr);
-                    return ok(move out);
+                    return ok(out);
                 },
                 .v4 { addr: _ } => {
                     return err(DnsError.of(.no_records));
                 },
             }
         },
+        // A nonliteral host takes the AAAA record lookup fallback below.
         err(_) => {},
     }
     let norm = try normalize_name(host);
@@ -989,7 +1044,7 @@ fn Resolver.lookup_aaaa_view(
                     k += 1;
                 }
                 if (!out.is_empty()) {
-                    return ok(move out);
+                    return ok(out);
                 }
                 return err(DnsError.of(.no_records));
             }
@@ -1011,7 +1066,7 @@ fn Resolver.lookup_aaaa_view(
     if (out.is_empty()) {
         return err(DnsError.of(.no_records));
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// Resolves the canonical `CNAME` target for `host`.
@@ -1059,7 +1114,7 @@ pub fn Resolver.lookup_ns<ref T: Text>(
     if (out.is_empty()) {
         return err(DnsError.of(.no_records));
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// Resolves `TXT` records for `host`, concatenating each RR's `<character-string>` chunks as UTF-8.
@@ -1093,7 +1148,12 @@ pub fn Resolver.lookup_txt<ref T: Text>(
                         out.push(move s);
                     },
                     err(_) => {
-                        return err(DnsError.with_detail(.malformed_packet, "TXT record contains non-UTF-8 octets"));
+                        return err(
+                            DnsError.with_detail(
+                                .malformed_packet,
+                                "TXT record contains non-UTF-8 octets"
+                            )
+                        );
                     },
                 }
             },
@@ -1104,7 +1164,7 @@ pub fn Resolver.lookup_txt<ref T: Text>(
     if (out.is_empty()) {
         return err(DnsError.of(.no_records));
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// Resolves mail exchange (`MX`) records for `host`, sorted ascending by `preference`.
@@ -1121,10 +1181,12 @@ pub fn Resolver.lookup_mx<ref T: Text>(
     while (i < recs.len()) {
         match &recs[i].rdata {
             .mx { value } => {
-                out.push(MxRecord {
-                    preference: value.preference,
-                    exchange: String.from(value.exchange.view()),
-                });
+                out.push(
+                    MxRecord {
+                        preference: value.preference,
+                        exchange: String.from(value.exchange.view()),
+                    }
+                );
             },
             _ => {},
         }
@@ -1147,7 +1209,7 @@ pub fn Resolver.lookup_mx<ref T: Text>(
         }
         a += 1;
     }
-    return ok(move out);
+    return ok(out);
 }
 
 fn srv_precedes(a: &SrvRecord, b: &SrvRecord): bool {
@@ -1172,12 +1234,14 @@ pub fn Resolver.lookup_srv_name<ref T: Text>(
     while (i < recs.len()) {
         match &recs[i].rdata {
             .srv { value } => {
-                out.push(SrvRecord {
-                    priority: value.priority,
-                    weight: value.weight,
-                    port: value.port,
-                    target: String.from(value.target.view()),
-                });
+                out.push(
+                    SrvRecord {
+                        priority: value.priority,
+                        weight: value.weight,
+                        port: value.port,
+                        target: String.from(value.target.view()),
+                    }
+                );
             },
             _ => {},
         }
@@ -1198,24 +1262,33 @@ pub fn Resolver.lookup_srv_name<ref T: Text>(
         }
         a += 1;
     }
-    return ok(move out);
+    return ok(out);
 }
 
 fn push_srv_label(out: &mut String, tok: StringView) fails DnsError {
     let b = tok.bytes();
     if (b.len() == 0 || (b.len() == 1 && b[0] == 95)) {
-        return err(DnsError.with_detail(.invalid_name, "empty or bare '_' SRV service/protocol label"));
+        return err(
+            DnsError.with_detail(.invalid_name, "empty or bare '_' SRV service/protocol label")
+        );
     }
     var i: usize = 0;
     while (i < b.len()) {
         if (b[i] == 46) {
-            return err(DnsError.with_detail(.invalid_name, "SRV service/protocol label must not contain '.'"));
+            return err(
+                DnsError.with_detail(
+                    .invalid_name,
+                    "SRV service/protocol label must not contain '.'"
+                )
+            );
         }
         i += 1;
     }
     let prefix_len: usize = if (b[0] != 95) { 1 } else { 0 };
     if (b.len() + prefix_len > 63) {
-        return err(DnsError.with_detail(.invalid_name, "SRV service/protocol label exceeds 63 octets"));
+        return err(
+            DnsError.with_detail(.invalid_name, "SRV service/protocol label exceeds 63 octets")
+        );
     }
     if (prefix_len == 1) {
         out.push_str("_");
@@ -1228,7 +1301,11 @@ fn push_srv_label(out: &mut String, tok: StringView) fails DnsError {
 /// sorted ascending by `priority` (then descending by `weight`).
 ///
 /// @fails Returns `DnsError` on invalid label/name, cancellation, timeout, NXDOMAIN, or NODATA.
-pub fn Resolver.lookup_srv<ref S: Text, ref P: Text, ref D: Text>(
+pub fn Resolver.lookup_srv<
+    ref S: Text,
+    ref P: Text,
+    ref D: Text
+>(
     self: &Self,
     ctx: &Context,
     service: S,
@@ -1237,7 +1314,9 @@ pub fn Resolver.lookup_srv<ref S: Text, ref P: Text, ref D: Text>(
 ): ArrayList<SrvRecord> fails DnsError {
     let dom = try normalize_name(domain.view());
     if (dom == ".") {
-        return err(DnsError.with_detail(.invalid_name, "SRV domain cannot be root '.' or empty"));
+        return err(
+            DnsError.with_detail(.invalid_name, "SRV domain cannot be root '.' or empty")
+        );
     }
     var full = String.new();
     try push_srv_label(&mut full, service.view());
@@ -1262,17 +1341,15 @@ pub fn Resolver.lookup_caa<ref T: Text>(
     while (i < recs.len()) {
         match &recs[i].rdata {
             .caa { value } => {
-                var val_copy = ArrayList<u8>.with_capacity(value.value.len());
-                var k: usize = 0;
-                while (k < value.value.len()) {
-                    val_copy.push(value.value[k]);
-                    k += 1;
-                }
-                out.push(CaaRecord {
-                    flags: value.flags,
-                    tag: String.from(value.tag.view()),
-                    value: move val_copy,
-                });
+                var val_copy = ArrayList<u8>.new();
+                val_copy.extend_from_slice(value.value.as_slice());
+                out.push(
+                    CaaRecord {
+                        flags: value.flags,
+                        tag: String.from(value.tag.view()),
+                        value: move val_copy,
+                    }
+                );
             },
             _ => {},
         }
@@ -1281,7 +1358,7 @@ pub fn Resolver.lookup_caa<ref T: Text>(
     if (out.is_empty()) {
         return err(DnsError.of(.no_records));
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// Performs reverse DNS (`PTR`) resolution for `ip`, checking `hosts` before querying
@@ -1297,7 +1374,7 @@ pub fn Resolver.lookup_ptr(
     if (self.cfg.use_hosts) {
         var hptrs = lookup_hosts_ptrs(&self.cfg.hosts, ip);
         if (!hptrs.is_empty()) {
-            return ok(move hptrs);
+            return ok(hptrs);
         }
     }
     let ptr_name = build_reverse_ptr_name(ip);
@@ -1316,5 +1393,5 @@ pub fn Resolver.lookup_ptr(
     if (out.is_empty()) {
         return err(DnsError.of(.no_records));
     }
-    return ok(move out);
+    return ok(out);
 }

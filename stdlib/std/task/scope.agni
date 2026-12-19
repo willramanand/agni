@@ -1,4 +1,4 @@
-/// Structured task cancellation wrappers and `std::context::Context` bridge (`std::task::scope`, L10.7 / D6.5).
+/// Structured task cancellation wrappers and `std::context::Context` bridge (`std::task::scope`).
 ///
 /// Re-exports `std::task`'s cancellation primitives (`Scope`, `CancelScope`, `Canceller`, `CancelToken`,
 /// `CancelReason`, `timeout`, `shield`, `shield_for`, `cancel_scope`, `checkpoint`, `yield_now`,
@@ -11,70 +11,38 @@ import std::context;
 import std::memory::core as memory_core;
 import std::task;
 
-/// Re-exported cancellation reason from `std::task`.
 pub import std::task::CancelReason;
-/// Re-exported ambient cancellation scope view from `std::task`.
 pub import std::task::Scope;
-/// Re-exported owning structured cancellation scope from `std::task`.
 pub import std::task::CancelScope;
-/// Re-exported clonable cancel trigger from `std::task`.
 pub import std::task::Canceller;
-/// Re-exported cancel token alias from `std::task`.
 pub import std::task::CancelToken;
-/// Re-exported cancellation wake hook handle from `std::task`.
 pub import std::task::CancelHook;
-/// Re-exported checkpoint operation from `std::task`.
 pub import std::task::Checkpoint;
-/// Re-exported cooperative yield operation from `std::task`.
 pub import std::task::YieldOnce;
-/// Re-exported fallible yield operation from `std::task`.
 pub import std::task::YieldCheck;
-/// Re-exported current-scope reader operation from `std::task`.
 pub import std::task::CurrentScope;
-/// Re-exported timeout wrapper operation from `std::task`.
 pub import std::task::Timeout;
-/// Re-exported cancel-scope wrapper operation from `std::task`.
 pub import std::task::CancelScoped;
-/// Re-exported shield wrapper operation from `std::task`.
 pub import std::task::Shield;
-/// Re-exported timed shield wrapper operation from `std::task`.
 pub import std::task::ShieldFor;
 
-/// Re-exported cancellation checkpoint constructor from `std::task`.
 pub import std::task::checkpoint;
-/// Re-exported `LocalTask` local spawn join handle from `std::task`.
 pub import std::task::LocalTask;
-/// Re-exported `SpawnLocal` local spawn operation from `std::task`.
 pub import std::task::SpawnLocal;
-/// Re-exported `spawn_local` local spawner constructor from `std::task`.
 pub import std::task::spawn_local;
-/// Re-exported cooperative yield constructor from `std::task`.
 pub import std::task::yield_now;
-/// Re-exported fallible yield constructor from `std::task`.
 pub import std::task::yield_check;
-/// Re-exported current-scope operation constructor from `std::task`.
 pub import std::task::current_scope;
-/// Re-exported deadline timeout wrapper constructor from `std::task`.
 pub import std::task::timeout;
-/// Re-exported child cancel-scope wrapper constructor from `std::task`.
 pub import std::task::cancel_scope;
-/// Re-exported cancellation shield wrapper constructor from `std::task`.
 pub import std::task::shield;
-/// Re-exported timed shield wrapper constructor from `std::task`.
 pub import std::task::shield_for;
-/// Re-exported scoped `block_on` runner from `std::task`.
 pub import std::task::block_on_ctx;
-/// Re-exported structured `Group` and `Unobserved` from `std::task::group`.
 pub import std::task::group::Group;
-/// Re-exported `Unobserved` close report from `std::task::group`.
 pub import std::task::group::Unobserved;
-/// Re-exported type-erased operation handle `ErasedOp` from `std::task::erased`.
 pub import std::task::erased::ErasedOp;
-/// Re-exported operation vtable type `OpVtable` from `std::task::erased`.
 pub import std::task::erased::OpVtable;
-/// Re-exported heap-erased operation alias `BoxedOp` from `std::task::erased`.
 pub import std::task::erased::BoxedOp;
-/// Re-exported `boxed` constructor from `std::task::erased`.
 pub import std::task::erased::boxed;
 
 type DoneHookPtr = context::DoneHook*;
@@ -134,14 +102,17 @@ pub fn from_context(ctx: &context::Context): task::Scope {
             let typed = memory_core::transmute<DoneHookPtr>(buf);
             typed.write(move hook);
         }
-        return move sc;
+        return sc;
     }
     assert(false, "task::scope::from_context: hook allocation failed");
     return task::Scope.none();
 }
 
 /// Runs `op` to completion via `task::block_on_ctx` under a `Scope` bridged from `std::context::Context`.
-pub fn block_on_context<ref O: task::Operation>(ctx: &context::Context, var op: O): O.Output {
+pub fn block_on_context<ref O: task::Operation>(
+    ctx: &context::Context,
+    var op: O
+): O.Output {
     let sc = from_context(ctx);
     return task::block_on_ctx(&sc, move op);
 }

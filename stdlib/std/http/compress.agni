@@ -85,19 +85,21 @@ fn is_compressible_mime(ct_opt: StringView?): bool {
     if (starts_with_icase(media, "image/")) {
         return eq_bytes_icase(media, "image/svg+xml");
     }
-    if (starts_with_icase(media, "font/") || starts_with_icase(media, "audio/") || starts_with_icase(
-        media,
-        "video/"
-    )) {
+    if (
+        starts_with_icase(media, "font/") || starts_with_icase(media, "audio/") ||
+            starts_with_icase(media, "video/")
+    ) {
         return false;
     }
-    if (eq_bytes_icase(media, "application/zip") || eq_bytes_icase(
-        media,
-        "application/x-zip-compressed"
-    ) || eq_bytes_icase(media, "application/gzip") || eq_bytes_icase(media, "application/x-gzip") || eq_bytes_icase(
-        media,
-        "application/zstd"
-    ) || eq_bytes_icase(media, "application/x-zstd") || eq_bytes_icase(media, "application/pdf")) {
+    if (
+        eq_bytes_icase(media, "application/zip") ||
+            eq_bytes_icase(media, "application/x-zip-compressed") ||
+            eq_bytes_icase(media, "application/gzip") ||
+            eq_bytes_icase(media, "application/x-gzip") ||
+            eq_bytes_icase(media, "application/zstd") ||
+            eq_bytes_icase(media, "application/x-zstd") ||
+            eq_bytes_icase(media, "application/pdf")
+    ) {
         return false;
     }
     return true;
@@ -116,7 +118,9 @@ fn ensure_vary_accept_encoding(resp: &mut Response) {
             while (pos <= val.len()) {
                 if (pos == val.len() || val[pos] == 44) {
                     let tok = trim_ows(val[start..pos]);
-                    if ((tok.len() == 1 && tok[0] == 42) || eq_bytes_icase(tok, "accept-encoding")) {
+                    if (
+                        (tok.len() == 1 && tok[0] == 42) || eq_bytes_icase(tok, "accept-encoding")
+                    ) {
                         return;
                     }
                     start = pos + 1;
@@ -259,10 +263,9 @@ fn negotiate_encoding(req: &Request, cfg: &CompressConfig): ChosenEncoding {
                         if (q_valid && coding.len() > 0) {
                             if (eq_bytes_icase(coding, "zstd")) {
                                 q_zstd = q_val;
-                            } else if (eq_bytes_icase(coding, "gzip") || eq_bytes_icase(
-                                coding,
-                                "x-gzip"
-                            )) {
+                            } else if (
+                                eq_bytes_icase(coding, "gzip") || eq_bytes_icase(coding, "x-gzip")
+                            ) {
                                 q_gzip = q_val;
                             } else if (eq_bytes_icase(coding, "deflate")) {
                                 q_deflate = q_val;

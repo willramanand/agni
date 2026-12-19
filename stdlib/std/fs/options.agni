@@ -1,0 +1,39 @@
+/// File creation and access settings shared by the filesystem and native backends.
+module std::fs::options;
+
+/// How `File.open_with` opens a file (all false from `OpenOptions.new()`).
+pub struct OpenOptions impl Copy {
+    /// Read access.
+    pub read: bool;
+    /// Write access.
+    pub write: bool;
+    /// Every write goes to the end of the file (implies write access).
+    pub append: bool;
+    /// Cut an existing file to length 0 (needs `write`).
+    pub truncate: bool;
+    /// Create the file when it is missing (needs `write` or `append`).
+    pub create: bool;
+    /// Create the file; fail `already_exists` when anything is at the path, a symlink too
+    /// (needs `write` or `append`; wins over `create` / `truncate`).
+    pub create_new: bool;
+    /// Open only a regular file (symlinks are followed): a directory fails `is_a_directory`,
+    /// a FIFO, socket or device fails `invalid_input` (both with `code` 0) and is closed again.
+    /// Opening never blocks on a FIFO (POSIX: O_NONBLOCK until the check, then cleared; a
+    /// FIFO opened write-only with no reader fails `invalid_input` too). Other open failures
+    /// (`already_exists` for `create_new`, too many open files, ..) are reported as they are.
+    /// `create` / `truncate` act before the check, as the OS applies them at open.
+    pub regular_only: bool;
+}
+
+/// No access, no creation.
+pub fn OpenOptions.new(): Self {
+    return OpenOptions {
+        read: false,
+        write: false,
+        append: false,
+        truncate: false,
+        create: false,
+        create_new: false,
+        regular_only: false,
+    };
+}

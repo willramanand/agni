@@ -1,5 +1,5 @@
-/// Fixed-capacity stack/inline list with zero heap allocations (R5c.6, D-R5c.15).
-/// Users import it through the facade: `import std::collection::InlineList;`.
+/// A fixed-capacity list. `std::collection::InlineList` stores its elements inline and never
+/// allocates a backing buffer.
 module std::collection::inline_list;
 
 import std::memory::core as memory_core;
@@ -91,7 +91,8 @@ pub fn InlineList.push(self: &mut Self, value: T) {
     self.length += 1;
 }
 
-/// Appends `value` if room remains, else drops `value` and returns `Full` (D-R5c.15).
+/// Appends `value` if room remains, else drops `value` and returns `Full`.
+/// @fails Returns Full and drops the supplied element if no capacity remains.
 pub fn InlineList<T, const N: usize>.try_push(self: &mut Self, value: T) fails Full {
     if (self.length >= N) {
         return err(Full {});
@@ -173,7 +174,11 @@ pub fn InlineList.insert(self: &mut Self, index: usize, value: T) {
 }
 
 /// Inserts `value` at `index`; drops `value` and returns `Full` if already full. Panics if `index > len()`.
-pub fn InlineList<T, const N: usize>.try_insert(self: &mut Self, index: usize, value: T) fails Full {
+/// @fails Returns Full and drops the supplied element if no capacity remains.
+pub fn InlineList<
+    T,
+    const N: usize
+>.try_insert(self: &mut Self, index: usize, value: T) fails Full {
     assert(index <= self.length, "InlineList: insert index out of range");
     if (self.length >= N) {
         return err(Full {});
@@ -194,7 +199,7 @@ pub fn InlineList.remove(self: &mut Self, index: usize): T {
         if (index < self.length) {
             memory_core::copy(at.add(1).cast_const(), at, self.length - index);
         }
-        return move value;
+        return value;
     }
 }
 
@@ -208,9 +213,13 @@ pub fn InlineList.swap_remove(self: &mut Self, index: usize): T {
         let at = base.add(index);
         let value = at.read();
         if (index != self.length) {
-            memory_core::copy_nonoverlapping(base.add(self.length).cast_const(), at, 1);
+            memory_core::copy_nonoverlapping(
+                base.add(self.length).cast_const(),
+                at,
+                1
+            );
         }
-        return move value;
+        return value;
     }
 }
 

@@ -1,5 +1,5 @@
-/// The priority-queue leaf of `std::collection` (R5c.5, D-R5c.14); users import it through
-/// the facade: `import std::collection::BinaryHeap;`.
+/// Use `std::collection::BinaryHeap` to inspect the greatest element in O(1) and to insert or
+/// remove the greatest element in O(log n).
 ///
 /// `BinaryHeap<T: ops::Order>` = binary max-heap stored in a contiguous `ArrayList<T>` (wrap
 /// elements in `ops::Reverse<T>` for a min-heap). Uses Floyd's O(n) bottom-up heapify in
@@ -32,23 +32,27 @@ pub fn BinaryHeap.using(allocator: AllocRef): Self {
 }
 
 /// An empty max-heap backed by `allocator` pre-sized for `cap` elements.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BinaryHeap.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
     let data = try ArrayList<T>.try_with_capacity_in(cap, move allocator);
     return ok(BinaryHeap<T> { data: move data });
 }
 
-/// `try_with_capacity_in`; stops the program on allocation failure (D830).
+/// `try_with_capacity_in`; stops the program on allocation failure.
 pub fn BinaryHeap.with_capacity_in(cap: usize, allocator: AllocRef): Self {
     return BinaryHeap<T> { data: ArrayList<T>.with_capacity_in(cap, move allocator) };
 }
 
 /// An empty max-heap on the global heap pre-sized for `cap` elements.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BinaryHeap.try_with_capacity(cap: usize): Self fails AllocError {
     let data = try ArrayList<T>.try_with_capacity(cap);
     return ok(BinaryHeap<T> { data: move data });
 }
 
-/// `try_with_capacity`; stops the program on allocation failure (D830).
+/// `try_with_capacity`; stops the program on allocation failure.
 pub fn BinaryHeap.with_capacity(cap: usize): Self {
     return BinaryHeap<T> { data: ArrayList<T>.with_capacity(cap) };
 }
@@ -99,16 +103,18 @@ pub fn BinaryHeap.peek(self: &Self): &T? {
 }
 
 /// Reserves capacity for at least `additional` more elements.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BinaryHeap.try_reserve(self: &mut Self, additional: usize) fails AllocError {
     return self.data.try_reserve(additional);
 }
 
-/// `try_reserve`; stops the program on allocation failure (D830).
+/// `try_reserve`; stops the program on allocation failure.
 pub fn BinaryHeap.reserve(self: &mut Self, additional: usize) {
     self.data.reserve(additional);
 }
 
-/// Hole-based sift up from `pos` towards `start` (Rust `BinaryHeap::sift_up`).
+/// Hole-based sift up from `pos` towards `start`.
 fn BinaryHeap.sift_up(self: &mut Self, start: usize, var pos: usize) {
     if (memory_core::size_of<T>() == 0 || pos <= start) {
         return;
@@ -133,7 +139,7 @@ fn BinaryHeap.sift_up(self: &mut Self, start: usize, var pos: usize) {
     }
 }
 
-/// Hole-based sift down within `pos..end` (Rust `BinaryHeap::sift_down_range`).
+/// Hole-based sift down within `pos..end`.
 fn BinaryHeap.sift_down_range(self: &mut Self, var pos: usize, end: usize) {
     if (memory_core::size_of<T>() == 0 || end <= 1) {
         return;
@@ -144,7 +150,10 @@ fn BinaryHeap.sift_down_range(self: &mut Self, var pos: usize, end: usize) {
         let hole = ptr.add(pos).read();
         var child = pos * 2 + 1;
         while (child < end) {
-            if (child + 1 < end && &*ptr.add(child).cast_const() < &*ptr.add(child + 1).cast_const()) {
+            if (
+                child + 1 < end &&
+                    &*ptr.add(child).cast_const() < &*ptr.add(child + 1).cast_const()
+            ) {
                 child += 1;
             }
             if (!(&hole < &*ptr.add(child).cast_const())) {
@@ -163,6 +172,8 @@ fn BinaryHeap.sift_down_range(self: &mut Self, var pos: usize, end: usize) {
 }
 
 /// Pushes `value` onto the heap; on failure the heap is unchanged and `value` is dropped.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BinaryHeap.try_push(self: &mut Self, value: T) fails AllocError {
     let pos = self.data.len();
     try self.data.try_push(move value);
@@ -170,7 +181,7 @@ pub fn BinaryHeap.try_push(self: &mut Self, value: T) fails AllocError {
     return ok();
 }
 
-/// Pushes `value` onto the heap; stops the program on allocation failure (D830).
+/// Pushes `value` onto the heap; stops the program on allocation failure.
 pub fn BinaryHeap.push(self: &mut Self, value: T) {
     let pos = self.data.len();
     self.data.push(move value);

@@ -1,7 +1,7 @@
-/// Split-borrow operations on arrays and views (spec section 6: dynamic indices overlap unless
-/// a checked library operation explicitly splits them). Exchanging two whole places is
-/// `memory::swap`. The bulk copies (R5.3c, D827) are the safe `memcpy` / `memset` / `memmove`:
-/// every length and range is checked before the one raw call, so no caller writes `unsafe`.
+/// Split-borrow operations on arrays and views (spec section 6: dynamic indices overlap unless a
+/// checked library operation explicitly splits them). Exchanging two whole places is
+/// `memory::swap`. The bulk copies are the safe `memcpy` / `memset` / `memmove`: every length and
+/// range is checked before the one raw call, so no caller writes `unsafe`.
 module std::slice;
 
 import std::iter;
@@ -11,8 +11,7 @@ import std::memory::core::Layout;
 import std::memory::alloc_ref::AllocRef;
 import std::ops;
 
-/// A byte pointer spelling for `transmute` type arguments (fmt-cx cannot parse a pointer type
-/// argument yet; see std/shared.agni).
+/// A byte pointer spelling for `transmute` type arguments.
 type ConstBytePtr = const u8*;
 
 /// The first element of a view and the elements after it: the result of `split_first`. Both
@@ -32,10 +31,10 @@ pub ref struct SplitAt<T> impl Copy {
     pub right: Slice<T>;
 }
 
-/// Splits `view` into its first element and the rest (Rust `[T]::split_first`, which returns
-/// `None` on an empty slice). Panics (index out of bounds) when `view` is empty, like indexing:
-/// check `view.len() > 0` first (DF.3c, D771). The parts borrow `view`'s elements.
+/// Splits `view` into its first element and the rest. Panics (index out of bounds) when `view` is
+/// empty, like indexing: check `view.len() > 0` first. The parts borrow `view`'s elements.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::split_first;
 /// import std::slice;
 /// fn main(): i32 {
@@ -46,15 +45,17 @@ pub ref struct SplitAt<T> impl Copy {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn split_first<T>(view: Slice<T>): SplitFirst<T> {
     let n = view.len();
     return { first: &view[0], rest: view[1..n] };
 }
 
-/// Cuts `view` at `mid`: `left` holds elements `0..mid`, `right` the rest (Rust
-/// `[T]::split_at`). Panics (index out of bounds) unless `mid <= view.len()`; `mid == 0` or
-/// `mid == view.len()` gives one empty half. The halves borrow `view`'s elements.
+/// Cuts `view` at `mid`: `left` holds elements `0..mid`, `right` the rest. Panics (index out of
+/// bounds) unless `mid <= view.len()`; `mid == 0` or `mid == view.len()` gives one empty half. The
+/// halves borrow `view`'s elements.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::split_at;
 /// import std::slice;
 /// fn main(): i32 {
@@ -65,6 +66,7 @@ pub fn split_first<T>(view: Slice<T>): SplitFirst<T> {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn split_at<T>(view: Slice<T>, mid: usize): SplitAt<T> {
     let n = view.len();
     return { left: view[0..mid], right: view[mid..n] };
@@ -131,6 +133,7 @@ pub fn copy_within<T: Copy>(view: SliceMut<T>, start: usize, end: usize, dest: u
 
 /// Returns an empty view (length 0, aligned non-null dangling pointer, no allocation).
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::slice_empty;
 /// import std::slice;
 /// fn main(): i32 {
@@ -140,6 +143,7 @@ pub fn copy_within<T: Copy>(view: SliceMut<T>, start: usize, end: usize, dest: u
 ///     }
 ///     return 0;
 /// }
+/// ```
 @runtime::lang_item("slice_empty")
 pub fn empty<ref T>(): Slice<T> {
     /// SAFETY(parts): Zero-length slice with an aligned non-null dangling pointer never dereferences memory.
@@ -149,9 +153,10 @@ pub fn empty<ref T>(): Slice<T> {
     }
 }
 
-/// True when the view has no elements (Rust `[T]::is_empty`). A sealed method (D-R5c.10):
-/// `view.is_empty()` once `std::slice` is loaded.
+/// True when the view has no elements. A sealed method: `view.is_empty()` once `std::slice` is
+/// loaded.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::slice_is_empty;
 /// import std::slice;
 /// fn main(): i32 {
@@ -162,19 +167,20 @@ pub fn empty<ref T>(): Slice<T> {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn Slice.is_empty(self: Self): bool {
     return self.len() == 0;
 }
 
-/// The first element, or `null` when the view is empty (Rust `[T]::first`).
+/// The first element, or `null` when the view is empty.
 pub fn Slice.first(self: Self): &T? {
-    if (self.len() == 0) {
+    if (self.is_empty()) {
         return null;
     }
     return &self[0];
 }
 
-/// The last element, or `null` when the view is empty (Rust `[T]::last`).
+/// The last element, or `null` when the view is empty.
 pub fn Slice.last(self: Self): &T? {
     let n = self.len();
     if (n == 0) {
@@ -183,9 +189,10 @@ pub fn Slice.last(self: Self): &T? {
     return &self[n - 1];
 }
 
-/// True when both views hold equal elements in the same order (Rust `a == b` on `[T]`). A
-/// bounded member (D-R5c.11): only views whose `T` implements `ops::Eq`.
+/// True when both views hold equal elements in the same order. A bounded member: only views whose
+/// `T` implements `ops::Eq`.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::slice_eq_method;
 /// import std::slice;
 /// fn main(): i32 {
@@ -194,11 +201,15 @@ pub fn Slice.last(self: Self): &T? {
 ///     if (!s.eq(s) || s.eq(s[0..2]) || !s.contains(&3) || s.contains(&4)) {
 ///         return 1;
 ///     }
-///     if (!s.starts_with(s[0..1]) || !s.ends_with(s[1..3]) || s.find(&2) != 1) {
+///     if (!s.starts_with(s[0..1]) || !s.ends_with(s[1..3])) {
 ///         return 2;
 ///     }
-///     return 0;
+///     if let index = s.find(&2) {
+///         return if (index == 1) { 0 } else { 3 };
+///     }
+///     return 4;
 /// }
+/// ```
 pub fn Slice<T: ops::Eq>.eq(self: Self, other: Slice<T>): bool {
     if (self.len() != other.len()) {
         return false;
@@ -213,7 +224,7 @@ pub fn Slice<T: ops::Eq>.eq(self: Self, other: Slice<T>): bool {
     return true;
 }
 
-/// True when an element equals `value` (Rust `[T]::contains`).
+/// True when an element equals `value`.
 pub fn Slice<T: ops::Eq>.contains(self: Self, value: &T): bool {
     var i: usize = 0;
     while (i < self.len()) {
@@ -225,7 +236,7 @@ pub fn Slice<T: ops::Eq>.contains(self: Self, value: &T): bool {
     return false;
 }
 
-/// True when the view begins with `prefix` (Rust `[T]::starts_with`); an empty prefix always matches.
+/// True when the view begins with `prefix` (byte comparison); an empty prefix always matches.
 pub fn Slice<T: ops::Eq>.starts_with(self: Self, prefix: Slice<T>): bool {
     if (prefix.len() > self.len()) {
         return false;
@@ -233,7 +244,7 @@ pub fn Slice<T: ops::Eq>.starts_with(self: Self, prefix: Slice<T>): bool {
     return self[0..prefix.len()].eq(prefix);
 }
 
-/// True when the view ends with `suffix` (Rust `[T]::ends_with`); an empty suffix always matches.
+/// True when the view ends with `suffix` (byte comparison); an empty suffix always matches.
 pub fn Slice<T: ops::Eq>.ends_with(self: Self, suffix: Slice<T>): bool {
     if (suffix.len() > self.len()) {
         return false;
@@ -267,7 +278,9 @@ pub fn Slice<T: AsciiCaseByte>.eq_ignore_ascii_case(self: Self, other: Slice<T>)
     }
     var i: usize = 0;
     while (i < self.len()) {
-        if (ascii_lower_byte(self[i].as_ascii_byte()) != ascii_lower_byte(other[i].as_ascii_byte())) {
+        if (ascii_lower_byte(
+            self[i].as_ascii_byte()
+        ) != ascii_lower_byte(other[i].as_ascii_byte())) {
             return false;
         }
         i += 1;
@@ -276,8 +289,11 @@ pub fn Slice<T: AsciiCaseByte>.eq_ignore_ascii_case(self: Self, other: Slice<T>)
 }
 
 /// True when `self` contains `needle` byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`).
-pub fn Slice<T: AsciiCaseByte>.contains_ignore_ascii_case(self: Self, needle: Slice<T>): bool {
-    if (needle.len() == 0) {
+pub fn Slice<T: AsciiCaseByte>.contains_ignore_ascii_case(
+    self: Self,
+    needle: Slice<T>
+): bool {
+    if (needle.is_empty()) {
         return true;
     }
     if (needle.len() > self.len()) {
@@ -294,8 +310,7 @@ pub fn Slice<T: AsciiCaseByte>.contains_ignore_ascii_case(self: Self, needle: Sl
     return false;
 }
 
-/// The index of the first element equal to `value`, or `null` (Rust
-/// `iter().position(|x| x == value)`).
+/// The index of the first element equal to `value`, or `null`.
 pub fn Slice<T: ops::Eq>.find(self: Self, value: &T): usize? {
     var i: usize = 0;
     while (i < self.len()) {
@@ -307,8 +322,8 @@ pub fn Slice<T: ops::Eq>.find(self: Self, value: &T): usize? {
     return null;
 }
 
-/// Exchanges elements `i` and `j` (Rust `[T]::swap`); panics (index out of bounds) unless both
-/// are below `len()`. `i == j` leaves the view unchanged. Any `T`: moved bitwise.
+/// Exchanges elements `i` and `j`; panics (index out of bounds) unless both are below `len()`. `i
+/// == j` leaves the view unchanged. Any `T`: moved bitwise.
 pub fn SliceMut.swap(self: Self, i: usize, j: usize) {
     let pi = &raw mut self[i];
     let pj = &raw mut self[j];
@@ -325,6 +340,7 @@ pub fn SliceMut.swap(self: Self, i: usize, j: usize) {
 
 /// Splits `self` into its first element and the rest, both writable at once (panics when empty).
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::split_first_mut;
 /// import std::slice;
 /// fn main(): i32 {
@@ -337,6 +353,7 @@ pub fn SliceMut.swap(self: Self, i: usize, j: usize) {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn SliceMut.split_first_mut(self: Self): SplitFirstMut<T> {
     let n = self.len();
     let head = &raw mut self[0];
@@ -365,6 +382,7 @@ pub fn SliceMut.split_last_mut(self: Self): SplitLastMut<T> {
 
 /// Cuts `self` at `mid` into two disjoint writable halves (`0..mid` and `mid..len`).
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::split_at_mut;
 /// import std::slice;
 /// fn main(): i32 {
@@ -377,6 +395,7 @@ pub fn SliceMut.split_last_mut(self: Self): SplitLastMut<T> {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn SliceMut.split_at_mut(self: Self, mid: usize): SplitAtMut<T> {
     let n = self.len();
     let tail = data_mut<T>(self[mid..n]);
@@ -420,8 +439,8 @@ pub fn SliceMut.checked_get_two_mut(self: Self, i: usize, j: usize): TwoMut<T>? 
     }
 }
 
-/// Copies every element of `source` into `self` (one `memcpy`, Rust `[T]::copy_from_slice`);
-/// panics unless both have the same length.
+/// Copies every element of `source` into `self` (one `memcpy`); panics unless both have the same
+/// length.
 pub fn SliceMut<T: Copy>.copy_from(self: Self, source: Slice<T>) {
     let count = source.len();
     assert(self.len() == count, "copy_from: length mismatch");
@@ -431,7 +450,7 @@ pub fn SliceMut<T: Copy>.copy_from(self: Self, source: Slice<T>) {
     }
 }
 
-/// Stores `value` in every element (Rust `[T]::fill`).
+/// Stores `value` in every element.
 pub fn SliceMut<T: Copy>.fill(self: Self, value: T) {
     let count = self.len();
     if (memory::size_of<T>() == 1) {
@@ -450,8 +469,9 @@ pub fn SliceMut<T: Copy>.fill(self: Self, value: T) {
     }
 }
 
-/// Reverses the elements in place (Rust `[T]::reverse`); any `T`, moved bitwise.
+/// Reverses the elements in place; any `T`, moved bitwise.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::slice_reverse;
 /// import std::slice;
 /// fn main(): i32 {
@@ -463,6 +483,7 @@ pub fn SliceMut<T: Copy>.fill(self: Self, value: T) {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn SliceMut.reverse(self: Self) {
     let n = self.len();
     var i: usize = 0;
@@ -472,8 +493,8 @@ pub fn SliceMut.reverse(self: Self) {
     }
 }
 
-/// The outcome of a binary search (D-R5c.14): either an element matched at `index`, or no
-/// element matched and inserting at `insert_at` keeps the view sorted.
+/// The outcome of a binary search: either an element matched at `index`, or no element matched and
+/// inserting at `insert_at` keeps the view sorted.
 pub enum Search impl ops::Eq, Copy {
     /// A matching element sits at `index`.
     found {
@@ -549,7 +570,7 @@ pub fn Search.insert_at(self: Search): usize {
     }
 }
 
-/// The index of the last element equal to `value`, or `null` (Rust `rposition(|x| x == v)`).
+/// The index of the last element equal to `value`, or `null`.
 pub fn Slice<T: ops::Eq>.rfind(self: Self, value: &T): usize? {
     var i = self.len();
     while (i > 0) {
@@ -561,7 +582,7 @@ pub fn Slice<T: ops::Eq>.rfind(self: Self, value: &T): usize? {
     return null;
 }
 
-/// The index of the first element matching `pred`, or `null` (Rust `iter().position(pred)`).
+/// The index of the first element matching `pred`, or `null`.
 pub fn Slice.position<F: Fn(&T): bool>(self: Self, pred: F): usize? {
     var i: usize = 0;
     while (i < self.len()) {
@@ -573,7 +594,7 @@ pub fn Slice.position<F: Fn(&T): bool>(self: Self, pred: F): usize? {
     return null;
 }
 
-/// The index of the last element matching `pred`, or `null` (Rust `iter().rposition(pred)`).
+/// The index of the last element matching `pred`, or `null`.
 pub fn Slice.rposition<F: Fn(&T): bool>(self: Self, pred: F): usize? {
     var i = self.len();
     while (i > 0) {
@@ -586,8 +607,8 @@ pub fn Slice.rposition<F: Fn(&T): bool>(self: Self, pred: F): usize? {
 }
 
 /// Assuming the view is partitioned so every element with `pred(&x)` precedes every element with
-/// `!pred(&x)`, returns the index of the first element where `pred(&x)` is false (or `len()`).
-/// Runs in O(log n) steps (Rust `[T]::partition_point`).
+/// `!pred(&x)`, returns the index of the first element where `pred(&x)` is false (or `len()`). Runs
+/// in O(log n) steps.
 pub fn Slice.partition_point<F: Fn(&T): bool>(self: Self, pred: F): usize {
     var lo: usize = 0;
     var hi = self.len();
@@ -602,20 +623,23 @@ pub fn Slice.partition_point<F: Fn(&T): bool>(self: Self, pred: F): usize {
     return lo;
 }
 
-/// Binary-searches a sorted view using comparator `f(&elem)` (returning how `elem` compares to
-/// the target, Rust `[T]::binary_search_by`). Returns `Search.found { index }` or
-/// `Search.missing { insert_at }`.
+/// Binary-searches a sorted view using comparator `f(&elem)` (returning how `elem` compares to the
+/// target). Returns `Search.found { index }` or `Search.missing { insert_at }`.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::slice_binary_search;
 /// import std::slice;
 /// fn main(): i32 {
 ///     let xs: i32[4] = [10, 20, 30, 40];
 ///     let s: Slice<i32> = &xs;
-///     if (s.binary_search(&30).index() != 2 || s.binary_search(&25).insert_at() != 2) {
-///         return 1;
+///     if let index = s.binary_search(&30).index() {
+///         if (index == 2 && s.binary_search(&25).insert_at() == 2) {
+///             return 0;
+///         }
 ///     }
-///     return 0;
+///     return 1;
 /// }
+/// ```
 pub fn Slice.binary_search_by<F: Fn(&T): ops::Ordering>(self: Self, f: F): Search {
     var lo: usize = 0;
     var hi = self.len();
@@ -636,13 +660,11 @@ pub fn Slice.binary_search_by<F: Fn(&T): ops::Ordering>(self: Self, f: F): Searc
     return Search.missing { insert_at: lo };
 }
 
-/// Binary-searches a view sorted by key `key(&elem)` for `target` (Rust
-/// `[T]::binary_search_by_key`).
-pub fn Slice.binary_search_by_key<K: ops::Eq + ops::Order, F: Fn(&T): K>(
-    self: Self,
-    target: &K,
-    key: F
-): Search {
+/// Binary-searches a view sorted by key `key(&elem)` for `target`.
+pub fn Slice.binary_search_by_key<
+    K: ops::Eq + ops::Order,
+    F: Fn(&T): K
+>(self: Self, target: &K, key: F): Search {
     var lo: usize = 0;
     var hi = self.len();
     while (lo < hi) {
@@ -659,7 +681,7 @@ pub fn Slice.binary_search_by_key<K: ops::Eq + ops::Order, F: Fn(&T): K>(
     return Search.missing { insert_at: lo };
 }
 
-/// Binary-searches a sorted view for `target` (Rust `[T]::binary_search`).
+/// Binary-searches a sorted view for `target`.
 pub fn Slice<T: ops::Eq + ops::Order>.binary_search(self: Self, target: &T): Search {
     var lo: usize = 0;
     var hi = self.len();
@@ -676,7 +698,7 @@ pub fn Slice<T: ops::Eq + ops::Order>.binary_search(self: Self, target: &T): Sea
     return Search.missing { insert_at: lo };
 }
 
-/// True when the view is sorted according to `compare` (Rust `[T]::is_sorted_by`).
+/// True when the view is sorted according to `compare`.
 pub fn Slice.is_sorted_by<F: Fn(&T, &T): ops::Ordering>(self: Self, compare: F): bool {
     var i: usize = 1;
     while (i < self.len()) {
@@ -688,12 +710,12 @@ pub fn Slice.is_sorted_by<F: Fn(&T, &T): ops::Ordering>(self: Self, compare: F):
     return true;
 }
 
-/// True when the view is sorted in ascending `ops::Order` order (Rust `[T]::is_sorted`).
+/// True when the view is sorted in ascending `ops::Order` order.
 pub fn Slice<T: ops::Eq + ops::Order>.is_sorted(self: Self): bool {
     return self.is_sorted_by(fn(a: &T, b: &T): ops::Ordering => a.compare(b));
 }
 
-/// Lexicographically compares two views element-by-element (Rust `[T]::cmp`).
+/// Lexicographically compares two views element-by-element.
 pub fn Slice<T: ops::Eq + ops::Order>.compare(self: Self, other: Slice<T>): ops::Ordering {
     let n = if (self.len() < other.len()) { self.len() } else { other.len() };
     var i: usize = 0;
@@ -713,8 +735,8 @@ pub fn Slice<T: ops::Eq + ops::Order>.compare(self: Self, other: Slice<T>): ops:
     return ops::Ordering.equal;
 }
 
-/// Rotates the elements left by `mid` in place so `view[mid]` moves to index `0` (Rust
-/// `[T]::rotate_left`). Panics unless `mid <= len()`.
+/// Rotates the elements left by `mid` in place so `view[mid]` moves to index `0`. Panics unless
+/// `mid <= len()`.
 pub fn SliceMut.rotate_left(self: Self, mid: usize) {
     let n = self.len();
     assert(mid <= n, "SliceMut.rotate_left: index out of bounds");
@@ -742,7 +764,7 @@ pub fn SliceMut.rotate_left(self: Self, mid: usize) {
     }
 }
 
-/// Rotates the elements right by `k` in place (Rust `[T]::rotate_right`). Panics unless `k <= len()`.
+/// Rotates the elements right by `k` in place. Panics unless `k <= len()`.
 pub fn SliceMut.rotate_right(self: Self, k: usize) {
     let n = self.len();
     assert(k <= n, "SliceMut.rotate_right: count out of bounds");
@@ -844,8 +866,8 @@ pub fn Chunks.next(self: &mut Self): Slice<T>? from self.rest {
     return out;
 }
 
-/// Returns an iterator over non-overlapping chunks of `size` elements (the last may be shorter,
-/// Rust `[T]::chunks`). Panics when `size == 0`.
+/// Returns an iterator over non-overlapping chunks of `size` elements (the last may be shorter).
+/// Panics when `size == 0`.
 pub fn Slice.chunks(self: Self, size: usize): Chunks<T> {
     assert(size > 0, "Slice.chunks: chunk size must be > 0");
     return Chunks<T> { rest: self, size: size };
@@ -877,7 +899,7 @@ pub fn ChunksExact.remainder(self: &Self): Slice<T> from self.rem {
 }
 
 /// Returns an iterator over non-overlapping chunks of exactly `size` elements; trailing elements
-/// sit in `remainder()` (Rust `[T]::chunks_exact`). Panics when `size == 0`.
+/// sit in `remainder()`. Panics when `size == 0`.
 pub fn Slice.chunks_exact(self: Self, size: usize): ChunksExact<T> {
     assert(size > 0, "Slice.chunks_exact: chunk size must be > 0");
     let n = self.len();
@@ -909,8 +931,8 @@ pub fn Windows.next(self: &mut Self): Slice<T>? from self.rest {
     return out;
 }
 
-/// Returns an iterator over all overlapping contiguous sub-views of length `size` (Rust
-/// `[T]::windows`). Panics when `size == 0`.
+/// Returns an iterator over all overlapping contiguous sub-views of length `size`. Panics when
+/// `size == 0`.
 pub fn Slice.windows(self: Self, size: usize): Windows<T> {
     assert(size > 0, "Slice.windows: window size must be > 0");
     return Windows<T> { rest: self, size: size };
@@ -939,39 +961,41 @@ pub fn ChunksMut.next(self: &mut Self): SliceMut<T>? from self.rest {
     return cut.left;
 }
 
-/// Returns an iterator over non-overlapping writable chunks of up to `size` elements (Rust
-/// `[T]::chunks_mut`). Panics when `size == 0`.
+/// Returns an iterator over non-overlapping writable chunks of up to `size` elements. Panics when
+/// `size == 0`.
 pub fn SliceMut.chunks_mut(self: Self, size: usize): ChunksMut<T> {
     assert(size > 0, "SliceMut.chunks_mut: chunk size must be > 0");
     return ChunksMut<T> { rest: move self, size: size };
 }
 
-/// Sorts the view in place without preserving equal-element order (zero allocations,
-/// O(n log n) worst case, Rust `[T]::sort_unstable`).
+/// Sorts the view in place without preserving equal-element order (zero allocations, O(n log n)
+/// worst case).
 pub fn SliceMut<T: ops::Eq + ops::Order>.sort_unstable(self: Self) {
     sort_order_unstable<T>(move self);
 }
 
-/// Sorts the view in place with comparator `compare` without preserving equal-element order
-/// (zero allocations, Rust `[T]::sort_unstable_by`).
+/// Sorts the view in place with comparator `compare` without preserving equal-element order (zero
+/// allocations).
 pub fn SliceMut.sort_unstable_by<F: Fn(&T, &T): ops::Ordering>(self: Self, compare: F) {
     sort_unstable_by_impl<T, F>(move self, move compare);
 }
 
 /// Sorts the view in place by extracted key `key(&elem)` without preserving equal-element order
-/// (zero allocations, Rust `[T]::sort_unstable_by_key`).
-pub fn SliceMut.sort_unstable_by_key<K: ops::Eq + ops::Order, F: Fn(&T): K>(self: Self, key: F) {
+/// (zero allocations).
+pub fn SliceMut.sort_unstable_by_key<
+    K: ops::Eq + ops::Order,
+    F: Fn(&T): K
+>(self: Self, key: F) {
     sort_key_unstable<T, K, F>(move self, move key);
 }
 
-/// Reorders elements so `view[index]` equals what would sit at `index` if sorted, with all
-/// earlier elements <= `view[index]` and later elements >= `view[index]` (O(n) average, zero
-/// allocations, Rust `[T]::select_nth_unstable`).
+/// Reorders elements so `view[index]` equals what would sit at `index` if sorted, with all earlier
+/// elements <= `view[index]` and later elements >= `view[index]` (O(n) average, zero allocations).
 pub fn SliceMut<T: ops::Eq + ops::Order>.select_nth_unstable(self: Self, index: usize) {
     select_nth_order_unstable<T>(move self, index);
 }
 
-/// Reorders elements by `compare` around `index` (Rust `[T]::select_nth_unstable_by`).
+/// Reorders elements by `compare` around `index`.
 pub fn SliceMut.select_nth_unstable_by<F: Fn(&T, &T): ops::Ordering>(
     self: Self,
     index: usize,
@@ -982,11 +1006,16 @@ pub fn SliceMut.select_nth_unstable_by<F: Fn(&T, &T): ops::Ordering>(
 
 /// Stable sort using `alloc` for scratch memory (`<= n/2` elements; returns `AllocError` on
 /// failure leaving elements as a valid permutation).
-pub fn SliceMut<T: ops::Eq + ops::Order>.try_sort_in(self: Self, alloc: &AllocRef) fails AllocError {
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
+pub fn SliceMut<T: ops::Eq + ops::Order>.try_sort_in(
+    self: Self,
+    alloc: &AllocRef
+) fails AllocError {
     return try_sort_order_in<T>(move self, alloc);
 }
 
-/// `try_sort_in`; stops the program on allocation failure (D830).
+/// `try_sort_in`; stops the program on allocation failure.
 pub fn SliceMut<T: ops::Eq + ops::Order>.sort_in(self: Self, alloc: &AllocRef) {
     let sorted = match self.try_sort_in(alloc) {
         ok() => true,
@@ -996,14 +1025,17 @@ pub fn SliceMut<T: ops::Eq + ops::Order>.sort_in(self: Self, alloc: &AllocRef) {
 }
 
 /// Stable sort on the global heap, returning `AllocError` on scratch allocation failure.
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn SliceMut<T: ops::Eq + ops::Order>.try_sort(self: Self) fails AllocError {
     let heap = AllocRef.heap();
     return try_sort_order_in<T>(move self, &heap);
 }
 
-/// Stable sort on the global heap (Rust `[T]::sort`: zero allocations when `n <= 20` or already
-/// ordered, otherwise `<= n/2` scratch elements). Stops the program on allocation failure.
+/// Stable sort on the global heap (zero allocations when `n <= 20` or already ordered, otherwise
+/// `<= n/2` scratch elements). Stops the program on allocation failure.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::slice_sort;
 /// import std::slice;
 /// fn main(): i32 {
@@ -1014,6 +1046,7 @@ pub fn SliceMut<T: ops::Eq + ops::Order>.try_sort(self: Self) fails AllocError {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn SliceMut<T: ops::Eq + ops::Order>.sort(self: Self) {
     let heap = AllocRef.heap();
     self.sort_in(&heap);
@@ -1021,6 +1054,8 @@ pub fn SliceMut<T: ops::Eq + ops::Order>.sort(self: Self) {
 
 /// Stable sort with comparator `compare` using `alloc` for scratch memory, returning
 /// `AllocError` on failure.
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn SliceMut.try_sort_by_in<F: Fn(&T, &T): ops::Ordering>(
     self: Self,
     alloc: &AllocRef,
@@ -1029,7 +1064,7 @@ pub fn SliceMut.try_sort_by_in<F: Fn(&T, &T): ops::Ordering>(
     return try_sort_by_in_impl<T, F>(move self, alloc, move compare);
 }
 
-/// `try_sort_by_in`; stops the program on allocation failure (D830).
+/// `try_sort_by_in`; stops the program on allocation failure.
 pub fn SliceMut.sort_by_in<F: Fn(&T, &T): ops::Ordering>(
     self: Self,
     alloc: &AllocRef,
@@ -1043,25 +1078,38 @@ pub fn SliceMut.sort_by_in<F: Fn(&T, &T): ops::Ordering>(
 }
 
 /// Stable sort with comparator `compare` on the global heap, returning `AllocError` on failure.
-pub fn SliceMut.try_sort_by<F: Fn(&T, &T): ops::Ordering>(self: Self, compare: F) fails AllocError {
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
+pub fn SliceMut.try_sort_by<F: Fn(&T, &T): ops::Ordering>(
+    self: Self,
+    compare: F
+) fails AllocError {
     let heap = AllocRef.heap();
     return try_sort_by_in_impl<T, F>(move self, &heap, move compare);
 }
 
-/// Stable sort with comparator `compare` on the global heap (Rust `[T]::sort_by`).
+/// Stable sort with comparator `compare` on the global heap.
 pub fn SliceMut.sort_by<F: Fn(&T, &T): ops::Ordering>(self: Self, compare: F) {
     let heap = AllocRef.heap();
     self.sort_by_in(&heap, move compare);
 }
 
 /// Stable sort by extracted key `key(&elem)`, returning `AllocError` on scratch failure.
-pub fn SliceMut.try_sort_by_key<K: ops::Eq + ops::Order, F: Fn(&T): K>(self: Self, key: F) fails AllocError {
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
+pub fn SliceMut.try_sort_by_key<
+    K: ops::Eq + ops::Order,
+    F: Fn(&T): K
+>(self: Self, key: F) fails AllocError {
     let heap = AllocRef.heap();
     return try_sort_key_in<T, K, F>(move self, &heap, move key);
 }
 
-/// Stable sort by extracted key `key(&elem)` on the global heap (Rust `[T]::sort_by_key`).
-pub fn SliceMut.sort_by_key<K: ops::Eq + ops::Order, F: Fn(&T): K>(self: Self, key: F) {
+/// Stable sort by extracted key `key(&elem)` on the global heap.
+pub fn SliceMut.sort_by_key<
+    K: ops::Eq + ops::Order,
+    F: Fn(&T): K
+>(self: Self, key: F) {
     let heap = AllocRef.heap();
     let sorted = match try_sort_key_in<T, K, F>(move self, &heap, move key) {
         ok() => true,
@@ -1070,10 +1118,9 @@ pub fn SliceMut.sort_by_key<K: ops::Eq + ops::Order, F: Fn(&T): K>(self: Self, k
     assert(sorted, "slice::sort_by_key: allocation failed");
 }
 
-/// Sorting and selection algorithms backing `std::slice` (R5c.3, D-R5c.12). Users call them
-/// as methods on `SliceMut<T>` through `std::slice` (`view.sort()`, `view.sort_unstable()`,
-/// `view.sort_by(...)`, `view.select_nth_unstable(...)`).
-
+// Sorting and selection algorithms backing `std::slice`. Users call them as methods on
+// `SliceMut<T>` through `std::slice` (`view.sort()`, `view.sort_unstable()`, `view.sort_by(...)`,
+// `view.select_nth_unstable(...)`).
 
 type SortBytePtr = u8*;
 type SortElemPtr<T> = T*;
@@ -1081,7 +1128,7 @@ type SortElemPtr<T> = T*;
 /// A size limit matching `isize::MAX` for checked layout math.
 const MAX_USIZE: usize = 18446744073709551615;
 
-/// Small-partition threshold matching Rust's unstable and stable sorts.
+/// Small-partition threshold for both sorting algorithms.
 const SMALL_SORT: usize = 20;
 
 /// Reusable scratch buffer holding up to `room` uninitialized `T` slots for stable merge sort;
@@ -1155,10 +1202,16 @@ unsafe fn swap_raw<T>(ptr: T*, i: usize, j: usize) {
 }
 
 /// Compares `ptr[i]` and `ptr[j]` via `compare` (both already known to be `< len`).
-unsafe fn cmp_raw<T, F: Fn(&T, &T): ops::Ordering>(ptr: T*, i: usize, j: usize, compare: &F): ops::Ordering {
+unsafe fn cmp_raw<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(ptr: T*, i: usize, j: usize, compare: &F): ops::Ordering {
     /// SAFETY(raw-rw): Caller ensures `i, j < len` inside live slice allocation `ptr`.
     unsafe {
-        return compare(&*ptr.add(i).cast_const(), &*ptr.add(j).cast_const());
+        return compare(
+            &*ptr.add(i).cast_const(),
+            &*ptr.add(j).cast_const()
+        );
     }
 }
 
@@ -1177,13 +1230,10 @@ unsafe fn reverse_raw<T>(ptr: T*, lo: usize, hi: usize) {
 }
 
 /// Stable insertion sort over `ptr[lo..hi]` with an already-sorted prefix `lo..sorted_end`.
-unsafe fn insertion_sort_from<T, F: Fn(&T, &T): ops::Ordering>(
-    ptr: T*,
-    lo: usize,
-    sorted_end: usize,
-    hi: usize,
-    compare: &F
-) {
+unsafe fn insertion_sort_from<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(ptr: T*, lo: usize, sorted_end: usize, hi: usize, compare: &F) {
     var i = sorted_end;
     while (i < hi) {
         var j = i;
@@ -1202,7 +1252,10 @@ unsafe fn insertion_sort_from<T, F: Fn(&T, &T): ops::Ordering>(
 }
 
 /// Stable insertion sort over `view`.
-pub fn insertion_sort_by<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, compare: F) {
+pub fn insertion_sort_by<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(view: SliceMut<T>, compare: F) {
     let n = view.len();
     if (n <= 1 || memory::size_of<T>() == 0) {
         return;
@@ -1214,13 +1267,10 @@ pub fn insertion_sort_by<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, com
 }
 
 /// Sift element at `root` down within `ptr[base .. base + len]`.
-unsafe fn sift_down<T, F: Fn(&T, &T): ops::Ordering>(
-    ptr: T*,
-    base: usize,
-    len: usize,
-    var root: usize,
-    compare: &F
-) {
+unsafe fn sift_down<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(ptr: T*, base: usize, len: usize, var root: usize, compare: &F) {
     while (true) {
         var child = root * 2 + 1;
         if (child >= len) {
@@ -1228,7 +1278,9 @@ unsafe fn sift_down<T, F: Fn(&T, &T): ops::Ordering>(
         }
         /// SAFETY(raw-rw): `root` and `child` (`< len`) stay within `[base..base+len)` inside `ptr`.
         unsafe {
-            if (child + 1 < len && cmp_raw(ptr, base + child, base + child + 1, compare).is_lt()) {
+            if (
+                child + 1 < len && cmp_raw(ptr, base + child, base + child + 1, compare).is_lt()
+            ) {
                 child += 1;
             }
             if (!cmp_raw(ptr, base + root, base + child, compare).is_lt()) {
@@ -1241,12 +1293,10 @@ unsafe fn sift_down<T, F: Fn(&T, &T): ops::Ordering>(
 }
 
 /// O(n log n) worst-case fallback heapsort over `ptr[lo..hi]`.
-unsafe fn heapsort_range<T, F: Fn(&T, &T): ops::Ordering>(
-    ptr: T*,
-    lo: usize,
-    hi: usize,
-    compare: &F
-) {
+unsafe fn heapsort_range<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(ptr: T*, lo: usize, hi: usize, compare: &F) {
     let len = hi - lo;
     if (len <= 1) {
         return;
@@ -1272,13 +1322,10 @@ unsafe fn heapsort_range<T, F: Fn(&T, &T): ops::Ordering>(
 
 /// Orders `ptr[a], ptr[b], ptr[c]` such that `ptr[b]` is a median candidate; also places the
 /// three into sorted order when their comparisons are transitive.
-unsafe fn sort3<T, F: Fn(&T, &T): ops::Ordering>(
-    ptr: T*,
-    a: usize,
-    b: usize,
-    c: usize,
-    compare: &F
-) {
+unsafe fn sort3<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(ptr: T*, a: usize, b: usize, c: usize, compare: &F) {
     /// SAFETY(raw-rw): `a`, `b`, `c` are valid distinct/bounded indices inside `ptr[lo..hi]`.
     unsafe {
         if (cmp_raw(ptr, b, a, compare).is_lt()) {
@@ -1294,12 +1341,10 @@ unsafe fn sort3<T, F: Fn(&T, &T): ops::Ordering>(
 }
 
 /// Chooses a pivot inside `ptr[lo..hi]` and moves it to `lo`.
-unsafe fn choose_pivot<T, F: Fn(&T, &T): ops::Ordering>(
-    ptr: T*,
-    lo: usize,
-    hi: usize,
-    compare: &F
-) {
+unsafe fn choose_pivot<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(ptr: T*, lo: usize, hi: usize, compare: &F) {
     let len = hi - lo;
     let mid = lo + len / 2;
     /// SAFETY(raw-rw): All pivot sample indices and `lo` stay within `lo..hi`.
@@ -1319,12 +1364,10 @@ unsafe fn choose_pivot<T, F: Fn(&T, &T): ops::Ordering>(
 
 /// Bounds-guarded Hoare partition around pivot `ptr[lo]`. Returns the final pivot index
 /// `lo <= p < hi` and whether any elements were swapped during partitioning.
-unsafe fn partition_range<T, F: Fn(&T, &T): ops::Ordering>(
-    ptr: T*,
-    lo: usize,
-    hi: usize,
-    compare: &F
-): (usize, bool) {
+unsafe fn partition_range<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(ptr: T*, lo: usize, hi: usize, compare: &F): (usize, bool) {
     var i = lo + 1;
     var j = hi;
     var swapped = false;
@@ -1355,12 +1398,10 @@ unsafe fn partition_range<T, F: Fn(&T, &T): ops::Ordering>(
 }
 
 /// Returns true when `ptr[lo..hi]` is already sorted ascending.
-unsafe fn is_sorted_raw<T, F: Fn(&T, &T): ops::Ordering>(
-    ptr: T*,
-    lo: usize,
-    hi: usize,
-    compare: &F
-): bool {
+unsafe fn is_sorted_raw<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(ptr: T*, lo: usize, hi: usize, compare: &F): bool {
     var i = lo + 1;
     while (i < hi) {
         /// SAFETY(raw-rw): `lo <= i - 1 < i < hi` checks adjacency within live slice `ptr`.
@@ -1375,13 +1416,10 @@ unsafe fn is_sorted_raw<T, F: Fn(&T, &T): ops::Ordering>(
 }
 
 /// Introsort loop on `ptr[lo..hi]` with remaining quicksort budget `depth`.
-unsafe fn introsort_loop<T, F: Fn(&T, &T): ops::Ordering>(
-    ptr: T*,
-    var lo: usize,
-    var hi: usize,
-    var depth: usize,
-    compare: &F
-) {
+unsafe fn introsort_loop<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(ptr: T*, var lo: usize, var hi: usize, var depth: usize, compare: &F) {
     while (hi - lo > SMALL_SORT) {
         if (depth == 0) {
             /// SAFETY(raw-rw): Falls back to `heapsort_range` over verified bounds `[lo..hi)`.
@@ -1437,12 +1475,21 @@ pub fn select_nth_order_unstable<T: ops::Eq + ops::Order>(view: SliceMut<T>, ind
 }
 
 /// Stable merge sort using `T`'s `ops::Order` implementation and `alloc`.
-pub fn try_sort_order_in<T: ops::Eq + ops::Order>(view: SliceMut<T>, alloc: &AllocRef) fails AllocError {
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
+pub fn try_sort_order_in<T: ops::Eq + ops::Order>(
+    view: SliceMut<T>,
+    alloc: &AllocRef
+) fails AllocError {
     return try_sort_by_in_impl(move view, alloc, order_cmp<T>);
 }
 
 /// Unstable sort by extracted key `key(&elem)`.
-pub fn sort_key_unstable<T, K: ops::Eq + ops::Order, F: Fn(&T): K>(view: SliceMut<T>, key: F) {
+pub fn sort_key_unstable<
+    T,
+    K: ops::Eq + ops::Order,
+    F: Fn(&T): K
+>(view: SliceMut<T>, key: F) {
     sort_unstable_by_impl(
         move view,
         fn(a: &T, b: &T): ops::Ordering {
@@ -1454,11 +1501,13 @@ pub fn sort_key_unstable<T, K: ops::Eq + ops::Order, F: Fn(&T): K>(view: SliceMu
 }
 
 /// Stable sort by extracted key `key(&elem)` using `alloc`.
-pub fn try_sort_key_in<T, K: ops::Eq + ops::Order, F: Fn(&T): K>(
-    view: SliceMut<T>,
-    alloc: &AllocRef,
-    key: F
-) fails AllocError {
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
+pub fn try_sort_key_in<
+    T,
+    K: ops::Eq + ops::Order,
+    F: Fn(&T): K
+>(view: SliceMut<T>, alloc: &AllocRef, key: F) fails AllocError {
     return try_sort_by_in_impl(
         move view,
         alloc,
@@ -1476,8 +1525,11 @@ fn floor_log2(n: usize): usize {
 }
 
 /// Sorts `view` in place without preserving equal-element order (O(n log n) worst case, zero
-/// allocations, Rust `sort_unstable_by` parity). Safe under inconsistent comparators.
-fn sort_unstable_by_impl<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, compare: F) {
+/// allocations). Safe under inconsistent comparators.
+fn sort_unstable_by_impl<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(view: SliceMut<T>, compare: F) {
     let n = view.len();
     if (n <= 1 || memory::size_of<T>() == 0) {
         return;
@@ -1497,13 +1549,12 @@ fn sort_unstable_by_impl<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, com
 }
 
 /// Reorders `view` so `view[index]` equals what would sit at `index` in a sorted view, with all
-/// elements before `index` <= `view[index]` and all elements after >= `view[index]` (Rust
-/// `select_nth_unstable_by`, O(n) average, zero allocations). Panics unless `index < len()`.
-fn select_nth_unstable_by_impl<T, F: Fn(&T, &T): ops::Ordering>(
-    view: SliceMut<T>,
-    index: usize,
-    compare: F
-) {
+/// elements before `index` <= `view[index]` and all elements after >= `view[index]` (O(n) average,
+/// zero allocations). Panics unless `index < len()`.
+fn select_nth_unstable_by_impl<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(view: SliceMut<T>, index: usize, compare: F) {
     let n = view.len();
     assert(index < n, "slice::select_nth_unstable: index out of bounds");
     if (n <= 1 || memory::size_of<T>() == 0) {
@@ -1557,14 +1608,10 @@ fn min_run_length(var n: usize): usize {
 
 /// Merges sorted adjacent runs `ptr[start1 .. start1 + len1]` and `ptr[start1 + len1 .. start1 + len1 + len2]`
 /// when `len1 <= len2` using `buf` (`len1 <= buf.room`), preserving equal-element order.
-unsafe fn merge_lo<T, F: Fn(&T, &T): ops::Ordering>(
-    ptr: T*,
-    start1: usize,
-    len1: usize,
-    len2: usize,
-    buf: T*,
-    compare: &F
-) {
+unsafe fn merge_lo<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(ptr: T*, start1: usize, len1: usize, len2: usize, buf: T*, compare: &F) {
     /// SAFETY(raw-rw): `buf` has capacity `>= len1` and does not overlap `ptr[start1..]` (`Copy` elements).
     unsafe {
         memory::copy_nonoverlapping(ptr.add(start1).cast_const(), buf, len1);
@@ -1612,14 +1659,10 @@ unsafe fn merge_lo<T, F: Fn(&T, &T): ops::Ordering>(
 
 /// Merges sorted adjacent runs when `len2 < len1` from right to left using `buf`, preserving
 /// equal-element order.
-unsafe fn merge_hi<T, F: Fn(&T, &T): ops::Ordering>(
-    ptr: T*,
-    start1: usize,
-    len1: usize,
-    len2: usize,
-    buf: T*,
-    compare: &F
-) {
+unsafe fn merge_hi<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(ptr: T*, start1: usize, len1: usize, len2: usize, buf: T*, compare: &F) {
     let start2 = start1 + len1;
     /// SAFETY(raw-rw): Scratch `buf` has capacity `>= len2` and is disjoint from `ptr[start2..]`.
     unsafe {
@@ -1663,7 +1706,10 @@ unsafe fn merge_hi<T, F: Fn(&T, &T): ops::Ordering>(
 }
 
 /// Merges adjacent stack runs at `idx` and `idx + 1`.
-unsafe fn merge_at<T, F: Fn(&T, &T): ops::Ordering>(
+unsafe fn merge_at<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(
     ptr: T*,
     starts: usize*,
     lens: usize*,
@@ -1696,13 +1742,10 @@ unsafe fn merge_at<T, F: Fn(&T, &T): ops::Ordering>(
 /// Forms one ascending sorted run starting at `pos` (at least `min(n - pos, min_run)` elements
 /// unless truncated at `n`), reversing strictly descending prefixes and finishing short runs
 /// via stable insertion sort. Returns the run end index.
-unsafe fn next_sorted_run<T, F: Fn(&T, &T): ops::Ordering>(
-    ptr: T*,
-    pos: usize,
-    n: usize,
-    min_run: usize,
-    compare: &F
-): usize {
+unsafe fn next_sorted_run<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(ptr: T*, pos: usize, n: usize, min_run: usize, compare: &F): usize {
     var end = pos + 1;
     if (end < n) {
         /// SAFETY(raw-rw): Scans natural monotonic run `[pos..end)` inside `[0..n)` and reverses descending runs.
@@ -1739,11 +1782,12 @@ unsafe fn next_sorted_run<T, F: Fn(&T, &T): ops::Ordering>(
 /// Stable adaptive merge sort (natural runs + Timsort-style stack invariants + <= n/2 scratch
 /// buffer from `alloc`, zero allocations for `n <= 20` or already-ordered input). Safe under OOM
 /// (elements kept as a valid permutation) and inconsistent comparators.
-fn try_sort_by_in_impl<T, F: Fn(&T, &T): ops::Ordering>(
-    view: SliceMut<T>,
-    alloc: &AllocRef,
-    compare: F
-) fails AllocError {
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
+fn try_sort_by_in_impl<
+    T,
+    F: Fn(&T, &T): ops::Ordering
+>(view: SliceMut<T>, alloc: &AllocRef, compare: F) fails AllocError {
     let n = view.len();
     if (n <= 1 || memory::size_of<T>() == 0) {
         return ok();

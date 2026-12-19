@@ -116,6 +116,33 @@ struct Checker {
         return nullptr;
     }
 
+    // A group is shorthand for one tag per listed case. Account for every member
+    // individually so adding a variant still produces a missing-case diagnostic.
+    void failure_cases(const DocTag& tag, const Enumeration& errors,
+                       std::set<std::string, std::less<>>& covered) {
+        if (tag.argument.find(',') != std::string::npos &&
+            tag.text.find_first_not_of(" \t\r\n") == std::string::npos) {
+            report("E0704", "grouped @fails cases require a shared explanation", tag.span);
+        }
+        size_t start = 0;
+        while (true) {
+            const auto comma = tag.argument.find(',', start);
+            const auto name = tag.argument.substr(start, comma - start);
+            const bool known = std::any_of(errors.variants.begin(), errors.variants.end(),
+                                           [&](const Variant& v) { return v.name == name; });
+            if (!known) {
+                report("E0704", "@fails '" + name + "' is not a case of '" + errors.name + "'",
+                       tag.span);
+            } else if (!covered.insert(name).second) {
+                report("E0704", "@fails '" + name + "' repeated", tag.span);
+            }
+            if (comma == std::string::npos) {
+                break;
+            }
+            start = comma + 1;
+        }
+    }
+
     void function(const Function& function, const std::string& module_name) {
         if (function.doc.end == 0) {
             return;
@@ -151,15 +178,7 @@ struct Checker {
             } else if (!fallible) {
                 report("E0704", "@fails on a function without 'fails'", tag.span);
             } else if (errors) {
-                bool known = std::any_of(errors->variants.begin(), errors->variants.end(),
-                                         [&](const Variant& v) { return v.name == tag.argument; });
-                if (!known) {
-                    report("E0704",
-                           "@fails '" + tag.argument + "' is not a case of '" + errors->name + "'",
-                           tag.span);
-                } else if (!variants.insert(tag.argument).second) {
-                    report("E0704", "@fails '" + tag.argument + "' repeated", tag.span);
-                }
+                failure_cases(tag, *errors, variants);
             } else if (++unnamed_fails > 1) {
                 // Non-enum error type: one unnamed `@fails text` (D313, D316).
                 report("E0704", "@fails repeated (the error type is not an enum: one @fails)",

@@ -1,4 +1,4 @@
-/// Allocators for tests (R5.2b). Both wrap another allocator and pass every request on to it.
+/// Allocators for tests. Both wrap another allocator and pass every request on to it.
 ///
 /// - `Failing<A>` makes exactly one request fail: the `k`-th call to `alloc` or
 ///   `realloc` (0-based, counted together) returns `AllocError.out_of_memory` without
@@ -7,8 +7,8 @@
 /// - `Counting<A>` tracks live blocks, live bytes and the peak of live bytes, so a test can
 ///   assert that nothing leaks (`live_blocks() == 0` once all owners are gone).
 ///
-/// Both are `Share` + `Transfer` when `A` is (state in relaxed `Atomic<usize>` counters, R8 D860
-/// carry), so a test can hand one to `AllocRef.shared` through an `AtomicShared`.
+/// Both are `Share` + `Transfer` when `A` is (state in relaxed `Atomic<usize>` counters, carry), so
+/// a test can hand one to `AllocRef.shared` through an `AtomicShared`.
 module std::memory::testing;
 
 import std::atomic::Atomic;
@@ -59,6 +59,8 @@ fn Failing.take_turn(self: &Self): bool {
 }
 
 /// `inner.alloc`, unless this is the chosen request.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout Reserved for layout errors. Callers supply a checked layout here.
 pub fn Failing.alloc(self: &Self, layout: Layout): u8* fails AllocError {
     if (self.take_turn()) {
         return err(AllocError.out_of_memory);
@@ -75,7 +77,14 @@ pub unsafe fn Failing.free(self: &Self, block: u8*, layout: Layout) {
 }
 
 /// `inner.realloc`, unless this is the chosen request (then `block` stays live).
-pub unsafe fn Failing.realloc(self: &Self, block: u8*, old: Layout, new_size: usize): u8* fails AllocError {
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
+pub unsafe fn Failing.realloc(
+    self: &Self,
+    block: u8*,
+    old: Layout,
+    new_size: usize
+): u8* fails AllocError {
     if (self.take_turn()) {
         return err(AllocError.out_of_memory);
     }
@@ -151,6 +160,8 @@ fn Counting.shrink(self: &Self, size: usize) {
 }
 
 /// `inner.alloc`; a success adds one live block of `layout.size()` bytes.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout Reserved for layout errors. Callers supply a checked layout here.
 pub fn Counting.alloc(self: &Self, layout: Layout): u8* fails AllocError {
     let block = try self.wrapped.alloc(layout);
     self.blocks.fetch_add_wrapping_explicit(1, .relaxed);
@@ -171,7 +182,14 @@ pub unsafe fn Counting.free(self: &Self, block: u8*, layout: Layout) {
 }
 
 /// `inner.realloc`; a success moves the block's bytes from `old.size()` to `new_size`.
-pub unsafe fn Counting.realloc(self: &Self, block: u8*, old: Layout, new_size: usize): u8* fails AllocError {
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
+pub unsafe fn Counting.realloc(
+    self: &Self,
+    block: u8*,
+    old: Layout,
+    new_size: usize
+): u8* fails AllocError {
     /// SAFETY(alloc): Caller guarantees `block`/`old` match a live allocation from `self.wrapped` before counter update.
     unsafe {
         let moved = try self.wrapped.realloc(block, old, new_size);

@@ -1,4 +1,4 @@
-/// Shared error type for `std::crypto` (`docs/history.md#vortex-net-crypto`).
+/// Shared error type for `std::crypto`.
 ///
 /// Layer: os.
 module std::crypto::error;

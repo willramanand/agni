@@ -1,4 +1,4 @@
-/// Async task notification primitive (`std::task::notify`, D6.10).
+/// Async task notification primitive (`std::task::notify`).
 ///
 /// Supports one-shot permits (`notify_one`, storing up to one permit if no waiter is currently
 /// registered) and broadcast wakes (`notify_all`). Wakers are invoked outside internal locks and
@@ -62,11 +62,7 @@ pub fn Notify.clone(self: &Self): Notify {
 
 /// Returns an `Operation` that completes on the next permit or notification.
 pub fn Notify.notified(self: &Self): Notified {
-    return Notified {
-        state: self.state.clone(),
-        waiter_id: 0,
-        done: false,
-    };
+    return Notified { state: self.state.clone(), waiter_id: 0, done: false, };
 }
 
 /// Wakes one registered waiter (at most once), or stores one permit if none is waiting.
@@ -136,7 +132,9 @@ pub fn Notified.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
         }
         let id = st.next_id;
         st.next_id += 1;
-        st.waiters.push(WaiterSlot { id: id, waker: cx.waker().clone(), wake_kind: 0 });
+        st.waiters.push(
+            WaiterSlot { id: id, waker: cx.waker().clone(), wake_kind: 0 }
+        );
         self.waiter_id = id;
         return task::Poll<bool>.pending;
     }
@@ -144,7 +142,7 @@ pub fn Notified.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     while (i < st.waiters.len()) {
         if (st.waiters[i].id == self.waiter_id) {
             if (st.waiters[i].wake_kind != 0) {
-                discard st.waiters.remove(i);
+                st.waiters.remove(i);
                 self.waiter_id = 0;
                 self.done = true;
                 return task::Poll<bool>.ready { value: true };

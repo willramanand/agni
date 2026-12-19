@@ -1,6 +1,5 @@
-/// Core SQL client seam, shared value/error/control types, connection pool, and async SQL facade
-/// (`std::sql`, Design A). Backend drivers (`sql-sqlite`, `sql-odbc`, `sql-wire`) and table
-/// helpers (`sql-table`) live in first-party packages.
+/// SQL values, errors, connections and connection pools for synchronous and asynchronous clients.
+/// Backend drivers and table helpers live in separate first-party packages.
 ///
 /// Layer: os (facade over `sql::{error, types, value, conn, pool, async_sql}`).
 module std::sql;

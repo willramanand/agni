@@ -200,7 +200,7 @@ pub fn ICounter.GetPair(self: &ICounter, scale: c_int): Pair {
     unsafe {
         let com_this = com::this_ptr(self);
         var com_ret = memory::Uninit<Pair>.new();
-        discard ((*self.lpVtbl).GetPair)(com_this, com_ret.as_mut_ptr(), scale);
+        ((*self.lpVtbl).GetPair)(com_this, com_ret.as_mut_ptr(), scale);
         return com_ret.assume_init();
     }
 }
@@ -212,7 +212,7 @@ pub fn ICounter.GetDesc(self: &ICounter): Desc {
     unsafe {
         let com_this = com::this_ptr(self);
         var com_ret = memory::Uninit<Desc>.new();
-        discard ((*self.lpVtbl).GetDesc)(com_this, com_ret.as_mut_ptr());
+        ((*self.lpVtbl).GetDesc)(com_this, com_ret.as_mut_ptr());
         return com_ret.assume_init();
     }
 }

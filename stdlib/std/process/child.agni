@@ -1,4 +1,4 @@
-/// Spawned child process handle and exit status (`docs/history.md#vortex-mid-gaps`, RO.1).
+/// Spawned child process handle and exit status.
 ///
 /// Layer: os.
 module std::process::child;
@@ -210,12 +210,17 @@ pub fn Child.take_stderr(self: &mut Self): ChildStderr? {
 /// before changing stream ownership. Inherited or null input stays as configured.
 /// After a drain error the pipes are closed. Use `wait` to reap the child.
 /// For simple capture without a separate `start`, use `Command.output`.
+/// @fails Reports process or pipe failures while collecting the child output.
 pub fn Child.wait_with_output(self: &mut Self): Output fails io_error::IoError {
     return self.wait_with_output_in(AllocRef.heap());
 }
 
 /// Like `wait_with_output`, using `allocator` for both captured byte arrays.
-pub fn Child.wait_with_output_in(self: &mut Self, allocator: AllocRef): Output fails io_error::IoError {
+/// @fails Reports process or pipe failures while collecting the child output.
+pub fn Child.wait_with_output_in(
+    self: &mut Self,
+    allocator: AllocRef
+): Output fails io_error::IoError {
     if (!self.has_out || !self.has_err || self.stdin_taken) {
         return err(io_error::IoError { kind: .invalid_input, code: 0 });
     }
@@ -249,6 +254,7 @@ pub fn Child.id(self: &Self): u32 {
 
 /// Blocks until the child finishes and returns its cached `ExitStatus`.
 /// Does not close stdin or drain pipes. Use `wait_with_output` to collect both outputs.
+/// @fails Reports an OS failure managing the child process or its handles.
 pub fn Child.wait(self: &mut Self): ExitStatus fails io_error::IoError {
     if (self.waited) {
         return ok(ExitStatus { raw: self.exit_raw });
@@ -284,6 +290,7 @@ pub fn Child.wait(self: &mut Self): ExitStatus fails io_error::IoError {
 }
 
 /// Non-blocking check for whether the child has exited; returns `null` if still running.
+/// @fails Reports an OS failure managing the child process or its handles.
 pub fn Child.try_wait(self: &mut Self): ExitStatus? fails io_error::IoError {
     if (self.waited) {
         return ok(ExitStatus { raw: self.exit_raw });
@@ -325,6 +332,7 @@ pub fn Child.try_wait(self: &mut Self): ExitStatus? fails io_error::IoError {
 }
 
 /// Forces immediate termination of the child process (`TerminateProcess` / `SIGKILL`).
+/// @fails Reports an OS failure managing the child process or its handles.
 pub fn Child.kill(self: &mut Self) fails io_error::IoError {
     if (self.waited) {
         return ok();
@@ -399,7 +407,9 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChildOutco
             ok(r) => {
                 if (r == null) {
                     return task::Poll<ChildOutcome>.ready {
-                        value: .error { error: io_error::IoError { kind: .unsupported, code: 0 } },
+                        value: .error {
+                            error: io_error::IoError { kind: .unsupported, code: 0 }
+                        },
                     };
                 }
                 self.reg = move r;
@@ -421,7 +431,9 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChildOutco
                 },
                 err(_ec) => { // fallback: error translated to domain error type
                     return task::Poll<ChildOutcome>.ready {
-                        value: .error { error: io_error::IoError { kind: .unsupported, code: 0 } },
+                        value: .error {
+                            error: io_error::IoError { kind: .unsupported, code: 0 }
+                        },
                     };
                 },
             }
@@ -431,7 +443,9 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChildOutco
                 ok(r) => {
                     if (r == null) {
                         return task::Poll<ChildOutcome>.ready {
-                            value: .error { error: io_error::IoError { kind: .unsupported, code: 0 } },
+                            value: .error {
+                                error: io_error::IoError { kind: .unsupported, code: 0 }
+                            },
                         };
                     }
                     self.reg = move r;

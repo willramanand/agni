@@ -53,7 +53,10 @@ fn all_zero(bytes: Slice<u8>): bool {
     return true;
 }
 
-fn write_hex_bytes<ref W: io_stream::Write>(bytes: Slice<u8>, w: &mut W) fails io_error::IoError {
+fn write_hex_bytes<ref W: io_stream::Write>(
+    bytes: Slice<u8>,
+    w: &mut W
+) fails io_error::IoError {
     var buf: u8[32] = [0; 32];
     let n = bytes.len() * 2;
     if (n <= 32) {
@@ -162,7 +165,10 @@ pub fn TraceId.to_hex(self: &Self): String {
 
 /// Writes this `TraceId` as 32 lowercase hexadecimal ASCII bytes into `w`.
 /// @fails Write error from `w`.
-pub fn TraceId.write_hex<ref W: io_stream::Write>(self: &Self, w: &mut W) fails io_error::IoError {
+pub fn TraceId.write_hex<ref W: io_stream::Write>(
+    self: &Self,
+    w: &mut W
+) fails io_error::IoError {
     return write_hex_bytes(self.bytes[..], w);
 }
 
@@ -253,7 +259,10 @@ pub fn SpanId.to_hex(self: &Self): String {
 
 /// Writes this `SpanId` as 16 lowercase hexadecimal ASCII bytes into `w`.
 /// @fails Write error from `w`.
-pub fn SpanId.write_hex<ref W: io_stream::Write>(self: &Self, w: &mut W) fails io_error::IoError {
+pub fn SpanId.write_hex<ref W: io_stream::Write>(
+    self: &Self,
+    w: &mut W
+) fails io_error::IoError {
     return write_hex_bytes(self.bytes[..], w);
 }
 
@@ -331,7 +340,12 @@ pub struct SpanContext impl Eq, Copy {
 }
 
 /// Constructs a `SpanContext`.
-pub fn SpanContext.new(trace_id: TraceId, span_id: SpanId, trace_flags: u8, is_remote: bool): SpanContext {
+pub fn SpanContext.new(
+    trace_id: TraceId,
+    span_id: SpanId,
+    trace_flags: u8,
+    is_remote: bool
+): SpanContext {
     return SpanContext {
         trace_id: trace_id,
         span_id: span_id,
@@ -362,7 +376,8 @@ pub fn SpanContext.is_sampled(self: &Self): bool {
 
 /// Structural equality for `SpanContext`.
 pub fn SpanContext.eq(self: &Self, other: &Self): bool {
-    return self.trace_id == other.trace_id && self.span_id == other.span_id && self.trace_flags == other.trace_flags && self.is_remote == other.is_remote;
+    return self.trace_id == other.trace_id && self.span_id == other.span_id &&
+        self.trace_flags == other.trace_flags && self.is_remote == other.is_remote;
 }
 
 /// Parses a W3C Trace Context `traceparent` header (`00-<32hex>-<16hex>-<2hex>`).
@@ -373,7 +388,9 @@ pub fn SpanContext.eq(self: &Self, other: &Self): bool {
 /// @fails unsupported_version when version is not `"00"`.
 /// @fails zero_trace_id when `trace-id` is all zeros.
 /// @fails zero_span_id when `parent-id` is all zeros.
-pub fn SpanContext.parse_traceparent<ref S: Text>(header: S): SpanContext fails TraceContextError {
+pub fn SpanContext.parse_traceparent<ref S: Text>(
+    header: S
+): SpanContext fails TraceContextError {
     return parse_traceparent_view(header.view());
 }
 
@@ -458,7 +475,10 @@ pub fn SpanContext.format_traceparent(self: &Self): String {
 
 /// Writes this `SpanContext` in W3C `traceparent` format into `w`.
 /// @fails Write error from `w`.
-pub fn SpanContext.write_traceparent<ref W: io_stream::Write>(self: &Self, w: &mut W) fails io_error::IoError {
+pub fn SpanContext.write_traceparent<ref W: io_stream::Write>(
+    self: &Self,
+    w: &mut W
+) fails io_error::IoError {
     try io_stream::write_all(w, "00-".bytes());
     try self.trace_id.write_hex(w);
     try io_stream::write_all(w, "-".bytes());
@@ -582,7 +602,10 @@ pub fn SpanEvent.clone(self: &Self): SpanEvent {
 
 /// Structural equality for `SpanEvent`.
 pub fn SpanEvent.eq(self: &Self, other: &Self): bool {
-    if (self.name != other.name || self.timestamp != other.timestamp || self.tags.len() != other.tags.len()) {
+    if (
+        self.name != other.name || self.timestamp != other.timestamp ||
+            self.tags.len() != other.tags.len()
+    ) {
         return false;
     }
     var i: usize = 0;
@@ -692,7 +715,7 @@ struct TracerInfo {
     version: String;
 }
 
-/// Factory for `Span`s scoped to a library or component name and version (`.NET ActivitySource`).
+/// Factory for `Span`s scoped to a library or component name and version.
 ///
 /// Cloneable (`Share + Transfer`). When no `TraceListener` is attached, `start_span` returns an
 /// inert zero-allocation `Span`.
@@ -731,7 +754,7 @@ pub fn Tracer.version(self: &Self): StringView {
 type SpanRecordPtr = SpanRecord*;
 type BytePtr = u8*;
 
-/// RAII trace span / activity (`.NET Activity`).
+/// RAII trace span / activity.
 ///
 /// Automatically ends on scope exit (`drop fn Span`) and notifies registered `TraceListener`s
 /// with start/end `Instant`, duration, tags, events, and status. When no `TraceListener` is

@@ -5,6 +5,7 @@
 module std::http::message;
 
 import std::atomic as atomic;
+import std::fmt::digits::push_padded_u64;
 import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
 import std::context::Context;
@@ -48,25 +49,6 @@ fn append_bytes(dst: &mut ArrayList<u8>, src: Slice<u8>) {
     dst.extend_from_slice(src);
 }
 
-fn push_u64_dec(dst: &mut ArrayList<u8>, value: u64) {
-    var digits: u8[24] = [0; 24];
-    var count: usize = 0;
-    var v = value;
-    if (v == 0) {
-        dst.push(48);
-        return;
-    }
-    while (v > 0) {
-        digits[count] = 48 + ((v % 10) as u8);
-        v = v / 10;
-        count += 1;
-    }
-    while (count > 0) {
-        count -= 1;
-        dst.push(digits[count]);
-    }
-}
-
 fn push_usize_hex(dst: &mut ArrayList<u8>, value: usize) {
     var digits: u8[20] = [0; 20];
     var count: usize = 0;
@@ -86,7 +68,7 @@ fn push_usize_hex(dst: &mut ArrayList<u8>, value: usize) {
     }
 }
 
-/// Validated URL / transport scheme of an HTTP request (G3.6).
+/// Validated URL / transport scheme of an HTTP request.
 pub enum Scheme: u8 impl Copy, Eq {
     http = 0,
     https,
@@ -170,10 +152,14 @@ pub fn Request.new(method: Method, target: StringView): Self fails HttpError {
 /// Appends header `(name, value)` to the request builder.
 ///
 /// @fails Returns `HttpError` if `name` or `value` is invalid.
-pub fn Request.with_header(self: Self, name: StringView, value: StringView): Self fails HttpError {
+pub fn Request.with_header(
+    self: Self,
+    name: StringView,
+    value: StringView
+): Self fails HttpError {
     var next = move self;
     try next.headers.append(name, value);
-    return ok(move next);
+    return ok(next);
 }
 
 /// Sets `scheme` and synchronizes `is_secure` via `scheme.is_secure()` (for tests and dispatch).
@@ -181,14 +167,14 @@ pub fn Request.with_scheme(self: Self, scheme: Scheme): Self {
     var next = move self;
     next.scheme = scheme;
     next.is_secure = scheme.is_secure();
-    return move next;
+    return next;
 }
 
 /// Explicitly sets `is_secure` (for trusted transport/test setup).
 pub fn Request.with_secure(self: Self, is_secure: bool): Self {
     var next = move self;
     next.is_secure = is_secure;
-    return move next;
+    return next;
 }
 
 /// Attaches raw bytes as the request body (marks `body_loaded = true`).
@@ -197,7 +183,7 @@ pub fn Request.with_bytes_body(self: Self, data: Slice<u8>): Self {
     next.body_buf.clear();
     append_bytes(&mut next.body_buf, data);
     next.body_loaded = true;
-    return move next;
+    return next;
 }
 
 /// Attaches a UTF-8 JSON body and sets `Content-Type: application/json` if unset.
@@ -211,7 +197,7 @@ pub fn Request.with_json_body(self: Self, json_text: StringView): Self fails Htt
     if (!next.headers.contains("content-type")) {
         try next.headers.set("Content-Type", "application/json; charset=utf-8");
     }
-    return ok(move next);
+    return ok(next);
 }
 
 /// Returns the matched route path parameter `name`, or `null`.
@@ -267,7 +253,7 @@ pub fn Request.cookies(self: &Self): ArrayList<Cookie> {
         }
         i += 1;
     }
-    return move out;
+    return out;
 }
 
 /// Returns the first cookie value matching `name` across all `Cookie` headers, or `null`.
@@ -333,10 +319,11 @@ pub fn Request.is_json_content_type(self: &Self): bool {
             return true;
         }
         if (media.len() > 17) {
-            return eq_bytes_ascii_icase(media[0..12], "application/") && eq_bytes_ascii_icase(
-                media[(media.len() - 5)..media.len()],
-                "+json"
-            );
+            return eq_bytes_ascii_icase(media[0..12], "application/") &&
+                eq_bytes_ascii_icase(
+                    media[(media.len() - 5)..media.len()],
+                    "+json"
+                );
         }
         return false;
     }
@@ -363,18 +350,23 @@ pub type ChunkProducer = own FnMut(&mut ArrayList<u8>): ChunkPoll;
 /// (`101 Switching Protocols` on HTTP/1.1 or `200 OK` on HTTP/2 Extended `CONNECT`).
 pub interface UpgradeStream {
     /// Reads up to `buf.len()` bytes (`0` at peer EOF).
+    /// @fails Propagates input errors from the underlying stream or operating system.
     fn read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize fails IoError;
     /// Writes up to `bytes.len()` bytes.
+    /// @fails Propagates output errors after any prefix already accepted by the writer.
     fn write_upgraded(self: &mut Self, bytes: Slice<u8>): usize fails IoError;
     /// Flushes any buffered outbound transport frames.
+    /// @fails Propagates a failure of the upgraded connection.
     fn flush_upgraded(self: &mut Self) fails IoError;
     /// Binds `ctx` for bounded cancellation on blocking socket/stream waits.
+    /// @fails Propagates a failure of the upgraded connection.
     fn set_upgrade_context(self: &mut Self, ctx: &Context) fails IoError;
     /// Detaches any previously bound `&Context`.
     fn clear_upgrade_context(self: &mut Self);
     /// Returns `true` when pre-buffered or TLS-decrypted bytes are immediately readable.
     fn has_buffered_input(self: &Self): bool;
     /// Half-closes the outbound write direction when supported by the transport.
+    /// @fails Propagates a failure of the upgraded connection.
     fn close_write(self: &mut Self) fails IoError;
 }
 
@@ -433,7 +425,11 @@ pub fn TransferUpgradeCallback.new<F: FnMut(&mut UpgradeStream, &Context): void 
 }
 
 /// Runs the upgrade callback once on `stream` and `ctx`.
-pub fn TransferUpgradeCallback.call(self: &mut Self, stream: &mut UpgradeStream, ctx: &Context) {
+pub fn TransferUpgradeCallback.call(
+    self: &mut Self,
+    stream: &mut UpgradeStream,
+    ctx: &Context
+) {
     (self.cb)(stream, ctx);
 }
 
@@ -495,7 +491,7 @@ pub fn Response.text(code: u16, body: StringView): Self {
     var data = ArrayList<u8>.new();
     append_bytes(&mut data, body.bytes());
     resp.body = ResponseBody.bytes { data: move data };
-    return move resp;
+    return resp;
 }
 
 /// Creates a binary response with an explicit `Content-Type`.
@@ -507,7 +503,7 @@ pub fn Response.bytes(code: u16, content_type: StringView, data: ArrayList<u8>):
         discard resp.headers.set("Content-Type", "application/octet-stream");
     }
     resp.body = ResponseBody.bytes { data: move data };
-    return move resp;
+    return resp;
 }
 
 /// Creates an `application/json` response from raw JSON text.
@@ -517,22 +513,27 @@ pub fn Response.json_raw(code: u16, json_text: StringView): Self {
     var data = ArrayList<u8>.new();
     append_bytes(&mut data, json_text.bytes());
     resp.body = ResponseBody.bytes { data: move data };
-    return move resp;
+    return resp;
 }
 
 /// Encodes `value` using `std::json::typed::encode` into an `application/json` response.
+/// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
 pub fn Response.json<T: Encode>(code: u16, value: &T): Self fails json_error::Error {
     let encoded = try encode<T>(value);
     return ok(Response.json_raw(code, encoded.view()));
 }
 
 /// Creates a `201 Created` JSON response with a safe `Location` header.
-pub fn Response.created_json<T: Encode>(location: StringView, value: &T): Self fails json_error::Error {
+/// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
+pub fn Response.created_json<T: Encode>(
+    location: StringView,
+    value: &T
+): Self fails json_error::Error {
     var resp = try Response.json<T>(201, value);
     if (is_valid_header_value(location)) {
         discard resp.headers.set("Location", location);
     }
-    return ok(move resp);
+    return ok(resp);
 }
 
 /// Creates an empty `204 No Content` response.
@@ -546,12 +547,10 @@ pub fn Response.problem(code: u16, title: StringView, detail: StringView): Self 
     var ok_json = true;
     {
         var w = Writer.new(&mut sink, Format.compact());
-        let res: Result<void, json_error::Error> = write_simple_problem(
-            &mut w,
-            code,
-            title,
-            detail
-        );
+        let res: Result<
+            void,
+            json_error::Error
+        > = write_simple_problem(&mut w, code, title, detail);
         match res {
             ok() => {},
             err(_) => { // non-fatal: caller handles fallback state directly
@@ -571,7 +570,12 @@ pub fn Response.problem(code: u16, title: StringView, detail: StringView): Self 
     return Response.problem_json(code, move json_str);
 }
 
-fn write_simple_problem(w: &mut Writer, code: u16, title: StringView, detail: StringView) fails json_error::Error {
+fn write_simple_problem(
+    w: &mut Writer,
+    code: u16,
+    title: StringView,
+    detail: StringView
+) fails json_error::Error {
     try w.begin_object();
     try w.key_view("type");
     try w.string_view("about:blank");
@@ -594,11 +598,16 @@ pub fn Response.problem_json(code: u16, raw_problem_json: String): Self {
     var data = ArrayList<u8>.new();
     append_bytes(&mut data, raw_problem_json.view().bytes());
     resp.body = ResponseBody.bytes { data: move data };
-    return move resp;
+    return resp;
 }
 
 /// Creates a streaming response reading `content_len` bytes directly from `file` in 64 KiB chunks.
-pub fn Response.file(code: u16, content_type: StringView, file: File, content_len: u64): Self {
+pub fn Response.file(
+    code: u16,
+    content_type: StringView,
+    file: File,
+    content_len: u64
+): Self {
     var resp = Response.new(Status.from_code(code));
     if (is_valid_header_value(content_type)) {
         discard resp.headers.set("Content-Type", content_type);
@@ -606,13 +615,17 @@ pub fn Response.file(code: u16, content_type: StringView, file: File, content_le
         discard resp.headers.set("Content-Type", "application/octet-stream");
     }
     resp.body = ResponseBody.file { file: move file, content_len: content_len };
-    return move resp;
+    return resp;
 }
 
 /// Creates a streaming response driven by a `Transfer`-checked `TransferChunkProducer`.
 /// Construct via `TransferChunkProducer.new(fn [move ...](buf: &mut ArrayList<u8>): ChunkPoll { ... })`
 /// or call `Response.chunked_transfer`.
-pub fn Response.chunked(code: u16, content_type: StringView, produce: TransferChunkProducer): Self {
+pub fn Response.chunked(
+    code: u16,
+    content_type: StringView,
+    produce: TransferChunkProducer
+): Self {
     var resp = Response.new(Status.from_code(code));
     if (is_valid_header_value(content_type)) {
         discard resp.headers.set("Content-Type", content_type);
@@ -620,7 +633,7 @@ pub fn Response.chunked(code: u16, content_type: StringView, produce: TransferCh
         discard resp.headers.set("Content-Type", "application/octet-stream");
     }
     resp.body = ResponseBody.stream { produce: move produce };
-    return move resp;
+    return resp;
 }
 
 /// Creates a protocol-upgrade response (typically `101 Switching Protocols` on HTTP/1.1 or
@@ -628,7 +641,7 @@ pub fn Response.chunked(code: u16, content_type: StringView, produce: TransferCh
 pub fn Response.upgrade(code: u16, on_upgrade: TransferUpgradeCallback): Self {
     var resp = Response.new(Status.from_code(code));
     resp.body = ResponseBody.upgrade { on_upgrade: move on_upgrade };
-    return move resp;
+    return resp;
 }
 
 /// Creates a streaming response from a compile-time `Transfer`-checked producer closure.
@@ -653,10 +666,14 @@ pub fn Response.upgrade_transfer<F: FnMut(&mut UpgradeStream, &Context): void + 
 /// Sets or replaces response header `(name, value)`.
 ///
 /// @fails Returns `HttpError` if `name` or `value` is unsafe/invalid.
-pub fn Response.with_header(self: Self, name: StringView, value: StringView): Self fails HttpError {
+pub fn Response.with_header(
+    self: Self,
+    name: StringView,
+    value: StringView
+): Self fails HttpError {
     var next = move self;
     try next.headers.set(name, value);
-    return ok(move next);
+    return ok(next);
 }
 
 /// Appends a validated `Set-Cookie` header to `self`.
@@ -693,7 +710,10 @@ pub fn Response.content_length(self: &Self): u64 {
     };
 }
 
-fn next_stream_chunk(produce: &mut TransferChunkProducer, buf: &mut ArrayList<u8>): ChunkPoll {
+fn next_stream_chunk(
+    produce: &mut TransferChunkProducer,
+    buf: &mut ArrayList<u8>
+): ChunkPoll {
     return (*produce).next(buf);
 }
 
@@ -855,19 +875,29 @@ pub(pkg) fn http_date_now_string(): String {
 // Pause between polls of a `.pending` producer on the blocking HTTP/1.1 writer.
 const H1_PENDING_POLL_MS: u64 = 1;
 
-/// Serializes the HTTP/1.1 status line, sanitized headers, and response body (or headers-only for
-/// `HEAD`) to `w`. Streams `.file` payloads using a 64 KiB stack buffer and `.stream` payloads using HTTP/1.1 chunked transfer encoding.
+/// Controls connection reuse and body transmission when writing an HTTP/1.1 response.
+pub struct ResponseWriteOptions impl Copy {
+    /// Advertise connection reuse unless the response switches protocols.
+    pub keep_alive: bool = false;
+    /// Send headers only for a HEAD request, without advancing a file or polling a producer.
+    pub is_head: bool = false;
+}
+
+/// Writes an HTTP/1.1 response to `w`. `keep_alive` selects the Connection header unless the
+/// response upgrades the connection. Set `is_head` for a HEAD request to send only headers,
+/// without advancing the file or polling the stream producer.
 ///
-/// @fails Returns `io::IoError` if writing to `w` or reading the underlying `.file` fails.
+/// File bodies use a 64 KiB stack buffer. Stream bodies use chunked transfer encoding.
+/// @fails Returns `io::IoError` on read or write failure, including `unexpected_eof` if
+/// the file ends before its declared length. Earlier writes remain visible.
 pub fn Response.write_to<ref W: io_stream::Write>(
     self: &mut Self,
     w: &mut W,
-    keep_alive: bool,
-    is_head: bool
+    options: ResponseWriteOptions
 ) fails IoError {
     var head = ArrayList<u8>.new();
     append_bytes(&mut head, "HTTP/1.1 ".bytes());
-    push_u64_dec(&mut head, self.status.code);
+    push_padded_u64(&mut head, self.status.code, 0);
     head.push(32);
     append_bytes(&mut head, self.status.reason().bytes());
     append_bytes(&mut head, "\r\n".bytes());
@@ -887,11 +917,12 @@ pub fn Response.write_to<ref W: io_stream::Write>(
         let vl = hdrs[i].value.view();
         if (nm.eq_ignore_ascii_case("content-length") && is_valid_header_value(vl)) {
             explicit_clen = vl;
-        } else if (!nm.eq_ignore_ascii_case("content-length") && !nm.eq_ignore_ascii_case(
-            "transfer-encoding"
-        ) && (allow_conn_hdr || !nm.eq_ignore_ascii_case("connection")) && is_valid_header_name(nm) && is_valid_header_value(
-            vl
-        )) {
+        } else if (
+            !nm.eq_ignore_ascii_case("content-length") &&
+                !nm.eq_ignore_ascii_case("transfer-encoding") &&
+                (allow_conn_hdr || !nm.eq_ignore_ascii_case("connection")) &&
+                is_valid_header_name(nm) && is_valid_header_value(vl)
+        ) {
             if (nm.eq_ignore_ascii_case("date")) {
                 has_date = true;
             }
@@ -908,7 +939,8 @@ pub fn Response.write_to<ref W: io_stream::Write>(
         append_bytes(&mut head, "\r\n".bytes());
     }
 
-    let no_body_status = is_upgrade || self.status.code == 204 || self.status.code == 304 || (self.status.code >= 100 && self.status.code < 200);
+    let no_body_status = is_upgrade || self.status.code == 204 || self.status.code == 304 ||
+        (self.status.code >= 100 && self.status.code < 200);
     let is_stream = match &self.body {
         .stream { produce: _ } => true,
         _ => false,
@@ -921,32 +953,32 @@ pub fn Response.write_to<ref W: io_stream::Write>(
     if (!no_body_status) {
         if (is_stream) {
             append_bytes(&mut head, "Transfer-Encoding: chunked\r\n".bytes());
-        } else if (is_head && is_empty_body) {
+        } else if (options.is_head && is_empty_body) {
             if let ecl = explicit_clen {
                 append_bytes(&mut head, "Content-Length: ".bytes());
                 append_bytes(&mut head, ecl.bytes());
                 append_bytes(&mut head, "\r\n".bytes());
             } else {
                 append_bytes(&mut head, "Content-Length: ".bytes());
-                push_u64_dec(&mut head, clen);
+                push_padded_u64(&mut head, clen, 0);
                 append_bytes(&mut head, "\r\n".bytes());
             }
         } else {
             append_bytes(&mut head, "Content-Length: ".bytes());
-            push_u64_dec(&mut head, clen);
+            push_padded_u64(&mut head, clen, 0);
             append_bytes(&mut head, "\r\n".bytes());
         }
     }
     if (allow_conn_hdr) {
         append_bytes(&mut head, "\r\n".bytes());
-    } else if (keep_alive) {
+    } else if (options.keep_alive) {
         append_bytes(&mut head, "Connection: keep-alive\r\n\r\n".bytes());
     } else {
         append_bytes(&mut head, "Connection: close\r\n\r\n".bytes());
     }
 
     try io_stream::write_all(w, head.as_slice());
-    if (is_head || no_body_status) {
+    if (options.is_head || no_body_status) {
         return ok();
     }
     match &mut self.body {
@@ -980,30 +1012,22 @@ pub fn Response.write_to<ref W: io_stream::Write>(
             var chunk_buf = ArrayList<u8>.new();
             while (true) {
                 let poll = next_stream_chunk(produce, &mut chunk_buf);
-                if (poll == ChunkPoll.done) {
-                    break;
-                }
                 if (!chunk_buf.is_empty()) {
-                    var chunk_head = ArrayList<u8>.new();
-                    push_usize_hex(&mut chunk_head, chunk_buf.len());
-                    append_bytes(&mut chunk_head, "\r\n".bytes());
-                    try io_stream::write_all(w, chunk_head.as_slice());
+                    // Reuse the header buffer. A producer can append its last bytes with .done.
+                    head.clear();
+                    push_usize_hex(&mut head, chunk_buf.len());
+                    append_bytes(&mut head, "\r\n".bytes());
+                    try io_stream::write_all(w, head.as_slice());
                     try io_stream::write_all(w, chunk_buf.as_slice());
                     try io_stream::write_all(w, "\r\n".bytes());
                     chunk_buf.clear();
-                } else {
-                    // Nothing ready: poll again without burning a core (h1 runs one blocking
-                    // writer per connection).
+                } else if (poll != ChunkPoll.done) {
+                    // Back off while this connection's blocking writer waits for bytes.
                     thread::sleep(Duration.from_millis(H1_PENDING_POLL_MS));
                 }
-            }
-            if (!chunk_buf.is_empty()) {
-                var tail_head = ArrayList<u8>.new();
-                push_usize_hex(&mut tail_head, chunk_buf.len());
-                append_bytes(&mut tail_head, "\r\n".bytes());
-                try io_stream::write_all(w, tail_head.as_slice());
-                try io_stream::write_all(w, chunk_buf.as_slice());
-                try io_stream::write_all(w, "\r\n".bytes());
+                if (poll == ChunkPoll.done) {
+                    break;
+                }
             }
             try io_stream::write_all(w, "0\r\n\r\n".bytes());
             return ok();
@@ -1014,28 +1038,9 @@ pub fn Response.write_to<ref W: io_stream::Write>(
     }
 }
 
-fn alt_svc_push_u64_dec(dst: &mut ArrayList<u8>, val: u64) {
-    var v = val;
-    if (v == 0) {
-        dst.push(48);
-        return;
-    }
-    var digits: u8[20] = [0; 20];
-    var count: usize = 0;
-    while (v > 0) {
-        digits[count] = (48 + (v % 10)) as u8;
-        v /= 10;
-        count += 1;
-    }
-    while (count > 0) {
-        count -= 1;
-        dst.push(digits[count]);
-    }
-}
-
 fn alt_svc_u64_to_string(v: u64): String {
     var buf = ArrayList<u8>.new();
-    alt_svc_push_u64_dec(&mut buf, v);
+    push_padded_u64(&mut buf, v, 0);
     return String.from_utf8_lossy(buf.as_slice());
 }
 
@@ -1045,5 +1050,5 @@ pub fn alt_svc_value(port: u16, max_age: Duration): String {
     s.push_str(alt_svc_u64_to_string(port).view());
     s.push_str("\"; ma=");
     s.push_str(alt_svc_u64_to_string(max_age.as_secs()).view());
-    return move s;
+    return s;
 }

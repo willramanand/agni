@@ -1,10 +1,10 @@
-/// Linear algebra for graphics and games (H7.9, D-H7.12, glam model): `Vec2`, `Vec3`, `Vec4`,
-/// `Quat`, `Mat4` over `f32`. Column-major, column vectors (`m * v`), right-handed; projections
-/// map depth to 0..1 (D3D12 / Vulkan / Metal). `Vec2` / `Vec4` / `Quat` wrap `f32x2` / `f32x4`
-/// (SIMD registers, GPU `vec2` / `vec4`); `Vec3` is three plain `f32` (12 bytes, a C `float[3]`);
-/// `Mat4` is four `Vec4` columns (64 bytes, a GLSL `mat4` / HLSL `column_major float4x4`).
-/// Every operation is plain IEEE `f32` arithmetic in a fixed order (no fused multiply-add,
-/// no fast-math), so results are the same bits on every target.
+/// Linear algebra for graphics and games: `Vec2`, `Vec3`, `Vec4`, `Quat`, `Mat4` over `f32`.
+/// Column-major, column vectors (`m * v`), right-handed; projections map depth to 0..1 (D3D12 /
+/// Vulkan / Metal). `Vec2` / `Vec4` / `Quat` wrap `f32x2` / `f32x4` (SIMD registers, GPU `vec2` /
+/// `vec4`); `Vec3` is three plain `f32` (12 bytes, a C `float[3]`); `Mat4` is four `Vec4` columns
+/// (64 bytes, a GLSL `mat4` / HLSL `column_major float4x4`). Every operation is plain IEEE `f32`
+/// arithmetic in a fixed order (no fused multiply-add, no fast-math), so results are the same bits
+/// on every target.
 module std::math::linalg;
 
 import std::ops;
@@ -111,7 +111,7 @@ pub fn Vec2.length(self: Vec2): f32 {
     return self.dot(self).sqrt();
 }
 
-/// This vector scaled to length 1 (NaN lanes for a zero vector, like glam).
+/// This vector scaled to length 1 (NaN lanes for a zero vector).
 pub fn Vec2.normalize(self: Vec2): Vec2 {
     return { v: self.v / self.length() };
 }
@@ -252,7 +252,7 @@ pub fn Vec3.length(self: Vec3): f32 {
     return self.dot(self).sqrt();
 }
 
-/// This vector scaled to length 1 (NaN components for a zero vector, like glam).
+/// This vector scaled to length 1 (NaN components for a zero vector).
 pub fn Vec3.normalize(self: Vec3): Vec3 {
     let len = self.length();
     return { x: self.x / len, y: self.y / len, z: self.z / len };
@@ -391,7 +391,7 @@ pub fn Vec4.length(self: Vec4): f32 {
     return self.dot(self).sqrt();
 }
 
-/// This vector scaled to length 1 (NaN lanes for a zero vector, like glam).
+/// This vector scaled to length 1 (NaN lanes for a zero vector).
 pub fn Vec4.normalize(self: Vec4): Vec4 {
     return { v: self.v / self.length() };
 }
@@ -416,7 +416,7 @@ pub fn Vec4.abs_diff_eq(self: Vec4, other: Vec4, eps: f32): bool {
     return (self.v - other.v).abs().lanes_le(f32x4.splat(eps)).all();
 }
 
-/// A rotation quaternion `x i + y j + z k + w` (`f32x4`, w last like glam / GLSL).
+/// A rotation quaternion `x i + y j + z k + w` (`f32x4`).
 pub c struct Quat impl ops::Mul<Quat>, ops::Mul<Vec3>, ops::Eq, Copy, Plain {
     v: f32x4;
 }
@@ -673,7 +673,7 @@ pub fn Mat4.from_quat(q: Quat): Mat4 {
     );
 }
 
-/// Scale, then rotate, then translate (glam `from_scale_rotation_translation`).
+/// Scale, then rotate, then translate.
 pub fn Mat4.from_scale_rotation_translation(
     scale: Vec3,
     rotation: Quat,
@@ -688,7 +688,7 @@ pub fn Mat4.from_scale_rotation_translation(
     );
 }
 
-/// A right-handed view matrix looking from `eye` along `dir` with `up` (glam `look_to_rh`).
+/// A right-handed view matrix looking from `eye` along `dir` with `up`.
 pub fn Mat4.look_to_rh(eye: Vec3, dir: Vec3, up: Vec3): Mat4 {
     let f = dir.normalize();
     let s = f.cross(up).normalize();
@@ -701,13 +701,13 @@ pub fn Mat4.look_to_rh(eye: Vec3, dir: Vec3, up: Vec3): Mat4 {
     );
 }
 
-/// A right-handed view matrix looking from `eye` at `center` with `up` (glam `look_at_rh`).
+/// A right-handed view matrix looking from `eye` at `center` with `up`.
 pub fn Mat4.look_at_rh(eye: Vec3, center: Vec3, up: Vec3): Mat4 {
     return Mat4.look_to_rh(eye, center - eye, up);
 }
 
-/// A right-handed perspective projection, depth 0..1 (glam `perspective_rh`): vertical field of
-/// view `fov_y` radians, `aspect` = width / height, near / far planes `z_near` / `z_far` > 0.
+/// A right-handed perspective projection, depth 0..1: vertical field of view `fov_y` radians,
+/// `aspect` = width / height, near / far planes `z_near` / `z_far` > 0.
 pub fn Mat4.perspective_rh(fov_y: f32, aspect: f32, z_near: f32, z_far: f32): Mat4 {
     let h = 1.0 / (0.5 * fov_y).tan();
     let w = h / aspect;
@@ -720,8 +720,8 @@ pub fn Mat4.perspective_rh(fov_y: f32, aspect: f32, z_near: f32, z_far: f32): Ma
     );
 }
 
-/// A right-handed perspective projection with reverse Z (near -> 1, infinitely far -> 0;
-/// glam `perspective_infinite_reverse_rh`), the best depth precision for a float buffer.
+/// A right-handed perspective projection with reverse Z (near -> 1, infinitely far -> 0), the best
+/// depth precision for a float buffer.
 pub fn Mat4.perspective_infinite_reverse_rh(fov_y: f32, aspect: f32, z_near: f32): Mat4 {
     let h = 1.0 / (0.5 * fov_y).tan();
     let w = h / aspect;
@@ -733,7 +733,7 @@ pub fn Mat4.perspective_infinite_reverse_rh(fov_y: f32, aspect: f32, z_near: f32
     );
 }
 
-/// A right-handed orthographic projection, depth 0..1 (glam `orthographic_rh`).
+/// A right-handed orthographic projection, depth 0..1.
 pub fn Mat4.orthographic_rh(
     left: f32,
     right: f32,
@@ -845,8 +845,8 @@ pub fn Mat4.abs_diff_eq(self: Mat4, other: Mat4, eps: f32): bool {
         self.w_axis.abs_diff_eq(other.w_axis, eps);
 }
 
-/// A 3D vector in a SIMD register (`Simd<f32, 3>`: 16 bytes, the fourth lane unused; glam `Vec3A`).
-/// Faster than `Vec3` for math, not a GPU type: write `@layout::vec Vec3` in GPU records.
+/// A 3D vector in a SIMD register (`Simd<f32, 3>`: 16 bytes, the fourth lane unused). Faster than
+/// `Vec3` for math, not a GPU type: write `@layout::vec Vec3` in GPU records.
 @runtime::lang_item("Vec3A")
 pub c struct Vec3A impl ops::Add, ops::Sub, ops::Mul<Vec3A>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq, Copy {
     v: Simd<f32, 3>;
@@ -965,7 +965,7 @@ pub fn Vec3A.length(self: Vec3A): f32 {
     return self.dot(self).sqrt();
 }
 
-/// This vector scaled to length 1 (NaN components for a zero vector, like glam).
+/// This vector scaled to length 1 (NaN components for a zero vector).
 pub fn Vec3A.normalize(self: Vec3A): Vec3A {
     return { v: self.v / self.length() };
 }
@@ -991,8 +991,8 @@ pub fn Vec3A.abs_diff_eq(self: Vec3A, other: Vec3A, eps: f32): bool {
     return (self.v - other.v).abs().lanes_le(bound).all();
 }
 
-/// A 3x3 matrix of three `Vec3A` columns (48 bytes; glam `Mat3`). Not a GPU type (a GLSL `mat3`
-/// column is 16 bytes but std430 packs the last); upload a `Mat4` or three padded columns.
+/// A 3x3 matrix of three `Vec3A` columns (48 bytes). Not a GPU type (a GLSL `mat3` column is 16
+/// bytes but std430 packs the last); upload a `Mat4` or three padded columns.
 @runtime::lang_item("Mat3")
 pub c struct Mat3 impl ops::Mul<Mat3>, ops::Mul<Vec3A>, ops::Mul<Vec3>, ops::Eq, Copy {
     /// The first column.
@@ -1103,13 +1103,13 @@ pub fn Mat3.transpose(self: Mat3): Mat3 {
     );
 }
 
-/// The determinant `z_axis . (x_axis x y_axis)` (glam order).
+/// The determinant `z_axis . (x_axis x y_axis)`.
 pub fn Mat3.determinant(self: Mat3): f32 {
     return self.z_axis.dot(self.x_axis.cross(self.y_axis));
 }
 
-/// The inverse, or null when the determinant is zero (or not finite). Rows of the inverse are
-/// `(y x z, z x x, x x y) / det` (glam order).
+/// The inverse, or null when the determinant is zero (or not finite). Rows of the inverse are `(y x
+/// z, z x x, x x y) / det`.
 pub fn Mat3.inverse(self: Mat3): Mat3? {
     let tmp0 = self.y_axis.cross(self.z_axis);
     let tmp1 = self.z_axis.cross(self.x_axis);
@@ -1263,7 +1263,7 @@ pub fn DVec2.length(self: DVec2): f64 {
     return self.dot(self).sqrt();
 }
 
-/// This vector scaled to length 1 (NaN lanes for a zero vector, like glam).
+/// This vector scaled to length 1 (NaN lanes for a zero vector).
 pub fn DVec2.normalize(self: DVec2): DVec2 {
     return { v: self.v / self.length() };
 }
@@ -1409,7 +1409,7 @@ pub fn DVec3.length(self: DVec3): f64 {
     return self.dot(self).sqrt();
 }
 
-/// This vector scaled to length 1 (NaN components for a zero vector, like glam).
+/// This vector scaled to length 1 (NaN components for a zero vector).
 pub fn DVec3.normalize(self: DVec3): DVec3 {
     let len = self.length();
     return { x: self.x / len, y: self.y / len, z: self.z / len };
@@ -1553,7 +1553,7 @@ pub fn DVec4.length(self: DVec4): f64 {
     return self.dot(self).sqrt();
 }
 
-/// This vector scaled to length 1 (NaN lanes for a zero vector, like glam).
+/// This vector scaled to length 1 (NaN lanes for a zero vector).
 pub fn DVec4.normalize(self: DVec4): DVec4 {
     return { v: self.v / self.length() };
 }
@@ -1578,7 +1578,7 @@ pub fn DVec4.abs_diff_eq(self: DVec4, other: DVec4, eps: f64): bool {
     return (self.v - other.v).abs().lanes_le(f64x4.splat(eps)).all();
 }
 
-/// A rotation quaternion `x i + y j + z k + w` (`f64x4`, w last like glam / GLSL).
+/// A rotation quaternion `x i + y j + z k + w` (`f64x4`).
 pub c struct DQuat impl ops::Mul<DQuat>, ops::Mul<DVec3>, ops::Eq, Copy, Plain {
     v: f64x4;
 }
@@ -1837,7 +1837,7 @@ pub fn DMat4.from_quat(q: DQuat): DMat4 {
     );
 }
 
-/// Scale, then rotate, then translate (glam `from_scale_rotation_translation`).
+/// Scale, then rotate, then translate.
 pub fn DMat4.from_scale_rotation_translation(
     scale: DVec3,
     rotation: DQuat,
@@ -1852,7 +1852,7 @@ pub fn DMat4.from_scale_rotation_translation(
     );
 }
 
-/// A right-handed view matrix looking from `eye` along `dir` with `up` (glam `look_to_rh`).
+/// A right-handed view matrix looking from `eye` along `dir` with `up`.
 pub fn DMat4.look_to_rh(eye: DVec3, dir: DVec3, up: DVec3): DMat4 {
     let f = dir.normalize();
     let s = f.cross(up).normalize();
@@ -1865,13 +1865,13 @@ pub fn DMat4.look_to_rh(eye: DVec3, dir: DVec3, up: DVec3): DMat4 {
     );
 }
 
-/// A right-handed view matrix looking from `eye` at `center` with `up` (glam `look_at_rh`).
+/// A right-handed view matrix looking from `eye` at `center` with `up`.
 pub fn DMat4.look_at_rh(eye: DVec3, center: DVec3, up: DVec3): DMat4 {
     return DMat4.look_to_rh(eye, center - eye, up);
 }
 
-/// A right-handed perspective projection, depth 0..1 (glam `perspective_rh`): vertical field of
-/// view `fov_y` radians, `aspect` = width / height, near / far planes `z_near` / `z_far` > 0.
+/// A right-handed perspective projection, depth 0..1: vertical field of view `fov_y` radians,
+/// `aspect` = width / height, near / far planes `z_near` / `z_far` > 0.
 pub fn DMat4.perspective_rh(fov_y: f64, aspect: f64, z_near: f64, z_far: f64): DMat4 {
     let h = 1.0 / (0.5 * fov_y).tan();
     let w = h / aspect;
@@ -1884,8 +1884,8 @@ pub fn DMat4.perspective_rh(fov_y: f64, aspect: f64, z_near: f64, z_far: f64): D
     );
 }
 
-/// A right-handed perspective projection with reverse Z (near -> 1, infinitely far -> 0;
-/// glam `perspective_infinite_reverse_rh`), the best depth precision for a float buffer.
+/// A right-handed perspective projection with reverse Z (near -> 1, infinitely far -> 0), the best
+/// depth precision for a float buffer.
 pub fn DMat4.perspective_infinite_reverse_rh(fov_y: f64, aspect: f64, z_near: f64): DMat4 {
     let h = 1.0 / (0.5 * fov_y).tan();
     let w = h / aspect;
@@ -1897,7 +1897,7 @@ pub fn DMat4.perspective_infinite_reverse_rh(fov_y: f64, aspect: f64, z_near: f6
     );
 }
 
-/// A right-handed orthographic projection, depth 0..1 (glam `orthographic_rh`).
+/// A right-handed orthographic projection, depth 0..1.
 pub fn DMat4.orthographic_rh(
     left: f64,
     right: f64,

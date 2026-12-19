@@ -164,7 +164,7 @@ fn format_json_line(level: Level, msg: StringView, fields: Slice<Field>): ArrayL
         i += 1;
     }
     out.extend_from_slice("}}\n".bytes());
-    return move out;
+    return out;
 }
 
 fn backup_path(base: StringView, index: usize): String {
@@ -304,6 +304,7 @@ pub fn JsonLogger.to_rotating_file(
         ok(meta) => {
             existing_size = meta.size;
         },
+        // Size discovery is best-effort. Start counting from the next successful write.
         err(_) => {},
     }
     return ok(
@@ -334,7 +335,12 @@ pub fn JsonLogger.clone(self: &Self): Self {
 }
 
 /// Logs one structured JSON line when `level >= min_level`.
-pub fn JsonLogger.log(self: &Self, level: Level, msg: StringView, fields: Slice<Field>) {
+pub fn JsonLogger.log(
+    self: &Self,
+    level: Level,
+    msg: StringView,
+    fields: Slice<Field>
+) {
     let st = self.inner.get();
     if (level.raw() < st.min_level.raw()) {
         return;
@@ -358,6 +364,7 @@ pub fn JsonLogger.log(self: &Self, level: Level, msg: StringView, fields: Slice<
                     ok() => {
                         sink.bytes_written += bytes.len() as u64;
                     },
+                    // Logging is best-effort. Only a complete write advances the rotation counter.
                     err(_) => {},
                 }
             }

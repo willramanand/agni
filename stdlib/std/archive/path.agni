@@ -24,7 +24,11 @@ fn has_drive_prefix(bytes: Slice<u8>): bool {
     return bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
 }
 
-fn check_drive_prefix_segments(bytes: Slice<u8>, entry_index: usize, offset: u64) fails ArchiveError {
+fn check_drive_prefix_segments(
+    bytes: Slice<u8>,
+    entry_index: usize,
+    offset: u64
+) fails ArchiveError {
     var start: usize = 0;
     var i: usize = 0;
     while (i <= bytes.len()) {
@@ -43,7 +47,11 @@ fn path_without_verbatim(p: PathView): Path {
     @target::os("windows") {
         let b = p.as_bytes();
         // `\\?\UNC\server\share\...` -> `\\server\share\...`
-        if (b.len() >= 8 && b[0] == b'\\' && b[1] == b'\\' && b[2] == b'?' && b[3] == b'\\' && (b[4] == b'U' || b[4] == b'u') && (b[5] == b'N' || b[5] == b'n') && (b[6] == b'C' || b[6] == b'c') && b[7] == b'\\') {
+        if (
+            b.len() >= 8 && b[0] == b'\\' && b[1] == b'\\' && b[2] == b'?' && b[3] == b'\\' &&
+                (b[4] == b'U' || b[4] == b'u') && (b[5] == b'N' || b[5] == b'n') &&
+                (b[6] == b'C' || b[6] == b'c') && b[7] == b'\\'
+        ) {
             var out = ArrayList<u8>.new();
             out.push(b'\\');
             out.push(b'\\');
@@ -51,7 +59,10 @@ fn path_without_verbatim(p: PathView): Path {
             return PathView.windows_bytes(out.as_slice()).to_path();
         }
         // `\\?\C:\...` -> `C:\...`
-        if (b.len() >= 7 && b[0] == b'\\' && b[1] == b'\\' && b[2] == b'?' && b[3] == b'\\' && b[4].is_ascii_alphabetic() && b[5] == b':' && b[6] == b'\\') {
+        if (
+            b.len() >= 7 && b[0] == b'\\' && b[1] == b'\\' && b[2] == b'?' && b[3] == b'\\' &&
+                b[4].is_ascii_alphabetic() && b[5] == b':' && b[6] == b'\\'
+        ) {
             return PathView.windows_bytes(b[4..b.len()]).to_path();
         }
     }
@@ -64,7 +75,12 @@ fn canonical_within(candidate: PathView, canonical_root: PathView): bool {
     return a.view().starts_with(b.view());
 }
 
-fn check_common_raw(bytes: Slice<u8>, max_bytes: usize, entry_index: usize, offset: u64) fails ArchiveError {
+fn check_common_raw(
+    bytes: Slice<u8>,
+    max_bytes: usize,
+    entry_index: usize,
+    offset: u64
+) fails ArchiveError {
     if (max_bytes == 0) {
         return err(err_mod::make_error_at(.invalid_config, entry_index, offset));
     }
@@ -102,11 +118,13 @@ fn check_common_raw(bytes: Slice<u8>, max_bytes: usize, entry_index: usize, offs
 ///
 /// Rejects empty or root-only paths, NUL bytes, invalid UTF-8, paths exceeding `max_bytes`,
 /// leading `/`, any `\`, Windows drive prefixes (`C:...`), and any `..` component.
+/// @fails Rejects invalid paths or targets outside the allowed archive namespace.
 pub fn validate_archive_path<ref T: Text>(raw: T, max_bytes: usize): String fails ArchiveError {
     return validate_archive_path_at(raw.view().bytes(), max_bytes, 0, 0);
 }
 
 /// Validates and normalizes `bytes` as a relative archive path, attributing errors to `entry_index`/`offset`.
+/// @fails Rejects invalid paths or targets outside the allowed archive namespace.
 pub(pkg) fn validate_archive_path_at(
     bytes: Slice<u8>,
     max_bytes: usize,
@@ -188,6 +206,7 @@ pub(pkg) fn is_root_dot_dir(raw: StringView): bool {
 
 /// Validates a symbolic link target when `allow_symlinks` is enabled, ensuring it stays confined
 /// inside the archive root relative to `entry_rel_path`.
+/// @fails Rejects invalid paths or targets outside the allowed archive namespace.
 pub(pkg) fn validate_symlink_target(
     entry_rel_path: StringView,
     target_bytes: Slice<u8>,
@@ -243,6 +262,7 @@ pub(pkg) fn validate_symlink_target(
 }
 
 /// Ensures `dest_dir` exists and returns its canonical `Path`.
+/// @fails Reports invalid archive paths, policy violations or filesystem errors during extraction.
 pub(pkg) fn prepare_dest_root(dest_dir: PathView): Path fails ArchiveError {
     match fs::create_dir_all(dest_dir) {
         ok() => {},
@@ -313,6 +333,7 @@ fn ensure_dir_component(cur: PathView, entry_index: usize, offset: u64) fails Ar
 /// Ensures every directory component of `rel_path` (all components when `create_all_dirs` is true,
 /// or parent directories only when false) exists as a non-symlink directory confined within
 /// `canonical_root`, returning the resolved `Path` for the final target.
+/// @fails Reports invalid archive paths, policy violations or filesystem errors during extraction.
 pub(pkg) fn resolve_confined_target(
     canonical_root: PathView,
     rel_path: StringView,
@@ -329,7 +350,11 @@ pub(pkg) fn resolve_confined_target(
             if (i > start) {
                 let is_last = (i == bytes.len());
                 let seg_bytes = bytes[start..i];
-                if (has_drive_prefix(seg_bytes) || (seg_bytes.len() == 2 && seg_bytes[0] == b'.' && seg_bytes[1] == b'.') || (seg_bytes.len() == 1 && seg_bytes[0] == b'.')) {
+                if (
+                    has_drive_prefix(seg_bytes) ||
+                        (seg_bytes.len() == 2 && seg_bytes[0] == b'.' && seg_bytes[1] == b'.') ||
+                        (seg_bytes.len() == 1 && seg_bytes[0] == b'.')
+                ) {
                     return err(
                         err_mod::make_error_at(.path_traversal, entry_index, offset)
                     );
@@ -412,6 +437,7 @@ pub(pkg) fn resolve_confined_target(
 }
 
 /// Safely creates an output regular file at `target`, refusing symlinks and respecting `opts.overwrite`.
+/// @fails Reports invalid archive paths, policy violations or filesystem errors during extraction.
 pub(pkg) fn create_confined_file(
     target: PathView,
     opts: &ExtractOptions,
@@ -458,6 +484,7 @@ pub(pkg) fn create_confined_file(
 /// Safely creates a confined symbolic link at `link_path` pointing to relative `target_rel`
 /// (converting `/` to native separator on Windows). Refuses overwriting existing files
 /// unless `opts.overwrite` is `true` (never overwrites symlinks or directories).
+/// @fails Reports invalid archive paths, policy violations or filesystem errors during extraction.
 pub(pkg) fn create_confined_symlink(
     link_path: PathView,
     target_rel: StringView,
@@ -503,6 +530,7 @@ pub(pkg) fn create_confined_symlink(
                     is_dir_target = true;
                 }
             },
+            // The target may not exist yet. Keep the file-link fallback.
             err(_) => {},
         }
     }
@@ -538,6 +566,7 @@ pub(pkg) fn create_confined_symlink(
 
 /// Safely materializes a confined hard link entry by copying from an existing non-symlink regular
 /// file inside `canonical_root`.
+/// @fails Reports invalid archive paths, policy violations or filesystem errors during extraction.
 pub(pkg) fn materialize_confined_hardlink(
     canonical_root: PathView,
     link_dest: PathView,

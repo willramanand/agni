@@ -4,6 +4,7 @@
 module std::toml::value;
 
 import std::collection::array_list::ArrayList;
+import std::fmt::digits::push_padded_u64;
 import std::toml::error::Error;
 import std::toml::error::ErrorKind;
 import std::hash;
@@ -49,29 +50,6 @@ pub fn days_in_month(year: i32, month: u8): u8 {
         return 30;
     }
     return 31;
-}
-
-fn push_padded_u64(out: &mut ArrayList<u8>, v: u64, width: usize) {
-    var digits: u8[20] = [0; 20];
-    var n: usize = 0;
-    var x = v;
-    while (true) {
-        digits[n] = b'0' + ((x % 10) as u8);
-        n += 1;
-        x /= 10;
-        if (x == 0) {
-            break;
-        }
-    }
-    var pad = n;
-    while (pad < width) {
-        out.push(b'0');
-        pad += 1;
-    }
-    while (n > 0) {
-        n -= 1;
-        out.push(digits[n]);
-    }
 }
 
 fn parse_fixed_digits(bytes: Slice<u8>, pos: &mut usize, count: usize): u32? {
@@ -139,7 +117,7 @@ pub fn Date.to_string(self: &Self): String {
     out.push(b'-');
     push_padded_u64(&mut out, self.day as u64, 2);
     return match String.from_utf8(move out) {
-        ok(s) => move s,
+        ok(s) => s,
         err(_) => String.new(),
     };
 }
@@ -210,14 +188,15 @@ pub fn Time.to_string(self: &Self): String {
     var out = ArrayList<u8>.with_capacity(18);
     append_time_bytes(&mut out, self);
     return match String.from_utf8(move out) {
-        ok(s) => move s,
+        ok(s) => s,
         err(_) => String.new(),
     };
 }
 
 /// Equality check for `Time`.
 pub fn Time.eq(self: &Self, other: &Self): bool {
-    return self.hour == other.hour && self.minute == other.minute && self.second == other.second && self.nanosecond == other.nanosecond;
+    return self.hour == other.hour && self.minute == other.minute && self.second == other.second &&
+        self.nanosecond == other.nanosecond;
 }
 
 /// Ordering comparison for `Time`.
@@ -271,7 +250,11 @@ pub fn DateTime.utc(date: Date, time: Time): DateTime {
 
 /// Constructs an offset date-time with `offset_minutes` in `-1439..=1439`.
 /// @fails Error `invalid_datetime` when `offset_minutes` is outside `-1439..=1439`.
-pub fn DateTime.with_offset(date: Date, time: Time, offset_minutes: i16): DateTime fails Error {
+pub fn DateTime.with_offset(
+    date: Date,
+    time: Time,
+    offset_minutes: i16
+): DateTime fails Error {
     if (offset_minutes < -1439 || offset_minutes > 1439) {
         return err(Error.from_kind(.invalid_datetime));
     }
@@ -318,7 +301,7 @@ pub fn DateTime.to_string(self: &Self): String {
     var out = ArrayList<u8>.with_capacity(32);
     append_datetime_bytes(&mut out, self);
     return match String.from_utf8(move out) {
-        ok(s) => move s,
+        ok(s) => s,
         err(_) => String.new(),
     };
 }
@@ -753,9 +736,16 @@ pub fn Table.get_array<ref T: Text>(self: &Self, key: T): &ArrayList<Value>? {
 
 /// Appends a new key and value and returns their insertion index. The caller checks uniqueness.
 /// @fails The entries or hash buckets could not grow.
-pub(pkg) fn Table.try_push_new_entry(self: &mut Self, key: String, value: Value, flags: u8): usize fails Error {
+pub(pkg) fn Table.try_push_new_entry(
+    self: &mut Self,
+    key: String,
+    value: Value,
+    flags: u8
+): usize fails Error {
     let idx = self.entries.len();
-    match self.entries.try_push(TableEntry { key: move key, value: move value, flags: flags }) {
+    match self.entries.try_push(
+        TableEntry { key: move key, value: move value, flags: flags }
+    ) {
         ok() => {},
         err(_) => {
             return err(Error.from_kind(.out_of_memory));
@@ -787,7 +777,7 @@ pub fn Table.try_insert(self: &mut Self, key: String, value: Value): Value? fail
         var swapped = move value;
         memory::swap(&mut self.entries[idx].value, &mut swapped);
         self.entries[idx].flags = ENTRY_NORMAL;
-        return ok(move swapped);
+        return ok(swapped);
     }
     try self.try_push_new_entry(move key, move value, ENTRY_NORMAL);
     return ok(null);
@@ -799,7 +789,7 @@ pub fn Table.insert(self: &mut Self, key: String, value: Value): Value? {
         var swapped = move value;
         memory::swap(&mut self.entries[idx].value, &mut swapped);
         self.entries[idx].flags = ENTRY_NORMAL;
-        return move swapped;
+        return swapped;
     }
     self.entries.push(TableEntry { key: move key, value: move value, flags: ENTRY_NORMAL });
     let new_len = self.entries.len();
@@ -843,7 +833,7 @@ pub fn Table.remove<ref T: Text>(self: &mut Self, key: T): Value? {
                 discard self.rebuild_buckets(self.buckets.len());
             }
         }
-        return move removed.value;
+        return removed.value;
     }
     return null;
 }
@@ -1024,7 +1014,7 @@ pub fn Value.as_array(self: &Self): &ArrayList<Value>? {
 pub fn Value.as_array_mut(self: &mut Self): &mut ArrayList<Value>? {
     match self {
         .array { items } => {
-            return move items;
+            return items;
         },
         _ => {
             return null;
@@ -1048,7 +1038,7 @@ pub fn Value.as_table(self: &Self): &Table? {
 pub fn Value.as_table_mut(self: &mut Self): &mut Table? {
     match self {
         .table { entries } => {
-            return move entries;
+            return entries;
         },
         _ => {
             return null;

@@ -1,4 +1,4 @@
-/// Crash minidump/report handler and stack-overflow guard (`docs/history.md#vortex-mid-gaps`, RO.6).
+/// Crash minidump/report handler and stack-overflow guard.
 ///
 /// Layer: os.
 module std::crash;
@@ -98,6 +98,7 @@ fn kind_code(kind: DumpKind): c_int {
 }
 
 /// Installs the process-wide crash dump/report handler (executable-only).
+/// @fails Returns a platform error if crash reporting resources cannot be opened or written.
 @runtime::hook("executable")
 pub fn install(config: CrashConfig): CrashGuard fails io_error::IoError {
     let bytes = config.dir.as_bytes();
@@ -118,7 +119,12 @@ pub fn install(config: CrashConfig): CrashGuard fails io_error::IoError {
 }
 
 /// Writes an on-demand crash dump/report to `dir` and prunes older entries past `keep_last`.
-pub fn dump_now<ref P: PathLike>(dir: P, kind: DumpKind, keep_last: u32) fails io_error::IoError {
+/// @fails Returns a platform error if crash reporting resources cannot be opened or written.
+pub fn dump_now<ref P: PathLike>(
+    dir: P,
+    kind: DumpKind,
+    keep_last: u32
+) fails io_error::IoError {
     return dump_now_view(dir.as_path_view(), kind, keep_last);
 }
 

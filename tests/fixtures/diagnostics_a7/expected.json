@@ -176,7 +176,7 @@
         [
           "contract",
           "stdlib/std/collection/array_list.agni",
-          836,
+          885,
           "self"
         ]
       ]
@@ -221,7 +221,7 @@
         [
           "contract",
           "stdlib/std/thread.agni",
-          391,
+          398,
           "F"
         ],
         [

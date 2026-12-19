@@ -1595,7 +1595,7 @@ class LspTests(unittest.TestCase):
         client = self.client(folders=[stdlib])
         client.open(path, source)
         self.assertEqual(errors(client.diagnostics(path, 1)), [])
-        code = 'module std::test; import std::arch::x86_64 as hw; fn call() { discard hw::_mm_set1_ps(2.0); }'
+        code = 'module std::test; import std::arch::x86_64 as hw; fn call() { hw::_mm_set1_ps(2.0); }'
         client.open(caller, code)
         self.assertEqual(errors(client.diagnostics(caller, 1)), [])
         self.change(client, path, 2, source.replace('M128: f32x4;', 'M128: i32;'))
@@ -1816,7 +1816,7 @@ class LspTests(unittest.TestCase):
         path=stdlib/'std'/'reflect.agni'
         body=('\nstruct ZapNode {\n    pub items: ArrayList<u8>;\n    pub flag: bool;\n}\n'
               'fn ZapNode.flagged(self: Self): Self {\n    var n = move self;\n'
-              '    n.flag = true;\n    return move n;\n}\n'
+              '    n.flag = true;\n    return n;\n}\n'
               'fn zap_find(want: bool): ZapNode? {\n    if (want) {\n'
               '        return ZapNode { items: ArrayList<u8>.new(), flag: false };\n    }\n'
               '    return null;\n}\n'
@@ -1828,12 +1828,12 @@ class LspTests(unittest.TestCase):
               '    if let x = a {\n        return x.name;\n    }\n    return null;\n}\n'
               'fn zap_field(): ZapNode? {\n'
               '    if let w = zap_keep(reflect_field_annotation<ZapRec, ZapAnn>(0)) {\n'
-              '        discard w;\n'
+              '        w;\n'
               '        if let n = zap_find(true) {\n            return n.flagged();\n        }\n'
               '    }\n    return null;\n}\n'
               'fn zap_variant(): ZapNode? {\n'
               '    if let w = zap_keep(reflect_variant_annotation<ZapEnum, ZapAnn>(0)) {\n'
-              '        discard w;\n'
+              '        w;\n'
               '        if let n = zap_find(true) {\n            return n.flagged();\n        }\n'
               '    }\n    return null;\n}\n')
         original=(path.read_text(encoding='utf-8').replace('\r\n','\n')
@@ -3854,6 +3854,56 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(stats['finished_analyses']-base['finished_analyses'],1,'other does not import util')
         self.assertEqual(client.stop(),0)
 
+    def test_idiom_cli_parity(self):
+        source=self.root/'main.agni'
+        text=('module main;\n// π\npub fn f(a: bool): bool { if (a) { return true; } return false; }\n'
+              'fn main(): i32 { return 0; }\n')
+        source.write_bytes(text.encode())
+        report=json.loads(subprocess.run([str(TOOL),'check',str(source),'--lint','--format','json',
+                                          '--diagnostics-version','1.2'],capture_output=True,check=True,
+                                         timeout=TIMEOUT).stdout)
+        row=next(d for d in report['diagnostics'] if d['code']=='W0946')
+        client=self.client()
+        client.open(source,text)
+        def get(version):
+            return [d for d in client.diagnostics(source,version)['diagnostics'] if d['code']=='W0946']
+        published,=get(1)
+        self.assertEqual(published['severity'],3)
+        self.assertEqual(published['message'],row['message'])
+        for key in ('start','end'):
+            span=row['primary_span']
+            self.assertEqual(published['range'][key],dict(line=span[key+'_line']-1,character=span[key+'_column']-1))
+        self.change(client,source,2,text.replace('if (a)','if ('))
+        self.assertFalse(get(2))
+        self.change(client,source,3,text)
+        self.assertEqual(get(3),[published])
+        self.assertEqual(client.stop(),0)
+
+    def test_watched_project_policy(self):
+        source=self.root/'main.agni'
+        policy=self.root/'agni-lint.toml'
+        text='module main;\nfn main(): i32 { discard 1; return 0; }\n'
+        source.write_text(text,encoding='utf-8')
+        client=self.client()
+        client.open(source,text)
+        def levels():
+            return [d['severity'] for d in client.diagnostics(source,1)["diagnostics"] if d['code']=='W0938']
+        def change(contents):
+            policy.write_text(contents,encoding='utf-8')
+            client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(policy),'type':2}]})
+        self.assertEqual(levels(),[2])
+        change('profile = "strict"\n')
+        self.assertEqual(levels(),[1])
+        change('[rules]\n"discard.needless" = "info"\n')
+        self.assertEqual(levels(),[3])
+        change('[rules]\n"discard.needless" = "off"\n')
+        self.assertEqual(levels(),[])
+        change('profile = "typo"\n')
+        self.assertTrue(any('policy' in d['message'] and d['severity']==1 for d in client.diagnostics(source,1)["diagnostics"]))
+        change('profile = "recommended"\n')
+        self.assertEqual(levels(),[2])
+        self.assertEqual(client.stop(),0)
+
     def test_watched_source_change_keeps_project_contexts(self):
         # D239: a `.agni` change restales its importers only; resolution never reads source
         # contents, so the cached package graph stays. A manifest change still re-resolves.
@@ -3911,7 +3961,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         registration=request['params']['registrations'][0]
         self.assertEqual(registration['method'],'workspace/didChangeWatchedFiles')
         self.assertEqual([w['globPattern'] for w in registration['registerOptions']['watchers']],
-                         ['**/*.agni','**/agni.toml','**/agni.lock','**/docs/manual/13-diagnostics.md'])
+                         ['**/*.agni','**/agni.toml','**/agni.lock','**/agni-lint.toml','**/agni-fmt.toml','**/docs/manual/13-diagnostics.md'])
         client.send({'jsonrpc':'2.0','id':request['id'],'result':None})
         client.alive()
         plain=self.client()

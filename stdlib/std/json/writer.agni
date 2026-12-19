@@ -1,4 +1,4 @@
-/// Streaming JSON writer (`Writer`, `Format`) and `Document.to_string` (`docs/architecture/data-formats.md`).
+/// Streaming JSON writer (`Writer`, `Format`) and `Document.to_string`.
 ///
 /// Layer: coll.
 module std::json::writer;
@@ -288,6 +288,7 @@ fn Writer.write_quoted_bytes(self: &mut Self, bytes: Slice<u8>) fails Error {
 }
 
 /// Begins a JSON object (`{`).
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn Writer.begin_object(self: &mut Self) fails Error {
     try self.prepare_value();
     var brace: u8[1] = [b'{'];
@@ -297,6 +298,7 @@ pub fn Writer.begin_object(self: &mut Self) fails Error {
 }
 
 /// Ends the current JSON object (`}`).
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn Writer.end_object(self: &mut Self) fails Error {
     if (self.depth == 0) {
         return err(Error.from_kind(.writer_state));
@@ -316,11 +318,13 @@ pub fn Writer.end_object(self: &mut Self) fails Error {
 }
 
 /// Writes an object member key `name` followed by `:` (and space in pretty mode).
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn Writer.key<ref T: Text>(self: &mut Self, name: T) fails Error {
     return self.key_view(name.view());
 }
 
 /// Writes an object member key `name` from a `StringView` followed by `:` (no store-into borrow check).
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn Writer.key_view(self: &mut Self, name: StringView) fails Error {
     if (self.depth == 0) {
         return err(Error.from_kind(.writer_state));
@@ -346,6 +350,7 @@ pub fn Writer.key_view(self: &mut Self, name: StringView) fails Error {
 }
 
 /// Begins a JSON array (`[`).
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn Writer.begin_array(self: &mut Self) fails Error {
     try self.prepare_value();
     var br: u8[1] = [b'['];
@@ -355,6 +360,7 @@ pub fn Writer.begin_array(self: &mut Self) fails Error {
 }
 
 /// Ends the current JSON array (`]`).
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn Writer.end_array(self: &mut Self) fails Error {
     if (self.depth == 0) {
         return err(Error.from_kind(.writer_state));
@@ -374,12 +380,14 @@ pub fn Writer.end_array(self: &mut Self) fails Error {
 }
 
 /// Writes JSON `null`.
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn Writer.null_value(self: &mut Self) fails Error {
     try self.prepare_value();
     return self.write_raw("null".bytes());
 }
 
 /// Writes JSON `true` or `false`.
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn Writer.boolean(self: &mut Self, value: bool) fails Error {
     try self.prepare_value();
     if (value) {
@@ -389,6 +397,7 @@ pub fn Writer.boolean(self: &mut Self, value: bool) fails Error {
 }
 
 /// Writes a signed `i64` JSON integer.
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn Writer.int(self: &mut Self, value: i64) fails Error {
     var scratch: u8[24] = [0; 24];
     var at: usize = 24;
@@ -416,6 +425,7 @@ pub fn Writer.int(self: &mut Self, value: i64) fails Error {
 }
 
 /// Writes an unsigned `u64` JSON integer.
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn Writer.uint(self: &mut Self, value: u64) fails Error {
     var scratch: u8[24] = [0; 24];
     var at: usize = 24;
@@ -433,6 +443,7 @@ pub fn Writer.uint(self: &mut Self, value: u64) fails Error {
 }
 
 /// Writes a finite `f64` JSON number; fails with `.non_finite_float` for NaN/Inf.
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn Writer.float(self: &mut Self, value: f64) fails Error {
     let bits = memory::bitcast<u64>(value);
     if ((bits & 0x7FF0000000000000) == 0x7FF0000000000000) {
@@ -445,17 +456,20 @@ pub fn Writer.float(self: &mut Self, value: f64) fails Error {
 }
 
 /// Writes a JSON string, escaping control characters and delimiters per RFC 8259.
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn Writer.string<ref T: Text>(self: &mut Self, text: T) fails Error {
     return self.string_view(text.view());
 }
 
 /// Writes a JSON string from a `StringView`, escaping control characters and delimiters per RFC 8259.
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn Writer.string_view(self: &mut Self, view: StringView) fails Error {
     try self.prepare_value();
     return self.write_quoted_bytes(view.bytes());
 }
 
 /// Serializes a parsed DOM `Value` subtree into the writer.
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn Writer.value(self: &mut Self, val: Value) fails Error {
     let k = val.kind();
     if (k == .missing) {
@@ -505,6 +519,7 @@ pub fn Writer.value(self: &mut Self, val: Value) fails Error {
 }
 
 /// Verifies the JSON root value is complete and all containers are closed.
+/// @fails Rejects incomplete JSON output or propagates an error finishing the underlying writer.
 pub fn Writer.finish(self: &Self) fails Error {
     if (self.depth != 0 || !self.root_done) {
         return err(Error.from_kind(.writer_state));
@@ -513,6 +528,7 @@ pub fn Writer.finish(self: &Self) fails Error {
 }
 
 /// Serializes a DOM `Value` directly to any `std::io::Write` sink with `format`.
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn write_value(val: Value, out: &mut Write, format: Format) fails Error {
     var w = Writer.new(move out, format);
     try w.value(val);
@@ -520,17 +536,19 @@ pub fn write_value(val: Value, out: &mut Write, format: Format) fails Error {
 }
 
 /// Serializes a `Document` directly to any `std::io::Write` sink with `format`.
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn write_document(doc: &Document, out: &mut Write, format: Format) fails Error {
     return write_value(doc.root(), move out, format);
 }
 
 /// Serializes a DOM `Value` into an owned `String` with `format`.
+/// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
 pub fn value_to_string(val: Value, format: Format): String fails Error {
     var sink = ByteWriter.new();
     try write_value(val, &mut sink, format);
     match String.from_utf8((move sink).into_bytes()) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_ue) => { // fallback: error translated to domain error type
             return err(Error.from_kind(.writer_state));
@@ -539,12 +557,16 @@ pub fn value_to_string(val: Value, format: Format): String fails Error {
 }
 
 /// Serializes a `Document` into an owned `String` with `format`.
+/// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
 pub fn to_string(doc: &Document, format: Format): String fails Error {
     return value_to_string(doc.root(), format);
 }
 
 /// Runs `build(&mut writer)` with compact formatting, finishes the root value, and returns the owned `String`.
-pub fn to_compact_string<F: FnOnce(&mut Writer): Result<void, Error>>(build: F): String fails Error {
+/// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
+pub fn to_compact_string<F: FnOnce(&mut Writer): Result<void, Error>>(
+    build: F
+): String fails Error {
     var sink = ByteWriter.new();
     {
         var w = Writer.new(&mut sink, Format.compact());
@@ -553,7 +575,7 @@ pub fn to_compact_string<F: FnOnce(&mut Writer): Result<void, Error>>(build: F):
     }
     match String.from_utf8((move sink).into_bytes()) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_ue) => { // fallback: error translated to domain error type
             return err(Error.from_kind(.writer_state));

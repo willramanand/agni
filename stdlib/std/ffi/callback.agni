@@ -133,7 +133,7 @@ pub fn Callback.ctx_mut(self: &mut Self): &mut Ctx {
 
 /// Consumes the pair and returns the owned context.
 pub fn Callback.into_ctx(self: Self): Ctx {
-    return move self.ctx;
+    return self.ctx;
 }
 
 /// Returns the opaque `void*` pointer from any `Ctx: CallbackContext` (`UserData` or `CallbackBox`).
@@ -231,7 +231,11 @@ fn free_void_state(state: VoidTrampolineState*) {
     /// SAFETY(alloc): Sole owner reads `(data, release)` from `VoidTrampolineState`, frees `state`, then drops `data`.
     unsafe {
         let st = state.read();
-        memory_core::free(st_raw, memory_core::size_of<VoidTrampolineState>(), memory_core::align_of<VoidTrampolineState>());
+        memory_core::free(
+            st_raw,
+            memory_core::size_of<VoidTrampolineState>(),
+            memory_core::align_of<VoidTrampolineState>()
+        );
         (st.release)(st.data);
     }
 }
@@ -241,7 +245,11 @@ fn free_status_state(state: StatusTrampolineState*) {
     /// SAFETY(alloc): Sole owner reads `(data, release)` from `StatusTrampolineState`, frees `state`, then drops `data`.
     unsafe {
         let st = state.read();
-        memory_core::free(st_raw, memory_core::size_of<StatusTrampolineState>(), memory_core::align_of<StatusTrampolineState>());
+        memory_core::free(
+            st_raw,
+            memory_core::size_of<StatusTrampolineState>(),
+            memory_core::align_of<StatusTrampolineState>()
+        );
         (st.release)(st.data);
     }
 }
@@ -332,7 +340,11 @@ fn free_local_void_state(state: LocalVoidState*) {
     /// SAFETY(alloc): Sole owner reads `LocalVoidState` once to drop `func` and frees `(size, align)`.
     unsafe {
         let st = state.read();
-        memory_core::free(st_raw, memory_core::size_of<LocalVoidState>(), memory_core::align_of<LocalVoidState>());
+        memory_core::free(
+            st_raw,
+            memory_core::size_of<LocalVoidState>(),
+            memory_core::align_of<LocalVoidState>()
+        );
         discard move st;
     }
 }
@@ -342,7 +354,11 @@ fn free_local_status_state(state: LocalStatusState*) {
     /// SAFETY(alloc): Sole owner reads `LocalStatusState` once to drop `func` and frees `(size, align)`.
     unsafe {
         let st = state.read();
-        memory_core::free(st_raw, memory_core::size_of<LocalStatusState>(), memory_core::align_of<LocalStatusState>());
+        memory_core::free(
+            st_raw,
+            memory_core::size_of<LocalStatusState>(),
+            memory_core::align_of<LocalStatusState>()
+        );
         discard move st;
     }
 }
@@ -367,7 +383,9 @@ pub fn VoidCallback.new<F: Fn() + Share + Transfer>(f: F): Self {
     );
     /// SAFETY(pun): `state_raw` was just allocated as `VoidTrampolineState` in `box_value`.
     unsafe {
-        return VoidCallback { state: memory_core::transmute<PtrBox<VoidTrampolineState>>(state_raw) };
+        return VoidCallback {
+            state: memory_core::transmute<PtrBox<VoidTrampolineState>>(state_raw)
+        };
     }
 }
 
@@ -398,15 +416,12 @@ pub struct LocalVoidCallback impl not Transfer {
 
 /// Boxes owned mutable callable `f` behind a stable heap `void*` for same-thread C callbacks.
 pub fn LocalVoidCallback.new(f: own FnMut()): Self {
-    let state_raw = box_value<LocalVoidState>(
-        LocalVoidState {
-            func: move f,
-            busy: false,
-        }
-    );
+    let state_raw = box_value<LocalVoidState>(LocalVoidState { func: move f, busy: false, });
     /// SAFETY(pun): `state_raw` was just allocated as `LocalVoidState` in `box_value`.
     unsafe {
-        return LocalVoidCallback { state: memory_core::transmute<PtrBox<LocalVoidState>>(state_raw) };
+        return LocalVoidCallback {
+            state: memory_core::transmute<PtrBox<LocalVoidState>>(state_raw)
+        };
     }
 }
 
@@ -447,7 +462,9 @@ pub fn StatusCallback.new<F: Fn(c_int): c_int + Share + Transfer>(f: F): Self {
     );
     /// SAFETY(pun): `state_raw` was just allocated as `StatusTrampolineState` in `box_value`.
     unsafe {
-        return StatusCallback { state: memory_core::transmute<PtrBox<StatusTrampolineState>>(state_raw) };
+        return StatusCallback {
+            state: memory_core::transmute<PtrBox<StatusTrampolineState>>(state_raw)
+        };
     }
 }
 
@@ -479,14 +496,13 @@ pub struct LocalStatusCallback impl not Transfer {
 /// Boxes owned mutable callable `f` behind a stable heap `void*` for same-thread C callbacks.
 pub fn LocalStatusCallback.new(f: own FnMut(c_int): c_int): Self {
     let state_raw = box_value<LocalStatusState>(
-        LocalStatusState {
-            func: move f,
-            busy: false,
-        }
+        LocalStatusState { func: move f, busy: false, }
     );
     /// SAFETY(pun): `state_raw` was just allocated as `LocalStatusState` in `box_value`.
     unsafe {
-        return LocalStatusCallback { state: memory_core::transmute<PtrBox<LocalStatusState>>(state_raw) };
+        return LocalStatusCallback {
+            state: memory_core::transmute<PtrBox<LocalStatusState>>(state_raw)
+        };
     }
 }
 

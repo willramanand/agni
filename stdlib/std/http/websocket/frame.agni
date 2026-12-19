@@ -86,6 +86,7 @@ pub struct FrameHeader impl Copy {
 /// Fails immediately on reserved bits, invalid opcodes, role-masking violations,
 /// fragmented/oversized control frames, non-minimal 16/64-bit length encodings, or
 /// frames exceeding `max_frame_bytes`.
+/// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub fn decode_frame_header(
     buf: Slice<u8>,
     role: Role,
@@ -99,7 +100,9 @@ pub fn decode_frame_header(
     let fin = (b0 & 0x80) != 0;
     let rsv = (b0 >> 4) & 0x07;
     if (rsv != 0) {
-        return err(WsError.with_detail(.protocol, "non-zero WebSocket RSV bits without extension"));
+        return err(
+            WsError.with_detail(.protocol, "non-zero WebSocket RSV bits without extension")
+        );
     }
     let op_raw = b0 & 0x0F;
     let op_opt = Opcode.from_u8(op_raw);
@@ -114,7 +117,9 @@ pub fn decode_frame_header(
     let masked = (b1 & 0x80) != 0;
     // RFC 6455 §5.1: server MUST receive masked frames; client MUST receive unmasked frames.
     if (role == Role.server && !masked) {
-        return err(WsError.with_detail(.protocol, "client frame missing required MASK bit"));
+        return err(
+            WsError.with_detail(.protocol, "client frame missing required MASK bit")
+        );
     }
     if (role == Role.client && masked) {
         return err(WsError.with_detail(.protocol, "server frame illegally set MASK bit"));
@@ -123,10 +128,14 @@ pub fn decode_frame_header(
     let len7 = b1 & 0x7F;
     if (opcode.is_control()) {
         if (!fin) {
-            return err(WsError.with_detail(.protocol, "fragmented WebSocket control frame"));
+            return err(
+                WsError.with_detail(.protocol, "fragmented WebSocket control frame")
+            );
         }
         if (len7 > (MAX_CONTROL_PAYLOAD as u8)) {
-            return err(WsError.with_detail(.protocol, "WebSocket control frame exceeds 125 bytes"));
+            return err(
+                WsError.with_detail(.protocol, "WebSocket control frame exceeds 125 bytes")
+            );
         }
     }
 
@@ -138,7 +147,9 @@ pub fn decode_frame_header(
         }
         let v16 = ((buf[2] as u64) << 8) | (buf[3] as u64);
         if (v16 < 126) {
-            return err(WsError.with_detail(.protocol, "non-minimal 16-bit WebSocket payload length"));
+            return err(
+                WsError.with_detail(.protocol, "non-minimal 16-bit WebSocket payload length")
+            );
         }
         payload_len = v16;
         off = 4;
@@ -147,7 +158,9 @@ pub fn decode_frame_header(
             return ok(null);
         }
         if ((buf[2] & 0x80) != 0) {
-            return err(WsError.with_detail(.protocol, "WebSocket 64-bit payload length has MSB set"));
+            return err(
+                WsError.with_detail(.protocol, "WebSocket 64-bit payload length has MSB set")
+            );
         }
         var v64: u64 = 0;
         var i: usize = 0;
@@ -156,14 +169,18 @@ pub fn decode_frame_header(
             i += 1;
         }
         if (v64 < 65536) {
-            return err(WsError.with_detail(.protocol, "non-minimal 64-bit WebSocket payload length"));
+            return err(
+                WsError.with_detail(.protocol, "non-minimal 64-bit WebSocket payload length")
+            );
         }
         payload_len = v64;
         off = 10;
     }
 
     if (payload_len > (max_frame_bytes as u64)) {
-        return err(WsError.with_detail(.message_too_large, "WebSocket frame exceeds max_frame_bytes"));
+        return err(
+            WsError.with_detail(.message_too_large, "WebSocket frame exceeds max_frame_bytes")
+        );
     }
 
     var mask_key: u8[4] = [0; 4];
@@ -296,11 +313,7 @@ pub struct Utf8IncrementalChecker impl Copy {
 
 /// Creates a fresh incremental UTF-8 validator.
 pub fn Utf8IncrementalChecker.new(): Self {
-    return Utf8IncrementalChecker {
-        codepoint: 0,
-        expected: 0,
-        min_cp: 0,
-    };
+    return Utf8IncrementalChecker { codepoint: 0, expected: 0, min_cp: 0, };
 }
 
 /// Feeds `chunk`, returning `false` as soon as an invalid UTF-8 byte or sequence is observed.
@@ -336,7 +349,10 @@ pub fn Utf8IncrementalChecker.feed(self: &mut Self, chunk: Slice<u8>): bool {
             self.codepoint = (self.codepoint << 6) | ((b & 0x3F) as u32);
             self.expected -= 1;
             if (self.expected == 0) {
-                if (self.codepoint < self.min_cp || self.codepoint > 0x10FFFF || (self.codepoint >= 0xD800 && self.codepoint <= 0xDFFF)) {
+                if (
+                    self.codepoint < self.min_cp || self.codepoint > 0x10FFFF ||
+                        (self.codepoint >= 0xD800 && self.codepoint <= 0xDFFF)
+                ) {
                     return false;
                 }
             }

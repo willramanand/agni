@@ -1,4 +1,4 @@
-/// IEEE 802.3 CRC-32 checksum (crc32 and incremental Crc32 hasher; V32).
+/// IEEE 802.3 CRC-32 checksum (crc32 and incremental Crc32 hasher).
 ///
 /// Layer: core.
 module std::hash::crc32;
@@ -6,7 +6,7 @@ module std::hash::crc32;
 import std::hash as hash;
 pub import std::hash::Crc32;
 
-/// Computes the IEEE 802.3 CRC-32 checksum of ytes.
+/// Computes the IEEE 802.3 CRC-32 checksum of `bytes`.
 pub fn crc32(bytes: Slice<u8>): u32 {
     return hash::crc32(bytes);
 }

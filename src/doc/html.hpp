@@ -5,6 +5,8 @@
 // `src/<file>.html` (escaped source with `#L<n>` anchors). Bodies render through
 // render_markdown; `{@link}` becomes `<a>` to the resolved id's page. Offline: one inline
 // stylesheet, no scripts.
+#include "doc/source_texts.hpp"
+
 #include <functional>
 #include <map>
 #include <optional>
@@ -24,10 +26,6 @@ struct Site {
     std::vector<SitePage> pages;
     std::optional<std::string> error; // malformed doc JSON
 };
-
-// Source text per item `file` (as the JSON spells it), for the source pages; a file missing
-// here gets no source page and its items no source link.
-using SourceTexts = std::map<std::string, std::string, std::less<>>;
 
 Site render_site(std::string_view doc_json, const SourceTexts& sources);
 

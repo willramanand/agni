@@ -1,9 +1,10 @@
-/// Time zone (`TimeZone`), zoned date-time (`ZonedDateTime`), DST-correct civil/instant
-/// arithmetic, and RFC 3339 / RFC 9557 parsing and formatting (G1.2).
+/// Time zone (`TimeZone`), zoned date-time (`ZonedDateTime`), DST-correct civil/instant arithmetic,
+/// and RFC 3339 / RFC 9557 parsing and formatting.
 /// Layer: os.
 module std::time::zone::zoned;
 
 import std::collection::array_list::ArrayList;
+import std::fmt::digits::push_padded_u64;
 import std::fs;
 import std::hash;
 import std::io::error as io_error_;
@@ -84,6 +85,10 @@ pub fn TimeZone.fixed_named(id: StringView, offset: UtcOffset): TimeZone {
 /// Parses a `TimeZone` directly from TZif v1/v2/v3 bytes, bounded by `MAX_TZIF_BYTES`.
 /// @fails limit_exceeded if oversized.
 /// @fails invalid_tzif on malformed TZif data.
+/// @fails invalid_format The timestamp or zone data violates the expected format or its input bounds.
+/// @fails out_of_range The requested date or offset falls outside the representable range.
+/// @fails ambiguous_local_time,nonexistent_local_time,unknown_zone,io_error These diagnostics cover
+/// zone loading and local-time resolution in the shared time API.
 pub fn TimeZone.from_tzif(id: StringView, bytes: Slice<u8>): TimeZone fails ZonedError {
     let parsed = try tzif::parse_tzif(bytes);
     return ok(
@@ -94,6 +99,10 @@ pub fn TimeZone.from_tzif(id: StringView, bytes: Slice<u8>): TimeZone fails Zone
 /// Parses a `TimeZone` from a POSIX TZ specification string (for example `"EST5EDT,M3.2.0,M11.1.0"`).
 /// @fails invalid_tzif if syntax is invalid.
 /// @fails limit_exceeded if too long.
+/// @fails invalid_format The timestamp or zone data violates the expected format or its input bounds.
+/// @fails out_of_range The requested date or offset falls outside the representable range.
+/// @fails ambiguous_local_time,nonexistent_local_time,unknown_zone,io_error These diagnostics cover
+/// zone loading and local-time resolution in the shared time API.
 pub fn TimeZone.from_posix_tz(tz: StringView): TimeZone fails ZonedError {
     let px = try tzif::parse_posix_tz(tz);
     var types = ArrayList<TtInfo>.with_capacity(1);
@@ -119,6 +128,10 @@ pub fn TimeZone.from_posix_tz(tz: StringView): TimeZone fails ZonedError {
 /// @fails io_error on filesystem errors.
 /// @fails limit_exceeded if oversized.
 /// @fails invalid_tzif on corrupt data.
+/// @fails unknown_zone Resolving the zone identifier or reading its data failed.
+/// @fails out_of_range The requested date or offset falls outside the representable range.
+/// @fails ambiguous_local_time,nonexistent_local_time,invalid_format These diagnostics cover zone
+/// loading and local-time resolution in the shared time API.
 pub fn TimeZone.from_file<ref P: PathLike>(id: StringView, path: P): TimeZone fails ZonedError {
     var file = match fs::File.open(path.as_path_view()) {
         ok(f) => move f,
@@ -136,6 +149,9 @@ pub fn TimeZone.from_file<ref P: PathLike>(id: StringView, path: P): TimeZone fa
 /// @fails invalid_tzif if zone file is malformed.
 /// @fails limit_exceeded if zone file exceeds safety bounds.
 /// @fails io_error on filesystem read errors.
+/// @fails out_of_range The requested date or offset falls outside the representable range.
+/// @fails ambiguous_local_time,nonexistent_local_time,invalid_format These diagnostics cover zone
+/// loading and local-time resolution in the shared time API.
 pub fn TimeZone.from_system(id: StringView): TimeZone fails ZonedError {
     let lz = try tzdb::load_system_zone(id);
     return ok(zone_from_loaded(move lz));
@@ -151,6 +167,9 @@ pub fn TimeZone.from_system(id: StringView): TimeZone fails ZonedError {
 /// @fails invalid_tzif if a system file is malformed.
 /// @fails limit_exceeded if a system file exceeds safety bounds.
 /// @fails io_error on system file read errors.
+/// @fails out_of_range The requested date or offset falls outside the representable range.
+/// @fails ambiguous_local_time,nonexistent_local_time,invalid_format These diagnostics cover zone
+/// loading and local-time resolution in the shared time API.
 pub fn TimeZone.get(id: StringView): TimeZone fails ZonedError {
     let lz = try tzdb::load_zone_by_id(id);
     return ok(zone_from_loaded(move lz));
@@ -176,7 +195,7 @@ pub fn TimeZone.available_ids(): ArrayList<String> {
     for (i in 0..count) {
         out.push(String.from(tzdb::embedded_zone_name(i)));
     }
-    return move out;
+    return out;
 }
 
 /// Returns the operating system's current local time zone, falling back to UTC on failure.
@@ -271,7 +290,7 @@ pub fn TimeZone.is_dst_at(self: &Self, instant: SystemTime): bool {
 /// Returns the zone abbreviation active at `instant` (for example `"EST"`, `"EDT"`, `"IST"`).
 pub fn TimeZone.abbreviation_at(self: &Self, instant: SystemTime): String {
     let r = self.resolve_instant(instant.unix_secs());
-    return move r.abbr;
+    return r.abbr;
 }
 
 /// Converts an instant `SystemTime` to a `ZonedDateTime` in `self`.
@@ -282,7 +301,14 @@ pub fn TimeZone.at(self: &Self, instant: SystemTime): ZonedDateTime {
 /// Resolves a civil `LocalDateTime` in `self` using `disambig`.
 /// @fails nonexistent_local_time when `disambig` is `.reject` on a spring-forward gap.
 /// @fails ambiguous_local_time when `disambig` is `.reject` on a fall-back fold.
-pub fn TimeZone.resolve(self: &Self, local: LocalDateTime, disambig: Disambiguation,): ZonedDateTime fails ZonedError {
+/// @fails out_of_range The requested date or offset falls outside the representable range.
+/// @fails unknown_zone,invalid_tzif,invalid_format,limit_exceeded,io_error These diagnostics cover
+/// zone loading and local-time resolution in the shared time API.
+pub fn TimeZone.resolve(
+    self: &Self,
+    local: LocalDateTime,
+    disambig: Disambiguation,
+): ZonedDateTime fails ZonedError {
     return ZonedDateTime.from_local(local, self.clone(), disambig);
 }
 
@@ -368,6 +394,9 @@ pub fn ZonedDateTime.from_datetime(dt: &DateTime, zone: TimeZone): ZonedDateTime
 /// folds according to `disambig`.
 /// @fails nonexistent_local_time when `disambig` is `.reject` on a spring-forward gap.
 /// @fails ambiguous_local_time when `disambig` is `.reject` on a fall-back fold.
+/// @fails out_of_range The requested date or offset falls outside the representable range.
+/// @fails unknown_zone,invalid_tzif,invalid_format,limit_exceeded,io_error These diagnostics cover
+/// zone loading and local-time resolution in the shared time API.
 pub fn ZonedDateTime.from_local(
     local: LocalDateTime,
     zone: TimeZone,
@@ -583,7 +612,14 @@ pub fn ZonedDateTime.clone(self: &Self): ZonedDateTime {
 /// Adds physical elapsed time `span` to the UTC instant, updating local time and offset across
 /// any DST transitions.
 /// @fails out_of_range if the resulting `SystemTime` overflows `i64` seconds.
-pub fn ZonedDateTime.add_duration(self: &Self, span: Duration): ZonedDateTime fails ZonedError {
+/// @fails ambiguous_local_time,nonexistent_local_time A zone transition leaves the local time
+/// ambiguous or missing under the selected policy.
+/// @fails unknown_zone,invalid_tzif,invalid_format,limit_exceeded,io_error These diagnostics cover
+/// zone loading and local-time resolution in the shared time API.
+pub fn ZonedDateTime.add_duration(
+    self: &Self,
+    span: Duration
+): ZonedDateTime fails ZonedError {
     if let next_inst = self.instant_val.checked_add(span) {
         return ok(ZonedDateTime.from_system_time(next_inst, self.zone_val.clone()));
     }
@@ -593,7 +629,14 @@ pub fn ZonedDateTime.add_duration(self: &Self, span: Duration): ZonedDateTime fa
 /// Subtracts physical elapsed time `span` from the UTC instant, updating local time and offset
 /// across any DST transitions.
 /// @fails out_of_range if the resulting `SystemTime` underflows `i64` seconds.
-pub fn ZonedDateTime.sub_duration(self: &Self, span: Duration): ZonedDateTime fails ZonedError {
+/// @fails ambiguous_local_time,nonexistent_local_time A zone transition leaves the local time
+/// ambiguous or missing under the selected policy.
+/// @fails unknown_zone,invalid_tzif,invalid_format,limit_exceeded,io_error These diagnostics cover
+/// zone loading and local-time resolution in the shared time API.
+pub fn ZonedDateTime.sub_duration(
+    self: &Self,
+    span: Duration
+): ZonedDateTime fails ZonedError {
     if let prev_inst = self.instant_val.checked_sub(span) {
         return ok(ZonedDateTime.from_system_time(prev_inst, self.zone_val.clone()));
     }
@@ -610,7 +653,13 @@ pub fn ZonedDateTime.duration_since(self: &Self, earlier: &ZonedDateTime): Durat
 /// @fails out_of_range on calendar overflow.
 /// @fails ambiguous_local_time when `disambig` is `.reject` on a fall-back fold.
 /// @fails nonexistent_local_time when `disambig` is `.reject` on a spring-forward gap.
-pub fn ZonedDateTime.add_days(self: &Self, days: i64, disambig: Disambiguation,): ZonedDateTime fails ZonedError {
+/// @fails unknown_zone,invalid_tzif,invalid_format,limit_exceeded,io_error These diagnostics cover
+/// zone loading and local-time resolution in the shared time API.
+pub fn ZonedDateTime.add_days(
+    self: &Self,
+    days: i64,
+    disambig: Disambiguation,
+): ZonedDateTime fails ZonedError {
     if let next_local = self.local_val.add_days(days) {
         return ZonedDateTime.from_local(next_local, self.zone_val.clone(), disambig);
     }
@@ -622,7 +671,13 @@ pub fn ZonedDateTime.add_days(self: &Self, days: i64, disambig: Disambiguation,)
 /// @fails out_of_range on calendar overflow.
 /// @fails ambiguous_local_time when `disambig` is `.reject` on a fall-back fold.
 /// @fails nonexistent_local_time when `disambig` is `.reject` on a spring-forward gap.
-pub fn ZonedDateTime.add_months(self: &Self, months: i32, disambig: Disambiguation,): ZonedDateTime fails ZonedError {
+/// @fails unknown_zone,invalid_tzif,invalid_format,limit_exceeded,io_error These diagnostics cover
+/// zone loading and local-time resolution in the shared time API.
+pub fn ZonedDateTime.add_months(
+    self: &Self,
+    months: i32,
+    disambig: Disambiguation,
+): ZonedDateTime fails ZonedError {
     if let next_local = self.local_val.add_months(months) {
         return ZonedDateTime.from_local(next_local, self.zone_val.clone(), disambig);
     }
@@ -634,7 +689,13 @@ pub fn ZonedDateTime.add_months(self: &Self, months: i32, disambig: Disambiguati
 /// @fails out_of_range on calendar overflow.
 /// @fails ambiguous_local_time when `disambig` is `.reject` on a fall-back fold.
 /// @fails nonexistent_local_time when `disambig` is `.reject` on a spring-forward gap.
-pub fn ZonedDateTime.add_years(self: &Self, years: i32, disambig: Disambiguation,): ZonedDateTime fails ZonedError {
+/// @fails unknown_zone,invalid_tzif,invalid_format,limit_exceeded,io_error These diagnostics cover
+/// zone loading and local-time resolution in the shared time API.
+pub fn ZonedDateTime.add_years(
+    self: &Self,
+    years: i32,
+    disambig: Disambiguation,
+): ZonedDateTime fails ZonedError {
     if let next_local = self.local_val.add_years(years) {
         return ZonedDateTime.from_local(next_local, self.zone_val.clone(), disambig);
     }
@@ -649,7 +710,9 @@ fn ZonedDateTime.format_rfc_common(self: &Self, include_zone_bracket: bool): Str
     for (b in iso.as_bytes()) {
         out.push(*b);
     }
-    if (include_zone_bracket && self.zone_val.id() == "UTC" && self.offset_val.is_utc()) {
+    if (
+        include_zone_bracket && self.zone_val.id() == "UTC" && self.offset_val.is_utc()
+    ) {
         out.push(b'Z');
     } else if (!include_zone_bracket && self.offset_val.is_utc()) {
         out.push(b'Z');
@@ -666,9 +729,9 @@ fn ZonedDateTime.format_rfc_common(self: &Self, include_zone_bracket: bool): Str
             off_secs as u64 // bounded: >= 0
         };
         let total_mins = abs_secs / 60;
-        civil::push_padded_u64(&mut out, total_mins / 60, 2);
+        push_padded_u64(&mut out, total_mins / 60, 2);
         out.push(b':');
-        civil::push_padded_u64(&mut out, total_mins % 60, 2);
+        push_padded_u64(&mut out, total_mins % 60, 2);
     }
     if (include_zone_bracket) {
         out.push(b'[');
@@ -678,7 +741,7 @@ fn ZonedDateTime.format_rfc_common(self: &Self, include_zone_bracket: bool): Str
         out.push(b']');
     }
     return match String.from_utf8(move out) {
-        ok(s) => move s,
+        ok(s) => s,
         err(_) => String.new(),
     };
 }
@@ -706,7 +769,11 @@ pub fn ZonedDateTime.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes canonical RFC 9557 text to an `io::Write` sink.
-pub fn ZonedDateTime.write_to<ref W: io_stream::Write>(self: &Self, out: &mut W): void fails io_error_::IoError {
+/// @fails Propagates output errors after any prefix already accepted by the writer.
+pub fn ZonedDateTime.write_to<ref W: io_stream::Write>(
+    self: &Self,
+    out: &mut W
+): void fails io_error_::IoError {
     let s = self.format_rfc9557();
     return io_stream::write_all(out, s.as_bytes());
 }
@@ -739,6 +806,8 @@ fn is_ext_val_char(b: u8): bool {
 /// @fails invalid_tzif if a loaded zoneinfo file is malformed.
 /// @fails limit_exceeded if a loaded zoneinfo file exceeds safety bounds.
 /// @fails io_error on system zoneinfo read errors.
+/// @fails ambiguous_local_time,nonexistent_local_time A zone transition leaves the local time
+/// ambiguous or missing under the selected policy.
 pub fn ZonedDateTime.parse_rfc9557(text: StringView): ZonedDateTime fails ZonedError {
     let bytes = text.bytes();
     let len = bytes.len();
@@ -928,6 +997,8 @@ pub fn ZonedDateTime.parse_rfc9557(text: StringView): ZonedDateTime fails ZonedE
 /// @fails invalid_tzif if a loaded zoneinfo file is malformed.
 /// @fails limit_exceeded if a loaded zoneinfo file exceeds safety bounds.
 /// @fails io_error on system zoneinfo read errors.
+/// @fails ambiguous_local_time,nonexistent_local_time A zone transition leaves the local time
+/// ambiguous or missing under the selected policy.
 pub fn ZonedDateTime.parse(text: StringView): ZonedDateTime fails ZonedError {
     return ZonedDateTime.parse_rfc9557(text);
 }
@@ -939,13 +1010,16 @@ pub fn ZonedDateTime.parse(text: StringView): ZonedDateTime fails ZonedError {
 /// @fails invalid_tzif if a loaded zoneinfo file is malformed.
 /// @fails limit_exceeded if a loaded zoneinfo file exceeds safety bounds.
 /// @fails io_error on system zoneinfo read errors.
+/// @fails ambiguous_local_time,nonexistent_local_time A zone transition leaves the local time
+/// ambiguous or missing under the selected policy.
 pub fn ZonedDateTime.parse_str(text: StringView): ZonedDateTime fails ZonedError {
     return ZonedDateTime.parse_rfc9557(text);
 }
 
 /// Equality check between two `ZonedDateTime` values (same instant, offset, and time zone).
 pub fn ZonedDateTime.eq(self: &Self, other: &ZonedDateTime): bool {
-    return self.instant_val == other.instant_val && self.offset_val == other.offset_val && self.zone_val == other.zone_val;
+    return self.instant_val == other.instant_val && self.offset_val == other.offset_val &&
+        self.zone_val == other.zone_val;
 }
 
 /// Chronological ordering comparison between two `ZonedDateTime` values (by UTC instant,

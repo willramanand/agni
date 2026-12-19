@@ -1,4 +1,4 @@
-/// scrypt key derivation (RFC 7914 via AWS-LC) (`docs/history.md#vortex-net-crypto`).
+/// scrypt key derivation (RFC 7914 via AWS-LC).
 ///
 /// Layer: os.
 module std::crypto::kdf::scrypt;
@@ -51,7 +51,8 @@ pub struct ScryptParams impl Eq, Copy {
 
 /// Equality check for `ScryptParams`.
 pub fn ScryptParams.Eq.eq(self: &Self, other: &Self): bool {
-    return self.log_n == other.log_n && self.r == other.r && self.p == other.p && self.max_mem == other.max_mem;
+    return self.log_n == other.log_n && self.r == other.r && self.p == other.p &&
+        self.max_mem == other.max_mem;
 }
 
 /// Creates scrypt parameters with AWS-LC's default 32 MiB (`33554432` byte) memory cap.
@@ -65,13 +66,21 @@ pub fn ScryptParams.with_max_mem(log_n: u8, r: u32, p: u32, max_mem: usize): Sel
 }
 
 /// Derives `out` via RFC 7914 scrypt over AWS-LC, respecting `params.max_mem`.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn scrypt(
     password: Slice<u8>,
     salt: Slice<u8>,
     params: ScryptParams,
     out: SliceMut<u8>
 ) fails CryptoError {
-    if (params.log_n == 0 || params.log_n > 31 || params.r == 0 || params.p == 0 || params.max_mem == 0) {
+    if (
+        params.log_n == 0 || params.log_n > 31 || params.r == 0 || params.p == 0 ||
+            params.max_mem == 0
+    ) {
         return err(CryptoError.params_out_of_range);
     }
     if (out.len() == 0) {

@@ -1,4 +1,4 @@
-/// Safe cryptography facade over AWS-LC and BLAKE3 (`docs/history.md#vortex-net-crypto`).
+/// Safe cryptography facade over AWS-LC and BLAKE3.
 ///
 /// Import algorithm leaves directly (for example `std::crypto::sha2`, `std::crypto::blake3`,
 /// `std::crypto::ed25519`) so executables only link and credit the primitives they reach.

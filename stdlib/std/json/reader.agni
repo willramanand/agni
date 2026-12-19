@@ -1,4 +1,4 @@
-/// Zero-allocation iterative RFC 8259 / JSONC / I-JSON streaming reader (`docs/architecture/data-formats.md`).
+/// Zero-allocation iterative RFC 8259 / JSONC / I-JSON streaming reader.
 ///
 /// Layer: core.
 module std::json::reader;
@@ -121,6 +121,7 @@ fn encode_utf8(cp: u32, out: SliceMut<u8>, pos: usize): usize {
 }
 
 /// Unescapes `self` into `buf` (`buf.len() >= self.raw_len()` always fits).
+/// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
 pub fn Str.decode_to(self: Self, buf: SliceMut<u8>): StringView fails Error from buf {
     if (buf.len() < self.data.len()) {
         return err(err_mod::fail_at(self.data, .out_of_memory, 0));
@@ -163,7 +164,10 @@ pub fn Str.decode_to(self: Self, buf: SliceMut<u8>): StringView fails Error from
             if let u1 = parse_hex4(self.data, src) {
                 src += 4;
                 if (u1 >= 0xD800 && u1 <= 0xDBFF) {
-                    if (src + 6 <= self.data.len() && self.data[src] == b'\\' && self.data[src + 1] == b'u') {
+                    if (
+                        src + 6 <= self.data.len() && self.data[src] == b'\\' &&
+                            self.data[src + 1] == b'u'
+                    ) {
                         if let u2 = parse_hex4(self.data, src + 2) {
                             if (u2 >= 0xDC00 && u2 <= 0xDFFF) {
                                 src += 6;
@@ -174,12 +178,16 @@ pub fn Str.decode_to(self: Self, buf: SliceMut<u8>): StringView fails Error from
                         }
                     }
                     if (!self.replace_surrogates) {
-                        return err(err_mod::fail_at(self.data, .lone_surrogate, src - 4));
+                        return err(
+                            err_mod::fail_at(self.data, .lone_surrogate, src - 4)
+                        );
                     }
                     dst += encode_utf8(0xFFFD, buf, dst);
                 } else if (u1 >= 0xDC00 && u1 <= 0xDFFF) {
                     if (!self.replace_surrogates) {
-                        return err(err_mod::fail_at(self.data, .lone_surrogate, src - 4));
+                        return err(
+                            err_mod::fail_at(self.data, .lone_surrogate, src - 4)
+                        );
                     }
                     dst += encode_utf8(0xFFFD, buf, dst);
                 } else {
@@ -200,7 +208,11 @@ pub fn Str.decode_to(self: Self, buf: SliceMut<u8>): StringView fails Error from
 
 /// Decodes raw validated UTF-8 JSON string payload `raw` in-place within `buf` (which owns `raw`'s bytes
 /// starting at `offset = 0`, returning the decoded length <= `raw.len()`).
-pub(pkg) fn unescape_in_place(buf: SliceMut<u8>, replace_surrogates: bool): usize fails Error {
+/// @fails Rejects malformed escape sequences or invalid Unicode data.
+pub(pkg) fn unescape_in_place(
+    buf: SliceMut<u8>,
+    replace_surrogates: bool
+): usize fails Error {
     var src: usize = 0;
     var dst: usize = 0;
     while (src < buf.len()) {
@@ -236,7 +248,9 @@ pub(pkg) fn unescape_in_place(buf: SliceMut<u8>, replace_surrogates: bool): usiz
             if let u1 = parse_hex4(buf[..], src) {
                 src += 4;
                 if (u1 >= 0xD800 && u1 <= 0xDBFF) {
-                    if (src + 6 <= buf.len() && buf[src] == b'\\' && buf[src + 1] == b'u') {
+                    if (
+                        src + 6 <= buf.len() && buf[src] == b'\\' && buf[src + 1] == b'u'
+                    ) {
                         if let u2 = parse_hex4(buf[..], src + 2) {
                             if (u2 >= 0xDC00 && u2 <= 0xDFFF) {
                                 src += 6;
@@ -246,7 +260,7 @@ pub(pkg) fn unescape_in_place(buf: SliceMut<u8>, replace_surrogates: bool): usiz
                             }
                         }
                     }
-                    discard replace_surrogates;
+                    replace_surrogates;
                     dst += encode_utf8(0xFFFD, buf, dst);
                 } else if (u1 >= 0xDC00 && u1 <= 0xDFFF) {
                     dst += encode_utf8(0xFFFD, buf, dst);
@@ -281,6 +295,7 @@ pub fn Number.is_integer(self: Self): bool {
 }
 
 /// Parses an integer token strictly as signed `i64`; rejects fractional/exponent or out-of-range values.
+/// @fails Rejects a token that cannot be represented by the requested numeric type.
 pub fn Number.as_i64(self: Self): i64 fails Error {
     if (!self.is_int || self.raw_bytes.len() == 0) {
         return err(err_mod::fail_at(self.raw_bytes, .number_out_of_range, 0));
@@ -312,6 +327,7 @@ pub fn Number.as_i64(self: Self): i64 fails Error {
 }
 
 /// Parses a non-negative integer token strictly as `u64`.
+/// @fails Rejects a token that cannot be represented by the requested numeric type.
 pub fn Number.as_u64(self: Self): u64 fails Error {
     if (!self.is_int || self.raw_bytes.len() == 0) {
         return err(err_mod::fail_at(self.raw_bytes, .number_out_of_range, 0));
@@ -337,6 +353,7 @@ pub fn Number.as_u64(self: Self): u64 fails Error {
 }
 
 /// Parses the JSON number as IEEE 754 `f64` (`number_out_of_range` on overflow to Inf).
+/// @fails Rejects a token that cannot be represented by the requested numeric type.
 pub fn Number.as_f64(self: Self): f64 fails Error {
     let view = self.raw();
     let parsed = match float::parse_f64(view) {
@@ -503,7 +520,9 @@ fn Reader.skip_ws(self: &mut Self) fails Error {
             let next_b = self.bytes[self.pos + 1];
             if (next_b == b'/') {
                 self.pos += 2;
-                while (self.pos < self.bytes.len() && self.bytes[self.pos] != b'\n') {
+                while (
+                    self.pos < self.bytes.len() && self.bytes[self.pos] != b'\n'
+                ) {
                     self.pos += 1;
                 }
                 continue;
@@ -512,7 +531,9 @@ fn Reader.skip_ws(self: &mut Self) fails Error {
                 self.pos += 2;
                 var closed = false;
                 while (self.pos + 1 < self.bytes.len()) {
-                    if (self.bytes[self.pos] == b'*' && self.bytes[self.pos + 1] == b'/') {
+                    if (
+                        self.bytes[self.pos] == b'*' && self.bytes[self.pos + 1] == b'/'
+                    ) {
                         self.pos += 2;
                         closed = true;
                         break;
@@ -610,20 +631,30 @@ fn Reader.scan_string(self: &mut Self) fails Error {
             }
             let esc = self.bytes[self.pos];
             self.pos += 1;
-            if (esc == b'"' || esc == b'\\' || esc == b'/' || esc == b'b' || esc == b'f' || esc == b'n' || esc == b'r' || esc == b't') {
+            if (
+                esc == b'"' || esc == b'\\' || esc == b'/' || esc == b'b' || esc == b'f' ||
+                    esc == b'n' || esc == b'r' || esc == b't'
+            ) {
                 decoded_len += 1;
             } else if (esc == b'u') {
                 if let u1 = parse_hex4(self.bytes, self.pos) {
                     self.pos += 4;
                     if (u1 >= 0xD800 && u1 <= 0xDBFF) {
                         var paired = false;
-                        if (self.pos + 6 <= self.bytes.len() && self.bytes[self.pos] == b'\\' && self.bytes[self.pos + 1] == b'u') {
+                        if (
+                            self.pos + 6 <= self.bytes.len() && self.bytes[self.pos] == b'\\' &&
+                                self.bytes[self.pos + 1] == b'u'
+                        ) {
                             if let u2 = parse_hex4(self.bytes, self.pos + 2) {
                                 if (u2 >= 0xDC00 && u2 <= 0xDFFF) {
                                     self.pos += 6;
                                     let cp = 0x10000 + (((u1 - 0xD800) << 10) | (u2 - 0xDC00));
-                                    if (self.options.enforce_i_json && is_noncharacter(cp)) {
-                                        return err(self.fail(.invalid_utf8, self.pos - 6));
+                                    if (
+                                        self.options.enforce_i_json && is_noncharacter(cp)
+                                    ) {
+                                        return err(
+                                            self.fail(.invalid_utf8, self.pos - 6)
+                                        );
                                     }
                                     decoded_len += 4;
                                     paired = true;
@@ -694,12 +725,18 @@ fn Reader.scan_number(self: &mut Self) fails Error {
     let first = self.bytes[self.pos];
     if (first == b'0') {
         self.pos += 1;
-        if (self.pos < self.bytes.len() && self.bytes[self.pos] >= b'0' && self.bytes[self.pos] <= b'9') {
+        if (
+            self.pos < self.bytes.len() && self.bytes[self.pos] >= b'0' &&
+                self.bytes[self.pos] <= b'9'
+        ) {
             return err(self.fail(.invalid_number, self.pos));
         }
     } else if (first >= b'1' && first <= b'9') {
         self.pos += 1;
-        while (self.pos < self.bytes.len() && self.bytes[self.pos] >= b'0' && self.bytes[self.pos] <= b'9') {
+        while (
+            self.pos < self.bytes.len() && self.bytes[self.pos] >= b'0' &&
+                self.bytes[self.pos] <= b'9'
+        ) {
             self.pos += 1;
         }
     } else {
@@ -710,24 +747,42 @@ fn Reader.scan_number(self: &mut Self) fails Error {
     if (self.pos < self.bytes.len() && self.bytes[self.pos] == b'.') {
         is_int = false;
         self.pos += 1;
-        if (self.pos >= self.bytes.len() || self.bytes[self.pos] < b'0' || self.bytes[self.pos] > b'9') {
+        if (
+            self.pos >= self.bytes.len() || self.bytes[self.pos] < b'0' ||
+                self.bytes[self.pos] > b'9'
+        ) {
             return err(self.fail(.invalid_number, self.pos));
         }
-        while (self.pos < self.bytes.len() && self.bytes[self.pos] >= b'0' && self.bytes[self.pos] <= b'9') {
+        while (
+            self.pos < self.bytes.len() && self.bytes[self.pos] >= b'0' &&
+                self.bytes[self.pos] <= b'9'
+        ) {
             self.pos += 1;
         }
     }
 
-    if (self.pos < self.bytes.len() && (self.bytes[self.pos] == b'e' || self.bytes[self.pos] == b'E')) {
+    if (
+        self.pos < self.bytes.len() &&
+            (self.bytes[self.pos] == b'e' || self.bytes[self.pos] == b'E')
+    ) {
         is_int = false;
         self.pos += 1;
-        if (self.pos < self.bytes.len() && (self.bytes[self.pos] == b'+' || self.bytes[self.pos] == b'-')) {
+        if (
+            self.pos < self.bytes.len() &&
+                (self.bytes[self.pos] == b'+' || self.bytes[self.pos] == b'-')
+        ) {
             self.pos += 1;
         }
-        if (self.pos >= self.bytes.len() || self.bytes[self.pos] < b'0' || self.bytes[self.pos] > b'9') {
+        if (
+            self.pos >= self.bytes.len() || self.bytes[self.pos] < b'0' ||
+                self.bytes[self.pos] > b'9'
+        ) {
             return err(self.fail(.invalid_number, self.pos));
         }
-        while (self.pos < self.bytes.len() && self.bytes[self.pos] >= b'0' && self.bytes[self.pos] <= b'9') {
+        while (
+            self.pos < self.bytes.len() && self.bytes[self.pos] >= b'0' &&
+                self.bytes[self.pos] <= b'9'
+        ) {
             self.pos += 1;
         }
     }
@@ -781,7 +836,10 @@ fn Reader.scan_value(self: &mut Self): Token fails Error {
         return ok(Token.number);
     }
     if (b == b't') {
-        if (self.pos + 4 > self.bytes.len() || self.bytes[self.pos + 1] != b'r' || self.bytes[self.pos + 2] != b'u' || self.bytes[self.pos + 3] != b'e') {
+        if (
+            self.pos + 4 > self.bytes.len() || self.bytes[self.pos + 1] != b'r' ||
+                self.bytes[self.pos + 2] != b'u' || self.bytes[self.pos + 3] != b'e'
+        ) {
             return err(self.fail(.unexpected_byte, self.pos));
         }
         self.pos += 4;
@@ -790,7 +848,11 @@ fn Reader.scan_value(self: &mut Self): Token fails Error {
         return ok(Token.boolean);
     }
     if (b == b'f') {
-        if (self.pos + 5 > self.bytes.len() || self.bytes[self.pos + 1] != b'a' || self.bytes[self.pos + 2] != b'l' || self.bytes[self.pos + 3] != b's' || self.bytes[self.pos + 4] != b'e') {
+        if (
+            self.pos + 5 > self.bytes.len() || self.bytes[self.pos + 1] != b'a' ||
+                self.bytes[self.pos + 2] != b'l' || self.bytes[self.pos + 3] != b's' ||
+                self.bytes[self.pos + 4] != b'e'
+        ) {
             return err(self.fail(.unexpected_byte, self.pos));
         }
         self.pos += 5;
@@ -799,7 +861,10 @@ fn Reader.scan_value(self: &mut Self): Token fails Error {
         return ok(Token.boolean);
     }
     if (b == b'n') {
-        if (self.pos + 4 > self.bytes.len() || self.bytes[self.pos + 1] != b'u' || self.bytes[self.pos + 2] != b'l' || self.bytes[self.pos + 3] != b'l') {
+        if (
+            self.pos + 4 > self.bytes.len() || self.bytes[self.pos + 1] != b'u' ||
+                self.bytes[self.pos + 2] != b'l' || self.bytes[self.pos + 3] != b'l'
+        ) {
             return err(self.fail(.unexpected_byte, self.pos));
         }
         self.pos += 4;
@@ -810,6 +875,7 @@ fn Reader.scan_value(self: &mut Self): Token fails Error {
 }
 
 /// Peeks at the next structural or scalar JSON `Token` without consuming it.
+/// @fails Reports malformed or incomplete JSON input or an underlying read error.
 pub fn Reader.peek(self: &mut Self): Token fails Error {
     if (self.has_peek) {
         return ok(self.peek_tok);
@@ -822,6 +888,7 @@ pub fn Reader.peek(self: &mut Self): Token fails Error {
 
 /// Advances to and returns the next structural or scalar JSON `Token`. An error is sticky:
 /// once `next` fails, every later call returns the same error.
+/// @fails Reports malformed or incomplete JSON input or an underlying read error.
 pub fn Reader.next(self: &mut Self): Token fails Error {
     if let f = self.failed {
         return err(f);
@@ -849,10 +916,15 @@ fn Reader.next_token(self: &mut Self): Token fails Error {
     }
     if (!self.checked_utf8) {
         if (self.bytes.len() > self.options.limits.max_input_bytes) {
-            return err(self.fail(.input_too_large, self.options.limits.max_input_bytes));
+            return err(
+                self.fail(.input_too_large, self.options.limits.max_input_bytes)
+            );
         }
         // RFC 8259 §8.1 MAY ignore leading UTF-8 BOM (EF BB BF).
-        if (self.bytes.len() >= 3 && self.bytes[0] == 0xEF && self.bytes[1] == 0xBB && self.bytes[2] == 0xBF) {
+        if (
+            self.bytes.len() >= 3 && self.bytes[0] == 0xEF && self.bytes[1] == 0xBB &&
+                self.bytes[2] == 0xBF
+        ) {
             self.pos = 3;
         }
         if let uerr = utf8::first_error(self.bytes[self.pos..]) {
@@ -905,7 +977,10 @@ fn Reader.next_token(self: &mut Self): Token fails Error {
             }
             self.pos += 1;
             try self.skip_ws();
-            if (self.options.trailing_commas && self.pos < self.bytes.len() && self.bytes[self.pos] == b']') {
+            if (
+                self.options.trailing_commas && self.pos < self.bytes.len() &&
+                    self.bytes[self.pos] == b']'
+            ) {
                 self.last_token_pos = self.pos;
                 self.pos += 1;
                 self.pop_container();
@@ -961,7 +1036,10 @@ fn Reader.next_token(self: &mut Self): Token fails Error {
             }
             self.pos += 1;
             try self.skip_ws();
-            if (self.options.trailing_commas && self.pos < self.bytes.len() && self.bytes[self.pos] == b'}') {
+            if (
+                self.options.trailing_commas && self.pos < self.bytes.len() &&
+                    self.bytes[self.pos] == b'}'
+            ) {
                 self.last_token_pos = self.pos;
                 self.pos += 1;
                 self.pop_container();
@@ -982,6 +1060,7 @@ fn Reader.next_token(self: &mut Self): Token fails Error {
 }
 
 /// Skips the complete next JSON value (including nested arrays and objects).
+/// @fails Reports malformed or incomplete JSON input or an underlying read error.
 pub fn Reader.skip(self: &mut Self) fails Error {
     let first = try self.next();
     if (first != .begin_object && first != .begin_array) {

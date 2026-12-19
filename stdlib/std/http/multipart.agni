@@ -32,7 +32,7 @@ fn trim_ows_bounds(b: Slice<u8>, start_in: usize, end_in: usize): (usize, usize)
 }
 
 fn is_valid_boundary_bytes(raw: Slice<u8>): bool {
-    if (raw.len() == 0 || raw.len() > 70) {
+    if (raw.is_empty() || raw.len() > 70) {
         return false;
     }
     var i: usize = 0;
@@ -50,7 +50,11 @@ fn is_valid_boundary_bytes(raw: Slice<u8>): bool {
     return true;
 }
 
-fn unquote_param_value(raw: Slice<u8>, allow_ws: bool, only_quote_escape: bool): String fails HttpError {
+fn unquote_param_value(
+    raw: Slice<u8>,
+    allow_ws: bool,
+    only_quote_escape: bool
+): String fails HttpError {
     if (raw.len() >= 2 && raw[0] == 34) {
         if (raw[raw.len() - 1] != 34) {
             return err(
@@ -142,7 +146,9 @@ fn unquote_param_value(raw: Slice<u8>, allow_ws: bool, only_quote_escape: bool):
             return ok(s);
         },
         err(_) => {
-            return err(HttpError.with_detail(.invalid_request, "non-UTF-8 parameter value"));
+            return err(
+                HttpError.with_detail(.invalid_request, "non-UTF-8 parameter value")
+            );
         },
     }
 }
@@ -263,7 +269,8 @@ pub fn parse_multipart_boundary(content_type: StringView): String fails HttpErro
 }
 
 fn is_illegal_win_char(b: u8): bool {
-    return b == 60 || b == 62 || b == 58 || b == 34 || b == 47 || b == 92 || b == 124 || b == 63 || b == 42;
+    return b == 60 || b == 62 || b == 58 || b == 34 || b == 47 || b == 92 || b == 124 || b == 63 ||
+        b == 42;
 }
 
 fn is_windows_reserved_stem(stem: Slice<u8>): bool {
@@ -420,7 +427,7 @@ enum BoundaryMatch {
 }
 
 fn find_subslice(hay: Slice<u8>, needle: Slice<u8>, start: usize): usize? {
-    if (needle.len() == 0 || start + needle.len() > hay.len()) {
+    if (needle.is_empty() || start + needle.len() > hay.len()) {
         return null;
     }
     let limit = hay.len() - needle.len();
@@ -603,10 +610,16 @@ fn MultipartState.match_boundary_suffix(self: &Self, after_boundary: usize): Bou
     return .not_a_boundary;
 }
 
-fn MultipartState.skip_preamble(self: &mut Self, count: usize, limit: usize) fails HttpError {
+fn MultipartState.skip_preamble(
+    self: &mut Self,
+    count: usize,
+    limit: usize
+) fails HttpError {
     if (count > limit - self.preamble_bytes) {
         self.phase = .failed;
-        return err(HttpError.with_detail(.invalid_request, "multipart preamble exceeds limit"));
+        return err(
+            HttpError.with_detail(.invalid_request, "multipart preamble exceeds limit")
+        );
     }
     self.preamble_bytes += count;
     self.pos += count;
@@ -625,7 +638,12 @@ fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
 
     while (self.phase == .preamble) {
         let avail = self.buf.len() - self.pos;
-        if (self.preamble_bytes == 0 && avail >= d_len && self.buf.as_slice()[self.pos..self.buf.len()].starts_with(self.dash_boundary.as_slice())) {
+        if (
+            self.preamble_bytes == 0 && avail >= d_len &&
+                self.buf.as_slice()[self.pos..self.buf.len()].starts_with(
+                    self.dash_boundary.as_slice()
+                )
+        ) {
             match self.match_boundary_suffix(self.pos + d_len) {
                 .next_part { end_pos } => {
                     self.pos = end_pos;
@@ -704,7 +722,10 @@ fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
     return ok();
 }
 
-fn MultipartState.read_part_chunk(self: &mut Self, out: SliceMut<u8>): usize fails HttpError {
+fn MultipartState.read_part_chunk(
+    self: &mut Self,
+    out: SliceMut<u8>
+): usize fails HttpError {
     if (out.len() == 0 || self.phase != .part_body) {
         return ok(0);
     }
@@ -719,7 +740,10 @@ fn MultipartState.read_part_chunk(self: &mut Self, out: SliceMut<u8>): usize fai
             if (idx > self.pos) {
                 let before = idx - self.pos;
                 let take = if (before < out.len()) { before } else { out.len() };
-                if (take > self.limits.max_total_bytes || self.total_bytes > self.limits.max_total_bytes - take) {
+                if (
+                    take > self.limits.max_total_bytes ||
+                        self.total_bytes > self.limits.max_total_bytes - take
+                ) {
                     self.phase = .failed;
                     return err(
                         HttpError.with_detail(
@@ -728,7 +752,9 @@ fn MultipartState.read_part_chunk(self: &mut Self, out: SliceMut<u8>): usize fai
                         )
                     );
                 }
-                out[0..take].copy_from(self.buf.as_slice()[self.pos..(self.pos + take)]);
+                out[0..take].copy_from(
+                    self.buf.as_slice()[self.pos..(self.pos + take)]
+                );
                 self.pos += take;
                 self.total_bytes += take;
                 return ok(take);
@@ -787,7 +813,10 @@ fn MultipartState.read_part_chunk(self: &mut Self, out: SliceMut<u8>): usize fai
         if (avail >= cd_len) {
             let safe = avail - (cd_len - 1);
             let take = if (safe < out.len()) { safe } else { out.len() };
-            if (take > self.limits.max_total_bytes || self.total_bytes > self.limits.max_total_bytes - take) {
+            if (
+                take > self.limits.max_total_bytes ||
+                    self.total_bytes > self.limits.max_total_bytes - take
+            ) {
                 self.phase = .failed;
                 return err(
                     HttpError.with_detail(
@@ -796,7 +825,9 @@ fn MultipartState.read_part_chunk(self: &mut Self, out: SliceMut<u8>): usize fai
                     )
                 );
             }
-            out[0..take].copy_from(self.buf.as_slice()[self.pos..(self.pos + take)]);
+            out[0..take].copy_from(
+                self.buf.as_slice()[self.pos..(self.pos + take)]
+            );
             self.pos += take;
             self.total_bytes += take;
             return ok(take);
@@ -929,8 +960,7 @@ fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
     if let r = hdr_end_rel {
         rel_len = r;
     }
-    var hdr_bytes = ArrayList<u8>.new();
-    hdr_bytes.reserve(rel_len);
+    var hdr_bytes = ArrayList<u8>.with_capacity(rel_len);
     hdr_bytes.extend_from_slice(
         self.buf.as_slice()[self.pos..(self.pos + rel_len)]
     );
@@ -1008,9 +1038,10 @@ fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
                         );
                     },
                 }
-                if (!is_valid_header_name(name_str.view()) || !is_valid_header_value(
-                    val_str.view()
-                )) {
+                if (
+                    !is_valid_header_name(name_str.view()) ||
+                        !is_valid_header_value(val_str.view())
+                ) {
                     self.phase = .failed;
                     return err(
                         HttpError.with_detail(.invalid_header, "invalid multipart part header")
@@ -1044,7 +1075,11 @@ pub ref struct MultipartReader<ref R: io_stream::Read> {
 }
 
 /// Creates a streaming `MultipartReader` over `reader` using `boundary` and `limits`.
-pub fn MultipartReader.new(reader: &mut R, boundary: StringView, limits: MultipartLimits): Self from reader {
+pub fn MultipartReader.new(
+    reader: &mut R,
+    boundary: StringView,
+    limits: MultipartLimits
+): Self from reader {
     var dummy_u8: u8 = 0;
     var dummy_usize: usize = 0;
     var r_data: u8* = &raw mut dummy_u8;
@@ -1073,8 +1108,7 @@ pub fn MultipartReader.new(reader: &mut R, boundary: StringView, limits: Multipa
     crlf_b.push(45);
     crlf_b.extend_from_slice(b_bytes);
 
-    var buf = ArrayList<u8>.new();
-    buf.reserve(MULTIPART_BUF_CAP);
+    var buf = ArrayList<u8>.with_capacity(MULTIPART_BUF_CAP);
 
     return MultipartReader<R> {
         state: MultipartState {
@@ -1228,6 +1262,7 @@ pub fn MultipartPart.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails
 }
 
 /// Implements `std::io::Read` for streaming this part's payload into files, hashers, or buffers.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn MultipartPart.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
     match (*self.state).read_part_chunk(buf) {
         ok(n) => {
@@ -1242,7 +1277,10 @@ pub fn MultipartPart.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoErr
 /// Reads the entire part body into memory, enforcing `min(max_bytes, limits.max_field_bytes)`.
 ///
 /// @fails Returns `HttpError` (`.body_too_large` if size exceeds limit, or framing/IO error).
-pub fn MultipartPart.read_to_bytes(self: &mut Self, max_bytes: usize): ArrayList<u8> fails HttpError {
+pub fn MultipartPart.read_to_bytes(
+    self: &mut Self,
+    max_bytes: usize
+): ArrayList<u8> fails HttpError {
     var cap = (*self.state).limits.max_field_bytes;
     if (max_bytes < cap) {
         cap = max_bytes;
@@ -1268,7 +1306,10 @@ pub fn MultipartPart.read_to_bytes(self: &mut Self, max_bytes: usize): ArrayList
 /// Reads the entire part body as a validated UTF-8 `String`, enforcing `min(max_bytes, limits.max_field_bytes)`.
 ///
 /// @fails Returns `HttpError` on limit violation, invalid UTF-8, or framing/IO error.
-pub fn MultipartPart.read_to_string(self: &mut Self, max_bytes: usize): String fails HttpError {
+pub fn MultipartPart.read_to_string(
+    self: &mut Self,
+    max_bytes: usize
+): String fails HttpError {
     let bytes = try self.read_to_bytes(max_bytes);
     match String.from_utf8(move bytes) {
         ok(s) => {

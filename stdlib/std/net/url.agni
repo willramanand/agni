@@ -110,7 +110,8 @@ pub struct Url impl Eq, Hash, fmt::Describe {
 }
 
 fn is_unreserved(b: u8): bool {
-    return b.is_ascii_alphabetic() || b.is_ascii_digit() || b == b'-' || b == b'.' || b == b'_' || b == b'~';
+    return b.is_ascii_alphabetic() || b.is_ascii_digit() || b == b'-' || b == b'.' || b == b'_' ||
+        b == b'~';
 }
 
 fn is_scheme_char(b: u8): bool {
@@ -122,7 +123,9 @@ fn is_zone_char(b: u8): bool {
 }
 
 fn is_invalid_regname_byte(b: u8): bool {
-    return b == b'/' || b == b'?' || b == b'#' || b == b'[' || b == b']' || b == b'\\' || b == b'@' || b == b':' || b == b'<' || b == b'>' || b == b'"' || b == b'`' || b == b'{' || b == b'}' || b == b'|' || b == b'^';
+    return b == b'/' || b == b'?' || b == b'#' || b == b'[' || b == b']' || b == b'\\' ||
+        b == b'@' || b == b':' || b == b'<' || b == b'>' || b == b'"' || b == b'`' || b == b'{' ||
+        b == b'}' || b == b'|' || b == b'^';
 }
 
 fn scheme_requires_host(scheme: Slice<u8>): bool {
@@ -130,7 +133,7 @@ fn scheme_requires_host(scheme: Slice<u8>): bool {
 }
 
 fn validate_ipv6_literal(inner: Slice<u8>): bool {
-    if (inner.len() == 0) {
+    if (inner.is_empty()) {
         return false;
     }
     var has_colon = false;
@@ -194,7 +197,7 @@ fn validate_ipv6_literal(inner: Slice<u8>): bool {
 }
 
 fn parse_port_digits(raw: Slice<u8>): u16? fails UrlError {
-    if (raw.len() == 0) {
+    if (raw.is_empty()) {
         return ok(null);
     }
     if let val = ascii::parse_u64_strict(raw) {
@@ -361,7 +364,7 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
                 raw_buf.extend_from_slice(userinfo[(uc + 1)..userinfo.len()]);
                 password_end = raw_buf.len();
                 raw_buf.push(b'@');
-            } else if (userinfo.len() > 0) {
+            } else if (!userinfo.is_empty()) {
                 has_username = true;
                 username_start = raw_buf.len();
                 raw_buf.extend_from_slice(userinfo);
@@ -373,7 +376,7 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
         }
 
         let hostport = auth_slice[hostport_start..auth_slice.len()];
-        if (hostport.len() > 0 && hostport[0] == b'[') {
+        if (!hostport.is_empty() && hostport[0] == b'[') {
             var close_idx: usize? = null;
             k = 1;
             while (k < hostport.len()) {
@@ -442,8 +445,11 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
                 port_val = try parse_port_digits(hostport[(pc + 1)..hostport.len()]);
             }
             let host_slice = hostport[0..host_slice_end];
-            if (host_slice.len() == 0) {
-                if (scheme_requires_host(raw_buf.as_slice()[0..scheme_end]) || has_userinfo || port_colon != null) {
+            if (host_slice.is_empty()) {
+                if (
+                    scheme_requires_host(raw_buf.as_slice()[0..scheme_end]) || has_userinfo ||
+                        port_colon != null
+                ) {
                     return err(UrlError.invalid_host);
                 }
             } else {
@@ -638,9 +644,13 @@ fn remove_dot_segments(path: Slice<u8>): ArrayList<u8> {
 }
 
 // RFC 3986 section 5.2.3 `merge`.
-fn merge_paths(has_auth: bool, base_path: Slice<u8>, rel_path: Slice<u8>): ArrayList<u8> {
+fn merge_paths(
+    has_auth: bool,
+    base_path: Slice<u8>,
+    rel_path: Slice<u8>
+): ArrayList<u8> {
     var out = ArrayList<u8>.with_capacity(base_path.len() + rel_path.len() + 1);
-    if (has_auth && base_path.len() == 0) {
+    if (has_auth && base_path.is_empty()) {
         out.push(b'/');
         out.extend_from_slice(rel_path);
         return out;
@@ -767,7 +777,7 @@ fn join_view(base: &Url, relative: StringView): Url fails UrlError {
                 base.raw.as_bytes()[base.auth_start..base.auth_end]
             );
         }
-        if (r_path.len() == 0) {
+        if (r_path.is_empty()) {
             out.extend_from_slice(base.path().bytes());
             if (r_has_query) {
                 out.push(b'?');
@@ -820,6 +830,7 @@ fn join_view(base: &Url, relative: StringView): Url fails UrlError {
 /// @fails invalid_port if the port is nonnumeric or exceeds 65535.
 /// @fails invalid_ipv6 if a bracketed address is malformed.
 /// @fails invalid_utf8 if the resulting URL is not valid UTF-8.
+/// @fails invalid_percent_encoding An escape sequence or the decoded UTF-8 text is invalid.
 pub fn Url.parse<ref T: Text>(input: T): Self fails UrlError {
     return parse_view(input.view(), false);
 }
@@ -831,6 +842,9 @@ pub fn Url.parse<ref T: Text>(input: T): Self fails UrlError {
 /// @fails invalid_port if the port is nonnumeric or exceeds 65535.
 /// @fails invalid_ipv6 if a bracketed address is malformed.
 /// @fails invalid_utf8 if the resulting URL is not valid UTF-8.
+/// @fails invalid_percent_encoding An escape sequence or the decoded UTF-8 text is invalid.
+/// @fails empty,relative_url_without_base The scheme, authority or relative reference is invalid in
+/// the supplied URL context.
 pub fn Url.join<ref T: Text>(self: &Self, relative: T): Self fails UrlError {
     return join_view(self, relative.view());
 }
@@ -1074,6 +1088,9 @@ pub fn percent_encode<ref T: Text>(input: T): String {
 /// Percent-decodes `%XX` escapes in `input` into raw bytes.
 ///
 /// @fails invalid_percent_encoding for truncated or non-hexadecimal `%` escapes.
+/// @fails invalid_utf8 An escape sequence or the decoded UTF-8 text is invalid.
+/// @fails empty,invalid_scheme,invalid_host,invalid_port,invalid_ipv6,relative_url_without_base These
+/// cases belong to other operations on the shared error type.
 pub fn percent_decode<ref T: Text>(input: T): ArrayList<u8> fails UrlError {
     return percent_decode_view(input.view());
 }
@@ -1082,6 +1099,8 @@ pub fn percent_decode<ref T: Text>(input: T): ArrayList<u8> fails UrlError {
 ///
 /// @fails invalid_percent_encoding for truncated or non-hexadecimal `%` escapes.
 /// @fails invalid_utf8 if the decoded bytes are not UTF-8.
+/// @fails empty,invalid_scheme,invalid_host,invalid_port,invalid_ipv6,relative_url_without_base These
+/// cases belong to other operations on the shared error type.
 pub fn percent_decode_str<ref T: Text>(input: T): String fails UrlError {
     let decoded = try percent_decode_view(input.view());
     match String.from_utf8(move decoded) {

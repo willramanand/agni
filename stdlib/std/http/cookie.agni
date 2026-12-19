@@ -152,7 +152,11 @@ fn sv_from_ascii_slice(raw: Slice<u8>): StringView {
 }
 
 /// Finds the `(name, value)` byte ranges of a single `Cookie` segment, returning `null` if malformed.
-pub(pkg) fn parse_cookie_pair_bounds(raw: Slice<u8>, seg_start: usize, seg_end: usize): (usize, usize, usize, usize)? {
+pub(pkg) fn parse_cookie_pair_bounds(
+    raw: Slice<u8>,
+    seg_start: usize,
+    seg_end: usize
+): (usize, usize, usize, usize)? {
     var s = seg_start;
     var e = seg_end;
     while (s < e && ascii::is_ows(raw[s])) {
@@ -234,7 +238,7 @@ pub fn parse_cookie_header(header_val: StringView): ArrayList<Cookie> {
         }
         i += 1;
     }
-    return move out;
+    return out;
 }
 
 /// Creates a `SetCookie` builder for `(name, value)`.
@@ -256,49 +260,49 @@ pub fn SetCookie.new(name: StringView, value: StringView): Self {
 pub fn SetCookie.path(self: Self, path: StringView): Self {
     var next = move self;
     next.path_val = String.from(path);
-    return move next;
+    return next;
 }
 
 /// Sets the `Domain` attribute on `self`.
 pub fn SetCookie.domain(self: Self, domain: StringView): Self {
     var next = move self;
     next.domain_val = String.from(domain);
-    return move next;
+    return next;
 }
 
 /// Sets the `Max-Age` attribute on `self`.
 pub fn SetCookie.max_age(self: Self, max_age: Duration): Self {
     var next = move self;
     next.max_age_val = max_age;
-    return move next;
+    return next;
 }
 
 /// Sets the `Expires` HTTP-date attribute on `self`.
 pub fn SetCookie.expires(self: Self, expires: StringView): Self {
     var next = move self;
     next.expires_val = String.from(expires);
-    return move next;
+    return next;
 }
 
 /// Sets the `HttpOnly` flag on `self`.
 pub fn SetCookie.http_only(self: Self, http_only: bool): Self {
     var next = move self;
     next.http_only_val = http_only;
-    return move next;
+    return next;
 }
 
 /// Sets the `Secure` flag on `self`.
 pub fn SetCookie.secure(self: Self, secure: bool): Self {
     var next = move self;
     next.secure_val = secure;
-    return move next;
+    return next;
 }
 
 /// Sets the `SameSite` attribute on `self`.
 pub fn SetCookie.same_site(self: Self, same_site: SameSite): Self {
     var next = move self;
     next.same_site_val = same_site;
-    return move next;
+    return next;
 }
 
 /// Validates and serializes `self` into an RFC 6265 `Set-Cookie` header value.
@@ -319,14 +323,20 @@ pub fn SetCookie.to_header_value(self: &Self): String fails HttpError {
     if let exp = &self.expires_val {
         let raw = (*exp).view().bytes();
         if (!is_valid_attr_value(raw, true)) {
-            return err(HttpError.with_detail(.invalid_header, "invalid Set-Cookie Expires"));
+            return err(
+                HttpError.with_detail(.invalid_header, "invalid Set-Cookie Expires")
+            );
         }
         buf.extend_from_slice("; Expires=".bytes());
         buf.extend_from_slice(raw);
     }
     if let ma = self.max_age_val {
         let secs = ma.as_secs();
-        let clamped: i64 = if (secs > 9223372036854775807) { 9223372036854775807 } else { secs as i64 };
+        let clamped: i64 = if (secs > 9223372036854775807) {
+            9223372036854775807
+        } else {
+            secs as i64
+        };
         buf.extend_from_slice("; Max-Age=".bytes());
         push_i64_dec(&mut buf, clamped);
     }

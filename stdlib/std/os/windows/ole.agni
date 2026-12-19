@@ -1,4 +1,4 @@
-/// COM apartments and object creation (Windows, `ole32`; H9.3c, history.md#native-interop `### COM`).
+/// COM apartments and object creation (Windows, `ole32`).
 ///
 /// Split from `std::os::windows::com` so only programs that create objects link `ole32`: importing this
 /// module links it (no `--link-lib` needed). `Com<T>` itself needs no library.
@@ -23,8 +23,8 @@ import std::os::windows::com;
 /// Neither `Share` nor `Transfer`: `CoUninitialize` must run on the thread that called
 /// `CoInitializeEx`, so moving it to another thread would unbalance both threads' COM init (the
 /// zero-sized `thread_bound` field states that to the marker rule: its element is a raw pointer).
-/// Hazard (hardening-debt): nothing ties a `Com<T>` to this `Apartment`; one that outlives it is
-/// released after `CoUninitialize` (an in-process server may already be unloaded).
+/// Nothing ties a `Com<T>` to this `Apartment`; one that outlives it is released after
+/// `CoUninitialize` (an in-process server may already be unloaded).
 pub struct Apartment {
     live: bool;
     thread_bound: u8*[0];
@@ -47,6 +47,7 @@ type VoidPtrPtr = void**;
 
 /// Joins this thread to the multithreaded apartment (`CoInitializeEx(COINIT_MULTITHREADED)`);
 /// `S_FALSE` (already joined) succeeds too. Keep the `Apartment` alive while using COM.
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn initialize(): Apartment fails HResult {
     var hr: i32 = 0;
     /// SAFETY(ffi): Initializes COM apartment with `CoInitializeEx(null, COINIT_MULTITHREADED)`.
@@ -69,6 +70,7 @@ drop fn Apartment(self: &mut Apartment) {
 /// Creates an in-process object of class `clsid` and asks it for interface `U`
 /// (`CoCreateInstance(CLSCTX_INPROC_SERVER)`); needs `initialize` on this thread. Fails with the
 /// HRESULT (`REGDB_E_CLASSNOTREG`, `E_NOINTERFACE`, `CO_E_NOTINITIALIZED`, ...).
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn create_instance<U: Interface>(clsid: &Guid): Com<U> fails HResult {
     let iid = U.iid();
     var out: void*? = null;

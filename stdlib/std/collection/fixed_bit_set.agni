@@ -1,5 +1,5 @@
-/// Fixed-width inline dense bitset (`FixedBitSet<const BITS: usize>`, R5c.7, D-R5c.16).
-/// Users import it through the facade: `import std::collection::FixedBitSet;`.
+/// A fixed-width set of `BITS` indices. `std::collection::FixedBitSet` stores its bits inline, so
+/// the size is known at compile time.
 module std::collection::fixed_bit_set;
 
 import std::iter;
@@ -36,7 +36,7 @@ pub fn FixedBitSet.as_slice(self: &Self): Slice<u64> {
     return &self.words;
 }
 
-/// Counts set bits via hardware `popcnt` per word (P2).
+/// Counts set bits via hardware `popcnt` per word.
 pub fn FixedBitSet.len(self: &Self): usize {
     let n = (BITS + 63) / 64;
     var total: usize = 0;

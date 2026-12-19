@@ -405,6 +405,9 @@ static constexpr DiagnosticChapter links_E0923[] = {
 static constexpr DiagnosticChapter links_F0001[] = {
     {"02-toolchain.md", "The toolchain", "`agni fmt`", "agni-fmt"},
     {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_F0002[] = {
+    {"02-toolchain.md", "The toolchain", "Project policy", "project-policy"},
+    {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0920[] = {
     {"11-arrays-views.md", "Arrays and views", "Loops over ranges and views", "loops-over-ranges-and-views"},
     {nullptr, nullptr, nullptr, nullptr}};
@@ -464,6 +467,93 @@ static constexpr DiagnosticChapter links_W0938[] = {
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0939[] = {
     {"05-ownership.md", "Ownership and moves", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0940[] = {
+    {"05-ownership.md", "Ownership and moves", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0941[] = {
+    {"14-unsafe-raw-memory.md", "Unsafe and raw memory", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0942[] = {
+    {"13-diagnostics.md", "Reading diagnostics", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0943[] = {
+    {"02-toolchain.md", "The toolchain", "Project policy", "project-policy"},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0944[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0945[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0946[] = {
+    {"02-toolchain.md", "The toolchain", "Project policy", "project-policy"},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0947[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0948[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0949[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0950[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0951[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0952[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0953[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0954[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0955[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0956[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0957[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0958[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0959[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0960[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0961[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0962[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0963[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0964[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0965[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0966[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0967[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0968[] = {
+    {"02-toolchain.md", "The toolchain", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0700[] = {
     {"13-diagnostics.md", "Reading diagnostics", "Doc checks", "doc-checks"},

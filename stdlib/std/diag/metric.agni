@@ -208,12 +208,11 @@ fn make_instrument_info(
 }
 
 /// Creates an unsigned integer monotonic `Counter` on this meter.
-pub fn Meter.counter<ref N: Text, ref U: Text, ref D: Text>(
-    self: &Self,
-    name: N,
-    unit: U,
-    description: D
-): Counter {
+pub fn Meter.counter<
+    ref N: Text,
+    ref U: Text,
+    ref D: Text
+>(self: &Self, name: N, unit: U, description: D): Counter {
     return Counter {
         inner: make_instrument_info(
             self.info.get(),
@@ -226,12 +225,11 @@ pub fn Meter.counter<ref N: Text, ref U: Text, ref D: Text>(
 }
 
 /// Creates a floating-point monotonic `CounterF64` on this meter.
-pub fn Meter.counter_f64<ref N: Text, ref U: Text, ref D: Text>(
-    self: &Self,
-    name: N,
-    unit: U,
-    description: D
-): CounterF64 {
+pub fn Meter.counter_f64<
+    ref N: Text,
+    ref U: Text,
+    ref D: Text
+>(self: &Self, name: N, unit: U, description: D): CounterF64 {
     return CounterF64 {
         inner: make_instrument_info(
             self.info.get(),
@@ -244,12 +242,11 @@ pub fn Meter.counter_f64<ref N: Text, ref U: Text, ref D: Text>(
 }
 
 /// Creates a signed integer point-in-time `Gauge` on this meter.
-pub fn Meter.gauge<ref N: Text, ref U: Text, ref D: Text>(
-    self: &Self,
-    name: N,
-    unit: U,
-    description: D
-): Gauge {
+pub fn Meter.gauge<
+    ref N: Text,
+    ref U: Text,
+    ref D: Text
+>(self: &Self, name: N, unit: U, description: D): Gauge {
     return Gauge {
         inner: make_instrument_info(
             self.info.get(),
@@ -262,12 +259,11 @@ pub fn Meter.gauge<ref N: Text, ref U: Text, ref D: Text>(
 }
 
 /// Creates a floating-point point-in-time `GaugeF64` on this meter.
-pub fn Meter.gauge_f64<ref N: Text, ref U: Text, ref D: Text>(
-    self: &Self,
-    name: N,
-    unit: U,
-    description: D
-): GaugeF64 {
+pub fn Meter.gauge_f64<
+    ref N: Text,
+    ref U: Text,
+    ref D: Text
+>(self: &Self, name: N, unit: U, description: D): GaugeF64 {
     return GaugeF64 {
         inner: make_instrument_info(
             self.info.get(),
@@ -280,12 +276,11 @@ pub fn Meter.gauge_f64<ref N: Text, ref U: Text, ref D: Text>(
 }
 
 /// Creates a floating-point distribution `Histogram` on this meter.
-pub fn Meter.histogram<ref N: Text, ref U: Text, ref D: Text>(
-    self: &Self,
-    name: N,
-    unit: U,
-    description: D
-): Histogram {
+pub fn Meter.histogram<
+    ref N: Text,
+    ref U: Text,
+    ref D: Text
+>(self: &Self, name: N, unit: U, description: D): Histogram {
     return Histogram {
         inner: make_instrument_info(
             self.info.get(),

@@ -342,7 +342,7 @@ fn write_table_body(
             try write_raw(w, "]\n".bytes());
             *wrote_anything = true;
             try write_table_body(w, sub, prefix, wrote_anything);
-            discard prefix.pop();
+            prefix.pop();
         } else if let arr = e.value.as_array() {
             if (is_aot_array(arr)) {
                 var kcopy = String.new();
@@ -374,7 +374,7 @@ fn write_table_body(
                     }
                     j += 1;
                 }
-                discard prefix.pop();
+                prefix.pop();
             }
         }
         i += 1;
@@ -398,7 +398,7 @@ pub fn table_to_string(table: &Table): String fails Error {
     try write_table(table, &mut sink);
     match String.from_utf8((move sink).into_bytes()) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => {
             return err(Error.from_kind(.invalid_utf8));
@@ -416,7 +416,7 @@ pub fn value_to_string(val: &Value): String fails Error {
     }
     match String.from_utf8((move sink).into_bytes()) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => {
             return err(Error.from_kind(.invalid_utf8));

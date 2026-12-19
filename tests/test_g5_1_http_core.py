@@ -113,9 +113,7 @@ fn test_sans_io_h1() {
         "/submit?k=1",
         "example.test",
         &req_hdrs,
-        null,
-        true,
-        true
+        http_core::HeadOptions { chunked: true, keep_alive: true, .. }
     ) {
         ok() => {},
         err(_) => { assert(false, "encode_request_head"); },
@@ -132,9 +130,7 @@ fn test_sans_io_h1() {
         "/next",
         "example.test",
         &get_hdrs,
-        null,
-        false,
-        false
+        http_core::HeadOptions { .. }
     ) {
         ok() => {},
         err(_) => { assert(false, "encode_request_head 2"); },
@@ -216,9 +212,7 @@ fn test_sans_io_h1() {
         &mut wire_resp,
         http::Status.created(),
         &resp_hdrs,
-        null,
-        true,
-        true
+        http_core::HeadOptions { chunked: true, keep_alive: true, .. }
     ) {
         ok() => {},
         err(_) => { assert(false, "encode_response_head"); },
@@ -260,19 +254,19 @@ fn test_sans_io_h1() {
     // Verify encode_request_head rejects CRLF / space request splitting in target & host.
     let empty_hdrs = http::Headers.new();
     var bad_req = ArrayList<u8>.new();
-    match http_core::encode_request_head(&mut bad_req, .get, "/bad path", "example.com", &empty_hdrs, null, false, true) {
+    match http_core::encode_request_head(&mut bad_req, .get, "/bad path", "example.com", &empty_hdrs, http_core::HeadOptions { keep_alive: true, .. }) {
         ok() => { assert(false, "target space must fail"); },
         err(_) => {},
     }
-    match http_core::encode_request_head(&mut bad_req, .get, "/x\r\nInjected: 1", "example.com", &empty_hdrs, null, false, true) {
+    match http_core::encode_request_head(&mut bad_req, .get, "/x\r\nInjected: 1", "example.com", &empty_hdrs, http_core::HeadOptions { keep_alive: true, .. }) {
         ok() => { assert(false, "target CRLF must fail"); },
         err(_) => {},
     }
-    match http_core::encode_request_head(&mut bad_req, .get, "/", "bad host", &empty_hdrs, null, false, true) {
+    match http_core::encode_request_head(&mut bad_req, .get, "/", "bad host", &empty_hdrs, http_core::HeadOptions { keep_alive: true, .. }) {
         ok() => { assert(false, "host space must fail"); },
         err(_) => {},
     }
-    match http_core::encode_request_head(&mut bad_req, .get, "/", "bad\r\nhost", &empty_hdrs, null, false, true) {
+    match http_core::encode_request_head(&mut bad_req, .get, "/", "bad\r\nhost", &empty_hdrs, http_core::HeadOptions { keep_alive: true, .. }) {
         ok() => { assert(false, "host CRLF must fail"); },
         err(_) => {},
     }

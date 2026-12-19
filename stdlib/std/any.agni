@@ -1,7 +1,7 @@
-/// Owned dynamically typed heap-boxed values (`Any` and `TransferAny`, L-DX.6).
-/// `Any` erases any `Owned` concrete value into a single heap box paired with its `TypeId` and
-/// typed destructor. `Any` is `!Copy`, `!Share`, and `!Transfer`; use `TransferAny` (requiring
-/// `T: Owned + Transfer` at construction) when an erased value must cross thread boundaries.
+/// Owned dynamically typed heap-boxed values (`Any` and `TransferAny`). `Any` erases any `Owned`
+/// concrete value into a single heap box paired with its `TypeId` and typed destructor. `Any` is
+/// `!Copy`, `!Share`, and `!Transfer`; use `TransferAny` (requiring `T: Owned + Transfer` at
+/// construction) when an erased value must cross thread boundaries.
 module std::any;
 
 import std::memory::core as mem;
@@ -142,6 +142,7 @@ pub fn Any.downcast<T>(self: Self): T? {
 }
 
 /// Attempts to recover ownership of `T`, returning `self` untouched on type mismatch.
+/// @fails Returns the original container unchanged if its stored type differs from T.
 pub fn Any.try_downcast<T>(self: Self): Result<T, Any> {
     if (self.id != reflect::type_id<T>()) {
         return err(self);
@@ -208,10 +209,15 @@ pub fn TransferAny.downcast<T>(self: Self): T? {
 }
 
 /// Attempts to recover ownership of `T`, returning `self` untouched on type mismatch.
+/// @fails Returns the original container unchanged if its stored type differs from T.
 pub fn TransferAny.try_downcast<T>(self: Self): Result<T, TransferAny> {
     let inner = move self.inner;
     match (move inner).try_downcast<T>() {
-        ok(v) => { return ok(v); }
-        err(inner) => { return err(TransferAny { inner: move inner }); }
+        ok(v) => {
+            return ok(v);
+        }
+        err(inner) => {
+            return err(TransferAny { inner: move inner });
+        }
     }
 }

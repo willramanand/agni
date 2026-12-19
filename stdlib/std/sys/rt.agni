@@ -1,6 +1,6 @@
-/// Runtime hooks shared by std modules on every target (runtime/stdout.c, R6a.4f). Private to
-/// std. One declaration per C symbol in the whole program (E0611), so `std::io` and
-/// `std::process` both import it from here.
+/// Runtime hooks shared by std modules on every target (runtime/stdout.c). Private to std. One
+/// declaration per C symbol in the whole program (E0611), so `std::io` and `std::process` both
+/// import it from here.
 module std::sys::rt;
 
 /// Writes out what `std::io` buffered for standard output; a no-op before the first print.

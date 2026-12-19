@@ -12,6 +12,9 @@ module layout;
 import lex;
 import std::string::ascii;
 import std::collection::ArrayList;
+import std::ops;
+import std::ops::Ordering;
+import std::slice;
 import std::string::StringView;
 
 // Roles as the C++ `SyntaxLayout::Role` numbers.
@@ -2920,19 +2923,23 @@ fn match_arm(src: StringView, p: &mut Layout): bool {
     if (at_condition(src, p)) {
         gated_part(src, p); // H5.4b gated arm
     }
+    let outer_locals = p.locals.len();
     match_pattern(src, p);
     if (eat(src, p, "if")) { // L8 (D649) guard; C++ `arm->guard = expr(1, false)`
         expression(src, p, 1, false, false);
     }
     need(src, p, "=>");
-    if (at(src, p, "{")) {
+    let block = at(src, p, "{");
+    if (block) {
         block_stmt(src, p);
         eat(src, p, ",");
-        return true;
+    } else {
+        expression(src, p, 1, true, false);
+        need(src, p, ",");
     }
-    expression(src, p, 1, true, false);
-    need(src, p, ",");
-    return false;
+    // Captures see pattern bindings in this arm's guard and body only.
+    p.locals.truncate(outer_locals);
+    return block;
 }
 
 // `T {`, `m::T {`, `Pair<u8> {` struct pattern prefix (C++ `typed_struct_pattern_follows`).
@@ -2951,17 +2958,15 @@ fn result_pattern_follows(src: StringView, p: &mut Layout): bool {
     return (at(src, p, "ok") || at(src, p, "err")) && is(src, next, "(");
 }
 
-// Nested match subpattern starter (C++ `sub_pattern_follows`).
-fn sub_pattern_follows(src: StringView, p: &mut Layout): bool {
-    let kind = lex::code(p.tok.kind);
-    return at(src, p, "(") || at(src, p, "{") || typed_struct_pattern_follows(src, p) || at(
-        src,
-        p,
-        "true"
-    ) || at(src, p, "false") || at(src, p, "-") || kind == 1 || kind == 6 || at(src, p, ".") || result_pattern_follows(
-        src,
-        p
-    );
+// Field labels are not bindings unless the pattern uses the shorthand `{ field }`.
+fn pattern_field(src: StringView, p: &mut Layout) {
+    let field = p.tok;
+    identifier(src, p);
+    if (eat(src, p, ":")) {
+        sub_match_pattern(src, p);
+    } else if (is(src, field, "_") == false) {
+        p.locals.push(field);
+    }
 }
 
 // Recursive match pattern (C++ `parse_match_pattern`).
@@ -3037,10 +3042,7 @@ fn sub_match_pattern(src: StringView, p: &mut Layout) {
                 fail(p);
                 break;
             }
-            identifier(src, p);
-            if (eat(src, p, ":")) {
-                sub_match_pattern(src, p);
-            }
+            pattern_field(src, p);
             if (eat(src, p, ",") == false) {
                 break;
             }
@@ -3068,10 +3070,7 @@ fn sub_match_pattern(src: StringView, p: &mut Layout) {
             mark_here(p, list);
             take(src, p);
             while (p.failed == 0 && at(src, p, "}") == false) {
-                identifier(src, p);
-                if (eat(src, p, ":")) {
-                    sub_match_pattern(src, p);
-                }
+                pattern_field(src, p);
                 if (eat(src, p, ",") == false) {
                     break;
                 }
@@ -3086,28 +3085,69 @@ fn sub_match_pattern(src: StringView, p: &mut Layout) {
         p.depth -= 1;
         return;
     }
+    p.locals.push(p.tok);
     identifier(src, p);
     p.depth -= 1;
 }
 
+// Like Parser::sorted_binding_names, compare names independently of the payload
+// order. Sort only the newly collected tokens and only for alternative patterns.
+fn sort_bindings(src: StringView, p: &mut Layout, start: usize) {
+    if (p.locals.len() <= start + 1) {
+        return;
+    }
+    p.locals.as_mut_slice()[start..].sort_unstable_by(
+        fn(a: &lex::Token, b: &lex::Token): Ordering {
+            let left = src.slice(a.start, a.end);
+            let right = src.slice(b.start, b.end);
+            return left.compare(&right);
+        }
+    );
+    for (i in (start + 1)..p.locals.len()) {
+        if (same_word(src, p.locals[i - 1], p.locals[i])) {
+            fail(p);
+            return;
+        }
+    }
+}
+
 // C++ `match_pattern`: one arm pattern (also the `if let PATTERN =` form, D-C221).
 fn match_pattern(src: StringView, p: &mut Layout) {
-    if (eat(src, p, "_")) {} else if (at(src, p, "ok") || at(src, p, "err")) {
-        take(src, p);
-        mark_need(src, p, "(", tight);
-        if (at(src, p, ")") == false) {
-            if (sub_pattern_follows(src, p)) {
-                sub_match_pattern(src, p);
-            } else {
-                identifier(src, p);
-            }
-        }
-        need(src, p, ")");
-    } else if (at(src, p, "(") || at(src, p, "{") || typed_struct_pattern_follows(src, p)) {
+    if (eat(src, p, "_")) {
+        return;
+    }
+    if (at(src, p, ".") || result_pattern_follows(src, p)) {
+        let start = p.locals.len();
         sub_match_pattern(src, p);
-    } else if (at(src, p, ".") == false) {
-        // Integer / char literal, `a..=b` and half-open `a..b` (D-C220) range patterns,
-        // `|`-separated (D650).
+        if (p.failed != 0 || at(src, p, "|") == false) {
+            return;
+        }
+        sort_bindings(src, p, start);
+        let end = p.locals.len();
+        while (p.failed == 0 && eat(src, p, "|")) {
+            if (at(src, p, ".") == false && result_pattern_follows(src, p) == false) {
+                fail(p);
+                return;
+            }
+            sub_match_pattern(src, p);
+            if (p.failed != 0 || p.locals.len() - end != end - start) {
+                fail(p);
+                return;
+            }
+            sort_bindings(src, p, end);
+            for (i in 0..(end - start)) {
+                if (same_word(src, p.locals[start + i], p.locals[end + i]) == false) {
+                    fail(p);
+                    return;
+                }
+            }
+            p.locals.truncate(end);
+        }
+    } else if (
+        at(src, p, "(") || at(src, p, "{") || typed_struct_pattern_follows(src, p)
+    ) {
+        sub_match_pattern(src, p);
+    } else {
         while (p.failed == 0) {
             pattern_literal(src, p);
             if (eat(src, p, "..") || eat(src, p, "..=")) {
@@ -3116,29 +3156,6 @@ fn match_pattern(src: StringView, p: &mut Layout) {
             if (eat(src, p, "|") == false) {
                 break;
             }
-        }
-    } else {
-        mark_need(src, p, ".", prefix);
-        identifier(src, p);
-        if (at(src, p, "{")) {
-            mark_here(p, list);
-            take(src, p);
-            if (at(src, p, "}") == false) {
-                while (p.failed == 0) {
-                    identifier(src, p);
-                    if (eat(src, p, ":")) {
-                        if (sub_pattern_follows(src, p)) {
-                            sub_match_pattern(src, p);
-                        } else {
-                            identifier(src, p);
-                        }
-                    }
-                    if (eat(src, p, ",") == false || at(src, p, "}")) {
-                        break;
-                    }
-                }
-            }
-            need(src, p, "}");
         }
     }
 }
@@ -3195,9 +3212,9 @@ fn if_expression(src: StringView, p: &mut Layout) {
     if (p.failed != 0 || enter(p) == false) {
         return;
     }
-    let outer_locals = p.locals.len();
+    var outer_locals = p.locals.len();
     if (eat(src, p, "let")) {
-        let_condition(src, p); // `if let name = optional` (D1120) or `if let PATTERN = v`
+        outer_locals = let_condition(src, p, false); // `if let name = optional` (D1120) or `if let PATTERN = v`
     } else {
         expression(src, p, 1, false, false);
     }
@@ -4277,34 +4294,44 @@ fn simple(src: StringView, p: &mut Layout, semicolon: bool) {
 
 // Statement words `stmt` refuses before `simple` (C++ `later`).
 fn later(src: StringView, p: &mut Layout): bool {
-    return at(src, p, "unsafe") || at(src, p, "tasks") || at(src, p, "match") || at(
-        src,
-        p,
-        "discard"
-    ) || at(src, p, "drop") || at(src, p, "const");
+    return at(src, p, "unsafe") || at(src, p, "match") || at(src, p, "discard") ||
+        at(src, p, "drop") || at(src, p, "const");
 }
 
 /// `Parser::stmt`.
 // After `if let` / `while let`: C++ `let_name_form` (`let name = optional`); any other pattern
 // is D-C221's form.
-fn let_condition(src: StringView, p: &mut Layout) {
-    let name_form = lex::code(p.tok.kind) == 0 && at(src, p, "_") == false && at(src, p, "ok") == false && at(
-        src,
-        p,
-        "err"
-    ) == false && at(src, p, "true") == false && at(src, p, "false") == false && at(
-        src,
-        p,
-        "null"
-    ) == false && is(src, following(src, p), "=");
+// Return the local depth to restore after the body. Parser::stmt and while_let
+// register a simple name immediately. if_expression and patterns bind only
+// after the matched input, in the successful arm.
+fn let_condition(src: StringView, p: &mut Layout, statement_form: bool): usize {
+    let outer = p.locals.len();
+    let name_form = lex::code(p.tok.kind) == 0 && at(src, p, "_") == false &&
+        at(src, p, "ok") == false && at(src, p, "err") == false && at(src, p, "true") == false &&
+        at(src, p, "false") == false && at(src, p, "null") == false &&
+        is(src, following(src, p), "=");
     if (name_form) {
-        p.locals.push(p.tok);
+        let binding = p.tok;
         identifier(src, p);
-    } else {
-        match_pattern(src, p);
+        if (statement_form) {
+            p.locals.push(binding);
+        }
+        need(src, p, "=");
+        expression(src, p, 1, false, false);
+        if (statement_form) {
+            return p.locals.len();
+        }
+        p.locals.push(binding);
+        return outer;
     }
+    match_pattern(src, p);
+    var pending = ArrayList<lex::Token>.new();
+    pending.extend_from_slice(p.locals.as_slice()[outer..]);
+    p.locals.truncate(outer);
     need(src, p, "=");
     expression(src, p, 1, false, false);
+    p.locals.extend_from_slice(pending.as_slice());
+    return outer;
 }
 
 fn statement(src: StringView, p: &mut Layout) {
@@ -4413,14 +4440,16 @@ fn statement_body(src: StringView, p: &mut Layout) {
         return;
     }
     if (eat(src, p, "if")) {
+        var outer_locals = p.locals.len();
         if (eat(src, p, "let")) {
-            let_condition(src, p);
+            outer_locals = let_condition(src, p, true);
         } else {
             mark_need(src, p, "(", control);
             expression(src, p, 1, true, false);
             need(src, p, ")");
         }
         block_stmt(src, p);
+        p.locals.truncate(outer_locals);
         if (eat(src, p, "else")) {
             if (at(src, p, "if")) {
                 statement(src, p);
@@ -4432,8 +4461,9 @@ fn statement_body(src: StringView, p: &mut Layout) {
     }
     if (eat(src, p, "while")) {
         if (eat(src, p, "let")) { // L1 (D-C221): `while let`, as `if let`
-            let_condition(src, p);
+            let outer_locals = let_condition(src, p, true);
             block_stmt(src, p);
+            p.locals.truncate(outer_locals);
             return;
         }
         mark_need(src, p, "(", control);

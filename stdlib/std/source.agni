@@ -1,4 +1,4 @@
-/// Compiler-supplied source call-site location (`Caller`) (VG, G4).
+/// Compiler-supplied source call-site location (`Caller`).
 /// Layer: core.
 module std::source;
 
@@ -86,7 +86,7 @@ pub fn Caller.eq(self: &Self, other: &Caller): bool {
     return self.record.addr() == other.record.addr();
 }
 
-/// Returns the call site where `source::here()` itself was invoked (like Zig `@src`).
+/// Returns the call site where `source::here()` itself was invoked.
 pub fn here(at: Caller): Caller {
     return at;
 }

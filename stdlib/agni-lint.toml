@@ -1,0 +1,18 @@
+profile = "first-party"
+
+# Reproducible tables and ABI declarations follow their generators' layout.
+# Mixed sources (notably math/linalg.agni) remain format checked.
+generated = [
+    "std/crypto/saslprep_tables.agni",
+    "std/random/normal_tables.agni",
+    "std/string/unicode_tables.agni",
+    "std/sys/vendor/argon2.agni",
+    "std/sys/vendor/awslc.agni",
+    "std/sys/vendor/blake3.agni",
+    "std/sys/vendor/llhttp.agni",
+    "std/sys/vendor/lz4.agni",
+    "std/sys/vendor/nghttp2.agni",
+    "std/sys/vendor/zlib.agni",
+    "std/sys/vendor/zstd.agni",
+    "std/time/zone/tzdb_data.agni",
+]

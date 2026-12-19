@@ -1,5 +1,4 @@
-/// Error types, record type identifiers, and DoS trust-boundary constants for `std::net::dns`
-/// (`docs/architecture/std-net-dns.md`).
+/// Error types, record type identifiers, and DoS trust-boundary constants for `std::net::dns`.
 ///
 /// Layer: core.
 module std::net::dns::error;
@@ -308,14 +307,13 @@ pub fn RecordType.description(self: &Self): StringView {
 
 /// Copies byte slice `src` into a newly allocated `ArrayList<u8>`.
 pub(pkg) fn clone_bytes(src: Slice<u8>): ArrayList<u8> {
-    var out = ArrayList<u8>.new();
-    out.reserve(src.len());
+    var out = ArrayList<u8>.with_capacity(src.len());
     var i: usize = 0;
     while (i < src.len()) {
         out.push(src[i]);
         i += 1;
     }
-    return move out;
+    return out;
 }
 
 /// Clones every string in `src` into a new `ArrayList<String>`.
@@ -327,5 +325,5 @@ pub(pkg) fn clone_string_list(src: &ArrayList<String>): ArrayList<String> {
         out.push(String.from(src[i].view()));
         i += 1;
     }
-    return move out;
+    return out;
 }

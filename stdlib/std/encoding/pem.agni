@@ -150,7 +150,7 @@ fn is_label_alnum(b: u8): bool {
 }
 
 fn validate_label_bytes(label: Slice<u8>, max_len: usize): bool {
-    if (label.len() == 0 || label.len() > max_len) {
+    if (label.is_empty() || label.len() > max_len) {
         return false;
     }
     if (!is_label_alnum(label[0]) || !is_label_alnum(label[label.len() - 1])) {
@@ -262,6 +262,12 @@ fn next_line_from(bytes: Slice<u8>, pos: &mut usize): Slice<u8>? from bytes {
 }
 
 /// Yields the next decoded `PemBlock`, or `null` when no more blocks exist.
+/// @fails input_too_large,block_too_large,too_many_blocks The input exceeds a configured PEM parsing
+/// bound.
+/// @fails no_block,invalid_label,nested_begin,label_mismatch,truncated_block,unexpected_end The
+/// expected PEM boundaries are missing, malformed or mismatched.
+/// @fails invalid_base64 The block body cannot be decoded as Base64.
+/// @fails alloc_failed Storage for the block could not be allocated.
 pub fn PemIter.next(self: &mut Self): PemBlock? fails PemError {
     if (self.done) {
         return ok(null);
@@ -399,15 +405,29 @@ fn iter_view_with_limits(src: StringView, limits: Limits): PemIter fails PemErro
     if (src.byte_len() > limits.max_input_bytes) {
         return err(PemError.input_too_large);
     }
-    return ok(PemIter { src: src, pos: 0, blocks_seen: 0, limits: limits, done: false, });
+    return ok(
+        PemIter { src: src, pos: 0, blocks_seen: 0, limits: limits, done: false, }
+    );
 }
 
 /// Creates a `PemIter` over `src` using `Limits.defaults()`.
+/// @fails input_too_large,block_too_large,too_many_blocks The input exceeds a configured PEM parsing
+/// bound.
+/// @fails no_block,invalid_label,nested_begin,label_mismatch,truncated_block,unexpected_end The
+/// expected PEM boundaries are missing, malformed or mismatched.
+/// @fails invalid_base64 The block body cannot be decoded as Base64.
+/// @fails alloc_failed Storage for the block could not be allocated.
 pub fn iter(src: StringView): PemIter fails PemError {
     return iter_view_with_limits(src, Limits.defaults());
 }
 
 /// Creates a `PemIter` over `src` enforcing explicit `limits`.
+/// @fails input_too_large,block_too_large,too_many_blocks The input exceeds a configured PEM parsing
+/// bound.
+/// @fails no_block,invalid_label,nested_begin,label_mismatch,truncated_block,unexpected_end The
+/// expected PEM boundaries are missing, malformed or mismatched.
+/// @fails invalid_base64 The block body cannot be decoded as Base64.
+/// @fails alloc_failed Storage for the block could not be allocated.
 pub fn iter_with_limits(src: StringView, limits: Limits): PemIter fails PemError {
     return iter_view_with_limits(src, limits);
 }
@@ -421,16 +441,31 @@ fn parse_view_with_limits(src: StringView, limits: Limits): PemBlock fails PemEr
 }
 
 /// Parses the first RFC 7468 PEM encapsulation block in `src` using default limits.
+/// @fails input_too_large,block_too_large,too_many_blocks The input exceeds a configured PEM parsing
+/// bound.
+/// @fails no_block,invalid_label,nested_begin,label_mismatch,truncated_block,unexpected_end The
+/// expected PEM boundaries are missing, malformed or mismatched.
+/// @fails invalid_base64 The block body cannot be decoded as Base64.
+/// @fails alloc_failed Storage for the block could not be allocated.
 pub fn parse<ref T: Text>(src: T): PemBlock fails PemError {
     return parse_view_with_limits(src.view(), Limits.defaults());
 }
 
 /// Parses the first RFC 7468 PEM encapsulation block in `src` using explicit `limits`.
+/// @fails input_too_large,block_too_large,too_many_blocks The input exceeds a configured PEM parsing
+/// bound.
+/// @fails no_block,invalid_label,nested_begin,label_mismatch,truncated_block,unexpected_end The
+/// expected PEM boundaries are missing, malformed or mismatched.
+/// @fails invalid_base64 The block body cannot be decoded as Base64.
+/// @fails alloc_failed Storage for the block could not be allocated.
 pub fn parse_with_limits<ref T: Text>(src: T, limits: Limits): PemBlock fails PemError {
     return parse_view_with_limits(src.view(), limits);
 }
 
-fn parse_all_view_with_limits(src: StringView, limits: Limits): ArrayList<PemBlock> fails PemError {
+fn parse_all_view_with_limits(
+    src: StringView,
+    limits: Limits
+): ArrayList<PemBlock> fails PemError {
     var it = try iter_view_with_limits(src, limits);
     var blocks = ArrayList<PemBlock>.new();
     while (true) {
@@ -449,12 +484,27 @@ fn parse_all_view_with_limits(src: StringView, limits: Limits): ArrayList<PemBlo
 }
 
 /// Parses all RFC 7468 PEM encapsulation blocks in `src` using default limits.
+/// @fails input_too_large,block_too_large,too_many_blocks The input exceeds a configured PEM parsing
+/// bound.
+/// @fails no_block,invalid_label,nested_begin,label_mismatch,truncated_block,unexpected_end The
+/// expected PEM boundaries are missing, malformed or mismatched.
+/// @fails invalid_base64 The block body cannot be decoded as Base64.
+/// @fails alloc_failed Storage for the block could not be allocated.
 pub fn parse_all<ref T: Text>(src: T): ArrayList<PemBlock> fails PemError {
     return parse_all_view_with_limits(src.view(), Limits.defaults());
 }
 
 /// Parses all RFC 7468 PEM encapsulation blocks in `src` using explicit `limits`.
-pub fn parse_all_with_limits<ref T: Text>(src: T, limits: Limits): ArrayList<PemBlock> fails PemError {
+/// @fails input_too_large,block_too_large,too_many_blocks The input exceeds a configured PEM parsing
+/// bound.
+/// @fails no_block,invalid_label,nested_begin,label_mismatch,truncated_block,unexpected_end The
+/// expected PEM boundaries are missing, malformed or mismatched.
+/// @fails invalid_base64 The block body cannot be decoded as Base64.
+/// @fails alloc_failed Storage for the block could not be allocated.
+pub fn parse_all_with_limits<ref T: Text>(
+    src: T,
+    limits: Limits
+): ArrayList<PemBlock> fails PemError {
     return parse_all_view_with_limits(src.view(), limits);
 }
 
@@ -526,7 +576,12 @@ fn write_to_view(w: &mut Write, label: StringView, data: Slice<u8>) fails PemWri
 }
 
 /// Streams a single RFC 7468 PEM block (64-char Base64 lines, LF endings) to `w` without heap allocation.
-pub fn write_to<ref T: Text>(w: &mut Write, label: T, data: Slice<u8>) fails PemWriteError {
+/// @fails pem,io The label or output stream prevented writing a complete PEM block.
+pub fn write_to<ref T: Text>(
+    w: &mut Write,
+    label: T,
+    data: Slice<u8>
+) fails PemWriteError {
     return write_to_view(move w, label.view(), data);
 }
 
@@ -536,8 +591,12 @@ ref struct StringWrite impl Write {
 
 fn StringWrite.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     match self.out.try_push_utf8_lossy(bytes) {
-        ok() => { return ok(bytes.len()); },
-        err(_) => { return err(IoError { kind: IoErrorKind.out_of_memory, code: 0 }); },
+        ok() => {
+            return ok(bytes.len());
+        },
+        err(_) => {
+            return err(IoError { kind: IoErrorKind.out_of_memory, code: 0 });
+        },
     }
 }
 
@@ -560,11 +619,15 @@ fn encode_to_view(out: &mut String, label: StringView, data: Slice<u8>) fails Pe
     }
     match out.try_reserve(pem_estimated_bytes(lbl.len(), data.len())) {
         ok() => {},
-        err(_) => { return err(PemError.alloc_failed); },
+        err(_) => {
+            return err(PemError.alloc_failed);
+        },
     }
     var sink = StringWrite { out: move out };
     match write_to_view(&mut sink, label, data) {
-        ok() => { return ok(); },
+        ok() => {
+            return ok();
+        },
         err(e) => {
             return match e {
                 .pem { cause: pe } => err(pe),
@@ -581,11 +644,27 @@ fn encode_view(label: StringView, data: Slice<u8>): String fails PemError {
 }
 
 /// Encodes `data` as an RFC 7468 PEM block with validated `label`, 64-char Base64 lines, and LF endings.
+/// @fails invalid_label The label cannot appear in a PEM boundary.
+/// @fails alloc_failed Storage for the block could not be allocated.
+/// @fails input_too_large,block_too_large,too_many_blocks These input limits apply to parsing a PEM
+/// document.
+/// @fails no_block,nested_begin,label_mismatch,truncated_block,unexpected_end,invalid_base64 These
+/// are decoding failures. An encoder receives raw bytes.
 pub fn encode<ref T: Text>(label: T, data: Slice<u8>): String fails PemError {
     return encode_view(label.view(), data);
 }
 
 /// Encodes `data` as an RFC 7468 PEM block and appends it directly onto `out`.
-pub fn encode_to<ref T: Text>(out: &mut String, label: T, data: Slice<u8>) fails PemError {
+/// @fails invalid_label The label cannot appear in a PEM boundary.
+/// @fails alloc_failed Storage for the block could not be allocated.
+/// @fails input_too_large,block_too_large,too_many_blocks These input limits apply to parsing a PEM
+/// document.
+/// @fails no_block,nested_begin,label_mismatch,truncated_block,unexpected_end,invalid_base64 These
+/// are decoding failures. An encoder receives raw bytes.
+pub fn encode_to<ref T: Text>(
+    out: &mut String,
+    label: T,
+    data: Slice<u8>
+) fails PemError {
     return encode_to_view(out, label.view(), data);
 }

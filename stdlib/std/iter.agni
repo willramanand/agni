@@ -1,5 +1,5 @@
 /// Iteration protocol (`Iterator`, `DoubleEnded`), sources, lazy zero-allocation adaptors,
-/// consumers, and fluent chaining (`iter::from`), L1 / R5d.1 (D631, D-R5c.4).
+/// consumers, and fluent chaining (`iter::from`).
 ///
 /// Iterators over a container are `ref struct`s holding a loan on it; their items borrow the
 /// container (`&T from self.<field>`), so mutating the container while one lives is E0202.
@@ -25,17 +25,26 @@ pub interface Iterator {
     }
 
     /// Transforms each yielded item via `f`.
-    fn map<ref U, ref F: FnMut(Self.Item): U>(self: Self, f: F): Iter<Map<Self, U, F>> from self, f {
+    fn map<
+        ref U,
+        ref F: FnMut(Self.Item): U
+    >(self: Self, f: F): Iter<Map<Self, U, F>> from self, f {
         return from(map(move self, move f));
     }
 
     /// Retains items for which `pred(&item)` is `true`.
-    fn filter<ref P: FnMut(&Self.Item): bool>(self: Self, pred: P): Iter<Filter<Self, P>> from self, pred {
+    fn filter<ref P: FnMut(&Self.Item): bool>(
+        self: Self,
+        pred: P
+    ): Iter<Filter<Self, P>> from self, pred {
         return from(filter(move self, move pred));
     }
 
     /// Maps items and retains non-`null` outputs.
-    fn filter_map<ref U, ref F: FnMut(Self.Item): U?>(self: Self, f: F): Iter<FilterMap<Self, U, F>> from self, f {
+    fn filter_map<
+        ref U,
+        ref F: FnMut(Self.Item): U?
+    >(self: Self, f: F): Iter<FilterMap<Self, U, F>> from self, f {
         return from(filter_map(move self, move f));
     }
 
@@ -60,12 +69,18 @@ pub interface Iterator {
     }
 
     /// Stops on the first item failing `pred(&item)`.
-    fn take_while<ref P: FnMut(&Self.Item): bool>(self: Self, pred: P): Iter<TakeWhile<Self, P>> from self, pred {
+    fn take_while<ref P: FnMut(&Self.Item): bool>(
+        self: Self,
+        pred: P
+    ): Iter<TakeWhile<Self, P>> from self, pred {
         return from(take_while(move self, move pred));
     }
 
     /// Skips items while `pred(&item)` holds.
-    fn skip_while<ref P: FnMut(&Self.Item): bool>(self: Self, pred: P): Iter<SkipWhile<Self, P>> from self, pred {
+    fn skip_while<ref P: FnMut(&Self.Item): bool>(
+        self: Self,
+        pred: P
+    ): Iter<SkipWhile<Self, P>> from self, pred {
         return from(skip_while(move self, move pred));
     }
 
@@ -80,7 +95,10 @@ pub interface Iterator {
     }
 
     /// Combines items left-to-right with `f`, returning `null` if empty.
-    fn reduce<F: FnMut(Self.Item, Self.Item): Self.Item>(self: Self, f: F): Self.Item? from self, f {
+    fn reduce<F: FnMut(Self.Item, Self.Item): Self.Item>(
+        self: Self,
+        f: F
+    ): Self.Item? from self, f {
         return reduce(move self, move f);
     }
 
@@ -141,22 +159,34 @@ pub interface Iterator {
     }
 
     /// Returns the minimum item under `cmp(&a, &b)`, or `null` if empty.
-    fn min_by<Cmp: FnMut(&Self.Item, &Self.Item): ops::Ordering>(self: Self, cmp: Cmp): Self.Item? from self {
+    fn min_by<Cmp: FnMut(&Self.Item, &Self.Item): ops::Ordering>(
+        self: Self,
+        cmp: Cmp
+    ): Self.Item? from self {
         return min_by(move self, move cmp);
     }
 
     /// Returns the maximum item under `cmp(&a, &b)`, or `null` if empty.
-    fn max_by<Cmp: FnMut(&Self.Item, &Self.Item): ops::Ordering>(self: Self, cmp: Cmp): Self.Item? from self {
+    fn max_by<Cmp: FnMut(&Self.Item, &Self.Item): ops::Ordering>(
+        self: Self,
+        cmp: Cmp
+    ): Self.Item? from self {
         return max_by(move self, move cmp);
     }
 
     /// Returns the item minimizing `key(&item)`, or `null` if empty.
-    fn min_by_key<K: ops::Eq + ops::Order, F: FnMut(&Self.Item): K>(self: Self, key: F): Self.Item? from self {
+    fn min_by_key<
+        K: ops::Eq + ops::Order,
+        F: FnMut(&Self.Item): K
+    >(self: Self, key: F): Self.Item? from self {
         return min_by_key<Self, K, F>(move self, move key);
     }
 
     /// Returns the item maximizing `key(&item)`, or `null` if empty.
-    fn max_by_key<K: ops::Eq + ops::Order, F: FnMut(&Self.Item): K>(self: Self, key: F): Self.Item? from self {
+    fn max_by_key<
+        K: ops::Eq + ops::Order,
+        F: FnMut(&Self.Item): K
+    >(self: Self, key: F): Self.Item? from self {
         return max_by_key<Self, K, F>(move self, move key);
     }
 }
@@ -292,14 +322,18 @@ type Filter.Item = I.Item;
 pub fn Filter.next(self: &mut Self): I.Item? from self.inner {
     while let item = self.inner.next() {
         if ((self.pred)(&item)) {
-            return move item;
+            return item;
         }
     }
     return null;
 }
 
 /// Lazy filter-and-map iterator (`iter::filter_map`).
-pub ref struct FilterMap<ref I: Iterator, ref U, ref F: FnMut(I.Item): U?> impl Iterator {
+pub ref struct FilterMap<
+    ref I: Iterator,
+    ref U,
+    ref F: FnMut(I.Item): U?
+> impl Iterator {
     state: (I, F);
 }
 
@@ -309,7 +343,7 @@ type FilterMap.Item = U;
 pub fn FilterMap.next(self: &mut Self): U? from self.state {
     while let item = self.state.0.next() {
         if let mapped = (self.state.1)(move item) {
-            return move mapped;
+            return mapped;
         }
     }
     return null;
@@ -404,7 +438,7 @@ pub fn TakeWhile.next(self: &mut Self): I.Item? from self.inner {
     }
     if let item = self.inner.next() {
         if ((self.pred)(&item)) {
-            return move item;
+            return item;
         }
     }
     self.done = true;
@@ -428,7 +462,7 @@ pub fn SkipWhile.next(self: &mut Self): I.Item? from self.inner {
     while let item = self.inner.next() {
         if (!(self.pred)(&item)) {
             self.done = true;
-            return move item;
+            return item;
         }
     }
     self.done = true;
@@ -472,7 +506,7 @@ type Chain.Item = I.Item;
 pub fn Chain.next(self: &mut Self): I.Item? from self.pair {
     if let first = &mut self.pair.0 {
         if let item = first.next() {
-            return move item;
+            return item;
         }
     }
     self.pair.0 = null;
@@ -498,17 +532,28 @@ pub fn Rev.next_back(self: &mut Self): I.Item? from self.inner {
 }
 
 /// Wraps `inner` in a lazy `Map` adaptor applying `f` to every yielded item.
-pub fn map<ref I: Iterator, ref U, ref F: FnMut(I.Item): U>(inner: I, f: F): Map<I, U, F> {
+pub fn map<
+    ref I: Iterator,
+    ref U,
+    ref F: FnMut(I.Item): U
+>(inner: I, f: F): Map<I, U, F> {
     return Map<I, U, F> { state: (move inner, move f) };
 }
 
 /// Wraps `inner` in a lazy `Filter` adaptor retaining only items where `pred(&item)` is `true`.
-pub fn filter<ref I: Iterator, ref P: FnMut(&I.Item): bool>(inner: I, pred: P): Filter<I, P> {
+pub fn filter<
+    ref I: Iterator,
+    ref P: FnMut(&I.Item): bool
+>(inner: I, pred: P): Filter<I, P> {
     return Filter<I, P> { inner: move inner, pred: move pred };
 }
 
 /// Wraps `inner` in a lazy `FilterMap` adaptor mapping items and keeping non-`null` results.
-pub fn filter_map<ref I: Iterator, ref U, ref F: FnMut(I.Item): U?>(inner: I, f: F): FilterMap<I, U, F> {
+pub fn filter_map<
+    ref I: Iterator,
+    ref U,
+    ref F: FnMut(I.Item): U?
+>(inner: I, f: F): FilterMap<I, U, F> {
     return FilterMap<I, U, F> { state: (move inner, move f) };
 }
 
@@ -533,12 +578,18 @@ pub fn skip<ref I: Iterator>(inner: I, count: usize): Skip<I> {
 }
 
 /// Wraps `inner` in a lazy `TakeWhile` adaptor stopping at the first `false` predicate.
-pub fn take_while<ref I: Iterator, ref P: FnMut(&I.Item): bool>(inner: I, pred: P): TakeWhile<I, P> {
+pub fn take_while<
+    ref I: Iterator,
+    ref P: FnMut(&I.Item): bool
+>(inner: I, pred: P): TakeWhile<I, P> {
     return TakeWhile<I, P> { inner: move inner, pred: move pred, done: false };
 }
 
 /// Wraps `inner` in a lazy `SkipWhile` adaptor dropping items while `pred(&item)` is `true`.
-pub fn skip_while<ref I: Iterator, ref P: FnMut(&I.Item): bool>(inner: I, pred: P): SkipWhile<I, P> {
+pub fn skip_while<
+    ref I: Iterator,
+    ref P: FnMut(&I.Item): bool
+>(inner: I, pred: P): SkipWhile<I, P> {
     return SkipWhile<I, P> { inner: move inner, pred: move pred, done: false };
 }
 
@@ -567,11 +618,14 @@ pub fn fold<ref I: Iterator, B, F: FnMut(B, I.Item): B>(it: I, init: B, f: F): B
         let next = cb(move acc, move item);
         acc = move next;
     }
-    return move acc;
+    return acc;
 }
 
 /// Reduces non-empty items using `f(acc, item)`, returning `null` if the iterator is empty.
-pub fn reduce<ref I: Iterator, F: FnMut(I.Item, I.Item): I.Item>(it: I, f: F): I.Item? {
+pub fn reduce<
+    ref I: Iterator,
+    F: FnMut(I.Item, I.Item): I.Item
+>(it: I, f: F): I.Item? {
     var cur = move it;
     var cb = move f;
     if let first = cur.next() {
@@ -580,7 +634,7 @@ pub fn reduce<ref I: Iterator, F: FnMut(I.Item, I.Item): I.Item>(it: I, f: F): I
             let next = cb(move acc, move item);
             acc = move next;
         }
-        return move acc;
+        return acc;
     }
     return null;
 }
@@ -620,7 +674,7 @@ pub fn last<ref I: Iterator>(it: I): I.Item? {
     while let item = cur.next() {
         out = move item;
     }
-    return move out;
+    return out;
 }
 
 /// Advances and returns the `n`-th (0-indexed) remaining item, or `null` if fewer remain.
@@ -628,7 +682,7 @@ pub fn nth<ref I: Iterator>(it: &mut I, n: usize): I.Item? {
     var skip = n;
     while let item = it.next() {
         if (skip == 0) {
-            return move item;
+            return item;
         }
         skip -= 1;
     }
@@ -658,11 +712,14 @@ pub fn all<ref I: Iterator, P: FnMut(I.Item): bool>(it: &mut I, pred: P): bool {
 }
 
 /// Returns the first item satisfying `pred(&item)` (short-circuiting), or `null` if none match.
-pub fn find<ref I: Iterator, P: FnMut(&I.Item): bool>(it: &mut I, pred: P): I.Item? from it {
+pub fn find<
+    ref I: Iterator,
+    P: FnMut(&I.Item): bool
+>(it: &mut I, pred: P): I.Item? from it {
     var cb = move pred;
     while let item = it.next() {
         if (cb(&item)) {
-            return move item;
+            return item;
         }
     }
     return null;
@@ -682,7 +739,10 @@ pub fn position<ref I: Iterator, P: FnMut(I.Item): bool>(it: &mut I, pred: P): u
 }
 
 /// Consumes the iterator and returns the minimum item under comparator `cmp(&a, &b)`.
-pub fn min_by<ref I: Iterator, Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(it: I, cmp: Cmp): I.Item? from it {
+pub fn min_by<
+    ref I: Iterator,
+    Cmp: FnMut(&I.Item, &I.Item): ops::Ordering
+>(it: I, cmp: Cmp): I.Item? from it {
     var cur = move it;
     var cb = move cmp;
     if let first = cur.next() {
@@ -692,13 +752,16 @@ pub fn min_by<ref I: Iterator, Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(it: 
                 best = move item;
             }
         }
-        return move best;
+        return best;
     }
     return null;
 }
 
 /// Consumes the iterator and returns the maximum item under comparator `cmp(&a, &b)`.
-pub fn max_by<ref I: Iterator, Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(it: I, cmp: Cmp): I.Item? from it {
+pub fn max_by<
+    ref I: Iterator,
+    Cmp: FnMut(&I.Item, &I.Item): ops::Ordering
+>(it: I, cmp: Cmp): I.Item? from it {
     var cur = move it;
     var cb = move cmp;
     if let first = cur.next() {
@@ -708,16 +771,17 @@ pub fn max_by<ref I: Iterator, Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(it: 
                 best = move item;
             }
         }
-        return move best;
+        return best;
     }
     return null;
 }
 
 /// Consumes the iterator and returns the item yielding the smallest key under `key(&item)`.
-pub fn min_by_key<ref I: Iterator, K: ops::Eq + ops::Order, F: FnMut(&I.Item): K>(
-    it: I,
-    key: F
-): I.Item? from it {
+pub fn min_by_key<
+    ref I: Iterator,
+    K: ops::Eq + ops::Order,
+    F: FnMut(&I.Item): K
+>(it: I, key: F): I.Item? from it {
     var cur = move it;
     var cb = move key;
     if let first = cur.next() {
@@ -730,16 +794,17 @@ pub fn min_by_key<ref I: Iterator, K: ops::Eq + ops::Order, F: FnMut(&I.Item): K
                 best = move item;
             }
         }
-        return move best;
+        return best;
     }
     return null;
 }
 
 /// Consumes the iterator and returns the item yielding the largest key under `key(&item)`.
-pub fn max_by_key<ref I: Iterator, K: ops::Eq + ops::Order, F: FnMut(&I.Item): K>(
-    it: I,
-    key: F
-): I.Item? from it {
+pub fn max_by_key<
+    ref I: Iterator,
+    K: ops::Eq + ops::Order,
+    F: FnMut(&I.Item): K
+>(it: I, key: F): I.Item? from it {
     var cur = move it;
     var cb = move key;
     if let first = cur.next() {
@@ -752,7 +817,7 @@ pub fn max_by_key<ref I: Iterator, K: ops::Eq + ops::Order, F: FnMut(&I.Item): K
                 best = move item;
             }
         }
-        return move best;
+        return best;
     }
     return null;
 }
@@ -777,7 +842,7 @@ pub fn Iter.next(self: &mut Self): I.Item? from self.inner {
 
 /// Unwraps the inner iterator by value.
 pub fn Iter.into_inner(self: Self): I from self.inner {
-    return move self.inner;
+    return self.inner;
 }
 
 /// Fluent `chain`: yields all items from `self`, then all items from `other`.

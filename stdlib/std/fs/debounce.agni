@@ -1,4 +1,4 @@
-/// Watch event types and pure time-injected `Debouncer` (`docs/history.md#vortex-mid-gaps`, RO.3).
+/// Watch event types and pure time-injected `Debouncer`.
 ///
 /// Layer: os.
 module std::fs::debounce;
@@ -54,7 +54,9 @@ pub fn Debouncer.new(window: Duration): Self {
 
 fn Debouncer.find_path(self: &Self, p: &Path): usize? {
     for (i in 0..self.entries.len()) {
-        if (kind_tag(&self.entries[i].kind) != 5 && self.entries[i].path == *p) {
+        if (
+            kind_tag(&self.entries[i].kind) != 5 && self.entries[i].path == *p
+        ) {
             return i;
         }
     }
@@ -85,7 +87,7 @@ pub fn Debouncer.push(self: &mut Self, event: WatchEvent, now: Instant) {
             let ftag = kind_tag(&from_entry.kind);
             if (ftag == 1) {
                 if let ti = self.find_path(&path) {
-                    discard self.entries.remove(ti);
+                    self.entries.remove(ti);
                     self.entries.push(
                         PendingEvent { kind: .modified, path: move path, at: now }
                     );
@@ -109,7 +111,7 @@ pub fn Debouncer.push(self: &mut Self, event: WatchEvent, now: Instant) {
                     _ => {},
                 }
                 if let ti = self.find_path(&path) {
-                    discard self.entries.remove(ti);
+                    self.entries.remove(ti);
                 }
                 self.entries.push(
                     PendingEvent {
@@ -122,14 +124,16 @@ pub fn Debouncer.push(self: &mut Self, event: WatchEvent, now: Instant) {
             }
             if (ftag == 2) {
                 if let ti = self.find_path(&path) {
-                    discard self.entries.remove(ti);
+                    self.entries.remove(ti);
                 }
-                self.entries.push(PendingEvent { kind: .modified, path: move path, at: now });
+                self.entries.push(
+                    PendingEvent { kind: .modified, path: move path, at: now }
+                );
                 return;
             }
         }
         if let ti = self.find_path(&path) {
-            discard self.entries.remove(ti);
+            self.entries.remove(ti);
             self.entries.push(PendingEvent { kind: .modified, path: move path, at: now });
             return;
         }
@@ -150,7 +154,7 @@ pub fn Debouncer.push(self: &mut Self, event: WatchEvent, now: Instant) {
             return;
         }
         if (prev_tag == 1 && ktag == 3) {
-            discard self.entries.remove(idx);
+            self.entries.remove(idx);
             return;
         }
         if (prev_tag == 2 && ktag == 3) {
@@ -167,7 +171,7 @@ pub fn Debouncer.push(self: &mut Self, event: WatchEvent, now: Instant) {
             self.entries[idx].at = now;
             return;
         }
-        discard self.entries.remove(idx);
+        self.entries.remove(idx);
     }
     self.entries.push(PendingEvent { kind: move kind, path: move path, at: now });
 }
@@ -175,7 +179,10 @@ pub fn Debouncer.push(self: &mut Self, event: WatchEvent, now: Instant) {
 /// Pops the earliest event whose dwell time `now - at >= window` (always `now >= at` monotonic).
 pub fn Debouncer.ready(self: &mut Self, now: Instant): WatchEvent? {
     for (var i: usize = 0; i < self.entries.len(); i += 1) {
-        if (kind_tag(&self.entries[i].kind) == 5 || now.duration_since(self.entries[i].at) >= self.window) {
+        if (
+            kind_tag(&self.entries[i].kind) == 5 ||
+                now.duration_since(self.entries[i].at) >= self.window
+        ) {
             var e = self.entries.remove(i);
             return WatchEvent { kind: move e.kind, path: move e.path };
         }

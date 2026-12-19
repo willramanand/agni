@@ -88,6 +88,7 @@ pub struct Hmac impl fmt::Describe, Write {
 }
 
 /// Feeds `bytes` into the running MAC calculation (`std::io::Write`).
+/// @fails This in-memory writer consumes the entire input without performing fallible I/O.
 pub fn Hmac.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());
@@ -152,6 +153,11 @@ fn Hmac.reset_internal(self: &mut Self) {
 
 /// Writes the MAC tag into `out`, returns the tag length in bytes, and resets state for reuse
 /// under the same key. Fails `CryptoError.invalid_length` if `out.len() < self.algorithm.digest_len()`.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn Hmac.finish(self: &mut Self, out: SliceMut<u8>): usize fails CryptoError {
     let need = self.algorithm.digest_len();
     if (out.len() < need) {
@@ -171,6 +177,11 @@ pub fn Hmac.finish(self: &mut Self, out: SliceMut<u8>): usize fails CryptoError 
 
 /// Finalizes the MAC tag, resets state for reuse, and checks equality against `tag` in constant time.
 /// Fails `CryptoError.authentication_failed` on length mismatch or tag mismatch.
+/// @fails authentication_failed,bad_signature The supplied authentication data fails verification.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails entropy These cases belong to other operations on the shared error type.
 pub fn Hmac.verify(self: &mut Self, tag: Slice<u8>) fails CryptoError {
     let need = self.algorithm.digest_len();
     var expected: u8[64] = [0; 64];
@@ -178,15 +189,17 @@ pub fn Hmac.verify(self: &mut Self, tag: Slice<u8>) fails CryptoError {
     /// SAFETY(ffi): `expected` is a 64-byte stack buffer (>= max SHA-512 digest) for `HMAC_Final`.
     unsafe {
         assert(
-            sys::HMAC_Final(&raw mut self.ctx, &raw mut expected[0], &raw mut out_len) == 1,
+            sys::HMAC_Final(
+                &raw mut self.ctx,
+                &raw mut expected[0],
+                &raw mut out_len
+            ) == 1,
             "HMAC_Final failed"
         );
     }
     self.reset_internal();
-    let matches = (out_len as usize) == need && tag.len() == need && constant_time_eq(
-        &expected[0..need],
-        tag
-    );
+    let matches = (out_len as usize) == need && tag.len() == need &&
+        constant_time_eq(&expected[0..need], tag);
     /// SAFETY(ffi): `expected` is a 64-byte local array cleansed via `OPENSSL_cleanse` before returning.
     unsafe {
         sys::OPENSSL_cleanse((&raw mut expected[0]).cast<void>(), 64);
@@ -198,6 +211,11 @@ pub fn Hmac.verify(self: &mut Self, tag: Slice<u8>) fails CryptoError {
 }
 
 /// One-shot HMAC calculation into `out`, returning the tag length in bytes.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn mac(
     algorithm: Algorithm,
     key: Slice<u8>,
@@ -210,6 +228,11 @@ pub fn mac(
 }
 
 /// One-shot constant-time HMAC verification against `tag`.
+/// @fails authentication_failed,bad_signature The supplied authentication data fails verification.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails entropy These cases belong to other operations on the shared error type.
 pub fn verify_mac(
     algorithm: Algorithm,
     key: Slice<u8>,

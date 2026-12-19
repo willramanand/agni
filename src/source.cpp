@@ -820,7 +820,8 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
         all.emplace_back(&d, "error");
     }
     for (const auto& d : warnings) {
-        all.emplace_back(&d, "warning");
+        all.emplace_back(&d,
+                         d.lint_level == LintLevel::Info ? (json ? "note" : "info") : "warning");
     }
     if (!json) {
         const bool to_cerr = &err == &std::cerr;
@@ -832,7 +833,9 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
     bool unsupported = std::any_of(diagnostics.begin(), diagnostics.end(), [](const auto& d) {
         return d.code == "E0901" || d.code == "E0902";
     });
-    const bool denied_warnings = deny_warnings && !warnings.empty();
+    const bool denied_warnings =
+        deny_warnings && std::any_of(warnings.begin(), warnings.end(),
+                                     [](const auto& d) { return d.lint_level != LintLevel::Info; });
     const bool structured = version == DiagnosticVersion::v12;
     out << "{\"schema_version\":\"" << (structured ? "1.2" : "1.1")
         << "\",\"language_version\":\"" CRUX_LANGUAGE_VERSION

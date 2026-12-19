@@ -1,16 +1,16 @@
-/// The hash set leaf of `std::collection` (R5.10c); users import it through the facade:
-/// `import std::collection::Set;`.
+/// Use `std::collection::Set` for unique values and unordered membership tests. Use `OrderedSet` to
+/// iterate in ascending order.
 ///
-/// `Set<T>` = unordered set of values `T: hash::Hash + ops::Eq` (Rust `HashSet`, C# `HashSet`),
-/// built on `Map<T, Present>` with a zero-sized value, so the table, probing, load factor,
-/// hashing (keyed SipHash-1-3; `Set.new()` uses a fixed key, D962) and growth policy are the
-/// map's (see `std::collection::hash_map`).
+/// `Set<T>` = unordered set of values `T: hash::Hash + ops::Eq`, built on `Map<T, Present>` with a
+/// zero-sized value, so the table, probing, load factor, hashing (keyed SipHash-1-3; `Set.new()`
+/// uses the same process key as `Map.new()`) and growth policy are the map's (see
+/// `std::collection::hash_map`).
 ///
-/// - `insert` returns `true` when the value was new; a value already present stays and the new
-///   one is dropped (Rust parity).
-/// - Growth is visible at the call (rule 11): `insert` / `reserve` stop the program when the
-///   allocator fails (D830); `try_insert` / `try_reserve` return the `AllocError` and leave the
-///   set unchanged (the moved-in value is dropped).
+/// - `insert` returns `true` when the value was new; a value already present stays and the new one
+///   is dropped.
+/// - Growth is visible at the call: `insert` / `reserve` stop the program when the allocator fails;
+///   `try_insert` / `try_reserve` return the `AllocError` and leave the set unchanged (the moved-in
+///   value is dropped).
 /// - `iter` / `get` borrow the set, so an insert while a reference lives is a borrow error.
 /// - Dropping the set drops every value once, then frees the table.
 module std::collection::hash_set;
@@ -54,31 +54,35 @@ pub fn Set.using(allocator: AllocRef): Self {
 }
 
 /// An empty set backed by `allocator` pre-sized for at least `cap` elements without rebuilding.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Set.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
     var s = Set<T>.using(move allocator);
     try s.try_reserve(cap);
-    return ok(move s);
+    return ok(s);
 }
 
-/// `try_with_capacity_in`; stops the program when the allocator fails (D830).
+/// `try_with_capacity_in`; stops the program when the allocator fails.
 pub fn Set.with_capacity_in(cap: usize, allocator: AllocRef): Self {
     var s = Set<T>.using(move allocator);
     s.reserve(cap);
-    return move s;
+    return s;
 }
 
 /// An empty set on the global heap pre-sized for at least `cap` elements without rebuilding.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Set.try_with_capacity(cap: usize): Self fails AllocError {
     return Set<T>.try_with_capacity_in(cap, AllocRef.heap());
 }
 
-/// `try_with_capacity`; stops the program when the allocator fails (D830).
+/// `try_with_capacity`; stops the program when the allocator fails.
 pub fn Set.with_capacity(cap: usize): Self {
     return Set<T>.with_capacity_in(cap, AllocRef.heap());
 }
 
-/// An empty set on the global heap hashing with SipHash-1-3 key (`k0`, `k1`) (D962): pick a
-/// secret random key for sets that hold untrusted values.
+/// An empty set on the global heap hashing with SipHash-1-3 key (`k0`, `k1`): pick a secret random
+/// key for sets that hold untrusted values.
 pub fn Set.with_seed(k0: u64, k1: u64): Self {
     return Set<T> { map: Map<T, Present>.with_seed(k0, k1) };
 }
@@ -108,7 +112,7 @@ pub fn Set.contains(self: &Self, value: &T): bool {
     return self.map.contains_key(value);
 }
 
-/// The stored value equal to `value`, or `null` (Rust `get`, C# `TryGetValue`).
+/// The stored value equal to `value`, or `null`.
 pub fn Set.get(self: &Self, value: &T): &T? {
     if let entry = self.map.get_entry(value) {
         return &entry.key;
@@ -116,8 +120,8 @@ pub fn Set.get(self: &Self, value: &T): &T? {
     return null;
 }
 
-/// Adds `value`; `true` when it was new (else the stored value stays and `value` is dropped).
-/// Stops the program when the allocator fails (D830).
+/// Adds `value`; `true` when it was new (else the stored value stays and `value` is dropped). Stops
+/// the program when the allocator fails.
 pub fn Set.insert(self: &mut Self, value: T): bool {
     // One probe: a present key keeps the stored value and drops `value` (Map.insert).
     return self.map.insert(move value, Present {}) == null;
@@ -125,6 +129,8 @@ pub fn Set.insert(self: &mut Self, value: T): bool {
 
 /// `insert`, returning the `AllocError` instead; on failure the set is unchanged and `value`
 /// is dropped.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Set.try_insert(self: &mut Self, value: T): bool fails AllocError {
     // One probe: the entry remembers the slot (or the hash for a vacant insert).
     var entry = self.map.entry(move value);
@@ -140,10 +146,10 @@ pub fn Set.remove(self: &mut Self, value: &T): bool {
     return self.map.remove(value) != null;
 }
 
-/// Removes `value` and returns the stored one, or `null` when absent (Rust `take`).
+/// Removes `value` and returns the stored one, or `null` when absent.
 pub fn Set.take(self: &mut Self, value: &T): T? {
     if let entry = self.map.remove_entry(value) {
-        return move entry.key;
+        return entry.key;
     }
     return null;
 }
@@ -171,11 +177,13 @@ pub fn Set<T: Text>.remove_str<ref Q: Text>(self: &mut Self, value: Q): bool {
 
 /// Makes room for at least `additional` more values without another rebuild. On failure the
 /// set is unchanged.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Set.try_reserve(self: &mut Self, additional: usize) fails AllocError {
     return self.map.try_reserve(additional);
 }
 
-/// `try_reserve`; stops the program when the allocator fails (D830).
+/// `try_reserve`; stops the program when the allocator fails.
 pub fn Set.reserve(self: &mut Self, additional: usize) {
     self.map.reserve(additional);
 }
@@ -185,14 +193,14 @@ pub fn Set.clear(self: &mut Self) {
     self.map.clear();
 }
 
-/// Takes every value out in `iter` order, borrowing the set (Rust `drain`); the set is empty
-/// once the drain is dropped, even when it stopped early.
+/// Takes every value out in `iter` order, borrowing the set; the set is empty once the drain is
+/// dropped, even when it stopped early.
 pub fn Set.drain(self: &mut Self): SetDrain<T> {
     return SetDrain<T> { inner: self.map.drain() };
 }
 
-/// Moves every value of `other` into the set (Rust `extend`); a value already present stays
-/// and `other`'s copy is dropped. Stops the program when the allocator fails (D830).
+/// Moves every value of `other` into the set; a value already present stays and `other`'s copy is
+/// dropped. Stops the program when the allocator fails.
 pub fn Set.extend(self: &mut Self, other: Set<T>) {
     let o = move other;
     self.map.extend(move o.map);
@@ -200,6 +208,8 @@ pub fn Set.extend(self: &mut Self, other: Set<T>) {
 
 /// `extend`, returning the `AllocError` instead; on failure the set is unchanged (and `other`
 /// is dropped).
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Set.try_extend(self: &mut Self, other: Set<T>) fails AllocError {
     let o = move other;
     try self.map.try_extend(move o.map);
@@ -240,8 +250,8 @@ pub fn Set.iter(self: &Self): SetIter<T> {
     return SetIter<T> { inner: self.map.keys() };
 }
 
-/// The values in both `self` and `other` (Rust `intersection`), borrowing both sets. Walks the
-/// smaller set and probes the larger, so the items are the smaller set's stored values.
+/// The values in both `self` and `other`, borrowing both sets. Walks the smaller set and probes the
+/// larger, so the items are the smaller set's stored values.
 pub fn Set.intersection(self: &Self, other: &Set<T>): Intersection<T> from self, other {
     if (other.len() < self.len()) {
         return Intersection<T> { inner: other.iter(), other: self };
@@ -249,12 +259,12 @@ pub fn Set.intersection(self: &Self, other: &Set<T>): Intersection<T> from self,
     return Intersection<T> { inner: self.iter(), other: other };
 }
 
-/// The values of `self` that are not in `other` (Rust `difference`), borrowing both sets.
+/// The values of `self` that are not in `other`, borrowing both sets.
 pub fn Set.difference(self: &Self, other: &Set<T>): Difference<T> from self, other {
     return Difference<T> { inner: self.iter(), other: other };
 }
 
-/// The values of `self` followed by values of `other` not in `self` (lazy; Rust `union`).
+/// The values of `self` followed by values of `other` not in `self` (lazy).
 pub fn Set.union(self: &Self, other: &Set<T>): Union<T> from self, other {
     return Union<T> {
         pair: SetPair<T> { a: self, b: other },
@@ -265,8 +275,11 @@ pub fn Set.union(self: &Self, other: &Set<T>): Union<T> from self, other {
     };
 }
 
-/// The values in `self` or `other` but not both (lazy; Rust `symmetric_difference`).
-pub fn Set.symmetric_difference(self: &Self, other: &Set<T>): SymmetricDifference<T> from self, other {
+/// The values in `self` or `other` but not both (lazy).
+pub fn Set.symmetric_difference(
+    self: &Self,
+    other: &Set<T>
+): SymmetricDifference<T> from self, other {
     return SymmetricDifference<T> {
         pair: SetPair<T> { a: self, b: other },
         iter_a: self.iter(),
@@ -285,7 +298,7 @@ pub fn Set<T: ops::Clone>.union_set(self: &Self, other: &Self): Set<T> {
             out.insert(value.clone());
         }
     }
-    return move out;
+    return out;
 }
 
 /// Allocates a new set holding cloned elements present in both `self` and `other`.
@@ -294,7 +307,7 @@ pub fn Set<T: ops::Clone>.intersection_set(self: &Self, other: &Self): Set<T> {
     for (value in self.intersection(other)) {
         out.insert(value.clone());
     }
-    return move out;
+    return out;
 }
 
 /// Allocates a new set holding cloned elements of `self` not present in `other`.
@@ -303,11 +316,13 @@ pub fn Set<T: ops::Clone>.difference_set(self: &Self, other: &Self): Set<T> {
     for (value in self.difference(other)) {
         out.insert(value.clone());
     }
-    return move out;
+    return out;
 }
 
 /// Consumes `self` and builds an immutable `FrozenSet<T>`, returning `AllocError` if allocation
 /// fails (leaving all elements owned and dropped safely on error).
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Set.try_freeze(self: Self): FrozenSet<T> fails AllocError {
     var s = move self;
     if (s.len() == 0) {
@@ -336,7 +351,7 @@ pub fn Set.try_freeze(self: Self): FrozenSet<T> fails AllocError {
             s.allocator().clone()
         );
         s.map.clear_without_drop();
-        return ok(move fs);
+        return ok(fs);
     }
 }
 
@@ -344,7 +359,7 @@ pub fn Set.try_freeze(self: Self): FrozenSet<T> fails AllocError {
 pub fn Set.freeze(self: Self): FrozenSet<T> {
     match (move self).try_freeze() {
         ok(fs) => {
-            return move fs;
+            return fs;
         },
         err(_) => { // non-fatal: fatal invariant abort handles failure directly
             while (true) {
@@ -377,7 +392,7 @@ type SetDrain.Item = T;
 pub fn SetDrain.next(self: &mut Self): T? {
     if let kv = self.inner.next() {
         let entry = move kv;
-        return move entry.key;
+        return entry.key;
     }
     return null;
 }

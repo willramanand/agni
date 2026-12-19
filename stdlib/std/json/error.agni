@@ -1,4 +1,4 @@
-/// JSON error kinds, positions, and parser safety options (`docs/architecture/data-formats.md`).
+/// JSON error kinds, positions, and parser safety options.
 ///
 /// Layer: core.
 module std::json::error;
@@ -124,7 +124,10 @@ pub fn Error.from_io(io: IoError): Self {
 
 /// Equality on `Error`.
 pub fn Error.eq(self: &Self, other: &Self): bool {
-    if (self.kind != other.kind || self.offset != other.offset || self.line != other.line || self.column != other.column) {
+    if (
+        self.kind != other.kind || self.offset != other.offset || self.line != other.line ||
+            self.column != other.column
+    ) {
         return false;
     }
     if let ea = &self.io {
@@ -139,7 +142,7 @@ pub fn Error.eq(self: &Self, other: &Self): bool {
     return true;
 }
 
-/// Readable kind description for `$"{err}"` and `main(): .. fails json::Error` (D-GX.33).
+/// Readable kind description for `$"{err}"` and `main(): .. fails json::Error`.
 pub fn Error.description(self: &Self): StringView {
     if let e = &self.io {
         return e.description();
@@ -171,7 +174,7 @@ pub fn Error.description(self: &Self): StringView {
     };
 }
 
-/// How `Document` handles repeated object keys (`D-GX.20`).
+/// How `Document` handles repeated object keys.
 pub enum Duplicates impl ops::Eq, Copy {
     /// Reject objects containing duplicate keys (default, RFC 7493 I-JSON).
     reject,
@@ -194,7 +197,7 @@ pub fn Duplicates.eq(self: &Self, other: &Self): bool {
     return self.code() == other.code();
 }
 
-/// How JSON string decoding handles lone UTF-16 surrogates (`\uD800`..`\uDFFF`, `D-GX.22`).
+/// How JSON string decoding handles lone UTF-16 surrogates (`\uD800`..`\uDFFF`).
 pub enum Surrogates impl ops::Eq, Copy {
     /// Reject lone surrogates (default, preserves strict UTF-8).
     reject,
@@ -214,7 +217,7 @@ pub fn Surrogates.eq(self: &Self, other: &Self): bool {
     return self.code() == other.code();
 }
 
-/// Trust-boundary bounds and parser options (`D-GX.23`, `D-GX.30`).
+/// Trust-boundary bounds and parser options.
 pub struct Options impl ops::Eq, Copy {
     /// Shared trust-boundary resource limits (default 1 GiB input, depth 128, 64 MiB string, 4096 number, 16M items).
     pub limits: serial::Limits;
@@ -232,10 +235,8 @@ pub struct Options impl ops::Eq, Copy {
 
 /// Structural equality on `Options`.
 pub fn Options.eq(self: &Self, other: &Self): bool {
-    return self.limits == other.limits &&
-        self.duplicates == other.duplicates &&
-        self.surrogates == other.surrogates &&
-        self.comments == other.comments &&
+    return self.limits == other.limits && self.duplicates == other.duplicates &&
+        self.surrogates == other.surrogates && self.comments == other.comments &&
         self.trailing_commas == other.trailing_commas &&
         self.enforce_i_json == other.enforce_i_json;
 }
@@ -256,7 +257,7 @@ pub fn Options.default(): Self {
     };
 }
 
-/// Lenient JSONC options (adds `//` + `/* */` comments and trailing commas, `D-GX.30`).
+/// Lenient JSONC options (adds `//` + `/* */` comments and trailing commas).
 pub fn Options.jsonc(): Self {
     var opt = Options.default();
     opt.comments = true;
@@ -299,6 +300,7 @@ pub(pkg) fn fail_at(bytes: Slice<u8>, kind: ErrorKind, offset: usize): Error {
 }
 
 /// Validates parser resource limits before reading input (`invalid_config` on zero limit).
+/// @fails Rejects incompatible JSON settings before processing any records.
 pub(pkg) fn validate_options(opt: &Options) fails Error {
     if (!opt.limits.is_valid()) {
         return err(Error.from_kind(.invalid_config));

@@ -1,4 +1,4 @@
-/// The byte stream under a native SQL driver (A3 / A6, docs/architecture/sql-native-drivers.md).
+/// The byte stream under a native SQL driver.
 ///
 /// `Transport` is plain TCP or an opaque `WireStream`: the stream arm holds an erased owner whose
 /// vtable is the fn table its constructor supplies (a TLS session over TCP from the TLS
@@ -19,10 +19,13 @@ import std::sql::wire::boxed::RawParts;
 /// A byte stream a driver reads and writes through `Transport.stream`.
 pub interface WireStream {
     /// Reads at most `buf.len()` bytes; 0 = end of stream.
+    /// @fails Propagates input errors from the underlying stream or operating system.
     fn read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError;
     /// Writes a prefix of `bytes`; returns its length.
+    /// @fails Propagates output errors after any prefix already accepted by the writer.
     fn write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::IoError;
     /// Flushes any buffered outgoing bytes (no-op by default).
+    /// @fails Propagates the underlying output error. Earlier writes may already be visible.
     fn flush(self: &mut Self) fails io_error::IoError {
         return ok();
     }
@@ -34,7 +37,7 @@ pub interface WireStream {
     }
 }
 
-/// Spelling for `transmute` type arguments (fmt-cx cannot parse reference type arguments yet).
+/// Spelling for `transmute` type arguments.
 type DynStream = &WireStream;
 type DynStreamMut = &mut WireStream;
 
@@ -94,8 +97,8 @@ pub fn Transport.of_stream<S: WireStream + Transfer>(stream: S): Transport {
     return Transport.stream { b: StreamBox.new(move stream) };
 }
 
-/// `WireStream` adapter over `UnixStream` so PG & MySQL `Transport` wrap Unix sockets
-/// transparently without adding a `unix` arm to `Transport` (preserves A6 pay-for-what-you-use).
+/// `WireStream` adapter over `UnixStream` so PG & MySQL `Transport` wrap Unix sockets transparently
+/// without adding a `unix` arm to `Transport`.
 pub struct UnixWireStream impl WireStream {
     /// Unix domain socket carrying SQL protocol bytes.
     pub inner: UnixStream;
@@ -103,13 +106,19 @@ pub struct UnixWireStream impl WireStream {
 
 /// Reads up to the buffer length and returns the byte count.
 /// @fails The underlying socket read failed.
-pub fn UnixWireStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError {
+pub fn UnixWireStream.read(
+    self: &mut Self,
+    buf: SliceMut<u8>
+): usize fails io_error::IoError {
     return self.inner.read(buf);
 }
 
 /// Writes a prefix of the bytes and returns the number accepted.
 /// @fails The underlying socket write failed.
-pub fn UnixWireStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::IoError {
+pub fn UnixWireStream.write(
+    self: &mut Self,
+    bytes: Slice<u8>
+): usize fails io_error::IoError {
     return self.inner.write(bytes);
 }
 
@@ -125,6 +134,7 @@ pub fn Transport.of_unix(stream: UnixStream): Transport {
 }
 
 /// Reads at most `buf.len()` bytes; 0 = end of stream.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn Transport.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError {
     match self {
         .tcp { s } => {
@@ -138,7 +148,10 @@ pub fn Transport.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error:
 
 /// Writes to the active transport and returns the accepted prefix length.
 /// @fails The selected transport could not write the data.
-pub fn Transport.write_some(self: &mut Self, bytes: Slice<u8>): usize fails io_error::IoError {
+pub fn Transport.write_some(
+    self: &mut Self,
+    bytes: Slice<u8>
+): usize fails io_error::IoError {
     match self {
         .tcp { s } => {
             return s.write(bytes);
@@ -150,6 +163,7 @@ pub fn Transport.write_some(self: &mut Self, bytes: Slice<u8>): usize fails io_e
 }
 
 /// Flushes any buffered outgoing bytes.
+/// @fails Propagates the underlying output error. Earlier writes may already be visible.
 pub fn Transport.flush(self: &mut Self) fails io_error::IoError {
     match self {
         .tcp { s: _ } => {
@@ -180,7 +194,9 @@ pub fn Transport.write_all(self: &mut Self, bytes: Slice<u8>) fails io_error::Io
     while (at < bytes.len()) {
         let n = try self.write_some(bytes[at..bytes.len()]);
         if (n == 0) {
-            return err(io_error::IoError { kind: io_error::ErrorKind.write_zero, code: 0 });
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind.write_zero, code: 0 }
+            );
         }
         at += n;
     }

@@ -219,7 +219,10 @@ pub fn static_entry(index: usize): (StringView, StringView)? {
         82 => ("access-control-request-method", "post"),
         83 => ("alt-svc", "clear"),
         84 => ("authorization", ""),
-        85 => ("content-security-policy", "script-src 'none'; object-src 'none'; base-uri 'none'"),
+        85 => (
+            "content-security-policy",
+            "script-src 'none'; object-src 'none'; base-uri 'none'"
+        ),
         86 => ("early-data", "1"),
         87 => ("expect-ct", ""),
         88 => ("forwarded", ""),
@@ -237,782 +240,256 @@ pub fn static_entry(index: usize): (StringView, StringView)? {
     };
 }
 
-fn check_static_pair(idx: usize, name: StringView, value: StringView): usize? {
-    if let entry = static_entry(idx) {
-        if (entry.0 == name && entry.1 == value) {
-            return idx;
+// Only :status and access-control-allow-headers occupy two nonadjacent runs.
+// A name-only lookup never reads a value, even for these split runs.
+fn static_value(first: usize, limit: usize, value: StringView?): usize? {
+    if let wanted = value {
+        if let index = find_value(first, limit, wanted) {
+            return index;
         }
+        return match first {
+            24 => find_value(63, 72, wanted),
+            33 => find_value(75, 76, wanted),
+            _ => null,
+        };
     }
-    return null;
+    return first;
 }
 
-fn check_static_range(start: usize, end_excl: usize, name: StringView, value: StringView): usize? {
-    var i = start;
-    while (i < end_excl) {
+fn find_value(first: usize, limit: usize, value: StringView): usize? {
+    for (i in first..limit) {
         if let entry = static_entry(i) {
-            if (entry.0 == name && entry.1 == value) {
+            if (entry.1 == value) {
                 return i;
             }
         }
-        i += 1;
     }
     return null;
 }
 
-/// Finds the RFC 9204 static table index matching both `name` and `value`, if present.
+// Dispatch by byte length and leading byte before comparing full names.
+// Each range describes the first consecutive run for that name in Appendix A.
+fn lookup_static(name: StringView, value: StringView?): usize? {
+    let bytes = name.bytes();
+    if (bytes.len() == 0) {
+        return null;
+    }
+    let first = bytes[0];
+    return match bytes.len() {
+        3 => match first {
+            b'a' => if (name == "age") { static_value(2, 3, value) } else { null },
+            _ => null,
+        },
+        4 => match first {
+            b'd' => if (name == "date") { static_value(6, 7, value) } else { null },
+            b'e' => if (name == "etag") { static_value(7, 8, value) } else { null },
+            b'l' => if (name == "link") { static_value(11, 12, value) } else { null },
+            b'v' => if (name == "vary") { static_value(59, 61, value) } else { null },
+            _ => null,
+        },
+        5 => match first {
+            b':' => if (name == ":path") { static_value(1, 2, value) } else { null },
+            b'r' => if (name == "range") { static_value(55, 56, value) } else { null },
+            _ => null,
+        },
+        6 => match first {
+            b'a' => if (name == "accept") { static_value(29, 31, value) } else { null },
+            b'c' => if (name == "cookie") { static_value(5, 6, value) } else { null },
+            b'o' => if (name == "origin") { static_value(90, 91, value) } else { null },
+            b's' => if (name == "server") { static_value(92, 93, value) } else { null },
+            _ => null,
+        },
+        7 => match first {
+            b':' => if (name == ":method") {
+                static_value(15, 22, value)
+            } else if (name == ":scheme") {
+                static_value(22, 24, value)
+            } else if (name == ":status") {
+                static_value(24, 29, value)
+            } else {
+                null
+            },
+            b'a' => if (name == "alt-svc") { static_value(83, 84, value) } else { null },
+            b'p' => if (name == "purpose") { static_value(91, 92, value) } else { null },
+            b'r' => if (name == "referer") { static_value(13, 14, value) } else { null },
+            _ => null,
+        },
+        8 => match first {
+            b'i' => if (name == "if-range") { static_value(89, 90, value) } else { null },
+            b'l' => if (name == "location") { static_value(12, 13, value) } else { null },
+            _ => null,
+        },
+        9 => match first {
+            b'e' => if (name == "expect-ct") { static_value(87, 88, value) } else { null },
+            b'f' => if (name == "forwarded") { static_value(88, 89, value) } else { null },
+            _ => null,
+        },
+        10 => match first {
+            b':' => if (name == ":authority") { static_value(0, 1, value) } else { null },
+            b'e' => if (name == "early-data") { static_value(86, 87, value) } else { null },
+            b's' => if (name == "set-cookie") { static_value(14, 15, value) } else { null },
+            b'u' => if (name == "user-agent") { static_value(95, 96, value) } else { null },
+            _ => null,
+        },
+        12 => match first {
+            b'c' => if (name == "content-type") { static_value(44, 55, value) } else { null },
+            _ => null,
+        },
+        13 => match first {
+            b'a' => if (name == "accept-ranges") {
+                static_value(32, 33, value)
+            } else if (name == "authorization") {
+                static_value(84, 85, value)
+            } else {
+                null
+            },
+            b'c' => if (name == "cache-control") { static_value(36, 42, value) } else { null },
+            b'i' => if (name == "if-none-match") { static_value(9, 10, value) } else { null },
+            b'l' => if (name == "last-modified") { static_value(10, 11, value) } else { null },
+            _ => null,
+        },
+        14 => match first {
+            b'c' => if (name == "content-length") { static_value(4, 5, value) } else { null },
+            _ => null,
+        },
+        15 => match first {
+            b'a' => if (name == "accept-encoding") {
+                static_value(31, 32, value)
+            } else if (name == "accept-language") {
+                static_value(72, 73, value)
+            } else {
+                null
+            },
+            b'x' => if (name == "x-forwarded-for") {
+                static_value(96, 97, value)
+            } else if (name == "x-frame-options") {
+                static_value(97, 99, value)
+            } else {
+                null
+            },
+            _ => null,
+        },
+        16 => match first {
+            b'c' => if (name == "content-encoding") {
+                static_value(42, 44, value)
+            } else {
+                null
+            },
+            b'x' => if (name == "x-xss-protection") {
+                static_value(62, 63, value)
+            } else {
+                null
+            },
+            _ => null,
+        },
+        17 => match first {
+            b'i' => if (name == "if-modified-since") {
+                static_value(8, 9, value)
+            } else {
+                null
+            },
+            _ => null,
+        },
+        19 => match first {
+            b'c' => if (name == "content-disposition") {
+                static_value(3, 4, value)
+            } else {
+                null
+            },
+            b't' => if (name == "timing-allow-origin") {
+                static_value(93, 94, value)
+            } else {
+                null
+            },
+            _ => null,
+        },
+        22 => match first {
+            b'x' => if (name == "x-content-type-options") {
+                static_value(61, 62, value)
+            } else {
+                null
+            },
+            _ => null,
+        },
+        23 => match first {
+            b'c' => if (name == "content-security-policy") {
+                static_value(85, 86, value)
+            } else {
+                null
+            },
+            _ => null,
+        },
+        25 => match first {
+            b's' => if (name == "strict-transport-security") {
+                static_value(56, 59, value)
+            } else {
+                null
+            },
+            b'u' => if (name == "upgrade-insecure-requests") {
+                static_value(94, 95, value)
+            } else {
+                null
+            },
+            _ => null,
+        },
+        27 => match first {
+            b'a' => if (name == "access-control-allow-origin") {
+                static_value(35, 36, value)
+            } else {
+                null
+            },
+            _ => null,
+        },
+        28 => match first {
+            b'a' => if (name == "access-control-allow-headers") {
+                static_value(33, 35, value)
+            } else if (name == "access-control-allow-methods") {
+                static_value(76, 79, value)
+            } else {
+                null
+            },
+            _ => null,
+        },
+        29 => match first {
+            b'a' => if (name == "access-control-expose-headers") {
+                static_value(79, 80, value)
+            } else if (name == "access-control-request-method") {
+                static_value(81, 83, value)
+            } else {
+                null
+            },
+            _ => null,
+        },
+        30 => match first {
+            b'a' => if (name == "access-control-request-headers") {
+                static_value(80, 81, value)
+            } else {
+                null
+            },
+            _ => null,
+        },
+        32 => match first {
+            b'a' => if (name == "access-control-allow-credentials") {
+                static_value(73, 75, value)
+            } else {
+                null
+            },
+            _ => null,
+        },
+        _ => null,
+    };
+}
+
+/// Finds the first exact, case-sensitive name and value in the RFC 9204 static table.
+/// Compares only values registered for this name and allocates no memory.
 pub fn find_static_exact(name: StringView, value: StringView): usize? {
-    let nb = name.bytes();
-    let nlen = nb.len();
-    if (nlen == 0) {
-        return null;
-    }
-    let first = nb[0];
-    match nlen {
-        3 => {
-            match first {
-                97 => {
-                    if let m = check_static_pair(2, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        4 => {
-            match first {
-                100 => {
-                    if let m = check_static_pair(6, name, value) {
-                        return m;
-                    }
-                },
-                101 => {
-                    if let m = check_static_pair(7, name, value) {
-                        return m;
-                    }
-                },
-                108 => {
-                    if let m = check_static_pair(11, name, value) {
-                        return m;
-                    }
-                },
-                118 => {
-                    if let m = check_static_range(59, 61, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        5 => {
-            match first {
-                58 => {
-                    if let m = check_static_pair(1, name, value) {
-                        return m;
-                    }
-                },
-                114 => {
-                    if let m = check_static_pair(55, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        6 => {
-            match first {
-                97 => {
-                    if let m = check_static_range(29, 31, name, value) {
-                        return m;
-                    }
-                },
-                99 => {
-                    if let m = check_static_pair(5, name, value) {
-                        return m;
-                    }
-                },
-                111 => {
-                    if let m = check_static_pair(90, name, value) {
-                        return m;
-                    }
-                },
-                115 => {
-                    if let m = check_static_pair(92, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        7 => {
-            match first {
-                58 => {
-                    if let m = check_static_range(15, 22, name, value) {
-                        return m;
-                    }
-                    if let m = check_static_range(22, 24, name, value) {
-                        return m;
-                    }
-                    if let m = check_static_range(24, 29, name, value) {
-                        return m;
-                    }
-                    if let m = check_static_range(63, 72, name, value) {
-                        return m;
-                    }
-                },
-                97 => {
-                    if let m = check_static_pair(83, name, value) {
-                        return m;
-                    }
-                },
-                112 => {
-                    if let m = check_static_pair(91, name, value) {
-                        return m;
-                    }
-                },
-                114 => {
-                    if let m = check_static_pair(13, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        8 => {
-            match first {
-                105 => {
-                    if let m = check_static_pair(89, name, value) {
-                        return m;
-                    }
-                },
-                108 => {
-                    if let m = check_static_pair(12, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        9 => {
-            match first {
-                101 => {
-                    if let m = check_static_pair(87, name, value) {
-                        return m;
-                    }
-                },
-                102 => {
-                    if let m = check_static_pair(88, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        10 => {
-            match first {
-                58 => {
-                    if let m = check_static_pair(0, name, value) {
-                        return m;
-                    }
-                },
-                101 => {
-                    if let m = check_static_pair(86, name, value) {
-                        return m;
-                    }
-                },
-                115 => {
-                    if let m = check_static_pair(14, name, value) {
-                        return m;
-                    }
-                },
-                117 => {
-                    if let m = check_static_pair(95, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        12 => {
-            match first {
-                99 => {
-                    if let m = check_static_range(44, 55, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        13 => {
-            match first {
-                97 => {
-                    if let m = check_static_pair(32, name, value) {
-                        return m;
-                    }
-                    if let m = check_static_pair(84, name, value) {
-                        return m;
-                    }
-                },
-                99 => {
-                    if let m = check_static_range(36, 42, name, value) {
-                        return m;
-                    }
-                },
-                105 => {
-                    if let m = check_static_pair(9, name, value) {
-                        return m;
-                    }
-                },
-                108 => {
-                    if let m = check_static_pair(10, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        14 => {
-            match first {
-                99 => {
-                    if let m = check_static_pair(4, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        15 => {
-            match first {
-                97 => {
-                    if let m = check_static_pair(31, name, value) {
-                        return m;
-                    }
-                    if let m = check_static_pair(72, name, value) {
-                        return m;
-                    }
-                },
-                120 => {
-                    if let m = check_static_pair(96, name, value) {
-                        return m;
-                    }
-                    if let m = check_static_range(97, 99, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        16 => {
-            match first {
-                99 => {
-                    if let m = check_static_range(42, 44, name, value) {
-                        return m;
-                    }
-                },
-                120 => {
-                    if let m = check_static_pair(62, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        17 => {
-            match first {
-                105 => {
-                    if let m = check_static_pair(8, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        19 => {
-            match first {
-                99 => {
-                    if let m = check_static_pair(3, name, value) {
-                        return m;
-                    }
-                },
-                116 => {
-                    if let m = check_static_pair(93, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        22 => {
-            match first {
-                120 => {
-                    if let m = check_static_pair(61, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        23 => {
-            match first {
-                99 => {
-                    if let m = check_static_pair(85, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        25 => {
-            match first {
-                115 => {
-                    if let m = check_static_range(56, 59, name, value) {
-                        return m;
-                    }
-                },
-                117 => {
-                    if let m = check_static_pair(94, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        27 => {
-            match first {
-                97 => {
-                    if let m = check_static_pair(35, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        28 => {
-            match first {
-                97 => {
-                    if let m = check_static_range(33, 35, name, value) {
-                        return m;
-                    }
-                    if let m = check_static_pair(75, name, value) {
-                        return m;
-                    }
-                    if let m = check_static_range(76, 79, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        29 => {
-            match first {
-                97 => {
-                    if let m = check_static_pair(79, name, value) {
-                        return m;
-                    }
-                    if let m = check_static_range(81, 83, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        30 => {
-            match first {
-                97 => {
-                    if let m = check_static_pair(80, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        32 => {
-            match first {
-                97 => {
-                    if let m = check_static_range(73, 75, name, value) {
-                        return m;
-                    }
-                },
-                _ => {},
-            }
-        },
-        _ => {},
-    }
-    return null;
+    return lookup_static(name, value);
 }
 
-/// Finds the first RFC 9204 static table index matching `name`, if present.
+/// Finds the first static table index for a case-sensitive header name.
+/// Returns `null` for an unknown name. Does not inspect or allocate header values.
 pub fn find_static_name(name: StringView): usize? {
-    let nb = name.bytes();
-    let nlen = nb.len();
-    if (nlen == 0) {
-        return null;
-    }
-    let first = nb[0];
-    match nlen {
-        3 => {
-            match first {
-                97 => {
-                    if (name == "age") {
-                        return 2;
-                    }
-                },
-                _ => {},
-            }
-        },
-        4 => {
-            match first {
-                100 => {
-                    if (name == "date") {
-                        return 6;
-                    }
-                },
-                101 => {
-                    if (name == "etag") {
-                        return 7;
-                    }
-                },
-                108 => {
-                    if (name == "link") {
-                        return 11;
-                    }
-                },
-                118 => {
-                    if (name == "vary") {
-                        return 59;
-                    }
-                },
-                _ => {},
-            }
-        },
-        5 => {
-            match first {
-                58 => {
-                    if (name == ":path") {
-                        return 1;
-                    }
-                },
-                114 => {
-                    if (name == "range") {
-                        return 55;
-                    }
-                },
-                _ => {},
-            }
-        },
-        6 => {
-            match first {
-                97 => {
-                    if (name == "accept") {
-                        return 29;
-                    }
-                },
-                99 => {
-                    if (name == "cookie") {
-                        return 5;
-                    }
-                },
-                111 => {
-                    if (name == "origin") {
-                        return 90;
-                    }
-                },
-                115 => {
-                    if (name == "server") {
-                        return 92;
-                    }
-                },
-                _ => {},
-            }
-        },
-        7 => {
-            match first {
-                58 => {
-                    if (name == ":method") {
-                        return 15;
-                    }
-                    if (name == ":scheme") {
-                        return 22;
-                    }
-                    if (name == ":status") {
-                        return 24;
-                    }
-                },
-                97 => {
-                    if (name == "alt-svc") {
-                        return 83;
-                    }
-                },
-                112 => {
-                    if (name == "purpose") {
-                        return 91;
-                    }
-                },
-                114 => {
-                    if (name == "referer") {
-                        return 13;
-                    }
-                },
-                _ => {},
-            }
-        },
-        8 => {
-            match first {
-                105 => {
-                    if (name == "if-range") {
-                        return 89;
-                    }
-                },
-                108 => {
-                    if (name == "location") {
-                        return 12;
-                    }
-                },
-                _ => {},
-            }
-        },
-        9 => {
-            match first {
-                101 => {
-                    if (name == "expect-ct") {
-                        return 87;
-                    }
-                },
-                102 => {
-                    if (name == "forwarded") {
-                        return 88;
-                    }
-                },
-                _ => {},
-            }
-        },
-        10 => {
-            match first {
-                58 => {
-                    if (name == ":authority") {
-                        return 0;
-                    }
-                },
-                101 => {
-                    if (name == "early-data") {
-                        return 86;
-                    }
-                },
-                115 => {
-                    if (name == "set-cookie") {
-                        return 14;
-                    }
-                },
-                117 => {
-                    if (name == "user-agent") {
-                        return 95;
-                    }
-                },
-                _ => {},
-            }
-        },
-        12 => {
-            match first {
-                99 => {
-                    if (name == "content-type") {
-                        return 44;
-                    }
-                },
-                _ => {},
-            }
-        },
-        13 => {
-            match first {
-                97 => {
-                    if (name == "accept-ranges") {
-                        return 32;
-                    }
-                    if (name == "authorization") {
-                        return 84;
-                    }
-                },
-                99 => {
-                    if (name == "cache-control") {
-                        return 36;
-                    }
-                },
-                105 => {
-                    if (name == "if-none-match") {
-                        return 9;
-                    }
-                },
-                108 => {
-                    if (name == "last-modified") {
-                        return 10;
-                    }
-                },
-                _ => {},
-            }
-        },
-        14 => {
-            match first {
-                99 => {
-                    if (name == "content-length") {
-                        return 4;
-                    }
-                },
-                _ => {},
-            }
-        },
-        15 => {
-            match first {
-                97 => {
-                    if (name == "accept-encoding") {
-                        return 31;
-                    }
-                    if (name == "accept-language") {
-                        return 72;
-                    }
-                },
-                120 => {
-                    if (name == "x-forwarded-for") {
-                        return 96;
-                    }
-                    if (name == "x-frame-options") {
-                        return 97;
-                    }
-                },
-                _ => {},
-            }
-        },
-        16 => {
-            match first {
-                99 => {
-                    if (name == "content-encoding") {
-                        return 42;
-                    }
-                },
-                120 => {
-                    if (name == "x-xss-protection") {
-                        return 62;
-                    }
-                },
-                _ => {},
-            }
-        },
-        17 => {
-            match first {
-                105 => {
-                    if (name == "if-modified-since") {
-                        return 8;
-                    }
-                },
-                _ => {},
-            }
-        },
-        19 => {
-            match first {
-                99 => {
-                    if (name == "content-disposition") {
-                        return 3;
-                    }
-                },
-                116 => {
-                    if (name == "timing-allow-origin") {
-                        return 93;
-                    }
-                },
-                _ => {},
-            }
-        },
-        22 => {
-            match first {
-                120 => {
-                    if (name == "x-content-type-options") {
-                        return 61;
-                    }
-                },
-                _ => {},
-            }
-        },
-        23 => {
-            match first {
-                99 => {
-                    if (name == "content-security-policy") {
-                        return 85;
-                    }
-                },
-                _ => {},
-            }
-        },
-        25 => {
-            match first {
-                115 => {
-                    if (name == "strict-transport-security") {
-                        return 56;
-                    }
-                },
-                117 => {
-                    if (name == "upgrade-insecure-requests") {
-                        return 94;
-                    }
-                },
-                _ => {},
-            }
-        },
-        27 => {
-            match first {
-                97 => {
-                    if (name == "access-control-allow-origin") {
-                        return 35;
-                    }
-                },
-                _ => {},
-            }
-        },
-        28 => {
-            match first {
-                97 => {
-                    if (name == "access-control-allow-headers") {
-                        return 33;
-                    }
-                    if (name == "access-control-allow-methods") {
-                        return 76;
-                    }
-                },
-                _ => {},
-            }
-        },
-        29 => {
-            match first {
-                97 => {
-                    if (name == "access-control-expose-headers") {
-                        return 79;
-                    }
-                    if (name == "access-control-request-method") {
-                        return 81;
-                    }
-                },
-                _ => {},
-            }
-        },
-        30 => {
-            match first {
-                97 => {
-                    if (name == "access-control-request-headers") {
-                        return 80;
-                    }
-                },
-                _ => {},
-            }
-        },
-        32 => {
-            match first {
-                97 => {
-                    if (name == "access-control-allow-credentials") {
-                        return 73;
-                    }
-                },
-                _ => {},
-            }
-        },
-        _ => {},
-    }
-    return null;
+    return lookup_static(name, null);
 }
 
 const HUFF_BITS: u8[256] = [
@@ -5639,8 +5116,7 @@ const HUFF_DFA: u32[4096] = [
 /// Encodes `src` bytes using the RFC 7541 Appendix B static Huffman table,
 /// padding the final partial octet with `1` bits per RFC 7541 §5.2.
 pub fn huffman_encode(src: Slice<u8>): ArrayList<u8> {
-    var out = ArrayList<u8>.new();
-    out.reserve(src.len());
+    var out = ArrayList<u8>.with_capacity(src.len());
     var acc: u64 = 0;
     var nbits: u8 = 0;
     var i: usize = 0;
@@ -5667,13 +5143,15 @@ pub fn huffman_encode(src: Slice<u8>): ArrayList<u8> {
         let last = (((acc << pad) | (((1 as u64) << pad) - 1)) & 0xff) as u8;
         out.push(last);
     }
-    return move out;
+    return out;
 }
 
 /// Decodes RFC 7541 Appendix B Huffman-encoded octets into raw bytes (`<= max_out`).
 ///
 /// @fails huffman on invalid EOS padding or a malformed bit sequence.
 /// @fails limit_exceeded if the decoded length exceeds `max_out`.
+/// @fails truncated,decompression_failed,dynamic_table_unsupported,invalid_utf8 The encoded data
+/// cannot be decoded as a valid QPACK string.
 pub fn huffman_decode(src: Slice<u8>, max_out: usize): ArrayList<u8> fails QpackErrorKind {
     var out = ArrayList<u8>.new();
     var est = src.len() + (src.len() >> 1);
@@ -5719,7 +5197,7 @@ pub fn huffman_decode(src: Slice<u8>, max_out: usize): ArrayList<u8> fails Qpack
     if (!accepted) {
         return err(.huffman);
     }
-    return ok(move out);
+    return ok(out);
 }
 
 fn encode_prefix_int(
@@ -5742,7 +5220,11 @@ fn encode_prefix_int(
     dst.push((rem & 0x7f) as u8);
 }
 
-fn decode_prefix_int(src: Slice<u8>, pos: &mut usize, prefix_bits: u8): usize fails QpackErrorKind {
+fn decode_prefix_int(
+    src: Slice<u8>,
+    pos: &mut usize,
+    prefix_bits: u8
+): usize fails QpackErrorKind {
     if (*pos >= src.len()) {
         return err(.truncated);
     }
@@ -5824,19 +5306,18 @@ fn decode_str_literal(
     if (is_huff) {
         let decoded = try huffman_decode(raw_slice, max_len);
         return match String.from_utf8(move decoded) {
-            ok(s) => ok(move s),
+            ok(s) => ok(s),
             err(_) => err(.invalid_utf8), // fallback: error translated to domain error type
         };
     }
-    var buf = ArrayList<u8>.new();
-    buf.reserve(raw_slice.len());
+    var buf = ArrayList<u8>.with_capacity(raw_slice.len());
     var i: usize = 0;
     while (i < raw_slice.len()) {
         buf.push(raw_slice[i]);
         i += 1;
     }
     return match String.from_utf8(move buf) {
-        ok(s) => ok(move s),
+        ok(s) => ok(s),
         err(_) => err(.invalid_utf8), // fallback: error translated to domain error type
     };
 }
@@ -5875,7 +5356,10 @@ pub fn encode_field_section(dst: &mut ArrayList<u8>, headers: Slice<QpackHeader>
 }
 
 /// Encodes `headers` into `dst` as an RFC 9204 QPACK field section using Huffman string literals when shorter.
-pub fn encode_field_section_huffman(dst: &mut ArrayList<u8>, headers: Slice<QpackHeader>) {
+pub fn encode_field_section_huffman(
+    dst: &mut ArrayList<u8>,
+    headers: Slice<QpackHeader>
+) {
     encode_field_section_impl(dst, headers, true);
 }
 
@@ -5888,14 +5372,18 @@ pub fn encode_field_section_huffman(dst: &mut ArrayList<u8>, headers: Slice<Qpac
 /// @fails huffman for malformed Huffman input.
 /// @fails invalid_utf8 if a decoded name or value is not UTF-8.
 /// @fails limit_exceeded if the header count or byte budget is exceeded.
-pub fn decode_field_section(data: Slice<u8>, max_headers: usize, max_header_bytes: usize): ArrayList<QpackHeader> fails QpackErrorKind {
+pub fn decode_field_section(
+    data: Slice<u8>,
+    max_headers: usize,
+    max_header_bytes: usize
+): ArrayList<QpackHeader> fails QpackErrorKind {
     var pos: usize = 0;
     let ric = try decode_prefix_int(data, &mut pos, 8);
     if (ric != 0) {
         return err(.dynamic_table_unsupported);
     }
     let delta_base = try decode_prefix_int(data, &mut pos, 7);
-    discard delta_base;
+    delta_base;
 
     var out = ArrayList<QpackHeader>.new();
     var total_bytes: usize = 0;
@@ -5946,5 +5434,5 @@ pub fn decode_field_section(data: Slice<u8>, max_headers: usize, max_header_byte
         total_bytes += line_size;
         out.push(QpackHeader { name: move nm, value: move vl });
     }
-    return ok(move out);
+    return ok(out);
 }

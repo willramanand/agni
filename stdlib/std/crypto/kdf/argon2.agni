@@ -1,4 +1,4 @@
-/// Argon2 key derivation (RFC 9106 via vendored libargon2) (`docs/history.md#vortex-net-crypto`).
+/// Argon2 key derivation (RFC 9106 via vendored libargon2).
 ///
 /// Layer: os.
 module std::crypto::kdf::argon2;
@@ -63,7 +63,8 @@ pub struct Params impl Eq, Copy {
 
 /// Equality check for `Params`.
 pub fn Params.Eq.eq(self: &Self, other: &Self): bool {
-    return self.m_cost_kib == other.m_cost_kib && self.t_cost == other.t_cost && self.p == other.p && self.threads == other.threads;
+    return self.m_cost_kib == other.m_cost_kib && self.t_cost == other.t_cost &&
+        self.p == other.p && self.threads == other.threads;
 }
 
 /// Creates Argon2 `Params` with multi-threaded lane execution enabled (`threads = true`).
@@ -87,6 +88,11 @@ pub fn Params.default_caps(): Self {
 }
 
 /// Validates RFC 9106 / libargon2 invariants (`t >= 1`, `1 <= p <= 0xFFFFFF`, `m >= 8 * p`).
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn Params.validate(self: &Self) fails CryptoError {
     if (self.t_cost == 0 || self.p == 0 || self.p > MAX_LANES) {
         return err(CryptoError.params_out_of_range);
@@ -185,7 +191,9 @@ fn argon2_impl(
     if (salt.len() < 8 || salt.len() > 0xFFFFFFFF) {
         return err(CryptoError.invalid_length);
     }
-    if (password.len() > 0xFFFFFFFF || secret.len() > 0xFFFFFFFF || data.len() > 0xFFFFFFFF) {
+    if (
+        password.len() > 0xFFFFFFFF || secret.len() > 0xFFFFFFFF || data.len() > 0xFFFFFFFF
+    ) {
         return err(CryptoError.invalid_length);
     }
     try params.validate();
@@ -231,6 +239,11 @@ fn argon2_impl(
 
 /// Derives `out.len()` bytes using RFC 9106 Argon2 (`d`, `i`, or `id`) with optional `secret`
 /// key `K` and associated `data` `X`.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn argon2(
     variant: Argon2,
     password: Slice<u8>,
@@ -245,6 +258,11 @@ pub fn argon2(
 
 /// Like `argon2`, routing libargon2's working-memory allocations through `allocator` (serialized
 /// across custom-allocator callers because libargon2 callbacks carry no context pointer).
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn argon2_using(
     variant: Argon2,
     password: Slice<u8>,
@@ -255,7 +273,9 @@ pub fn argon2_using(
     out: SliceMut<u8>,
     allocator: AllocRef
 ) fails CryptoError {
-    if (out.len() < 4 || out.len() > 0xFFFFFFFF || salt.len() < 8 || salt.len() > 0xFFFFFFFF) {
+    if (
+        out.len() < 4 || out.len() > 0xFFFFFFFF || salt.len() < 8 || salt.len() > 0xFFFFFFFF
+    ) {
         return err(CryptoError.invalid_length);
     }
     try params.validate();

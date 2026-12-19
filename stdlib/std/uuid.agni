@@ -196,6 +196,8 @@ pub fn Uuid.from_bytes(bytes: u8[16]): Uuid {
 
 /// Constructs a `Uuid` from a 16-byte slice.
 /// @fails invalid_format if `bytes.len() != 16`.
+/// @fails empty,invalid_hex,rng_failed,timestamp_out_of_range These cases belong to other operations
+/// on the shared error type.
 pub fn Uuid.from_slice(bytes: Slice<u8>): Uuid fails UuidError {
     if (bytes.len() != 16) {
         return err(UuidError.invalid_format);
@@ -347,6 +349,8 @@ pub fn Uuid.version(self: &Self): Version {
 /// @fails empty if `text` is empty.
 /// @fails invalid_format if length, braces, URN prefix, or hyphen positions are invalid.
 /// @fails invalid_hex if any digit is not hexadecimal.
+/// @fails rng_failed,timestamp_out_of_range These cases belong to other operations on the shared
+/// error type.
 pub fn Uuid.parse(text: StringView): Uuid fails UuidError {
     if (text.byte_len() == 0) {
         return err(UuidError.empty);
@@ -415,6 +419,8 @@ pub fn Uuid.parse(text: StringView): Uuid fails UuidError {
 /// @fails empty if `text` is empty.
 /// @fails invalid_format if length, braces, URN prefix, or hyphen positions are invalid.
 /// @fails invalid_hex if any digit is not hexadecimal.
+/// @fails rng_failed,timestamp_out_of_range These cases belong to other operations on the shared
+/// error type.
 pub fn Uuid.parse_str(text: StringView): Uuid fails UuidError {
     return Uuid.parse(text);
 }
@@ -426,11 +432,15 @@ fn stamp_v4(buf: &mut u8[16]) {
 
 /// Generates a random RFC 9562 version 4 UUID using the OS CSPRNG.
 /// @fails rng_failed if the OS random source fails.
+/// @fails empty,invalid_format,invalid_hex,timestamp_out_of_range These cases belong to other
+/// operations on the shared error type.
 pub fn Uuid.v4(): Uuid fails UuidError {
     var buf: u8[16] = [0; 16];
     match os_rng::try_fill(&mut buf[..]) {
         ok() => {},
-        err(_) => { return err(UuidError.rng_failed); },
+        err(_) => {
+            return err(UuidError.rng_failed);
+        },
     }
     stamp_v4(&mut buf);
     return ok(Uuid { bytes: buf });
@@ -499,12 +509,16 @@ fn encode_v7(ts_ms: u64, rand_a: u16, rand_b: Slice<u8>): Uuid {
 /// even within the same millisecond.
 /// @fails rng_failed if the OS random source fails.
 /// @fails timestamp_out_of_range if the current timestamp cannot be encoded in 48-bit Unix ms.
+/// @fails empty,invalid_format,invalid_hex These cases belong to other operations on the shared error
+/// type.
 pub fn Uuid.v7(): Uuid fails UuidError {
     let now_ms = try system_time_ms(SystemTime.now());
     var rand: u8[10] = [0; 10];
     match os_rng::try_fill(&mut rand[..]) {
         ok() => {},
-        err(_) => { return err(UuidError.rng_failed); },
+        err(_) => {
+            return err(UuidError.rng_failed);
+        },
     }
     // 10 random bits in 12-bit `rand_a`: leaves >= 3072 monotonic increments per ms.
     let rand_seed_a = ((((rand[0] as u64) << 8) | (rand[1] as u64)) & 0x03FF);
@@ -546,6 +560,9 @@ pub fn Uuid.v7(): Uuid fails UuidError {
 /// Generates a deterministic RFC 9562 version 7 UUID for `at` using `rng` (does not advance
 /// the global monotonic `Uuid.v7()` counter).
 /// @fails timestamp_out_of_range if `at` is before `1970-01-01` or exceeds 48-bit ms.
+/// @fails rng_failed The randomness source could not supply the requested bytes.
+/// @fails empty,invalid_format,invalid_hex These cases belong to other operations on the shared error
+/// type.
 pub fn Uuid.v7_at<ref R: Rng>(at: SystemTime, rng: &mut R): Uuid fails UuidError {
     let ts_ms = try system_time_ms(at);
     let r0 = rng.next_u64();
@@ -603,6 +620,7 @@ pub fn Uuid.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes the lowercase hyphenated `8-4-4-4-12` text to `out`.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn Uuid.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoError {
     var buf: u8[36] = [0; 36];
     self.format_hyphenated_buf(&mut buf);
@@ -640,7 +658,7 @@ pub fn Uuid.to_urn(self: &Self): String {
     var out = String.with_capacity(45);
     out.push_str("urn:uuid:");
     self.format_to(&mut out);
-    return move out;
+    return out;
 }
 
 /// Braced text (`{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}`).
@@ -649,7 +667,7 @@ pub fn Uuid.to_braced(self: &Self): String {
     out.push('{');
     self.format_to(&mut out);
     out.push('}');
-    return move out;
+    return out;
 }
 
 /// Byte-wise equality.

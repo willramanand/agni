@@ -1,4 +1,4 @@
-/// XML 1.0 Fifth Edition character class, Name, whitespace, and UTF-8 validators (`docs/architecture/std-xml.md`).
+/// XML 1.0 Fifth Edition character class, Name, whitespace, and UTF-8 validators.
 ///
 /// Layer: core.
 module std::xml::chars;
@@ -49,16 +49,24 @@ pub(pkg) const fn is_name_start_char(cp: u32): bool {
     if (cp < 0x80) {
         return false;
     }
-    if ((cp >= 0xC0 && cp <= 0xD6) || (cp >= 0xD8 && cp <= 0xF6) || (cp >= 0xF8 && cp <= 0x2FF)) {
+    if (
+        (cp >= 0xC0 && cp <= 0xD6) || (cp >= 0xD8 && cp <= 0xF6) || (cp >= 0xF8 && cp <= 0x2FF)
+    ) {
         return true;
     }
     if ((cp >= 0x370 && cp <= 0x37D) || (cp >= 0x37F && cp <= 0x1FFF)) {
         return true;
     }
-    if ((cp >= 0x200C && cp <= 0x200D) || (cp >= 0x2070 && cp <= 0x218F) || (cp >= 0x2C00 && cp <= 0x2FEF)) {
+    if (
+        (cp >= 0x200C && cp <= 0x200D) || (cp >= 0x2070 && cp <= 0x218F) ||
+            (cp >= 0x2C00 && cp <= 0x2FEF)
+    ) {
         return true;
     }
-    if ((cp >= 0x3001 && cp <= 0xD7FF) || (cp >= 0xF900 && cp <= 0xFDCF) || (cp >= 0xFDF0 && cp <= 0xFFFD)) {
+    if (
+        (cp >= 0x3001 && cp <= 0xD7FF) || (cp >= 0xF900 && cp <= 0xFDCF) ||
+            (cp >= 0xFDF0 && cp <= 0xFFFD)
+    ) {
         return true;
     }
     return cp >= 0x10000 && cp <= 0xEFFFF;
@@ -91,6 +99,7 @@ pub(pkg) fn is_valid_xml_name_const(name: StringView): bool {
 }
 
 /// Validates that `bytes` is well-formed UTF-8 containing only XML 1.0 `Char` scalars.
+/// @fails Rejects bytes or characters that XML does not permit in this position.
 pub(pkg) fn validate_xml_bytes(bytes: Slice<u8>) fails Error {
     var i: usize = 0;
     let len = bytes.len();
@@ -116,6 +125,7 @@ pub(pkg) fn validate_xml_bytes(bytes: Slice<u8>) fails Error {
 }
 
 /// Validates that `bytes` is a non-empty valid XML 1.0 `Name`.
+/// @fails Rejects bytes or characters that XML does not permit in this position.
 pub(pkg) fn validate_xml_name(bytes: Slice<u8>) fails Error {
     let len = bytes.len();
     if (len == 0) {

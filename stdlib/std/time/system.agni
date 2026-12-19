@@ -1,8 +1,9 @@
-/// Wall-clock timestamps (`SystemTime`) and calendar date-time (`DateTime`) (V-005).
+/// Wall-clock timestamps (`SystemTime`) and calendar date-time (`DateTime`).
 /// Layer: os.
 module std::time::system;
 
 import std::collection::array_list::ArrayList;
+import std::fmt::digits::push_padded_u64;
 import std::hash as hash;
 import std::ops as ops;
 import std::string::String;
@@ -71,7 +72,10 @@ pub fn SystemTime.subsec_millis(self: &Self): u32 {
 /// Returns the `Duration` from `earlier` to `self`, or `null` if `self < earlier` or the
 /// elapsed second difference overflows `u64`.
 pub fn SystemTime.duration_since(self: &Self, earlier: SystemTime): Duration? {
-    if (self.secs < earlier.secs || (self.secs == earlier.secs && self.nanos < earlier.nanos)) {
+    if (
+        self.secs < earlier.secs ||
+            (self.secs == earlier.secs && self.nanos < earlier.nanos)
+    ) {
         return null;
     }
     var diff_secs: u64 = 0;
@@ -92,9 +96,9 @@ pub fn SystemTime.duration_since(self: &Self, earlier: SystemTime): Duration? {
             (self.nanos - earlier.nanos)
         );
     }
-    return Duration.from_secs(diff_secs - 1) + Duration.from_nanos(
-        ((self.nanos + NANOS_PER_SEC_U32) - earlier.nanos)
-    );
+    return Duration.from_secs(
+        diff_secs - 1
+    ) + Duration.from_nanos(((self.nanos + NANOS_PER_SEC_U32) - earlier.nanos));
 }
 
 /// Returns the `Duration` elapsed since the Unix epoch, or `null` if before `1970-01-01T00:00:00Z`.
@@ -313,7 +317,9 @@ pub fn DateTime.to_unix_secs(self: &Self): i64 {
 
 /// Equality check between two `DateTime` values.
 pub fn DateTime.eq(self: &Self, other: &DateTime): bool {
-    return self.year == other.year && self.month == other.month && self.day == other.day && self.hour == other.hour && self.minute == other.minute && self.second == other.second && self.nanosecond == other.nanosecond && self.utc_offset_secs == other.utc_offset_secs;
+    return self.year == other.year && self.month == other.month && self.day == other.day &&
+        self.hour == other.hour && self.minute == other.minute && self.second == other.second &&
+        self.nanosecond == other.nanosecond && self.utc_offset_secs == other.utc_offset_secs;
 }
 
 /// Chronological ordering comparison between two `DateTime` values.
@@ -514,11 +520,11 @@ pub fn DateTime.format_iso_date(self: &Self): String {
     var out = ArrayList<u8>.with_capacity(12);
     civil::push_iso_year(&mut out, self.year);
     out.push(b'-');
-    civil::push_padded_u64(&mut out, self.month as u64, 2);
+    push_padded_u64(&mut out, self.month as u64, 2);
     out.push(b'-');
-    civil::push_padded_u64(&mut out, self.day as u64, 2);
+    push_padded_u64(&mut out, self.day as u64, 2);
     return match String.from_utf8(move out) {
-        ok(s) => move s,
+        ok(s) => s,
         err(_) => String.new(),
     };
 }
@@ -535,7 +541,11 @@ pub fn DateTime.format_rfc3339(self: &Self): String {
     if (frac_nanos >= NANOS_PER_SEC_U32) {
         let extra_secs = (frac_nanos / NANOS_PER_SEC_U32) as i64;
         frac_nanos = frac_nanos % NANOS_PER_SEC_U32;
-        let local_secs = civil::days_from_civil(year, month, day) * 86400 + (hour as i64) * 3600 + (minute as i64) * 60 + (second as i64) + extra_secs;
+        let local_secs = civil::days_from_civil(
+            year,
+            month,
+            day
+        ) * 86400 + (hour as i64) * 3600 + (minute as i64) * 60 + (second as i64) + extra_secs;
         let norm = DateTime.from_unix_secs(local_secs, frac_nanos);
         year = norm.year;
         month = norm.month;
@@ -548,15 +558,15 @@ pub fn DateTime.format_rfc3339(self: &Self): String {
     var out = ArrayList<u8>.with_capacity(35);
     civil::push_iso_year(&mut out, year);
     out.push(b'-');
-    civil::push_padded_u64(&mut out, month as u64, 2);
+    push_padded_u64(&mut out, month as u64, 2);
     out.push(b'-');
-    civil::push_padded_u64(&mut out, day as u64, 2);
+    push_padded_u64(&mut out, day as u64, 2);
     out.push(b'T');
-    civil::push_padded_u64(&mut out, hour as u64, 2);
+    push_padded_u64(&mut out, hour as u64, 2);
     out.push(b':');
-    civil::push_padded_u64(&mut out, minute as u64, 2);
+    push_padded_u64(&mut out, minute as u64, 2);
     out.push(b':');
-    civil::push_padded_u64(&mut out, second as u64, 2);
+    push_padded_u64(&mut out, second as u64, 2);
     if (frac_nanos > 0) {
         var frac = frac_nanos;
         var width: usize = 9;
@@ -565,7 +575,7 @@ pub fn DateTime.format_rfc3339(self: &Self): String {
             width -= 1;
         }
         out.push(b'.');
-        civil::push_padded_u64(&mut out, frac as u64, width);
+        push_padded_u64(&mut out, frac as u64, width);
     }
     let off = self.utc_offset_secs as i64;
     let abs_off: u64 = if (off < 0) {
@@ -582,12 +592,12 @@ pub fn DateTime.format_rfc3339(self: &Self): String {
         } else {
             out.push(b'+');
         }
-        civil::push_padded_u64(&mut out, total_mins / 60, 2);
+        push_padded_u64(&mut out, total_mins / 60, 2);
         out.push(b':');
-        civil::push_padded_u64(&mut out, total_mins % 60, 2);
+        push_padded_u64(&mut out, total_mins % 60, 2);
     }
     return match String.from_utf8(move out) {
-        ok(s) => move s,
+        ok(s) => s,
         err(_) => String.new(),
     };
 }

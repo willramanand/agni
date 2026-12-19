@@ -1,5 +1,5 @@
-/// Shared ownership by reference counting (R5.3a, spec section 6, D957). Single-threaded: the
-/// counts live in `std::cell::Cell`, so neither type is `Share` (H4.1 adds the check).
+/// Shared ownership by reference counting (spec section 6). Single-threaded: the counts live in
+/// `std::cell::Cell`, so neither type is `Share`.
 ///
 /// - `Shared<T>` owns one strong reference to a heap block {strong, weak, value}. `clone()`
 ///   adds a strong reference; the last strong drop drops the value. `get()` borrows it; there
@@ -13,9 +13,9 @@
 /// - A count that would pass `usize::MAX` (only reachable by `memory::forget`-ing clones)
 ///   stops the program (`P0009` "reference count overflow"), never wraps into a use after free.
 ///
-/// The block comes from the global heap (`memory::alloc`, one pointer wide, D957); allocation
-/// failure stops the program (`P0009` "allocation failed"). `T` follows the generic-parameter
-/// rules: a linear or `ref struct` `T` is rejected.
+/// The block comes from the global heap (`memory::alloc`, one pointer wide); allocation failure
+/// stops the program (`P0009` "allocation failed"). `T` follows the generic-parameter rules: a
+/// linear or `ref struct` `T` is rejected.
 module std::shared;
 
 import std::cell::Cell;
@@ -85,8 +85,8 @@ pub fn Shared.new(value: T): Self {
     }
 }
 
-/// The block, as a one-element view anchored on `self` (D662: a plain `&*p` cannot leave the
-/// function). Sound while `self` lives: a strong reference keeps the block and the value.
+/// The block, as a one-element view anchored on `self` (a plain `&*p` cannot leave the function).
+/// Sound while `self` lives: a strong reference keeps the block and the value.
 fn Shared.inner(self: &Self): &Block<T> {
     /// SAFETY(raw-rw): `strong >= 1` keeps `Block<T>` and `value` live for the returned `&Block<T>` loan.
     unsafe {

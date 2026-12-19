@@ -1,4 +1,4 @@
-/// UTF-16 and WTF-8 (history.md#r6a-os-interop R6a.2b, D981): the text form of Windows `*W` calls.
+/// UTF-16 and WTF-8: the text form of Windows `*W` calls.
 ///
 /// Windows text is "potentially ill-formed UTF-16": any `u16` sequence, including unpaired
 /// surrogates. A raw `Slice<u16>` holds that; `Utf16View` is a `Slice<u16>` checked to be
@@ -114,6 +114,7 @@ pub fn validate(units: Slice<u16>): bool {
 }
 
 /// `units` as a `Utf16View`, or the first unpaired surrogate. No copy.
+/// @fails Rejects unpaired surrogates in the input.
 pub fn view(units: Slice<u16>): Utf16View fails Utf16Error {
     if let error = first_error(units) {
         return err(error);
@@ -187,6 +188,8 @@ pub fn wtf8_len(units: Slice<u16>): usize {
 /// Appends the WTF-8 form of `units` to `out`: pairs become 4-byte UTF-8, unpaired surrogates
 /// their 3-byte form. Lossless: `from_wtf8` gives `units` back. On `AllocError` `out` keeps
 /// its old contents.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn to_wtf8(units: Slice<u16>, out: &mut ArrayList<u8>) fails AllocError {
     try out.try_reserve(wtf8_len(units));
     var at: usize = 0;
@@ -310,6 +313,8 @@ pub fn wtf16_len(bytes: Slice<u8>): usize {
 /// Appends the UTF-16 form of WTF-8 `bytes` to `out`; unpaired surrogates come back as
 /// themselves. Invalid stretches (not WTF-8) become U+FFFD each, so any input is safe; check
 /// `wtf8_validate` first to refuse them instead. On `AllocError` `out` keeps its contents.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn from_wtf8(bytes: Slice<u8>, out: &mut ArrayList<u16>) fails AllocError {
     try out.try_reserve(wtf16_len(bytes));
     var at: usize = 0;
@@ -335,6 +340,8 @@ pub fn from_wtf8(bytes: Slice<u8>, out: &mut ArrayList<u16>) fails AllocError {
 }
 
 /// A NUL-terminated UTF-16 copy of WTF-8 `bytes` on the global heap, for Windows `*W` calls.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn to_wide_nul(bytes: Slice<u8>): ArrayList<u16> fails AllocError {
     return to_wide_nul_in(bytes, AllocRef.heap());
 }
@@ -342,12 +349,17 @@ pub fn to_wide_nul(bytes: Slice<u8>): ArrayList<u16> fails AllocError {
 /// A NUL-terminated UTF-16 copy of WTF-8 `bytes` in memory from `allocator`, for Windows
 /// `*W` calls (`lpFileName` etc.). Invalid stretches become U+FFFD (`from_wtf8`). An embedded
 /// NUL is copied as is (the OS stops there): callers that pass names refuse it first.
-pub fn to_wide_nul_in(bytes: Slice<u8>, allocator: AllocRef): ArrayList<u16> fails AllocError {
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
+pub fn to_wide_nul_in(
+    bytes: Slice<u8>,
+    allocator: AllocRef
+): ArrayList<u16> fails AllocError {
     var out = ArrayList<u16>.using(move allocator);
     try out.try_reserve(wtf16_len(bytes) + 1);
     try from_wtf8(bytes, &mut out);
     out.push_within_capacity(0);
-    return ok(move out);
+    return ok(out);
 }
 
 // ---- Streaming UTF-8 -> UTF-16 ----
@@ -392,7 +404,11 @@ fn convert_step(bytes: Slice<u8>, at: usize): CodePoint {
 /// Converts a prefix of `bytes` into the front of `out`. Every byte read is either written
 /// or held for the next call. Progress is guaranteed when `out.len() >= 2` and `bytes` is
 /// not empty; a shorter `out` may read nothing.
-pub fn Utf8ToUtf16.convert(self: &mut Self, bytes: Slice<u8>, out: SliceMut<u16>): Converted {
+pub fn Utf8ToUtf16.convert(
+    self: &mut Self,
+    bytes: Slice<u8>,
+    out: SliceMut<u16>
+): Converted {
     var read: usize = 0;
     var written: usize = 0;
     if (self.held_len > 0) {

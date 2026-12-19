@@ -1,6 +1,6 @@
-/// Single async-native HTTP/1.1, HTTP/2, and WebSocket (`RFC 6455` + `RFC 8441`) server
-/// built over per-core shard event loops (`OsReactor` + `LocalExecutor`), `std::http::core::{h1, h2, ws}`,
-/// `std::net::{async_tcp, async_tls}`, and `std::task::blocking::Pool` (`G5.1` / `G3.5`).
+/// Single async-native HTTP/1.1, HTTP/2, and WebSocket (`RFC 6455` + `RFC 8441`) server built over
+/// per-core shard event loops (`OsReactor` + `LocalExecutor`), `std::http::core::{h1, h2, ws}`,
+/// `std::net::{async_tcp, async_tls}`, and `std::task::blocking::Pool`.
 ///
 /// Handlers implement `AsyncHandler` (`async fn handle(self: &Self, ex: &mut Exchange): Response`)
 /// or wrap plain `Fn(&mut Exchange): Response` callbacks through `SyncHandler` / `Server` (which
@@ -11,6 +11,7 @@
 module std::http::server;
 
 import std::atomic as atomic;
+import std::fmt::digits::push_padded_u64;
 import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
 
@@ -108,8 +109,6 @@ const HANDOFF_THRESHOLD_US: u64 = 2000;
 const WATCHDOG_POLL_MS: u64 = 1;
 const MAX_HANDOFF_SPARES: usize = 16;
 const H2_TX_FLUSH_CAP: usize = 262144;
-const H2_MAX_TX_PENDING_BYTES: usize = 1048576;
-const H2_STREAM_WINDOW_CONSUME: usize = 32768;
 const WS_CLOSE_GRACE_MS: u64 = 2000;
 /// Default per-connection outbound WebSocket send buffer cap (1 MiB).
 pub const DEFAULT_WS_MAX_SEND_BUFFER_BYTES: usize = 1048576;
@@ -203,15 +202,23 @@ enum H1Wire impl async_tcp::AsyncRead, async_tcp::AsyncWrite {
 
 fn H1Wire.is_tls(self: &Self): bool {
     match self {
-        .tls { s: _ } => { return true; },
-        _ => { return false; },
+        .tls { s: _ } => {
+            return true;
+        },
+        _ => {
+            return false;
+        },
     }
 }
 
 fn H1Wire.has_buffered_input(self: &Self): bool {
     match self {
-        .tcp { s: _ } => { return false; },
-        .tls { s } => { return (*s).has_buffered_input(); },
+        .tcp { s: _ } => {
+            return false;
+        },
+        .tls { s } => {
+            return (*s).has_buffered_input();
+        },
     }
 }
 
@@ -242,8 +249,12 @@ fn H1Wire.poll_read(
 
 fn H1Wire.clear_read_watch(self: &mut Self) {
     match self {
-        .tcp { s } => { (*s).clear_read_watch(); },
-        .tls { s } => { (*s).clear_read_watch(); },
+        .tcp { s } => {
+            (*s).clear_read_watch();
+        },
+        .tls { s } => {
+            (*s).clear_read_watch();
+        },
     }
 }
 
@@ -274,13 +285,19 @@ fn H1Wire.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<IoError?
 
 fn H1Wire.clear_write_watch(self: &mut Self) {
     match self {
-        .tcp { s } => { (*s).clear_write_watch(); },
-        .tls { s } => { (*s).clear_write_watch(); },
+        .tcp { s } => {
+            (*s).clear_write_watch();
+        },
+        .tls { s } => {
+            (*s).clear_write_watch();
+        },
     }
 }
 
 fn noop_wake(_data: usize) {}
-fn noop_clone(data: usize): usize { return data; }
+fn noop_clone(data: usize): usize {
+    return data;
+}
 fn noop_release(_data: usize) {}
 
 fn noop_waker(): task::Waker {
@@ -288,16 +305,17 @@ fn noop_waker(): task::Waker {
     unsafe {
         return task::Waker.from_raw(
             0,
-            task::WakerVtable {
-                wake: noop_wake,
-                clone: noop_clone,
-                release: noop_release,
-            }
+            task::WakerVtable { wake: noop_wake, clone: noop_clone, release: noop_release, }
         );
     }
 }
 
-fn H1Wire.read_sync(self: &mut Self, buf: SliceMut<u8>, ctx: &Context, read_timeout: Duration): usize fails IoError {
+fn H1Wire.read_sync(
+    self: &mut Self,
+    buf: SliceMut<u8>,
+    ctx: &Context,
+    read_timeout: Duration
+): usize fails IoError {
     if (buf.len() == 0) {
         return ok(0);
     }
@@ -315,7 +333,9 @@ fn H1Wire.read_sync(self: &mut Self, buf: SliceMut<u8>, ctx: &Context, read_time
         match self.poll_read(&mut probe, b) {
             .ready { value } => {
                 match value {
-                    ok(n) => { return ok(n); },
+                    ok(n) => {
+                        return ok(n);
+                    },
                     err(e) => {
                         if (!io_err_kind_is_wait(e.kind)) {
                             return err(e);
@@ -339,7 +359,12 @@ fn H1Wire.read_sync(self: &mut Self, buf: SliceMut<u8>, ctx: &Context, read_time
     }
 }
 
-fn H1Wire.write_all_sync(self: &mut Self, bytes: Slice<u8>, ctx: &Context, write_timeout: Duration) fails IoError {
+fn H1Wire.write_all_sync(
+    self: &mut Self,
+    bytes: Slice<u8>,
+    ctx: &Context,
+    write_timeout: Duration
+) fails IoError {
     let nw = noop_waker();
     var probe = task::Cx.from_waker(&nw);
     let sock = self.raw_socket();
@@ -434,7 +459,10 @@ struct LocalCell<T> impl not Transfer, not Share {
 }
 
 fn LocalCell.new(val: T): LocalCell<T> {
-    let raw = memory::alloc(memory::size_of<LocalCellBox<T>>(), memory::align_of<LocalCellBox<T>>());
+    let raw = memory::alloc(
+        memory::size_of<LocalCellBox<T>>(),
+        memory::align_of<LocalCellBox<T>>()
+    );
     if let p = raw {
         let typed = p.cast<LocalCellBox<T>>();
         /// SAFETY(alloc): `typed` points to newly allocated storage sized for `LocalCellBox<T>`.
@@ -516,7 +544,10 @@ struct BridgeUpgradeStream impl UpgradeStream {
     done_hook: DoneHook?;
 }
 
-fn BridgeUpgradeStream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+fn BridgeUpgradeStream.read_upgraded(
+    self: &mut Self,
+    buf: SliceMut<u8>
+): usize fails IoError {
     if (buf.len() == 0) {
         return ok(0);
     }
@@ -536,7 +567,9 @@ fn BridgeUpgradeStream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize 
                 if (take > buf.len()) {
                     take = buf.len();
                 }
-                buf[0..take].copy_from(st.rx.as_slice()[st.rx_pos..(st.rx_pos + take)]);
+                buf[0..take].copy_from(
+                    st.rx.as_slice()[st.rx_pos..(st.rx_pos + take)]
+                );
                 st.rx_pos += take;
                 if (st.rx_pos >= st.rx.len()) {
                     st.rx.clear();
@@ -569,8 +602,11 @@ fn BridgeUpgradeStream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize 
     }
 }
 
-fn BridgeUpgradeStream.write_upgraded(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
-    if (bytes.len() == 0) {
+fn BridgeUpgradeStream.write_upgraded(
+    self: &mut Self,
+    bytes: Slice<u8>
+): usize fails IoError {
+    if (bytes.is_empty()) {
         return ok(0);
     }
     let b = self.bridge.get();
@@ -585,7 +621,10 @@ fn BridgeUpgradeStream.write_upgraded(self: &mut Self, bytes: Slice<u8>): usize 
         if (st.tx_eof || st.tx_closed) {
             return err(IoError { kind: .broken_pipe, code: 0 });
         }
-        if (st.max_tx_bytes > 0 && (bytes.len() > st.max_tx_bytes || st.tx.len() > st.max_tx_bytes - bytes.len())) {
+        if (
+            st.max_tx_bytes > 0 &&
+                (bytes.len() > st.max_tx_bytes || st.tx.len() > st.max_tx_bytes - bytes.len())
+        ) {
             return err(IoError { kind: .would_block, code: 0 });
         }
         st.tx.extend_from_slice(bytes);
@@ -675,7 +714,7 @@ fn new_upgrade_bridge(
     rw: AtomicShared<Mutex<task::Waker?>>
 ): AtomicShared<ShardUpgradeBridge> {
     var rx_buf = ArrayList<u8>.new();
-    if (initial_rx.len() > 0) {
+    if (!initial_rx.is_empty()) {
         rx_buf.extend_from_slice(initial_rx);
     }
     return AtomicShared.new(
@@ -780,7 +819,9 @@ fn h2_conn_pop_rx(
                 if (max_wait_len > 0 && take > max_wait_len) {
                     take = max_wait_len;
                 }
-                out[0..take].copy_from(slot.rx.as_slice()[slot.rx_pos..(slot.rx_pos + take)]);
+                out[0..take].copy_from(
+                    slot.rx.as_slice()[slot.rx_pos..(slot.rx_pos + take)]
+                );
                 h2_slot_consume_rx(slot, take);
                 (*conn_p).core.consume_recv(stream_id, take);
                 if ((*conn_p).core.wants_write()) {
@@ -908,10 +949,7 @@ fn h2_flush_pending_rst(h2: &H2ConnHandle): bool {
 // ---------------------------------------------------------------- WebSocket (Async + G3.5)
 
 enum WsWire {
-    h1 {
-        pub wire: H1Wire,
-        pub core: ws_core::WsConnCore,
-    },
+    h1 { pub wire: H1Wire, pub core: ws_core::WsConnCore, },
     h2 {
         pub h2: H2ConnHandle,
         pub stream_id: i32,
@@ -970,11 +1008,13 @@ fn ws_encode_server_frame(
     dst: &mut ArrayList<u8>
 ) fails WsError {
     if (opcode.is_control() && payload.len() > MAX_CONTROL_PAYLOAD) {
-        return err(WsError.with_detail(.protocol, "WebSocket control payload exceeds 125 bytes"));
+        return err(
+            WsError.with_detail(.protocol, "WebSocket control payload exceeds 125 bytes")
+        );
     }
     let mask_opt: u8[4]? = null;
     encode_frame_header(dst, true, opcode, payload.len(), mask_opt);
-    if (payload.len() > 0) {
+    if (!payload.is_empty()) {
         (*dst).extend_from_slice(payload);
     }
     return ok();
@@ -989,7 +1029,9 @@ fn ws_encode_server_close(
         return err(WsError.with_detail(.protocol, "invalid WebSocket close code"));
     }
     if (reason.byte_len() > MAX_CONTROL_PAYLOAD - 2) {
-        return err(WsError.with_detail(.protocol, "WebSocket close reason exceeds 123 bytes"));
+        return err(
+            WsError.with_detail(.protocol, "WebSocket close reason exceeds 123 bytes")
+        );
     }
     if (reason.byte_len() > 0 && !validate_utf8(reason.bytes())) {
         return err(WsError.of(.invalid_utf8));
@@ -1021,12 +1063,18 @@ fn ws_tx_queue_enqueue(
         }
         let cur_used = st.in_flight + st.buf.len();
         if (is_close) {
-            if (st.max_bytes == 0 || (frame.len() <= st.max_bytes && cur_used <= st.max_bytes - frame.len())) {
+            if (
+                st.max_bytes == 0 ||
+                    (frame.len() <= st.max_bytes && cur_used <= st.max_bytes - frame.len())
+            ) {
                 st.buf.extend_from_slice(frame);
             }
             st.close_queued = true;
         } else {
-            if (st.max_bytes > 0 && (frame.len() > st.max_bytes || cur_used > st.max_bytes - frame.len())) {
+            if (
+                st.max_bytes > 0 &&
+                    (frame.len() > st.max_bytes || cur_used > st.max_bytes - frame.len())
+            ) {
                 return err(ws_send_buffer_full_err());
             }
             st.buf.extend_from_slice(frame);
@@ -1137,8 +1185,8 @@ pub fn AsyncWsSender.close(self: &Self, code: u16, reason: StringView) fails WsE
 /// `await ex.upgrade_ws(cfg)`.
 ///
 /// Cancellation of `recv()` via `task::Scope` / `Context` leaves the underlying TCP/TLS/H2 write
-/// direction intact (`G3.5`) so `defer await task::shield_for(..., ws.close_if_open(1001, ...))`
-/// cleanly transmits `Close(1001)`.
+/// direction intact so `defer await task::shield_for(..., ws.close_if_open(1001, ...))` cleanly
+/// transmits `Close(1001)`.
 pub struct AsyncWebSocket impl not Transfer, not Share {
     wire: WsWire;
     subprotocol_val: String?;
@@ -1222,8 +1270,12 @@ fn AsyncWebSocket.is_in_fragment(self: &Self): bool {
 
 fn AsyncWebSocket.abort_fragment(self: &mut Self) {
     match &mut self.wire {
-        .h1 { wire: _, core } => { (*core).abort_fragment(); },
-        .h2 { h2: _, stream_id: _, core, rx_notify: _ } => { (*core).abort_fragment(); },
+        .h1 { wire: _, core } => {
+            (*core).abort_fragment();
+        },
+        .h2 { h2: _, stream_id: _, core, rx_notify: _ } => {
+            (*core).abort_fragment();
+        },
     }
 }
 
@@ -1248,13 +1300,17 @@ pub fn AsyncWebSocket.received_close(self: &Self): (&CloseFrame)? {
     return null;
 }
 
-async fn AsyncWebSocket.write_raw_bytes(self: &mut Self, bytes: Slice<u8>, flush_now: bool) fails WsError {
-    if (bytes.len() == 0 && !flush_now) {
+async fn AsyncWebSocket.write_raw_bytes(
+    self: &mut Self,
+    bytes: Slice<u8>,
+    flush_now: bool
+) fails WsError {
+    if (bytes.is_empty() && !flush_now) {
         return ok();
     }
     match &mut self.wire {
         .h1 { wire, core: _ } => {
-            if (bytes.len() > 0) {
+            if (!bytes.is_empty()) {
                 match await async_tcp::write_all(wire, bytes) {
                     ok() => {},
                     err(e) => {
@@ -1277,7 +1333,9 @@ async fn AsyncWebSocket.write_raw_bytes(self: &mut Self, bytes: Slice<u8>, flush
             var h2_err: IoError? = null;
             match move wr {
                 ok(_) => {},
-                err(he) => { h2_err = http_error_to_io(&he); },
+                err(he) => {
+                    h2_err = http_error_to_io(&he);
+                },
             }
             if let e = h2_err {
                 return err(WsError.from_io(e));
@@ -1323,10 +1381,7 @@ fn ScopedNotifiedOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<boo
 }
 
 async fn wait_notified_scoped(n: &Notify): bool {
-    let op = ScopedNotifiedOp {
-        inner: (*n).notified(),
-        hook: null,
-    };
+    let op = ScopedNotifiedOp { inner: (*n).notified(), hook: null, };
     return await move op;
 }
 
@@ -1360,10 +1415,14 @@ pub async fn AsyncWebSocket.flush_tx(self: &mut Self) fails WsError {
                             ok() => {
                                 match await async_tcp::flush(wire) {
                                     ok() => {},
-                                    err(e) => { write_err = WsError.from_io(e); },
+                                    err(e) => {
+                                        write_err = WsError.from_io(e);
+                                    },
                                 }
                             },
-                            err(e) => { write_err = WsError.from_io(e); },
+                            err(e) => {
+                                write_err = WsError.from_io(e);
+                            },
                         }
                     },
                     .h2 { h2, stream_id, core: _, rx_notify: _ } => {
@@ -1371,7 +1430,9 @@ pub async fn AsyncWebSocket.flush_tx(self: &mut Self) fails WsError {
                         var h2_err: IoError? = null;
                         match move wr {
                             ok(_) => {},
-                            err(he) => { h2_err = http_error_to_io(&he); },
+                            err(he) => {
+                                h2_err = http_error_to_io(&he);
+                            },
                         }
                         if let e = h2_err {
                             write_err = WsError.from_io(e);
@@ -1383,7 +1444,9 @@ pub async fn AsyncWebSocket.flush_tx(self: &mut Self) fails WsError {
             } else {
                 match await self.write_raw_bytes(out.as_slice(), true) {
                     ok() => {},
-                    err(e) => { write_err = move e; },
+                    err(e) => {
+                        write_err = move e;
+                    },
                 }
             }
         }
@@ -1497,8 +1560,12 @@ async fn AsyncWebSocket.wait_rx_or_tx(self: &mut Self, tx_notify: &Notify): u8 f
                 let top = ScopedNotifiedOp { inner: (*tx_notify).notified(), hook: null };
                 var woke_ok = true;
                 match await task::select(move rop, move top) {
-                    .left { value } => { woke_ok = value; },
-                    .right { value } => { woke_ok = value; },
+                    .left { value } => {
+                        woke_ok = value;
+                    },
+                    .right { value } => {
+                        woke_ok = value;
+                    },
                 }
                 if (!woke_ok) {
                     match await task::checkpoint() {
@@ -1530,38 +1597,70 @@ fn AsyncWebSocket.buffered_rx_bytes(self: &Self): usize {
     };
 }
 
-fn AsyncWebSocket.encode_pong_frame(self: &mut Self, payload: Slice<u8>, dst: &mut ArrayList<u8>) fails WsError {
+fn AsyncWebSocket.encode_pong_frame(
+    self: &mut Self,
+    payload: Slice<u8>,
+    dst: &mut ArrayList<u8>
+) fails WsError {
     let dummy_mask: u8[4] = [0; 4];
     match &mut self.wire {
-        .h1 { wire: _, core } => { try (*core).encode_pong(dst, payload, dummy_mask); },
-        .h2 { h2: _, stream_id: _, core, rx_notify: _ } => { try (*core).encode_pong(dst, payload, dummy_mask); },
+        .h1 { wire: _, core } => {
+            try (*core).encode_pong(dst, payload, dummy_mask);
+        },
+        .h2 { h2: _, stream_id: _, core, rx_notify: _ } => {
+            try (*core).encode_pong(dst, payload, dummy_mask);
+        },
     }
     return ok();
 }
 
-fn AsyncWebSocket.encode_text_frame(self: &mut Self, text: StringView, dst: &mut ArrayList<u8>) fails WsError {
+fn AsyncWebSocket.encode_text_frame(
+    self: &mut Self,
+    text: StringView,
+    dst: &mut ArrayList<u8>
+) fails WsError {
     let dummy_mask: u8[4] = [0; 4];
     match &mut self.wire {
-        .h1 { wire: _, core } => { try (*core).encode_text(dst, text, dummy_mask); },
-        .h2 { h2: _, stream_id: _, core, rx_notify: _ } => { try (*core).encode_text(dst, text, dummy_mask); },
+        .h1 { wire: _, core } => {
+            try (*core).encode_text(dst, text, dummy_mask);
+        },
+        .h2 { h2: _, stream_id: _, core, rx_notify: _ } => {
+            try (*core).encode_text(dst, text, dummy_mask);
+        },
     }
     return ok();
 }
 
-fn AsyncWebSocket.encode_binary_frame(self: &mut Self, data: Slice<u8>, dst: &mut ArrayList<u8>) fails WsError {
+fn AsyncWebSocket.encode_binary_frame(
+    self: &mut Self,
+    data: Slice<u8>,
+    dst: &mut ArrayList<u8>
+) fails WsError {
     let dummy_mask: u8[4] = [0; 4];
     match &mut self.wire {
-        .h1 { wire: _, core } => { try (*core).encode_binary(dst, data, dummy_mask); },
-        .h2 { h2: _, stream_id: _, core, rx_notify: _ } => { try (*core).encode_binary(dst, data, dummy_mask); },
+        .h1 { wire: _, core } => {
+            try (*core).encode_binary(dst, data, dummy_mask);
+        },
+        .h2 { h2: _, stream_id: _, core, rx_notify: _ } => {
+            try (*core).encode_binary(dst, data, dummy_mask);
+        },
     }
     return ok();
 }
 
-fn AsyncWebSocket.encode_ping_frame(self: &mut Self, payload: Slice<u8>, dst: &mut ArrayList<u8>) fails WsError {
+fn AsyncWebSocket.encode_ping_frame(
+    self: &mut Self,
+    payload: Slice<u8>,
+    dst: &mut ArrayList<u8>
+) fails WsError {
     let dummy_mask: u8[4] = [0; 4];
     match &mut self.wire {
-        .h1 { wire: _, core } => { try (*core).encode_ping(dst, payload, dummy_mask); },
-        .h2 { h2: _, stream_id: _, core, rx_notify: _ } => { try (*core).encode_ping(dst, payload, dummy_mask); },
+        .h1 { wire: _, core } => {
+            try (*core).encode_ping(dst, payload, dummy_mask);
+        },
+        .h2 { h2: _, stream_id: _, core, rx_notify: _ } => {
+            try (*core).encode_ping(dst, payload, dummy_mask);
+        },
     }
     return ok();
 }
@@ -1574,15 +1673,19 @@ fn AsyncWebSocket.encode_close_frame(
 ) fails WsError {
     let dummy_mask: u8[4] = [0; 4];
     match &mut self.wire {
-        .h1 { wire: _, core } => { try (*core).encode_close(dst, code, reason, dummy_mask); },
-        .h2 { h2: _, stream_id: _, core, rx_notify: _ } => { try (*core).encode_close(dst, code, reason, dummy_mask); },
+        .h1 { wire: _, core } => {
+            try (*core).encode_close(dst, code, reason, dummy_mask);
+        },
+        .h2 { h2: _, stream_id: _, core, rx_notify: _ } => {
+            try (*core).encode_close(dst, code, reason, dummy_mask);
+        },
     }
     return ok();
 }
 
 /// Receives the next WebSocket data message, returning `null` after a clean Close handshake.
-/// Control Pings are answered automatically. Cancellation (`Scope` / `Context`) leaves the
-/// outbound write half open (`G3.5`).
+/// Control Pings are answered automatically. Cancellation (`Scope` / `Context`) leaves the outbound
+/// write half open.
 ///
 /// @fails Returns `WsError` on protocol errors, limits exceeded, cancellation, or I/O failure.
 pub async fn AsyncWebSocket.recv(self: &mut Self): Message? fails WsError {
@@ -1623,7 +1726,10 @@ pub async fn AsyncWebSocket.recv(self: &mut Self): Message? fails WsError {
                 },
                 .close { code, reason } => {
                     self.close_recvd = true;
-                    self.peer_close = CloseFrame { code: code, reason: String.from(reason.view()) };
+                    self.peer_close = CloseFrame {
+                        code: code,
+                        reason: String.from(reason.view())
+                    };
                     if (!self.close_sent) {
                         var reply = ArrayList<u8>.new();
                         let reply_code: u16 = code ?? 1000;
@@ -1632,6 +1738,7 @@ pub async fn AsyncWebSocket.recv(self: &mut Self): Message? fails WsError {
                                 self.close_sent = true;
                                 close_reply = move reply;
                             },
+                            // The close reply is best-effort. Leave close_sent clear if encoding failed.
                             err(_) => {},
                         }
                     }
@@ -1660,7 +1767,9 @@ pub async fn AsyncWebSocket.recv(self: &mut Self): Message? fails WsError {
         let tx_notify = self.tx_notify_handle();
         var step: u8 = 0;
         match await self.wait_rx_or_tx(&tx_notify) {
-            ok(s) => { step = s; },
+            ok(s) => {
+                step = s;
+            },
             err(e) => {
                 if (self.is_in_fragment()) {
                     self.abort_fragment();
@@ -1679,7 +1788,9 @@ pub async fn AsyncWebSocket.recv(self: &mut Self): Message? fails WsError {
                         kind: .io,
                         status_code: 0,
                         io_kind: IoErrorKind.unexpected_eof,
-                        detail: String.from("unexpected EOF mid-fragment while reading WebSocket frame"),
+                        detail: String.from(
+                            "unexpected EOF mid-fragment while reading WebSocket frame"
+                        ),
                     }
                 );
             }
@@ -1765,7 +1876,11 @@ pub async fn AsyncWebSocket.ping(self: &mut Self, payload: Slice<u8>) fails WsEr
 /// Initiates the RFC 6455 Close handshake with `code` and `reason` and flushes the write half.
 ///
 /// @fails Returns `WsError` if `code` or `reason` is invalid or writing fails.
-pub async fn AsyncWebSocket.close(self: &mut Self, code: u16, reason: StringView) fails WsError {
+pub async fn AsyncWebSocket.close(
+    self: &mut Self,
+    code: u16,
+    reason: StringView
+) fails WsError {
     if (self.close_sent) {
         return ok();
     }
@@ -1784,11 +1899,15 @@ pub async fn AsyncWebSocket.close(self: &mut Self, code: u16, reason: StringView
         .h1 { wire, core: _ } => {
             match await async_tcp::write_all(wire, frame.as_slice()) {
                 ok() => {},
-                err(e) => { return err(WsError.from_io(e)); },
+                err(e) => {
+                    return err(WsError.from_io(e));
+                },
             }
             match await async_tcp::flush(wire) {
                 ok() => {},
-                err(e) => { return err(WsError.from_io(e)); },
+                err(e) => {
+                    return err(WsError.from_io(e));
+                },
             }
             await (*wire).close_graceful();
             return ok();
@@ -1798,7 +1917,9 @@ pub async fn AsyncWebSocket.close(self: &mut Self, code: u16, reason: StringView
             var h2_err: IoError? = null;
             match move wr {
                 ok(_) => {},
-                err(he) => { h2_err = http_error_to_io(&he); },
+                err(he) => {
+                    h2_err = http_error_to_io(&he);
+                },
             }
             if let e = h2_err {
                 return err(WsError.from_io(e));
@@ -1811,11 +1932,19 @@ pub async fn AsyncWebSocket.close(self: &mut Self, code: u16, reason: StringView
 
 /// Best-effort Close helper for `task::shield_for(grace, ws.close_if_open(1001, "going away"))`.
 /// Returns `true` when closed cleanly or already closed, `false` if writing the close frame failed.
-pub async fn AsyncWebSocket.close_if_open(self: &mut Self, code: u16, reason: StringView): bool {
+pub async fn AsyncWebSocket.close_if_open(
+    self: &mut Self,
+    code: u16,
+    reason: StringView
+): bool {
     if (!self.close_sent && !self.failed) {
         match await self.close(code, reason) {
-            ok() => { return true; },
-            err(_) => { return false; },
+            ok() => {
+                return true;
+            },
+            err(_) => {
+                return false;
+            },
         }
     }
     return true;
@@ -1830,10 +1959,7 @@ enum LinkBackend {
         pub core: h1_core::H1ServerCore*,
         pub wire_alive: bool*,
     },
-    h2 {
-        pub h2: H2ConnHandle*,
-        pub stream_id: i32,
-    },
+    h2 { pub h2: H2ConnHandle*, pub stream_id: i32, },
 }
 
 struct BodyLink {
@@ -1886,7 +2012,9 @@ fn BodyLink.send_expect_100_sync(self: &mut Self) fails HttpError {
                         self.limits.write_timeout
                     ) {
                         ok() => {},
-                        err(e) => { return err(HttpError.from_io(e)); },
+                        err(e) => {
+                            return err(HttpError.from_io(e));
+                        },
                     }
                 }
             }
@@ -1906,13 +2034,20 @@ async fn BodyLink.send_expect_100_async(self: &mut Self) fails HttpError {
             /// SAFETY(confined): `wire` points to live `H1Wire?` on `serve_h1_wire`'s stack frame while `handle(&mut ex)` awaits.
             unsafe {
                 if let w = &mut *wire {
-                    match await async_tcp::write_all(w, "HTTP/1.1 100 Continue\r\n\r\n".bytes()) {
+                    match await async_tcp::write_all(
+                        w,
+                        "HTTP/1.1 100 Continue\r\n\r\n".bytes()
+                    ) {
                         ok() => {},
-                        err(e) => { return err(HttpError.from_io(e)); },
+                        err(e) => {
+                            return err(HttpError.from_io(e));
+                        },
                     }
                     match await async_tcp::flush(w) {
                         ok() => {},
-                        err(e) => { return err(HttpError.from_io(e)); },
+                        err(e) => {
+                            return err(HttpError.from_io(e));
+                        },
                     }
                 }
             }
@@ -1929,7 +2064,10 @@ fn BodyLink.incomplete_h2_body(self: &Self, consumed: usize): HttpError {
         return HttpError.from_reason(reason);
     }
     if (consumed > self.limits.max_body_bytes) {
-        return HttpError.with_detail(.body_too_large, "HTTP/2 body exceeds synchronous prefetch limit");
+        return HttpError.with_detail(
+            .body_too_large,
+            "HTTP/2 body exceeds synchronous prefetch limit"
+        );
     }
     if (self.offload_pool == null) {
         return HttpError.with_detail(.protocol, "use an async reader for a pending HTTP/2 body");
@@ -1955,7 +2093,9 @@ fn BodyLink.check_body_rate(self: &mut Self, got: usize) fails HttpError {
     }
     let min_expected = ((el_ms - MIN_BODY_GRACE_SECS * 1000) * (self.limits.body_min_rate as u64)) / 1000;
     if ((self.body_total_read as u64) < min_expected) {
-        return err(HttpError.with_detail(.timeout, "request body rate below body_min_rate"));
+        return err(
+            HttpError.with_detail(.timeout, "request body rate below body_min_rate")
+        );
     }
     return ok();
 }
@@ -1978,7 +2118,10 @@ pub fn AsyncBodyReader.bytes_read(self: &Self): usize {
 /// Reads the next chunk of decoded request body bytes asynchronously (`0` on EOF).
 ///
 /// @fails Returns `HttpError` (`.body_too_large`, `.timeout`, framing error, or `.io`).
-pub async fn AsyncBodyReader.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails HttpError {
+pub async fn AsyncBodyReader.read_chunk(
+    self: &mut Self,
+    buf: SliceMut<u8>
+): usize fails HttpError {
     if (self.eof || buf.len() == 0) {
         return ok(0);
     }
@@ -2004,7 +2147,9 @@ pub async fn AsyncBodyReader.read_chunk(self: &mut Self, buf: SliceMut<u8>): usi
         if (take > budget) {
             return err(HttpError.of(.body_too_large));
         }
-        buf[0..take].copy_from(self.req.body_buf.as_slice()[self.buf_pos..(self.buf_pos + take)]);
+        buf[0..take].copy_from(
+            self.req.body_buf.as_slice()[self.buf_pos..(self.buf_pos + take)]
+        );
         self.buf_pos += take;
         self.total_read += take;
         if (self.buf_pos >= total_buf) {
@@ -2019,7 +2164,10 @@ pub async fn AsyncBodyReader.read_chunk(self: &mut Self, buf: SliceMut<u8>): usi
                 while (true) {
                     /// SAFETY(confined): `wire` and `core` belong to `serve_h1_wire` outliving `handle(&mut ex)`.
                     unsafe {
-                        let step = try (*core).poll_body_chunk(buf[0..buf.len()], self.max_bytes);
+                        let step = try (*core).poll_body_chunk(
+                            buf[0..buf.len()],
+                            self.max_bytes
+                        );
                         if (step.0 > 0) {
                             self.total_read += step.0;
                             try bl.check_body_rate(step.0);
@@ -2036,8 +2184,14 @@ pub async fn AsyncBodyReader.read_chunk(self: &mut Self, buf: SliceMut<u8>): usi
                         tmp.resize(READ_CHUNK_BYTES, 0);
                         var n: usize = 0;
                         if let w = &mut *wire {
-                            match await read_wire_with_timeout(w, tmp.as_mut_slice(), bl.limits.read_timeout) {
-                                ok(got) => { n = got; },
+                            match await read_wire_with_timeout(
+                                w,
+                                tmp.as_mut_slice(),
+                                bl.limits.read_timeout
+                            ) {
+                                ok(got) => {
+                                    n = got;
+                                },
                                 err(e) => {
                                     return err(HttpError.from_io(e));
                                 },
@@ -2064,14 +2218,23 @@ pub async fn AsyncBodyReader.read_chunk(self: &mut Self, buf: SliceMut<u8>): usi
                     while (true) {
                         match await task::checkpoint() {
                             ok() => {},
-                            err(ce) => { return err(HttpError.from_io(ce)); },
+                            err(ce) => {
+                                return err(HttpError.from_io(ce));
+                            },
                         }
                         // An empty END_STREAM can arrive after the final permitted byte.
                         let budget = self.max_bytes - self.total_read;
                         let probe = if (budget < buf.len()) { budget + 1 } else { buf.len() };
-                        let step = h2_conn_pop_rx(h2_ref, stream_id, buf[0..buf.len()], probe);
+                        let step = h2_conn_pop_rx(
+                            h2_ref,
+                            stream_id,
+                            buf[0..buf.len()],
+                            probe
+                        );
                         if (step.2) {
-                            return err(HttpError.from_io(IoError { kind: .connection_reset, code: 0 }));
+                            return err(
+                                HttpError.from_io(IoError { kind: .connection_reset, code: 0 })
+                            );
                         }
                         if (step.0 > 0) {
                             if (step.0 > budget) {
@@ -2091,7 +2254,9 @@ pub async fn AsyncBodyReader.read_chunk(self: &mut Self, buf: SliceMut<u8>): usi
                             if (!await wait_notified_scoped(rn)) {
                                 match await task::checkpoint() {
                                     ok() => {},
-                                    err(ce) => { return err(HttpError.from_io(ce)); },
+                                    err(ce) => {
+                                        return err(HttpError.from_io(ce));
+                                    },
                                 }
                             }
                         } else {
@@ -2119,7 +2284,12 @@ pub ref struct BodySource {
 
 /// Creates a detached `BodySource` reading solely from `Request.body_buf`.
 pub fn BodySource.detached(max_body_bytes: usize): Self {
-    return BodySource { link: null, streaming: false, was_read: false, limit: max_body_bytes };
+    return BodySource {
+        link: null,
+        streaming: false,
+        was_read: false,
+        limit: max_body_bytes
+    };
 }
 
 /// Configured `ServerLimits.max_body_bytes` enforced on this body source.
@@ -2143,9 +2313,14 @@ fn BodySource.mark_read(self: &mut Self) {
 /// `100 Continue` if requested.
 ///
 /// @fails Returns `HttpError` if already streaming, body exceeds `max_body_bytes`, framing fails, or I/O fails.
-pub fn BodySource.read_body(self: &mut Self, req: &mut Request): Slice<u8> fails HttpError from req {
+pub fn BodySource.read_body(
+    self: &mut Self,
+    req: &mut Request
+): Slice<u8> fails HttpError from req {
     if (self.streaming) {
-        return err(HttpError.with_detail(.protocol, "request body is already being streamed"));
+        return err(
+            HttpError.with_detail(.protocol, "request body is already being streamed")
+        );
     }
     if let l = &mut self.link {
         let bl = &mut **l;
@@ -2160,7 +2335,10 @@ pub fn BodySource.read_body(self: &mut Self, req: &mut Request): Slice<u8> fails
                     while (true) {
                         /// SAFETY(confined): `wire` & `core` outlive synchronous `ExchangeHandler` execution.
                         unsafe {
-                            let step = try (*core).poll_body_chunk(&mut chunk[..], self.limit);
+                            let step = try (*core).poll_body_chunk(
+                                &mut chunk[..],
+                                self.limit
+                            );
                             if (step.0 > 0) {
                                 if (req.body_buf.len() + step.0 > self.limit) {
                                     return err(HttpError.of(.body_too_large));
@@ -2175,9 +2353,17 @@ pub fn BodySource.read_body(self: &mut Self, req: &mut Request): Slice<u8> fails
                                 var rx: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
                                 var n: usize = 0;
                                 if let w = &mut *wire {
-                                    match (*w).read_sync(&mut rx[..], &bl.ctx, bl.limits.read_timeout) {
-                                        ok(got) => { n = got; },
-                                        err(e) => { return err(HttpError.from_io(e)); },
+                                    match (*w).read_sync(
+                                        &mut rx[..],
+                                        &bl.ctx,
+                                        bl.limits.read_timeout
+                                    ) {
+                                        ok(got) => {
+                                            n = got;
+                                        },
+                                        err(e) => {
+                                            return err(HttpError.from_io(e));
+                                        },
                                     }
                                 } else {
                                     return err(HttpError.of(.io));
@@ -2201,10 +2387,16 @@ pub fn BodySource.read_body(self: &mut Self, req: &mut Request): Slice<u8> fails
                             let h2_ref = &*h2;
                             let step = h2_conn_pop_rx(h2_ref, stream_id, &mut chunk[..], 0);
                             if (step.2) {
-                                return err(HttpError.from_io(IoError { kind: .connection_reset, code: 0 }));
+                                return err(
+                                    HttpError.from_io(
+                                        IoError { kind: .connection_reset, code: 0 }
+                                    )
+                                );
                             }
                             if (step.0 > 0) {
-                                if (step.0 > self.limit || req.body_buf.len() > self.limit - step.0) {
+                                if (
+                                    step.0 > self.limit || req.body_buf.len() > self.limit - step.0
+                                ) {
                                     return err(HttpError.of(.body_too_large));
                                 }
                                 req.body_buf.extend_from_slice((&chunk)[0..step.0]);
@@ -2240,7 +2432,9 @@ pub fn BodySource.stream(
     max_bytes: usize
 ): BodyStream fails HttpError from self, req {
     if (self.streaming) {
-        return err(HttpError.with_detail(.protocol, "body_stream already acquired for this request"));
+        return err(
+            HttpError.with_detail(.protocol, "body_stream already acquired for this request")
+        );
     }
     if let l = &mut self.link {
         let bl = &mut **l;
@@ -2304,7 +2498,9 @@ pub fn BodyStream.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails Ht
         if (take > budget) {
             return err(HttpError.of(.body_too_large));
         }
-        buf[0..take].copy_from(self.req.body_buf.as_slice()[self.buf_pos..(self.buf_pos + take)]);
+        buf[0..take].copy_from(
+            self.req.body_buf.as_slice()[self.buf_pos..(self.buf_pos + take)]
+        );
         self.buf_pos += take;
         self.total_read += take;
         if (self.buf_pos >= total_buf) {
@@ -2319,7 +2515,10 @@ pub fn BodyStream.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails Ht
                 while (true) {
                     /// SAFETY(confined): `wire` & `core` outlive synchronous `ExchangeHandler` execution.
                     unsafe {
-                        let step = try (*core).poll_body_chunk(buf[0..buf.len()], self.max_bytes);
+                        let step = try (*core).poll_body_chunk(
+                            buf[0..buf.len()],
+                            self.max_bytes
+                        );
                         if (step.0 > 0) {
                             self.total_read += step.0;
                             try bl.check_body_rate(step.0);
@@ -2335,9 +2534,17 @@ pub fn BodyStream.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails Ht
                         var rx: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
                         var n: usize = 0;
                         if let w = &mut *wire {
-                            match (*w).read_sync(&mut rx[..], &bl.ctx, bl.limits.read_timeout) {
-                                ok(got) => { n = got; },
-                                err(e) => { return err(HttpError.from_io(e)); },
+                            match (*w).read_sync(
+                                &mut rx[..],
+                                &bl.ctx,
+                                bl.limits.read_timeout
+                            ) {
+                                ok(got) => {
+                                    n = got;
+                                },
+                                err(e) => {
+                                    return err(HttpError.from_io(e));
+                                },
                             }
                         } else {
                             return err(HttpError.of(.io));
@@ -2360,9 +2567,16 @@ pub fn BodyStream.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails Ht
                     // An empty END_STREAM can arrive after the final permitted byte.
                     let budget = self.max_bytes - self.total_read;
                     let probe = if (budget < buf.len()) { budget + 1 } else { buf.len() };
-                    let step = h2_conn_pop_rx(h2_ref, stream_id, buf[0..buf.len()], probe);
+                    let step = h2_conn_pop_rx(
+                        h2_ref,
+                        stream_id,
+                        buf[0..buf.len()],
+                        probe
+                    );
                     if (step.2) {
-                        return err(HttpError.from_io(IoError { kind: .connection_reset, code: 0 }));
+                        return err(
+                            HttpError.from_io(IoError { kind: .connection_reset, code: 0 })
+                        );
                     }
                     if (step.0 > 0) {
                         if (step.0 > budget) {
@@ -2390,10 +2604,15 @@ pub fn BodyStream.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails Ht
 }
 
 /// Implements `std::io::Read` over `BodyStream.read_chunk`.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn BodyStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
     match self.read_chunk(buf) {
-        ok(n) => { return ok(n); },
-        err(e) => { return err(http_error_to_io(&e)); },
+        ok(n) => {
+            return ok(n);
+        },
+        err(e) => {
+            return err(http_error_to_io(&e));
+        },
     }
 }
 
@@ -2441,10 +2660,10 @@ pub fn Exchange.into_parts(self: Self): (Request, BodySource, Context) {
 
 /// Runs `func` on the server's `blocking::Pool` and wakes this shard's reactor on completion
 /// so blocking handlers never stall sibling streams on the same event-loop shard.
-pub async fn Exchange.spawn_blocking<T: Transfer, F: FnOnce(): T + Transfer>(
-    self: &Self,
-    func: F
-): T {
+pub async fn Exchange.spawn_blocking<
+    T: Transfer,
+    F: FnOnce(): T + Transfer
+>(self: &Self, func: F): T {
     var pool_opt: AtomicShared<blocking::Pool>? = null;
     var rw_opt: AtomicShared<Mutex<task::Waker?>>? = null;
     if let l = &self.body.link {
@@ -2500,7 +2719,10 @@ pub fn Exchange.body_stream(self: &mut Self): BodyStream fails HttpError {
 /// for uploads that need to stream beyond the server prefetch limit.
 ///
 /// @fails Returns `HttpError` if already streamed or sending `100 Continue` fails.
-pub fn Exchange.body_stream_with_limit(self: &mut Self, max_bytes: usize): BodyStream fails HttpError {
+pub fn Exchange.body_stream_with_limit(
+    self: &mut Self,
+    max_bytes: usize
+): BodyStream fails HttpError {
     return self.body.stream(&mut self.req, max_bytes);
 }
 
@@ -2510,7 +2732,9 @@ pub fn Exchange.body_stream_with_limit(self: &mut Self, max_bytes: usize): BodyS
 /// @fails Returns `HttpError` on size overflow, timeout, cancellation, framing error, or I/O error.
 pub async fn Exchange.read_body_async(self: &mut Self): ArrayList<u8> fails HttpError {
     if (self.body.streaming) {
-        return err(HttpError.with_detail(.protocol, "request body is already being streamed"));
+        return err(
+            HttpError.with_detail(.protocol, "request body is already being streamed")
+        );
     }
     if let l = &mut self.body.link {
         let bl = &mut **l;
@@ -2553,9 +2777,14 @@ pub fn Exchange.async_body(self: &mut Self): AsyncBodyReader fails HttpError {
 /// Acquires an `AsyncBodyReader` enforcing `max_bytes`.
 ///
 /// @fails Returns `HttpError` if a stream was already acquired.
-pub fn Exchange.async_body_with_limit(self: &mut Self, max_bytes: usize): AsyncBodyReader fails HttpError {
+pub fn Exchange.async_body_with_limit(
+    self: &mut Self,
+    max_bytes: usize
+): AsyncBodyReader fails HttpError {
     if (self.body.streaming) {
-        return err(HttpError.with_detail(.protocol, "async body already acquired for this request"));
+        return err(
+            HttpError.with_detail(.protocol, "async body already acquired for this request")
+        );
     }
     self.body.mark_read();
     self.body.streaming = true;
@@ -2579,11 +2808,16 @@ pub fn Exchange.async_body_with_limit(self: &mut Self, max_bytes: usize): AsyncB
 /// upgrade handshake asynchronously, and returns an `AsyncWebSocket` running on the shard loop.
 ///
 /// @fails Returns `HttpError` if validation fails, `cfg` headers are invalid, or no live transport backs `Exchange`.
-pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWebSocket fails HttpError {
+pub async fn Exchange.upgrade_ws(
+    self: &mut Self,
+    cfg: WsServerConfig
+): AsyncWebSocket fails HttpError {
     var si: usize = 0;
     while (si < cfg.subprotocols.len()) {
         if (!is_rfc_token(cfg.subprotocols[si].view())) {
-            return err(HttpError.with_detail(.invalid_header, "invalid WebSocket subprotocol token"));
+            return err(
+                HttpError.with_detail(.invalid_header, "invalid WebSocket subprotocol token")
+            );
         }
         si += 1;
     }
@@ -2591,16 +2825,23 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
     while (oi < cfg.allowed_origins.len()) {
         let ov = cfg.allowed_origins[oi].view();
         if (ov.byte_len() == 0 || !validate_ws_header_value(ov)) {
-            return err(HttpError.with_detail(.invalid_header, "invalid allowed Origin value"));
+            return err(
+                HttpError.with_detail(.invalid_header, "invalid allowed Origin value")
+            );
         }
         oi += 1;
     }
     let eh = cfg.extra_headers.as_slice();
     var hi: usize = 0;
     while (hi < eh.len()) {
-        match validate_extra_ws_header(eh[hi].name.view(), eh[hi].value.view()) {
+        match validate_extra_ws_header(
+            eh[hi].name.view(),
+            eh[hi].value.view()
+        ) {
             ok() => {},
-            err(we) => { return err(HttpError.with_detail(.invalid_header, we.description())); },
+            err(we) => {
+                return err(HttpError.with_detail(.invalid_header, we.description()));
+            },
         }
         hi += 1;
     }
@@ -2610,7 +2851,9 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
         cfg.allowed_origins.as_slice()
     ) {
         ok(c) => move c,
-        err(we) => { return err(HttpError.with_detail(.invalid_request, we.description())); },
+        err(we) => {
+            return err(HttpError.with_detail(.invalid_request, we.description()));
+        },
     };
 
     var hdrs = Headers.new();
@@ -2639,7 +2882,9 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
     let l = if let lp = &mut self.body.link {
         &mut **lp
     } else {
-        return err(HttpError.with_detail(.invalid_request, "upgrade_ws requires live HTTP connection"));
+        return err(
+            HttpError.with_detail(.invalid_request, "upgrade_ws requires live HTTP connection")
+        );
     };
     if ((*l).upgraded) {
         return err(HttpError.with_detail(.protocol, "connection already upgraded"));
@@ -2648,7 +2893,15 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
     match (*l).backend {
         .h1 { wire, core, wire_alive } => {
             var head = ArrayList<u8>.new();
-            append_h1_response_head(&mut head, Status.from_code(status), &hdrs, 0, false, false, true);
+            append_h1_response_head(
+                &mut head,
+                Status.from_code(status),
+                &hdrs,
+                0,
+                false,
+                false,
+                true
+            );
             /// SAFETY(confined): `wire` & `core` outlive `handle(&mut ex)` on `serve_h1_wire`'s stack.
             unsafe {
                 var head_err: IoError? = null;
@@ -2657,10 +2910,14 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
                         ok() => {
                             match await async_tcp::flush(w) {
                                 ok() => {},
-                                err(e) => { head_err = e; },
+                                err(e) => {
+                                    head_err = e;
+                                },
                             }
                         },
-                        err(e) => { head_err = e; },
+                        err(e) => {
+                            head_err = e;
+                        },
                     }
                 } else {
                     head_err = IoError { kind: .broken_pipe, code: 0 };
@@ -2678,7 +2935,10 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
                 if (!pending.is_empty()) {
                     ws_core_st.feed(pending.as_slice());
                 }
-                let taken_wire = if let tw = memory::replace(&mut *wire, null) {
+                let taken_wire = if let tw = memory::replace(
+                    &mut *wire,
+                    null
+                ) {
                     move tw
                 } else {
                     return err(HttpError.with_detail(.protocol, "wire already moved"));
@@ -2708,7 +2968,14 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
             /// SAFETY(confined): `h2` stays alive for the H2 request task's lifetime on the shard.
             unsafe {
                 let h2_ref = &*h2;
-                try h2_conn_submit_response(h2_ref, stream_id, status, &hdrs, "".bytes(), false);
+                try h2_conn_submit_response(
+                    h2_ref,
+                    stream_id,
+                    status,
+                    &hdrs,
+                    "".bytes(),
+                    false
+                );
                 var rn_opt: Notify? = null;
                 let conn_p = (*h2_ref).as_ptr();
                 if let idx = h2_find_stream_mut(&mut (*conn_p).streams, stream_id) {
@@ -2749,7 +3016,12 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
             }
         },
         .none => {
-            return err(HttpError.with_detail(.invalid_request, "upgrade_ws requires live HTTP connection"));
+            return err(
+                HttpError.with_detail(
+                    .invalid_request,
+                    "upgrade_ws requires live HTTP connection"
+                )
+            );
         },
     }
 }
@@ -2804,7 +3076,9 @@ pub(pkg) fn dispatch_request_with_context<H: ExchangeHandler>(
     ctx: &Context
 ): Response {
     let limit = h.limits().max_body_bytes;
-    return h.handle(Exchange.from_request_with_context(move req, limit, (*ctx).clone()));
+    return h.handle(
+        Exchange.from_request_with_context(move req, limit, (*ctx).clone())
+    );
 }
 
 /// Boxed `Server` synchronous handler function type.
@@ -2960,7 +3234,9 @@ async fn ExchangeHandlerAdapter.handle(self: &Self, ex: &mut Exchange): Response
     // Move Request + BodySource + Context into owned Exchange for `ExchangeHandler.handle(self, Exchange)`
     let placeholder_req = match Request.new(.get, "/") {
         ok(r) => move r,
-        err(_) => { return Response.problem(500, "Internal Server Error", "adapter"); },
+        err(_) => {
+            return Response.problem(500, "Internal Server Error", "adapter");
+        },
     };
     var swapped_req = memory::replace(&mut (*ex).req, move placeholder_req);
     var swapped_body = memory::replace(&mut (*ex).body, BodySource.detached(0));
@@ -2988,7 +3264,9 @@ struct SharedSyncRef<H: ExchangeHandler + Share + Transfer> impl AsyncHandler {
 async fn SharedSyncRef.handle(self: &Self, ex: &mut Exchange): Response {
     let placeholder_req = match Request.new(.get, "/") {
         ok(r) => move r,
-        err(_) => { return Response.problem(500, "Internal Server Error", "adapter"); },
+        err(_) => {
+            return Response.problem(500, "Internal Server Error", "adapter");
+        },
     };
     let can_offload = (*ex).req.body_loaded;
     var off_pool: AtomicShared<blocking::Pool>? = null;
@@ -3014,7 +3292,11 @@ async fn SharedSyncRef.handle(self: &Self, ex: &mut Exchange): Response {
                 &op,
                 &orw,
                 fn [move sh_cl, move swapped_req, move cloned_ctx](): Response {
-                    let owned_ex = Exchange.from_parts(move swapped_req, BodySource.detached(0), move cloned_ctx);
+                    let owned_ex = Exchange.from_parts(
+                        move swapped_req,
+                        BodySource.detached(0),
+                        move cloned_ctx
+                    );
                     return sh_cl.get().handle(move owned_ex);
                 }
             );
@@ -3217,7 +3499,15 @@ async fn run_handler_scoped<H: AsyncHandler>(
     busy_hook: ShardBusyHook?
 ): Response {
     let sc = scope::from_context(&(*ex).ctx);
-    return await run_scoped_inner(h, ex, move slab, move sc, (*ex).ctx.clone(), move rw, move busy_hook);
+    return await run_scoped_inner(
+        h,
+        ex,
+        move slab,
+        move sc,
+        (*ex).ctx.clone(),
+        move rw,
+        move busy_hook
+    );
 }
 
 /// Wraps an inner operation with a connection/request `task::Scope` + `Context` cancellation wakeup.
@@ -3240,7 +3530,10 @@ drop fn ScopedExecOp(self: &mut ScopedExecOp<O>) {
 
 fn ScopedExecOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<O.Output> {
     if let bh = &self.busy_hook {
-        (*bh).busy_since_us.get().store_explicit((*bh).epoch.elapsed().as_micros() + 1, .release);
+        (*bh).busy_since_us.get().store_explicit(
+            (*bh).epoch.elapsed().as_micros() + 1,
+            .release
+        );
         (*bh).park.get().wake();
     }
     var prev = memory::replace(&mut (*cx).scope, self.scope.clone());
@@ -3329,7 +3622,11 @@ async fn run_scoped_inner<H: AsyncHandler>(
 
 // ---------------------------------------------------------------- Async I/O Helpers & H1 Framing
 
-async fn read_wire_with_timeout(wire: &mut H1Wire, buf: SliceMut<u8>, timeout: Duration): usize fails IoError {
+async fn read_wire_with_timeout(
+    wire: &mut H1Wire,
+    buf: SliceMut<u8>,
+    timeout: Duration
+): usize fails IoError {
     if (timeout.as_micros() == 0) {
         let got = try await async_tcp::read(wire, buf);
         return ok(got);
@@ -3338,8 +3635,12 @@ async fn read_wire_with_timeout(wire: &mut H1Wire, buf: SliceMut<u8>, timeout: D
     match await task::select(move rop, timer::sleep(timeout)) {
         .left { value } => {
             match value {
-                ok(n) => { return ok(n); },
-                err(e) => { return err(e); },
+                ok(n) => {
+                    return ok(n);
+                },
+                err(e) => {
+                    return err(e);
+                },
             }
         },
         .right { value } => {
@@ -3351,19 +3652,31 @@ async fn read_wire_with_timeout(wire: &mut H1Wire, buf: SliceMut<u8>, timeout: D
     }
 }
 
-async fn write_wire_with_timeout(wire: &mut H1Wire, bytes: Slice<u8>, timeout: Duration): IoError? {
+async fn write_wire_with_timeout(
+    wire: &mut H1Wire,
+    bytes: Slice<u8>,
+    timeout: Duration
+): IoError? {
     if (timeout.as_micros() == 0) {
         match await async_tcp::write_all(wire, bytes) {
-            ok() => { return null; },
-            err(e) => { return e; },
+            ok() => {
+                return null;
+            },
+            err(e) => {
+                return e;
+            },
         }
     }
     let wop = async_tcp::write_all(wire, bytes);
     match await task::select(move wop, timer::sleep(timeout)) {
         .left { value } => {
             match value {
-                ok() => { return null; },
-                err(e) => { return e; },
+                ok() => {
+                    return null;
+                },
+                err(e) => {
+                    return e;
+                },
             }
         },
         .right { value } => {
@@ -3378,16 +3691,24 @@ async fn write_wire_with_timeout(wire: &mut H1Wire, bytes: Slice<u8>, timeout: D
 async fn flush_wire_with_timeout(wire: &mut H1Wire, timeout: Duration): IoError? {
     if (timeout.as_micros() == 0) {
         match await async_tcp::flush(wire) {
-            ok() => { return null; },
-            err(e) => { return e; },
+            ok() => {
+                return null;
+            },
+            err(e) => {
+                return e;
+            },
         }
     }
     let fop = async_tcp::flush(wire);
     match await task::select(move fop, timer::sleep(timeout)) {
         .left { value } => {
             match value {
-                ok() => { return null; },
-                err(e) => { return e; },
+                ok() => {
+                    return null;
+                },
+                err(e) => {
+                    return e;
+                },
             }
         },
         .right { value } => {
@@ -3396,25 +3717,6 @@ async fn flush_wire_with_timeout(wire: &mut H1Wire, timeout: Duration): IoError?
             }
             return IoError { kind: .timed_out, code: 0 };
         },
-    }
-}
-
-fn push_u64_dec(dst: &mut ArrayList<u8>, value: u64) {
-    var digits: u8[24] = [0; 24];
-    var count: usize = 0;
-    var v = value;
-    if (v == 0) {
-        dst.push(48);
-        return;
-    }
-    while (v > 0) {
-        digits[count] = 48 + ((v % 10) as u8);
-        v = v / 10;
-        count += 1;
-    }
-    while (count > 0) {
-        count -= 1;
-        dst.push(digits[count]);
     }
 }
 
@@ -3428,7 +3730,7 @@ fn append_h1_response_head(
     is_upgrade: bool
 ) {
     dst.extend_from_slice("HTTP/1.1 ".bytes());
-    push_u64_dec(dst, status.code);
+    push_padded_u64(dst, status.code, 0);
     dst.push(32);
     dst.extend_from_slice(status.reason().bytes());
     dst.extend_from_slice("\r\n".bytes());
@@ -3443,11 +3745,12 @@ fn append_h1_response_head(
         let vl = hdrs[i].value.view();
         if (nm.eq_ignore_ascii_case("content-length") && is_valid_header_value(vl)) {
             explicit_clen = vl;
-        } else if (!nm.eq_ignore_ascii_case("content-length")
-            && !nm.eq_ignore_ascii_case("transfer-encoding")
-            && (allow_conn_hdr || !nm.eq_ignore_ascii_case("connection"))
-            && is_valid_header_name(nm)
-            && is_valid_header_value(vl)) {
+        } else if (
+            !nm.eq_ignore_ascii_case("content-length") &&
+                !nm.eq_ignore_ascii_case("transfer-encoding") &&
+                (allow_conn_hdr || !nm.eq_ignore_ascii_case("connection")) &&
+                is_valid_header_name(nm) && is_valid_header_value(vl)
+        ) {
             if (nm.eq_ignore_ascii_case("date")) {
                 has_date = true;
             }
@@ -3463,7 +3766,8 @@ fn append_h1_response_head(
         append_http_date_now(dst);
         dst.extend_from_slice("\r\n".bytes());
     }
-    let no_body_status = is_upgrade || status.code == 204 || status.code == 304 || (status.code >= 100 && status.code < 200);
+    let no_body_status = is_upgrade || status.code == 204 || status.code == 304 ||
+        (status.code >= 100 && status.code < 200);
     if (!no_body_status) {
         if (chunked) {
             dst.extend_from_slice("Transfer-Encoding: chunked\r\n".bytes());
@@ -3477,7 +3781,7 @@ fn append_h1_response_head(
             }
         } else {
             dst.extend_from_slice("Content-Length: ".bytes());
-            push_u64_dec(dst, clen);
+            push_padded_u64(dst, clen, 0);
             dst.extend_from_slice("\r\n".bytes());
         }
     }
@@ -3548,20 +3852,30 @@ struct FileChunkOutcome {
     pub err_val: IoError?;
 }
 
-fn read_file_chunk_locked(file_slot: &AtomicShared<Mutex<File?>>, want: usize): FileChunkOutcome {
+fn read_file_chunk_locked(
+    file_slot: &AtomicShared<Mutex<File?>>,
+    want: usize
+): FileChunkOutcome {
     var f_opt: File? = null;
     {
         var g = (*file_slot).get().lock();
         f_opt = memory::replace(g.get_mut(), null);
     }
-    var mf = if let fo = move f_opt { move fo } else {
-        return FileChunkOutcome { data: ArrayList<u8>.new(), err_val: IoError { kind: .unexpected_eof, code: 0 } };
+    var mf = if let fo = move f_opt {
+        move fo
+    } else {
+        return FileChunkOutcome {
+            data: ArrayList<u8>.new(),
+            err_val: IoError { kind: .unexpected_eof, code: 0 }
+        };
     };
     var buf = ArrayList<u8>.new();
     buf.resize(want, 0);
     var err_out: IoError? = null;
     match mf.read(buf.as_mut_slice()) {
-        ok(n) => { buf.truncate(n); },
+        ok(n) => {
+            buf.truncate(n);
+        },
         err(e) => {
             buf.clear();
             err_out = e;
@@ -3574,7 +3888,10 @@ fn read_file_chunk_locked(file_slot: &AtomicShared<Mutex<File?>>, want: usize): 
     return FileChunkOutcome { data: move buf, err_val: err_out };
 }
 
-async fn pool_run_waking<T: Transfer, F: FnOnce(): T + Transfer>(
+async fn pool_run_waking<
+    T: Transfer,
+    F: FnOnce(): T + Transfer
+>(
     pool: &AtomicShared<blocking::Pool>,
     rw: &AtomicShared<Mutex<task::Waker?>>,
     func: F
@@ -3623,7 +3940,8 @@ async fn write_h1_response(
         .upgrade { on_upgrade: _ } => true,
         _ => false,
     };
-    let no_body_status = is_upgrade || status.code == 204 || status.code == 304 || (status.code >= 100 && status.code < 200);
+    let no_body_status = is_upgrade || status.code == 204 || status.code == 304 ||
+        (status.code >= 100 && status.code < 200);
     let is_stream = match &resp.body {
         .stream { produce: _ } => true,
         _ => false,
@@ -3631,7 +3949,15 @@ async fn write_h1_response(
     let clen = resp.content_length();
 
     var out = ArrayList<u8>.new();
-    append_h1_response_head(&mut out, status, &resp.headers, clen, is_stream, keep_alive, is_upgrade);
+    append_h1_response_head(
+        &mut out,
+        status,
+        &resp.headers,
+        clen,
+        is_stream,
+        keep_alive,
+        is_upgrade
+    );
 
     if (is_head || no_body_status) {
         if let e = await write_wire_with_timeout(wire, out.as_slice(), write_timeout) {
@@ -3649,8 +3975,12 @@ async fn write_h1_response(
                 return e;
             }
             match await async_tcp::flush(wire) {
-                ok() => { return null; },
-                err(e) => { return e; },
+                ok() => {
+                    return null;
+                },
+                err(e) => {
+                    return e;
+                },
             }
         },
         .bytes { data } => {
@@ -3662,8 +3992,12 @@ async fn write_h1_response(
                 return e;
             }
             match await async_tcp::flush(wire) {
-                ok() => { return null; },
-                err(e) => { return e; },
+                ok() => {
+                    return null;
+                },
+                err(e) => {
+                    return e;
+                },
             }
         },
         _ => {},
@@ -3712,14 +4046,22 @@ async fn write_h1_response(
                 return IoError { kind: .unexpected_eof, code: 0 };
             }
             let got_len = res.data.len() as u64;
-            if let e = await write_wire_with_timeout(wire, res.data.as_slice(), write_timeout) {
+            if let e = await write_wire_with_timeout(
+                wire,
+                res.data.as_slice(),
+                write_timeout
+            ) {
                 return e;
             }
             rem -= got_len;
         }
         match await async_tcp::flush(wire) {
-            ok() => { return null; },
-            err(e) => { return e; },
+            ok() => {
+                return null;
+            },
+            err(e) => {
+                return e;
+            },
         }
     }
     if let prod_init = move stream_opt {
@@ -3732,19 +4074,27 @@ async fn write_h1_response(
                 frame.clear();
                 h1_core::encode_chunk_frame(&mut frame, cbuf.as_slice());
                 cbuf.clear();
-                if let e = await write_wire_with_timeout(wire, frame.as_slice(), write_timeout) {
+                if let e = await write_wire_with_timeout(
+                    wire,
+                    frame.as_slice(),
+                    write_timeout
+                ) {
                     return e;
                 }
                 match await async_tcp::flush(wire) {
                     ok() => {},
-                    err(e) => { return e; },
+                    err(e) => {
+                        return e;
+                    },
                 }
             }
             if (st == .done) {
                 break;
             }
             if (st == .pending) {
-                if let se = await timer::sleep(Duration.from_millis(STREAM_PENDING_SLEEP_MS)) {
+                if let se = await timer::sleep(
+                    Duration.from_millis(STREAM_PENDING_SLEEP_MS)
+                ) {
                     return se;
                 }
             }
@@ -3755,8 +4105,12 @@ async fn write_h1_response(
             return e;
         }
         match await async_tcp::flush(wire) {
-            ok() => { return null; },
-            err(e) => { return e; },
+            ok() => {
+                return null;
+            },
+            err(e) => {
+                return e;
+            },
         }
     }
     return null;
@@ -3828,8 +4182,12 @@ async fn pump_h1_upgrade_bridge(
         if (!out.is_empty()) {
             var w_res: IoError? = null;
             match await async_tcp::write_all(&mut wire_local, out.as_slice()) {
-                ok() => { discard await async_tcp::flush(&mut wire_local); },
-                err(e) => { w_res = e; },
+                ok() => {
+                    discard await async_tcp::flush(&mut wire_local);
+                },
+                err(e) => {
+                    w_res = e;
+                },
             }
             if let e = w_res {
                 let b = bridge_tx.get();
@@ -3983,15 +4341,34 @@ async fn h2_upgrade_rx_task(
     return 0;
 }
 
-fn h2_submit_upgrade_200(h2: &H2ConnHandle, stream_id: i32, r: Response): TransferUpgradeCallback? {
+fn h2_submit_upgrade_200(
+    h2: &H2ConnHandle,
+    stream_id: i32,
+    r: Response
+): TransferUpgradeCallback? {
     let Response { status, headers, body } = move r;
-    match h2_conn_submit_response(h2, stream_id, status.code, &headers, "".bytes(), false) {
-        ok() => { return take_upgrade_callback(move body); },
-        err(_) => { return null; },
+    match h2_conn_submit_response(
+        h2,
+        stream_id,
+        status.code,
+        &headers,
+        "".bytes(),
+        false
+    ) {
+        ok() => {
+            return take_upgrade_callback(move body);
+        },
+        err(_) => {
+            return null;
+        },
     }
 }
 
-fn h2_slot_ready_for_sync_handler(h2: &H2ConnHandle, stream_id: i32, max_bytes: usize): bool {
+fn h2_slot_ready_for_sync_handler(
+    h2: &H2ConnHandle,
+    stream_id: i32,
+    max_bytes: usize
+): bool {
     /// SAFETY(confined): `h2` is shard-local (`!Share, !Transfer`).
     unsafe {
         let conn_p = (*h2).as_ptr();
@@ -4059,7 +4436,13 @@ async fn h2_stream_task<H: AsyncHandler>(
     var h2_local = move h2;
     let h2_ptr: H2ConnHandle* = &raw mut h2_local;
     if (wait_sync_h2_body && !req.body_loaded && req.protocol == null) {
-        await h2_wait_sync_body_ready(&h2_local, stream_id, limits.max_body_bytes, limits.read_timeout, &req_ctx);
+        await h2_wait_sync_body_ready(
+            &h2_local,
+            stream_id,
+            limits.max_body_bytes,
+            limits.read_timeout,
+            &req_ctx
+        );
     }
     var link = BodyLink {
         backend: LinkBackend.h2 { h2: h2_ptr, stream_id: stream_id },
@@ -4086,7 +4469,13 @@ async fn h2_stream_task<H: AsyncHandler>(
         },
         ctx: req_ctx.clone(),
     };
-    let resp = await run_handler_scoped(h, &mut ex, move slab, rw.clone(), clone_busy_hook(&busy_hook));
+    let resp = await run_handler_scoped(
+        h,
+        &mut ex,
+        move slab,
+        rw.clone(),
+        clone_busy_hook(&busy_hook)
+    );
     discard move ex;
     let was_upgraded = link.upgraded;
 
@@ -4105,7 +4494,11 @@ async fn h2_stream_task<H: AsyncHandler>(
         if let cb = move cb_opt {
             // Legacy sync UpgradeCallback over H2 Extended CONNECT: run via bridge + pool.
             let tx_notify = Notify.new();
-            let bridge = new_upgrade_bridge("".bytes(), tx_notify.clone(), rw.clone());
+            let bridge = new_upgrade_bridge(
+                "".bytes(),
+                tx_notify.clone(),
+                rw.clone()
+            );
             let bridge_w = bridge.clone();
             let cb_ctx = req_ctx.clone();
             let cb_init: TransferUpgradeCallback? = move cb;
@@ -4139,63 +4532,83 @@ async fn h2_stream_task<H: AsyncHandler>(
                 }
             );
 
-        let rx_n_opt = h2_conn_stream_notify(&h2_local, stream_id);
-        let rx_n_wake: Notify? = if let rn = &rx_n_opt { (*rn).clone() } else { null };
-        let rx_stop = AtomicShared.new(Atomic<bool>.new(false));
-        let rx_stop_w = rx_stop.clone();
-        // Pump RX and TX between H2StreamSlot and BridgeUpgradeStream cooperatively.
-        let bridge_rx = bridge.clone();
-        let h2_rx = h2_local.clone();
-        let rx_pump = await task::spawn_local(h2_upgrade_rx_task(move h2_rx, stream_id, move bridge_rx, move rx_n_opt, move rx_stop));
+            let rx_n_opt = h2_conn_stream_notify(&h2_local, stream_id);
+            let rx_n_wake: Notify? = if let rn = &rx_n_opt { (*rn).clone() } else { null };
+            let rx_stop = AtomicShared.new(Atomic<bool>.new(false));
+            let rx_stop_w = rx_stop.clone();
+            // Pump RX and TX between H2StreamSlot and BridgeUpgradeStream cooperatively.
+            let bridge_rx = bridge.clone();
+            let h2_rx = h2_local.clone();
+            let rx_pump = await task::spawn_local(
+                h2_upgrade_rx_task(
+                    move h2_rx,
+                    stream_id,
+                    move bridge_rx,
+                    move rx_n_opt,
+                    move rx_stop
+                )
+            );
 
-        while (true) {
-            var out = ArrayList<u8>.new();
-            var tx_eof = false;
-            {
-                let b = bridge.get();
-                var g = b.mu.lock();
-                let st = g.get_mut();
-                if (!st.tx.is_empty()) {
-                    out = memory::replace(&mut st.tx, ArrayList<u8>.new());
-                }
-                tx_eof = st.tx_eof;
-            }
-            if (!out.is_empty() || tx_eof) {
-                match h2_conn_write_data(&h2_local, stream_id, out.as_slice(), tx_eof) {
-                    ok(_) => {},
-                    err(_) => { break; },
-                }
-                if (tx_eof) {
-                    break;
-                }
-                continue;
-            }
-            if (worker_done_flag.get().load_explicit(.acquire)) {
-                var tail = ArrayList<u8>.new();
+            while (true) {
+                var out = ArrayList<u8>.new();
+                var tx_eof = false;
                 {
                     let b = bridge.get();
                     var g = b.mu.lock();
                     let st = g.get_mut();
-                    tail = memory::replace(&mut st.tx, ArrayList<u8>.new());
-                    st.tx_closed = true;
+                    if (!st.tx.is_empty()) {
+                        out = memory::replace(&mut st.tx, ArrayList<u8>.new());
+                    }
+                    tx_eof = st.tx_eof;
                 }
-                discard h2_conn_write_data(&h2_local, stream_id, tail.as_slice(), true);
-                break;
+                if (!out.is_empty() || tx_eof) {
+                    match h2_conn_write_data(
+                        &h2_local,
+                        stream_id,
+                        out.as_slice(),
+                        tx_eof
+                    ) {
+                        ok(_) => {},
+                        err(_) => {
+                            break;
+                        },
+                    }
+                    if (tx_eof) {
+                        break;
+                    }
+                    continue;
+                }
+                if (worker_done_flag.get().load_explicit(.acquire)) {
+                    var tail = ArrayList<u8>.new();
+                    {
+                        let b = bridge.get();
+                        var g = b.mu.lock();
+                        let st = g.get_mut();
+                        tail = memory::replace(&mut st.tx, ArrayList<u8>.new());
+                        st.tx_closed = true;
+                    }
+                    discard h2_conn_write_data(
+                        &h2_local,
+                        stream_id,
+                        tail.as_slice(),
+                        true
+                    );
+                    break;
+                }
+                await tx_notify.notified();
             }
-            await tx_notify.notified();
-        }
-        while (!worker_done_flag.get().load_explicit(.acquire)) {
-        await tx_notify.notified();
-    }
-    discard move worker_op;
-        rx_stop_w.get().store_explicit(true, .release);
-        if let rn = &rx_n_wake {
-            (*rn).notify_all();
-        }
-        rx_pump.cancel();
-        await rx_pump;
-        h2_conn_release_stream(&h2_local, stream_id);
-        return 0;
+            while (!worker_done_flag.get().load_explicit(.acquire)) {
+                await tx_notify.notified();
+            }
+            discard move worker_op;
+            rx_stop_w.get().store_explicit(true, .release);
+            if let rn = &rx_n_wake {
+                (*rn).notify_all();
+            }
+            rx_pump.cancel();
+            await rx_pump;
+            h2_conn_release_stream(&h2_local, stream_id);
+            return 0;
         }
         h2_conn_release_stream(&h2_local, stream_id);
         return 0;
@@ -4204,26 +4617,54 @@ async fn h2_stream_task<H: AsyncHandler>(
     let is_head_req = is_head_method || r.status.code == 204 || r.status.code == 304;
     match &mut r.body {
         .empty => {
-            discard h2_conn_submit_response(&h2_local, stream_id, r.status.code, &r.headers, "".bytes(), true);
+            discard h2_conn_submit_response(
+                &h2_local,
+                stream_id,
+                r.status.code,
+                &r.headers,
+                "".bytes(),
+                true
+            );
             h2_conn_release_stream(&h2_local, stream_id);
             return 0;
         },
         .bytes { data } => {
             let body_sl = if (is_head_req) { "".bytes() } else { (*data).as_slice() };
-            discard h2_conn_submit_response(&h2_local, stream_id, r.status.code, &r.headers, body_sl, true);
+            discard h2_conn_submit_response(
+                &h2_local,
+                stream_id,
+                r.status.code,
+                &r.headers,
+                body_sl,
+                true
+            );
             h2_conn_release_stream(&h2_local, stream_id);
             return 0;
         },
         .file { file, content_len } => {
             if (is_head_req || *content_len == 0) {
-                discard h2_conn_submit_response(&h2_local, stream_id, r.status.code, &r.headers, "".bytes(), true);
+                discard h2_conn_submit_response(
+                    &h2_local,
+                    stream_id,
+                    r.status.code,
+                    &r.headers,
+                    "".bytes(),
+                    true
+                );
                 h2_conn_release_stream(&h2_local, stream_id);
                 return 0;
             }
         },
         .stream { produce: _ } => {
             if (is_head_req) {
-                discard h2_conn_submit_response(&h2_local, stream_id, r.status.code, &r.headers, "".bytes(), true);
+                discard h2_conn_submit_response(
+                    &h2_local,
+                    stream_id,
+                    r.status.code,
+                    &r.headers,
+                    "".bytes(),
+                    true
+                );
                 h2_conn_release_stream(&h2_local, stream_id);
                 return 0;
             }
@@ -4232,7 +4673,14 @@ async fn h2_stream_task<H: AsyncHandler>(
     }
 
     // Streaming `.file` or `.stream` H2 response body.
-    match h2_conn_submit_response(&h2_local, stream_id, r.status.code, &r.headers, "".bytes(), false) {
+    match h2_conn_submit_response(
+        &h2_local,
+        stream_id,
+        r.status.code,
+        &r.headers,
+        "".bytes(),
+        false
+    ) {
         ok() => {},
         err(_) => {
             h2_conn_release_stream(&h2_local, stream_id);
@@ -4277,7 +4725,12 @@ async fn h2_stream_task<H: AsyncHandler>(
             }
             let got_len = res.data.len() as u64;
             rem -= got_len;
-            discard h2_conn_write_data(&h2_local, stream_id, res.data.as_slice(), rem == 0);
+            discard h2_conn_write_data(
+                &h2_local,
+                stream_id,
+                res.data.as_slice(),
+                rem == 0
+            );
         }
     }
     if let prod_init = move h2_stream_opt {
@@ -4286,7 +4739,12 @@ async fn h2_stream_task<H: AsyncHandler>(
         while (true) {
             let st = poll_chunk_next(&mut prod, &mut cbuf);
             if (!cbuf.is_empty()) {
-                discard h2_conn_write_data(&h2_local, stream_id, cbuf.as_slice(), st == .done);
+                discard h2_conn_write_data(
+                    &h2_local,
+                    stream_id,
+                    cbuf.as_slice(),
+                    st == .done
+                );
                 cbuf.clear();
             } else if (st == .done) {
                 discard h2_conn_write_data(&h2_local, stream_id, "".bytes(), true);
@@ -4295,7 +4753,9 @@ async fn h2_stream_task<H: AsyncHandler>(
                 break;
             }
             if (st == .pending) {
-                if let _se = await timer::sleep(Duration.from_millis(STREAM_PENDING_SLEEP_MS)) {
+                if let _se = await timer::sleep(
+                    Duration.from_millis(STREAM_PENDING_SLEEP_MS)
+                ) {
                     break;
                 }
             }
@@ -4366,9 +4826,15 @@ fn h2_head_event_into_request(
     }).with_scheme(sch).with_secure(is_secure);
 }
 
-fn h2_server_init<H: AsyncHandler>(cfg: h2_core::H2Config, h: &H, peer: StringView): h2_core::H2SessionCore? {
+fn h2_server_init<H: AsyncHandler>(
+    cfg: h2_core::H2Config,
+    h: &H,
+    peer: StringView
+): h2_core::H2SessionCore? {
     match h2_core::H2SessionCore.server(cfg) {
-        ok(c) => { return c; },
+        ok(c) => {
+            return c;
+        },
         err(he) => {
             emit_async_event(h, .protocol_error, peer, he.description(), 400);
             return null;
@@ -4378,10 +4844,19 @@ fn h2_server_init<H: AsyncHandler>(cfg: h2_core::H2Config, h: &H, peer: StringVi
 
 fn h2_try_parse_uri(target: StringView, h2: &H2ConnHandle, stream_id: i32): Uri? {
     match Uri.parse(target) {
-        ok(u) => { return u; },
+        ok(u) => {
+            return u;
+        },
         err(ue) => {
             let bad = error_response_for_http(&ue);
-            discard h2_conn_submit_response(h2, stream_id, bad.status.code, &bad.headers, bad.body_bytes(), true);
+            discard h2_conn_submit_response(
+                h2,
+                stream_id,
+                bad.status.code,
+                &bad.headers,
+                bad.body_bytes(),
+                true
+            );
             return null;
         },
     }
@@ -4404,7 +4879,11 @@ async fn serve_h2_wire<H: AsyncHandler>(
     let limits = h.limits();
     var h2_cfg = h2_core::H2Config.default(is_secure);
     h2_cfg.limits = limits;
-    let core = if let c = h2_server_init(h2_cfg, h, peer) {
+    let core = if let c = h2_server_init(
+        h2_cfg,
+        h,
+        peer
+    ) {
         move c
     } else {
         await wire.close_graceful();
@@ -4494,20 +4973,46 @@ async fn serve_h2_wire<H: AsyncHandler>(
                 last_sid = ev.stream_id;
             }
             if (ev.err_status != 0) {
-                let err_resp = Response.problem(ev.err_status, Status.from_code(ev.err_status).reason(), ev.err_detail.view());
-                discard h2_conn_submit_response(&h2, ev.stream_id, err_resp.status.code, &err_resp.headers, err_resp.body_bytes(), true);
-                emit_async_event(h, .protocol_error, peer_str.view(), ev.err_detail.view(), ev.err_status);
+                let err_resp = Response.problem(
+                    ev.err_status,
+                    Status.from_code(ev.err_status).reason(),
+                    ev.err_detail.view()
+                );
+                discard h2_conn_submit_response(
+                    &h2,
+                    ev.stream_id,
+                    err_resp.status.code,
+                    &err_resp.headers,
+                    err_resp.body_bytes(),
+                    true
+                );
+                emit_async_event(
+                    h,
+                    .protocol_error,
+                    peer_str.view(),
+                    ev.err_detail.view(),
+                    ev.err_status
+                );
                 continue;
             }
             let target = if (ev.path.is_empty()) { "/" } else { ev.path.view() };
-            let parsed_uri = if let u = h2_try_parse_uri(target, &h2, ev.stream_id) {
+            let parsed_uri = if let u = h2_try_parse_uri(
+                target,
+                &h2,
+                ev.stream_id
+            ) {
                 move u
             } else {
                 continue;
             };
             let ev_sid = ev.stream_id;
             let ev_end = ev.end_stream;
-            var req = h2_head_event_into_request(move ev, move parsed_uri, peer_str.view(), is_secure);
+            var req = h2_head_event_into_request(
+                move ev,
+                move parsed_uri,
+                peer_str.view(),
+                is_secure
+            );
             /// SAFETY(confined): registers stream slot onto shard-local `h2.streams`.
             unsafe {
                 let cp = h2.as_ptr();
@@ -4576,7 +5081,7 @@ async fn serve_h2_wire<H: AsyncHandler>(
             if let ev_sid = spawn_sids.pop() {
                 if let req = spawn_reqs.pop() {
                     let req_ctx = req_base_ctx.clone();
-                    await stream_tasks.spawn(
+                    await stream_tasks.spawn (
                         boxed(
                             h2_stream_task(
                                 app.clone(),
@@ -4613,13 +5118,26 @@ async fn serve_h2_wire<H: AsyncHandler>(
         if (!tx_buf.is_empty()) {
             last_activity = Instant.now();
             var tx_err: IoError? = null;
-            if let we = await write_wire_with_timeout(&mut wire_local, tx_buf.as_slice(), limits.write_timeout) {
+            if let we = await write_wire_with_timeout(
+                &mut wire_local,
+                tx_buf.as_slice(),
+                limits.write_timeout
+            ) {
                 tx_err = we;
-            } else if let fe = await flush_wire_with_timeout(&mut wire_local, limits.write_timeout) {
+            } else if let fe = await flush_wire_with_timeout(
+                &mut wire_local,
+                limits.write_timeout
+            ) {
                 tx_err = fe;
             }
             if let we = tx_err {
-                emit_async_event(h, .write_error, peer_str.view(), we.description(), 0);
+                emit_async_event(
+                    h,
+                    .write_error,
+                    peer_str.view(),
+                    we.description(),
+                    0
+                );
                 break;
             }
             h2_flush_pending_rst(&h2);
@@ -4665,7 +5183,10 @@ async fn serve_h2_wire<H: AsyncHandler>(
         if (!wants_write && h2_flush_pending_rst(&h2)) {
             continue;
         }
-        if ((closing && active_streams_n == 0 && !wants_write) || (r_done && active_streams_n == 0 && !wants_write)) {
+        if (
+            (closing && active_streams_n == 0 && !wants_write) ||
+                (r_done && active_streams_n == 0 && !wants_write)
+        ) {
             break;
         }
         if (active_streams_n > 0) {
@@ -4673,7 +5194,10 @@ async fn serve_h2_wire<H: AsyncHandler>(
         }
         var wake_dl: Instant? = goaway_deadline;
         var hit_idle_timeout = false;
-        if (!closing && wake_dl == null && active_streams_n == 0 && limits.idle_timeout.as_micros() > 0) {
+        if (
+            !closing && wake_dl == null && active_streams_n == 0 &&
+                limits.idle_timeout.as_micros() > 0
+        ) {
             if let idl = last_activity.checked_add(limits.idle_timeout) {
                 if (Instant.now() >= idl) {
                     hit_idle_timeout = true;
@@ -4708,7 +5232,10 @@ async fn serve_h2_wire<H: AsyncHandler>(
                     }
                     continue;
                 }
-                await task::select(conn_n.notified(), timer::sleep(dl.duration_since(now)));
+                await task::select(
+                    conn_n.notified(),
+                    timer::sleep(dl.duration_since(now))
+                );
             } else {
                 await conn_n.notified();
             }
@@ -4721,11 +5248,21 @@ async fn serve_h2_wire<H: AsyncHandler>(
                 continue;
             }
             let rop = async_tcp::read(&mut wire_local, rx_buf.as_mut_slice());
-            match await task::select(move rop, task::select(conn_n.notified(), timer::sleep(dl.duration_since(now)))) {
+            match await task::select(
+                move rop,
+                task::select(
+                    conn_n.notified(),
+                    timer::sleep(dl.duration_since(now))
+                )
+            ) {
                 .left { value } => {
                     match value {
-                        ok(n) => { got_rx = n; },
-                        err(_) => { r_done = true; },
+                        ok(n) => {
+                            got_rx = n;
+                        },
+                        err(_) => {
+                            r_done = true;
+                        },
                     }
                 },
                 .right { value: _ } => {},
@@ -4735,8 +5272,12 @@ async fn serve_h2_wire<H: AsyncHandler>(
             match await task::select(move rop, conn_n.notified()) {
                 .left { value } => {
                     match value {
-                        ok(n) => { got_rx = n; },
-                        err(_) => { r_done = true; },
+                        ok(n) => {
+                            got_rx = n;
+                        },
+                        err(_) => {
+                            r_done = true;
+                        },
                     }
                 },
                 .right { value: _ } => {},
@@ -4763,7 +5304,13 @@ async fn serve_h2_wire<H: AsyncHandler>(
                 // frame or connection preface has no HTTP response status.
                 if let e = move decode_error {
                     if (e.kind == HttpErrorKind.protocol) {
-                        emit_async_event(h, .protocol_error, peer_str.view(), e.description(), 0);
+                        emit_async_event(
+                            h,
+                            .protocol_error,
+                            peer_str.view(),
+                            e.description(),
+                            0
+                        );
                     }
                 }
             }
@@ -4866,7 +5413,9 @@ async fn drain_unread_h1_body(
                     if (el_ms >= MIN_BODY_GRACE_SECS * 1000) {
                         let min_expected = ((el_ms - MIN_BODY_GRACE_SECS * 1000) * (limits.body_min_rate as u64)) / 1000;
                         if ((skipped as u64) < min_expected) {
-                            return .timeout_408 { detail: String.from("request body rate below body_min_rate") };
+                            return .timeout_408 {
+                                detail: String.from("request body rate below body_min_rate")
+                            };
                         }
                     }
                 }
@@ -4874,11 +5423,16 @@ async fn drain_unread_h1_body(
                     need_read = true;
                 }
             },
-            err(_) => { return .close_keep_resp; },
+            err(_) => {
+                return .close_keep_resp;
+            },
         }
         if (need_read) {
             var wait_dur = limits.read_timeout;
-            if (limits.body_min_rate > 0 && (wait_dur.as_micros() == 0 || wait_dur.as_millis() > 1000)) {
+            if (
+                limits.body_min_rate > 0 &&
+                    (wait_dur.as_micros() == 0 || wait_dur.as_millis() > 1000)
+            ) {
                 wait_dur = Duration.from_millis(1000);
             }
             match await read_wire_with_timeout(wire, rx.as_mut_slice(), wait_dur) {
@@ -4895,10 +5449,17 @@ async fn drain_unread_h1_body(
                             if (el_ms >= MIN_BODY_GRACE_SECS * 1000) {
                                 let min_expected = ((el_ms - MIN_BODY_GRACE_SECS * 1000) * (limits.body_min_rate as u64)) / 1000;
                                 if ((skipped as u64) < min_expected) {
-                                    return .timeout_408 { detail: String.from("request body rate below body_min_rate") };
+                                    return .timeout_408 {
+                                        detail: String.from(
+                                            "request body rate below body_min_rate"
+                                        )
+                                    };
                                 }
                             }
-                            if (limits.read_timeout.as_micros() == 0 || started.elapsed() < limits.read_timeout) {
+                            if (
+                                limits.read_timeout.as_micros() == 0 ||
+                                    started.elapsed() < limits.read_timeout
+                            ) {
                                 continue;
                             }
                         }
@@ -4940,7 +5501,9 @@ fn poll_h1_head_clean(core: &mut h1_core::H1ServerCore, peer: StringView): H1Hea
             }
             return .pending;
         },
-        err(e) => { return .failed { err: move e }; },
+        err(e) => {
+            return .failed { err: move e };
+        },
     }
 }
 
@@ -4950,11 +5513,19 @@ enum H1ReadOutcome {
 }
 
 @task::local
-async fn read_h1_slot_outcome(wire_slot: &mut (H1Wire?), buf: SliceMut<u8>, timeout: Duration): H1ReadOutcome {
+async fn read_h1_slot_outcome(
+    wire_slot: &mut (H1Wire?),
+    buf: SliceMut<u8>,
+    timeout: Duration
+): H1ReadOutcome {
     if let w = wire_slot {
         match await read_wire_with_timeout(w, buf, timeout) {
-            ok(n) => { return .bytes { n: n }; },
-            err(e) => { return .failed { err: e }; },
+            ok(n) => {
+                return .bytes { n: n };
+            },
+            err(e) => {
+                return .failed { err: e };
+            },
         }
     }
     return .failed { err: IoError { kind: .broken_pipe, code: 0 } };
@@ -4968,7 +5539,9 @@ async fn send_h1_upgrade_head(wire_slot: &mut (H1Wire?), bytes: Slice<u8>): bool
                 discard await async_tcp::flush(w);
                 return true;
             },
-            err(_) => { return false; },
+            err(_) => {
+                return false;
+            },
         }
     }
     return false;
@@ -5019,7 +5592,9 @@ async fn drive_h1_active<H: AsyncHandler>(
                     got_head = true;
                 },
                 .pending => {},
-                .failed { err } => { ph_err = move err; },
+                .failed { err } => {
+                    ph_err = move err;
+                },
             }
             if (got_head) {
                 break;
@@ -5028,7 +5603,15 @@ async fn drive_h1_active<H: AsyncHandler>(
                 emit_async_event(h, .protocol_error, peer, he.description(), 400);
                 let problem = error_response_for_http(&he);
                 if let w = &mut wire_slot {
-                    await write_h1_response(w, move problem, false, false, &pool, &rw, limits.write_timeout);
+                    await write_h1_response(
+                        w,
+                        move problem,
+                        false,
+                        false,
+                        &pool,
+                        &rw,
+                        limits.write_timeout
+                    );
                 }
                 await close_wire_opt(&mut wire_slot);
                 return null;
@@ -5050,10 +5633,26 @@ async fn drive_h1_active<H: AsyncHandler>(
                 if (limits.header_timeout.as_micros() > 0) {
                     let el = hs.elapsed();
                     if (el >= limits.header_timeout) {
-                        emit_async_event(h, .header_timeout, peer, "request head not complete within header_timeout", 408);
-                        let p408 = error_response_for_http(&HttpError.with_detail(.timeout, "header timeout"));
+                        emit_async_event(
+                            h,
+                            .header_timeout,
+                            peer,
+                            "request head not complete within header_timeout",
+                            408
+                        );
+                        let p408 = error_response_for_http(
+                            &HttpError.with_detail(.timeout, "header timeout")
+                        );
                         if let w = &mut wire_slot {
-                            await write_h1_response(w, move p408, false, false, &pool, &rw, limits.write_timeout);
+                            await write_h1_response(
+                                w,
+                                move p408,
+                                false,
+                                false,
+                                &pool,
+                                &rw,
+                                limits.write_timeout
+                            );
                         }
                         await close_wire_opt(&mut wire_slot);
                         return null;
@@ -5066,20 +5665,50 @@ async fn drive_h1_active<H: AsyncHandler>(
             }
             var r_n: usize = 0;
             var r_err: IoError? = null;
-            match await read_h1_slot_outcome(&mut wire_slot, rx_tmp.as_mut_slice(), wait_dur) {
-                .bytes { n } => { r_n = n; },
-                .failed { err } => { r_err = err; },
+            match await read_h1_slot_outcome(
+                &mut wire_slot,
+                rx_tmp.as_mut_slice(),
+                wait_dur
+            ) {
+                .bytes { n } => {
+                    r_n = n;
+                },
+                .failed { err } => {
+                    r_err = err;
+                },
             }
             if let e = r_err {
                 if (io_err_kind_is_timeout(e.kind)) {
                     if (head_started != null) {
-                        emit_async_event(h, .header_timeout, peer, "request head timed out", 408);
-                        let p408 = error_response_for_http(&HttpError.with_detail(.timeout, "header timeout"));
+                        emit_async_event(
+                            h,
+                            .header_timeout,
+                            peer,
+                            "request head timed out",
+                            408
+                        );
+                        let p408 = error_response_for_http(
+                            &HttpError.with_detail(.timeout, "header timeout")
+                        );
                         if let w = &mut wire_slot {
-                            await write_h1_response(w, move p408, false, false, &pool, &rw, limits.write_timeout);
+                            await write_h1_response(
+                                w,
+                                move p408,
+                                false,
+                                false,
+                                &pool,
+                                &rw,
+                                limits.write_timeout
+                            );
                         }
                     } else {
-                        emit_async_event(h, .idle_timeout, peer, "idle keep-alive timeout", 0);
+                        emit_async_event(
+                            h,
+                            .idle_timeout,
+                            peer,
+                            "idle keep-alive timeout",
+                            0
+                        );
                     }
                 }
                 await close_wire_opt(&mut wire_slot);
@@ -5088,7 +5717,13 @@ async fn drive_h1_active<H: AsyncHandler>(
             if (r_n == 0) {
                 if let _fe = core.finish_eof() {
                     if (head_started != null) {
-                        emit_async_event(h, .protocol_error, peer, "unexpected EOF in request", 400);
+                        emit_async_event(
+                            h,
+                            .protocol_error,
+                            peer,
+                            "unexpected EOF in request",
+                            400
+                        );
                     }
                 }
                 await close_wire_opt(&mut wire_slot);
@@ -5101,10 +5736,16 @@ async fn drive_h1_active<H: AsyncHandler>(
             core.feed(rx_tmp.as_slice()[0..r_n]);
         }
 
-        let head = if let hp = move head_opt { move hp } else { break; };
+        let head = if let hp = move head_opt {
+            move hp
+        } else {
+            break;
+        };
         let expect_st = check_expect_header(&head.request);
         let is_head_method = head.request.method == Method.head;
-        let head_ka = head.keep_alive && (limits.max_requests_per_conn == 0 || reqs_served + 1 < limits.max_requests_per_conn) && !conn_ctx.is_done();
+        let head_ka = head.keep_alive &&
+            (limits.max_requests_per_conn == 0 || reqs_served + 1 < limits.max_requests_per_conn) &&
+            !conn_ctx.is_done();
 
         var resp_opt: Response? = null;
         var upgraded_ws = false;
@@ -5112,7 +5753,11 @@ async fn drive_h1_active<H: AsyncHandler>(
         var force_close = false;
 
         if (expect_st == .invalid) {
-            resp_opt = Response.problem(417, "Expectation Failed", "Unsupported Expect header value");
+            resp_opt = Response.problem(
+                417,
+                "Expectation Failed",
+                "Unsupported Expect header value"
+            );
             force_close = true;
         } else {
             let has_body = head.has_body;
@@ -5147,7 +5792,13 @@ async fn drive_h1_active<H: AsyncHandler>(
                 },
                 ctx: conn_ctx.clone(),
             };
-            resp_opt = await run_handler_scoped(h, &mut ex, slab.clone(), rw.clone(), clone_busy_hook(&busy_hook));
+            resp_opt = await run_handler_scoped(
+                h,
+                &mut ex,
+                slab.clone(),
+                rw.clone(),
+                clone_busy_hook(&busy_hook)
+            );
             discard move ex;
             upgraded_ws = link.upgraded;
             let did_read = link.body_read;
@@ -5162,8 +5813,14 @@ async fn drive_h1_active<H: AsyncHandler>(
             }
         }
 
-        var resp = if let rv = move resp_opt { move rv } else { break; };
-        if (resp.status.code == 413 || resp.status.code == 417 || resp.status.code == 408) {
+        var resp = if let rv = move resp_opt {
+            move rv
+        } else {
+            break;
+        };
+        if (
+            resp.status.code == 413 || resp.status.code == 417 || resp.status.code == 408
+        ) {
             force_close = true;
         }
         let is_upg = match &resp.body {
@@ -5171,11 +5828,16 @@ async fn drive_h1_active<H: AsyncHandler>(
             _ => false,
         };
         var can_keep = !force_close && head_ka && !conn_ctx.is_done();
-        if (!is_upg && body_unread && (can_keep || limits.body_min_rate > 0) && !force_close && !conn_ctx.is_done()) {
+        if (
+            !is_upg && body_unread && (can_keep || limits.body_min_rate > 0) && !force_close &&
+                !conn_ctx.is_done()
+        ) {
             if let w = &mut wire_slot {
                 match await drain_unread_h1_body(w, &mut core, limits) {
                     .clean => {},
-                    .close_keep_resp => { can_keep = false; },
+                    .close_keep_resp => {
+                        can_keep = false;
+                    },
                     .timeout_408 { detail } => {
                         emit_async_event(h, .body_timeout, peer, detail.view(), 408);
                         resp = Response.problem(408, "Request Timeout", detail.view());
@@ -5191,15 +5853,33 @@ async fn drive_h1_active<H: AsyncHandler>(
             let upg_body = memory::replace(&mut mresp.body, ResponseBody.empty);
             if let cb = take_upgrade_callback(move upg_body) {
                 var upg_head = ArrayList<u8>.new();
-                append_h1_response_head(&mut upg_head, mresp.status, &mresp.headers, 0, false, false, true);
-                let upg_wr_ok = await send_h1_upgrade_head(&mut wire_slot, upg_head.as_slice());
+                append_h1_response_head(
+                    &mut upg_head,
+                    mresp.status,
+                    &mresp.headers,
+                    0,
+                    false,
+                    false,
+                    true
+                );
+                let upg_wr_ok = await send_h1_upgrade_head(
+                    &mut wire_slot,
+                    upg_head.as_slice()
+                );
                 if (!upg_wr_ok) {
                     await close_wire_opt(&mut wire_slot);
                     return null;
                 }
                 let pending = core.take_pending();
                 if let taken_w = memory::replace(&mut wire_slot, null) {
-                    await pump_h1_upgrade_bridge(move taken_w, pending.as_slice(), move cb, conn_ctx.clone(), pool.clone(), rw.clone());
+                    await pump_h1_upgrade_bridge(
+                        move taken_w,
+                        pending.as_slice(),
+                        move cb,
+                        conn_ctx.clone(),
+                        pool.clone(),
+                        rw.clone()
+                    );
                 }
                 return null;
             }
@@ -5209,7 +5889,15 @@ async fn drive_h1_active<H: AsyncHandler>(
 
         var write_failed = false;
         if let w = &mut wire_slot {
-            if let we = await write_h1_response(w, move resp, can_keep, is_head_method, &pool, &rw, limits.write_timeout) {
+            if let we = await write_h1_response(
+                w,
+                move resp,
+                can_keep,
+                is_head_method,
+                &pool,
+                &rw,
+                limits.write_timeout
+            ) {
                 emit_async_event(h, .write_error, peer, we.description(), 0);
                 write_failed = true;
             }
@@ -5337,7 +6025,9 @@ fn SocketReadableOp.clear_slot_reg(self: &Self) {
     {
         var ig = self.idle_slots.get().lock();
         let isl = ig.get_mut().as_mut_slice();
-        if (self.slot_idx < isl.len() && (*isl[self.slot_idx]).gen == self.slot_gen) {
+        if (
+            self.slot_idx < isl.len() && (*isl[self.slot_idx]).gen == self.slot_gen
+        ) {
             drop_reg = memory::replace(&mut (*isl[self.slot_idx]).reg, null);
         }
     }
@@ -5350,12 +6040,17 @@ drop fn SocketReadableOp(self: &mut SocketReadableOp) {
     self.ctx_hook = null;
 }
 
-fn SocketReadableOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<bool, IoError>> {
+fn SocketReadableOp.poll(
+    pin self: &mut Self,
+    cx: &mut task::Cx
+): task::Poll<Result<bool, IoError>> {
     if (self.ctx.is_done()) {
         self.clear_slot_reg();
         self.timer_reg = null;
         self.ctx_hook = null;
-        return task::Poll<Result<bool, IoError>>.ready { value: err(IoError { kind: .cancelled, code: 0 }) };
+        return task::Poll<Result<bool, IoError>>.ready {
+            value: err(IoError { kind: .cancelled, code: 0 })
+        };
     }
     if let r = cx.reason() {
         self.clear_slot_reg();
@@ -5392,7 +6087,10 @@ fn SocketReadableOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Res
     {
         var ig = self.idle_slots.get().lock();
         let isl = ig.get_mut().as_mut_slice();
-        if (self.slot_idx < isl.len() && (*isl[self.slot_idx]).gen == self.slot_gen && (*isl[self.slot_idx]).conn != null) {
+        if (
+            self.slot_idx < isl.len() && (*isl[self.slot_idx]).gen == self.slot_gen &&
+                (*isl[self.slot_idx]).conn != null
+        ) {
             match cx.register_socket(self.sock, task::SOCKET_READABLE) {
                 ok(rg) => {
                     if let guard_reg = move rg {
@@ -5401,14 +6099,18 @@ fn SocketReadableOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Res
                         already_ready = true;
                     }
                 },
-                err(e) => { reg_err = e; },
+                err(e) => {
+                    reg_err = e;
+                },
             }
         } else {
             stolen = true;
         }
     }
     if (stolen) {
-        return task::Poll<Result<bool, IoError>>.ready { value: err(IoError { kind: .cancelled, code: 0 }) };
+        return task::Poll<Result<bool, IoError>>.ready {
+            value: err(IoError { kind: .cancelled, code: 0 })
+        };
     }
     if let e = reg_err {
         return task::Poll<Result<bool, IoError>>.ready { value: err(e) };
@@ -5418,7 +6120,10 @@ fn SocketReadableOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Res
     }
     if let dl = self.deadline {
         match cx.register_timer(dl) {
-            ok(tr) => { self.timer_reg = move tr; },
+            ok(tr) => {
+                self.timer_reg = move tr;
+            },
+            // Timer registration is best-effort. Readiness and cancellation still wake this poll.
             err(_) => {},
         }
     }
@@ -5434,7 +6139,9 @@ fn SocketReadableOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Res
         self.clear_slot_reg();
         self.timer_reg = null;
         self.ctx_hook = null;
-        return task::Poll<Result<bool, IoError>>.ready { value: err(IoError { kind: .cancelled, code: 0 }) };
+        return task::Poll<Result<bool, IoError>>.ready {
+            value: err(IoError { kind: .cancelled, code: 0 })
+        };
     }
     self.armed = true;
     return task::Poll<Result<bool, IoError>>.pending;
@@ -5446,7 +6153,10 @@ struct IdleSlotKey {
     pub sock: usize;
 }
 
-fn park_idle_conn_slot<H: AsyncHandler + Share + Transfer>(sc: &ShardControl<H>, ic: IdleH1Conn): IdleSlotKey {
+fn park_idle_conn_slot<H: AsyncHandler + Share + Transfer>(
+    sc: &ShardControl<H>,
+    ic: IdleH1Conn
+): IdleSlotKey {
     let sock = ic.raw_socket();
     let gen = sc.next_gen.fetch_add_wrapping(1);
     var idx: usize = 0;
@@ -5541,7 +6251,9 @@ async fn handle_idle_connection<H: AsyncHandler + Share + Transfer>(
                 return 0;
             }
             match wait_res {
-                ok(_) => { wait_ok = true; },
+                ok(_) => {
+                    wait_ok = true;
+                },
                 err(e) => {
                     if (io_err_kind_is_timeout(e.kind)) {
                         wait_timeout = true;
@@ -5558,13 +6270,25 @@ async fn handle_idle_connection<H: AsyncHandler + Share + Transfer>(
         };
         if (!wait_ok) {
             if (wait_timeout) {
-                emit_async_event(sc.app.get(), .idle_timeout, active_ic.peer.view(), "idle keep-alive timeout", 0);
+                emit_async_event(
+                    sc.app.get(),
+                    .idle_timeout,
+                    active_ic.peer.view(),
+                    "idle keep-alive timeout",
+                    0
+                );
             }
             if let w = active_ic.take_wire() {
                 var mw = move w;
                 await mw.close_graceful();
             }
-            emit_async_event(sc.app.get(), .conn_closed, active_ic.peer.view(), "", 0);
+            emit_async_event(
+                sc.app.get(),
+                .conn_closed,
+                active_ic.peer.view(),
+                "",
+                0
+            );
             discard move slot_guard;
             return 0;
         }
@@ -5573,7 +6297,13 @@ async fn handle_idle_connection<H: AsyncHandler + Share + Transfer>(
                 var mw = move w;
                 await mw.close_graceful();
             }
-            emit_async_event(sc.app.get(), .conn_closed, active_ic.peer.view(), "", 0);
+            emit_async_event(
+                sc.app.get(),
+                .conn_closed,
+                active_ic.peer.view(),
+                "",
+                0
+            );
             discard move slot_guard;
             return 0;
         }
@@ -5704,10 +6434,16 @@ fn make_tls_accept_op(
     return ok(async_tls::TlsConnectOp<async_tcp::AsyncTcpStream>.new(move st));
 }
 
-fn tls_res_to_wire(res: Result<async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>, TlsError>): Result<H1Wire, TlsError> {
+fn tls_res_to_wire(
+    res: Result<async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>, TlsError>
+): Result<H1Wire, TlsError> {
     match move res {
-        ok(tls_s) => { return ok(H1Wire.tls { s: move tls_s }); },
-        err(te) => { return err(te); },
+        ok(tls_s) => {
+            return ok(H1Wire.tls { s: move tls_s });
+        },
+        err(te) => {
+            return err(te);
+        },
     }
 }
 
@@ -5729,13 +6465,17 @@ async fn accept_tls_wire_op(
     let op_res = make_tls_accept_op(tls_ctx.get(), move tcp);
     var tls_op_opt: async_tls::TlsConnectOp<async_tcp::AsyncTcpStream>? = null;
     match move op_res {
-        ok(op) => { tls_op_opt = move op; },
+        ok(op) => {
+            tls_op_opt = move op;
+        },
         err(te) => {
             discard move done_hook;
             return err(te);
         },
     }
-    let tls_op = if let o = move tls_op_opt { move o } else {
+    let tls_op = if let o = move tls_op_opt {
+        move o
+    } else {
         discard move done_hook;
         return err(TlsError.of(.closed));
     };
@@ -5757,17 +6497,21 @@ async fn accept_tls_wire_op(
             .right { value } => {
                 discard move done_hook;
                 if let _e = value {
-                    return err(TlsError {
-                        kind: .handshake_failed,
-                        io_kind: .cancelled,
-                        detail: String.from("tls handshake cancelled"),
-                    });
+                    return err(
+                        TlsError {
+                            kind: .handshake_failed,
+                            io_kind: .cancelled,
+                            detail: String.from("tls handshake cancelled"),
+                        }
+                    );
                 }
-                return err(TlsError {
-                    kind: .handshake_failed,
-                    io_kind: .timed_out,
-                    detail: String.from("tls handshake timed out"),
-                });
+                return err(
+                    TlsError {
+                        kind: .handshake_failed,
+                        io_kind: .timed_out,
+                        detail: String.from("tls handshake timed out"),
+                    }
+                );
             },
         }
     }
@@ -5789,7 +6533,11 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
     var mnc = move nc;
     let tr_val = mnc.take_transport();
     let peer = String.from(mnc.peer.view());
-    var slot_guard = if let sg = mnc.take_slot_guard() { move sg } else { return 0; };
+    var slot_guard = if let sg = mnc.take_slot_guard() {
+        move sg
+    } else {
+        return 0;
+    };
     discard move mnc;
 
     var plain_tcp: async_tcp::AsyncTcpStream? = null;
@@ -5799,13 +6547,22 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
 
     match move tr_val {
         .none => {},
-        .plain { tcp } => { plain_tcp = move tcp; },
-        .tls { tcp, tls_ctx } => { tls_tcp = move tcp; tls_ctx_opt = move tls_ctx; },
-        .idle { ic } => { idle_ic = move ic; },
+        .plain { tcp } => {
+            plain_tcp = move tcp;
+        },
+        .tls { tcp, tls_ctx } => {
+            tls_tcp = move tcp;
+            tls_ctx_opt = move tls_ctx;
+        },
+        .idle { ic } => {
+            idle_ic = move ic;
+        },
     }
 
     if let ic = move idle_ic {
-        return await boxed(handle_idle_connection(move ctrl, move reg, move ic, move slot_guard, move slab));
+        return await boxed(
+            handle_idle_connection(move ctrl, move reg, move ic, move slot_guard, move slab)
+        );
     }
 
     var wire_opt: H1Wire? = null;
@@ -5820,13 +6577,25 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
             is_secure = true;
             discard tcp.set_nodelay(true);
             let h_ctx = sc.ctx.with_timeout(limits.handshake_timeout);
-            let w_res = await accept_tls_wire_op(move tcp, move tls_ctx, move h_ctx, sc.reactor_waker.clone(), limits.handshake_timeout);
+            let w_res = await accept_tls_wire_op(
+                move tcp,
+                move tls_ctx,
+                move h_ctx,
+                sc.reactor_waker.clone(),
+                limits.handshake_timeout
+            );
             match move w_res {
                 ok(tw) => {
                     wire_opt = move tw;
                 },
                 err(te) => {
-                    emit_async_event(h, .tls_handshake_failed, peer.view(), te.description(), 0);
+                    emit_async_event(
+                        h,
+                        .tls_handshake_failed,
+                        peer.view(),
+                        te.description(),
+                        0
+                    );
                     discard move slot_guard;
                     return 0;
                 },
@@ -5834,7 +6603,12 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
         }
     }
 
-    var wire = if let w = move wire_opt { move w } else { discard move slot_guard; return 0; };
+    var wire = if let w = move wire_opt {
+        move w
+    } else {
+        discard move slot_guard;
+        return 0;
+    };
     let alpn = wire.alpn_protocol();
     let is_h2 = if let ap = &alpn { (*ap).view() == "h2" } else { false };
     let bh = ShardBusyHook {
@@ -5845,7 +6619,18 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
     if (is_h2) {
         emit_async_event(h, .conn_opened, peer.view(), "h2", 0);
         await boxed(
-            serve_h2_wire(sc.app.clone(), move wire, peer.view(), sc.ctx.clone(), is_secure, sc.pool.clone(), sc.reactor_waker.clone(), move slab, move bh, sc.wait_sync_h2_body)
+            serve_h2_wire(
+                sc.app.clone(),
+                move wire,
+                peer.view(),
+                sc.ctx.clone(),
+                is_secure,
+                sc.pool.clone(),
+                sc.reactor_waker.clone(),
+                move slab,
+                move bh,
+                sc.wait_sync_h2_body
+            )
         );
         emit_async_event(h, .conn_closed, peer.view(), "", 0);
         discard move slot_guard;
@@ -5868,7 +6653,15 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
             reqs_served: 0,
             is_secure: is_secure,
         };
-        return await boxed(handle_idle_connection(move ctrl, move reg, move init_ic, move slot_guard, move slab));
+        return await boxed(
+            handle_idle_connection(
+                move ctrl,
+                move reg,
+                move init_ic,
+                move slot_guard,
+                move slab
+            )
+        );
     }
     let next_idle = await boxed(
         drive_h1_active(
@@ -5891,7 +6684,9 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
             route_idle_after_handoff(&reg, sc.app.get(), move ni, move slot_guard);
             return 0;
         }
-        return await boxed(handle_idle_connection(move ctrl, move reg, move ni, move slot_guard, move slab));
+        return await boxed(
+            handle_idle_connection(move ctrl, move reg, move ni, move slot_guard, move slab)
+        );
     }
     emit_async_event(h, .conn_closed, peer.view(), "", 0);
     discard move slot_guard;
@@ -5925,8 +6720,16 @@ async fn shard_supervisor<H: AsyncHandler + Share + Transfer>(
     while (!aid.is_empty()) {
         if let ic = aid.pop() {
             if let sg = dsl.pop() {
-                await conns.spawn(
-                    boxed(handle_idle_connection(ctrl.clone(), reg.clone(), move ic, move sg, slab.clone()))
+                await conns.spawn (
+                    boxed(
+                        handle_idle_connection(
+                            ctrl.clone(),
+                            reg.clone(),
+                            move ic,
+                            move sg,
+                            slab.clone()
+                        )
+                    )
                 );
             }
         }
@@ -5943,8 +6746,15 @@ async fn shard_supervisor<H: AsyncHandler + Share + Transfer>(
         }
         while (!batch.is_empty()) {
             if let nc = batch.pop() {
-                await conns.spawn(
-                    boxed(drive_accepted_connection(ctrl.clone(), reg.clone(), move nc, slab.clone()))
+                await conns.spawn (
+                    boxed(
+                        drive_accepted_connection(
+                            ctrl.clone(),
+                            reg.clone(),
+                            move nc,
+                            slab.clone()
+                        )
+                    )
                 );
             }
         }
@@ -5970,7 +6780,7 @@ async fn shard_supervisor<H: AsyncHandler + Share + Transfer>(
 
         // Wait cleanly for new inbox arrival OR shutdown OR handed-off signal (zero idle wakeups!).
         if (stopping) {
-            var rem_ms: u64 = 10;
+            let rem_ms: u64 = 10;
             {
                 let dg = sc.drain_deadline.lock();
                 if let dl = *dg.get() {
@@ -5980,7 +6790,10 @@ async fn shard_supervisor<H: AsyncHandler + Share + Transfer>(
                     }
                 }
             }
-            await task::select(sc.notify.notified(), timer::sleep(Duration.from_millis(rem_ms)));
+            await task::select(
+                sc.notify.notified(),
+                timer::sleep(Duration.from_millis(rem_ms))
+            );
         } else {
             await sc.notify.notified();
         }
@@ -6001,7 +6814,9 @@ fn spawn_shard_thread<H: AsyncHandler + Share + Transfer>(
         fn [move ctrl, move reg, move adopted_idles, move drain_slots](): bool {
             var reactor = match OsReactor.new() {
                 ok(r) => move r,
-                err(_) => { return false; },
+                err(_) => {
+                    return false;
+                },
             };
             {
                 let rw = reactor.waker();
@@ -6017,26 +6832,35 @@ fn spawn_shard_thread<H: AsyncHandler + Share + Transfer>(
                         need_sig = true;
                     }
                 }
-                if (need_sig || sc.ctx.is_done() || sc.stop_flag.load_explicit(.acquire)) {
+                if (
+                    need_sig || sc.ctx.is_done() || sc.stop_flag.load_explicit(.acquire)
+                ) {
                     sc.notify.notify_one();
                 }
             }
             var exec = LocalExecutor.new(1024);
-            var sup_task = Task.new(shard_supervisor(move ctrl, move reg, move adopted_idles, move drain_slots));
+            var sup_task = Task.new(
+                shard_supervisor(move ctrl, move reg, move adopted_idles, move drain_slots)
+            );
             /// SAFETY(confined): `sup_task` remains pinned on this stack frame until `reactor.run_local` finishes and unlinks it.
             unsafe {
                 assert(exec.spawn_slot(&mut sup_task), "http::server: shard spawn failed");
             }
             match reactor.run_local(&mut exec) {
                 ok() => {},
-                err(_) => { return false; },
+                err(_) => {
+                    return false;
+                },
             }
             return true;
         }
     );
 }
 
-fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegistry<H>>, drain: Drain) {
+fn run_watchdog<H: AsyncHandler + Share + Transfer>(
+    reg: AtomicShared<ShardRegistry<H>>,
+    drain: Drain
+) {
     let park = reg.get().park.clone();
     while (!reg.get().all_stopped.load_explicit(.acquire)) {
         var any_busy = false;
@@ -6048,7 +6872,10 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegis
             while (i < arr.len()) {
                 let sc = arr[i].get();
                 let busy = sc.busy_since_us.get().load_explicit(.acquire);
-                if (busy > 0 && !sc.handed_off.load_explicit(.acquire) && !sc.stop_flag.load_explicit(.acquire)) {
+                if (
+                    busy > 0 && !sc.handed_off.load_explicit(.acquire) &&
+                        !sc.stop_flag.load_explicit(.acquire)
+                ) {
                     any_busy = true;
                     let now_us = sc.epoch.elapsed().as_micros() + 1;
                     if (now_us > busy && (now_us - busy) >= HANDOFF_THRESHOLD_US) {
@@ -6073,7 +6900,12 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegis
                 if let oc = move old_ctrl {
                     let old = oc.get();
                     var expected = false;
-                    match old.handed_off.compare_exchange_weak_explicit(false, true, .acq_rel, .relaxed) {
+                    match old.handed_off.compare_exchange_weak_explicit(
+                        false,
+                        true,
+                        .acq_rel,
+                        .relaxed
+                    ) {
                         ok(_) => {
                             old.accept_active.store_explicit(false, .release);
                             reg.get().active_spawns.fetch_add_wrapping(1);
@@ -6081,7 +6913,10 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegis
                             var stolen_new = ArrayList<NewConn>.new();
                             {
                                 var g = old.inbox.lock();
-                                stolen_new = memory::replace(g.get_mut(), ArrayList<NewConn>.new());
+                                stolen_new = memory::replace(
+                                    g.get_mut(),
+                                    ArrayList<NewConn>.new()
+                                );
                             }
                             var stolen_idles = ArrayList<IdleH1Conn>.new();
                             var spare_guards = ArrayList<ConnSlotGuard>.new();
@@ -6091,10 +6926,16 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegis
                                 let isl = g.get_mut().as_mut_slice();
                                 var k: usize = 0;
                                 while (k < isl.len()) {
-                                    if let rg = memory::replace(&mut (*isl[k]).reg, null) {
+                                    if let rg = memory::replace(
+                                        &mut (*isl[k]).reg,
+                                        null
+                                    ) {
                                         stolen_regs.push(move rg);
                                     }
-                                    if let c = memory::replace(&mut (*isl[k]).conn, null) {
+                                    if let c = memory::replace(
+                                        &mut (*isl[k]).conn,
+                                        null
+                                    ) {
                                         stolen_idles.push(move c);
                                         spare_guards.push(drain.acquire_handoff());
                                     }
@@ -6108,14 +6949,23 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegis
                                 var dg = old.drain_deadline.lock();
                                 old_dl = *dg.get();
                             }
-                            let old_stop = old.stop_flag.load_explicit(.acquire) || old.ctx.is_done();
+                            let old_stop = old.stop_flag.load_explicit(.acquire) ||
+                                old.ctx.is_done();
                             let fresh_ctrl = AtomicShared.new(
                                 ShardControl<H> {
                                     inbox: Mutex<ArrayList<NewConn>>.new(move stolen_new),
-                                    idle_slots: AtomicShared.new(Mutex<ArrayList<own IdleSlot>>.new(ArrayList<own IdleSlot>.new())),
-                                    free_idle: Mutex<ArrayList<usize>>.new(ArrayList<usize>.new()),
+                                    idle_slots: AtomicShared.new(
+                                        Mutex<ArrayList<own IdleSlot>>.new(
+                                            ArrayList<own IdleSlot>.new()
+                                        )
+                                    ),
+                                    free_idle: Mutex<ArrayList<usize>>.new(
+                                        ArrayList<usize>.new()
+                                    ),
                                     notify: Notify.new(),
-                                    reactor_waker: AtomicShared.new(Mutex<task::Waker?>.new(null)),
+                                    reactor_waker: AtomicShared.new(
+                                        Mutex<task::Waker?>.new(null)
+                                    ),
                                     busy_since_us: AtomicShared.new(Atomic<u64>.new(0)),
                                     handed_off: Atomic<bool>.new(false),
                                     accept_active: Atomic<bool>.new(!old_stop),
@@ -6151,6 +7001,7 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegis
                                 tg.get_mut().push(move th);
                             }
                         },
+                        // Ignore a lost or spurious handoff race. Only the winner may transfer a shard.
                         err(_) => {},
                     }
                 }
@@ -6181,7 +7032,9 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegis
                     i += 1;
                 }
             }
-            if (!recheck_busy && !reg.get().all_stopped.load_explicit(.acquire) && !*g.get()) {
+            if (
+                !recheck_busy && !reg.get().all_stopped.load_explicit(.acquire) && !*g.get()
+            ) {
                 pk.cv.wait(&mut g);
             }
             *g.get_mut() = false;
@@ -6291,10 +7144,15 @@ ref struct BorrowedListenerAcceptOp impl task::Operation {
 
 type BorrowedListenerAcceptOp.Output = Result<(TcpStream, SocketAddr), IoError>;
 
-fn BorrowedListenerAcceptOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<(TcpStream, SocketAddr), IoError>> {
+fn BorrowedListenerAcceptOp.poll(
+    pin self: &mut Self,
+    cx: &mut task::Cx
+): task::Poll<Result<(TcpStream, SocketAddr), IoError>> {
     if let r = cx.reason() {
         self.reg = null;
-        return task::Poll<Result<(TcpStream, SocketAddr), IoError>>.ready { value: err(r.to_io_error()) };
+        return task::Poll<Result<(TcpStream, SocketAddr), IoError>>.ready {
+            value: err(r.to_io_error())
+        };
     }
     while (true) {
         match (*self.listener).accept_nonblocking() {
@@ -6314,12 +7172,17 @@ fn BorrowedListenerAcceptOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::
                 }
                 if (!io_err_kind_is_wait(e.kind)) {
                     self.reg = null;
-                    return task::Poll<Result<(TcpStream, SocketAddr), IoError>>.ready { value: err(e) };
+                    return task::Poll<Result<(TcpStream, SocketAddr), IoError>>.ready {
+                        value: err(e)
+                    };
                 }
             },
         }
         self.reg = null;
-        match cx.register_socket((*self.listener).raw_socket(), task::SOCKET_READABLE) {
+        match cx.register_socket(
+            (*self.listener).raw_socket(),
+            task::SOCKET_READABLE
+        ) {
             ok(rg) => {
                 if (rg == null) {
                     return task::Poll<Result<(TcpStream, SocketAddr), IoError>>.ready {
@@ -6329,7 +7192,11 @@ fn BorrowedListenerAcceptOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::
                 self.reg = move rg;
                 return task::Poll<Result<(TcpStream, SocketAddr), IoError>>.pending;
             },
-            err(re) => { return task::Poll<Result<(TcpStream, SocketAddr), IoError>>.ready { value: err(re) }; },
+            err(re) => {
+                return task::Poll<Result<(TcpStream, SocketAddr), IoError>>.ready {
+                    value: err(re)
+                };
+            },
         }
     }
 }
@@ -6354,9 +7221,15 @@ fn serve_shards_impl<H: AsyncHandler + Share + Transfer>(
     let pool = AtomicShared.new(blocking::Pool.with_defaults());
     let reg = AtomicShared.new(
         ShardRegistry<H> {
-            slots: Mutex<ArrayList<AtomicShared<ShardControl<H>>>>.new(ArrayList<AtomicShared<ShardControl<H>>>.new()),
-            retired_slots: Mutex<ArrayList<AtomicShared<ShardControl<H>>>>.new(ArrayList<AtomicShared<ShardControl<H>>>.new()),
-            threads: Mutex<ArrayList<thread::JoinHandle<bool>>>.new(ArrayList<thread::JoinHandle<bool>>.new()),
+            slots: Mutex<ArrayList<AtomicShared<ShardControl<H>>>>.new(
+                ArrayList<AtomicShared<ShardControl<H>>>.new()
+            ),
+            retired_slots: Mutex<ArrayList<AtomicShared<ShardControl<H>>>>.new(
+                ArrayList<AtomicShared<ShardControl<H>>>.new()
+            ),
+            threads: Mutex<ArrayList<thread::JoinHandle<bool>>>.new(
+                ArrayList<thread::JoinHandle<bool>>.new()
+            ),
             park: AtomicShared.new(
                 MonitorPark {
                     sleeping: Atomic<bool>.new(false),
@@ -6374,7 +7247,9 @@ fn serve_shards_impl<H: AsyncHandler + Share + Transfer>(
         let sc = AtomicShared.new(
             ShardControl<H> {
                 inbox: Mutex<ArrayList<NewConn>>.new(ArrayList<NewConn>.new()),
-                idle_slots: AtomicShared.new(Mutex<ArrayList<own IdleSlot>>.new(ArrayList<own IdleSlot>.new())),
+                idle_slots: AtomicShared.new(
+                    Mutex<ArrayList<own IdleSlot>>.new(ArrayList<own IdleSlot>.new())
+                ),
                 free_idle: Mutex<ArrayList<usize>>.new(ArrayList<usize>.new()),
                 notify: Notify.new(),
                 reactor_waker: AtomicShared.new(Mutex<task::Waker?>.new(null)),
@@ -6453,13 +7328,17 @@ fn serve_shards_impl<H: AsyncHandler + Share + Transfer>(
                         if let sg = drain.try_acquire_slot(limits.max_connections) {
                             var async_st_opt: async_tcp::AsyncTcpStream? = null;
                             match async_tcp::AsyncTcpStream.from_std(move st) {
-                                ok(a) => { async_st_opt = move a; },
+                                ok(a) => {
+                                    async_st_opt = move a;
+                                },
                                 err(_) => {
                                     discard move sg;
                                     continue;
                                 },
                             }
-                            let async_st = if let a = move async_st_opt { move a } else {
+                            let async_st = if let a = move async_st_opt {
+                                move a
+                            } else {
                                 discard move sg;
                                 continue;
                             };
@@ -6521,7 +7400,9 @@ fn serve_shards_impl<H: AsyncHandler + Share + Transfer>(
                     },
                 }
             },
-            err(_) => { break; },
+            err(_) => {
+                break;
+            },
         }
     }
 
@@ -6558,7 +7439,10 @@ fn signal_shard_list<H: AsyncHandler + Share + Transfer>(
     }
 }
 
-fn signal_all_shards<H: AsyncHandler + Share + Transfer>(reg: &AtomicShared<ShardRegistry<H>>, dl: Instant?) {
+fn signal_all_shards<H: AsyncHandler + Share + Transfer>(
+    reg: &AtomicShared<ShardRegistry<H>>,
+    dl: Instant?
+) {
     {
         var g = reg.get().slots.lock();
         signal_shard_list(g.get(), dl);
@@ -6569,11 +7453,16 @@ fn signal_all_shards<H: AsyncHandler + Share + Transfer>(reg: &AtomicShared<Shar
     }
 }
 
-fn join_all_shard_threads<H: AsyncHandler + Share + Transfer>(reg: &AtomicShared<ShardRegistry<H>>) {
+fn join_all_shard_threads<H: AsyncHandler + Share + Transfer>(
+    reg: &AtomicShared<ShardRegistry<H>>
+) {
     var handles = ArrayList<thread::JoinHandle<bool>>.new();
     {
         var tg = reg.get().threads.lock();
-        handles = memory::replace(tg.get_mut(), ArrayList<thread::JoinHandle<bool>>.new());
+        handles = memory::replace(
+            tg.get_mut(),
+            ArrayList<thread::JoinHandle<bool>>.new()
+        );
     }
     while (!handles.is_empty()) {
         if let th = handles.pop() {
@@ -6584,7 +7473,10 @@ fn join_all_shard_threads<H: AsyncHandler + Share + Transfer>(reg: &AtomicShared
 
 // ---------------------------------------------------------------- Single-Connection Helpers
 
-fn accept_std_with_ctx(listener: &TcpListener, ctx: &Context): (TcpStream, SocketAddr) fails IoError {
+fn accept_std_with_ctx(
+    listener: &TcpListener,
+    ctx: &Context
+): (TcpStream, SocketAddr) fails IoError {
     try (*ctx).check();
     discard (*listener).set_nonblocking(true);
     var reactor = try OsReactor.new();
@@ -6608,7 +7500,18 @@ async fn single_h2_wire_task<H: AsyncHandler + Share + Transfer>(
 ): u8 {
     emit_async_event(app_cl.get(), .conn_opened, p_str.view(), "h2", 0);
     await boxed(
-        serve_h2_wire(app_cl.clone(), move wire, p_str.view(), move cctx, is_secure, move pool, move rw, move slab, null, true)
+        serve_h2_wire(
+            app_cl.clone(),
+            move wire,
+            p_str.view(),
+            move cctx,
+            is_secure,
+            move pool,
+            move rw,
+            move slab,
+            null,
+            true
+        )
     );
     emit_async_event(app_cl.get(), .conn_closed, p_str.view(), "", 0);
     return 0;
@@ -6680,7 +7583,9 @@ fn serve_one_async_wire<H: AsyncHandler + Share + Transfer>(
     let pool = AtomicShared.new(blocking::Pool.with_defaults());
     var reactor = match OsReactor.new() {
         ok(r) => move r,
-        err(_) => { return; },
+        err(_) => {
+            return;
+        },
     };
     let rw_opt: task::Waker? = reactor.waker();
     let rw = AtomicShared.new(Mutex<task::Waker?>.new(move rw_opt));
@@ -6693,7 +7598,18 @@ fn serve_one_async_wire<H: AsyncHandler + Share + Transfer>(
     let is_h2 = if let ap = &alpn { (*ap).view() == "h2" } else { false };
 
     if (is_h2) {
-        var t = Task.new(single_h2_wire_task(move app_cl, move wire, move p_str, move cctx, is_secure, move pool, move rw, move slab));
+        var t = Task.new(
+            single_h2_wire_task(
+                move app_cl,
+                move wire,
+                move p_str,
+                move cctx,
+                is_secure,
+                move pool,
+                move rw,
+                move slab
+            )
+        );
         /// SAFETY(confined): `t` remains pinned on this stack frame until `reactor.run_local` finishes and unlinks it.
         unsafe {
             assert(exec.spawn_slot(&mut t), "serve_one_async_wire h2");
@@ -6702,7 +7618,18 @@ fn serve_one_async_wire<H: AsyncHandler + Share + Transfer>(
         return;
     }
 
-    var t = Task.new(single_h1_wire_task(move app_cl, move wire, move p_str, move cctx, limits, move pool, move rw, move slab));
+    var t = Task.new(
+        single_h1_wire_task(
+            move app_cl,
+            move wire,
+            move p_str,
+            move cctx,
+            limits,
+            move pool,
+            move rw,
+            move slab
+        )
+    );
     /// SAFETY(confined): `t` remains pinned on this stack frame until `reactor.run_local` finishes and unlinks it.
     unsafe {
         assert(exec.spawn_slot(&mut t), "serve_one_async_wire h1");
@@ -6789,7 +7716,13 @@ pub fn serve_async_one<H: AsyncHandler + Share + Transfer>(
 ) fails IoError {
     let (st, peer) = try accept_std_with_ctx(listener, ctx);
     let ast = try async_tcp::AsyncTcpStream.from_std(move st);
-    serve_one_async_wire(handler, H1Wire.tcp { s: move ast }, peer.to_string().view(), ctx, false);
+    serve_one_async_wire(
+        handler,
+        H1Wire.tcp { s: move ast },
+        peer.to_string().view(),
+        ctx,
+        false
+    );
     return ok();
 }
 
@@ -6805,19 +7738,37 @@ pub fn serve_async_one_tls<H: AsyncHandler + Share + Transfer>(
     let (st, peer) = match accept_std_with_ctx(listener, ctx) {
         ok(pair) => move pair,
         err(e) => {
-            return err(TlsError { kind: .io, io_kind: e.kind, detail: String.from(e.description()) });
+            return err(
+                TlsError {
+                    kind: .io,
+                    io_kind: e.kind,
+                    detail: String.from(e.description())
+                }
+            );
         },
     };
     let ast = match async_tcp::AsyncTcpStream.from_std(move st) {
         ok(a) => move a,
         err(e) => {
-            return err(TlsError { kind: .io, io_kind: e.kind, detail: String.from(e.description()) });
+            return err(
+                TlsError {
+                    kind: .io,
+                    io_kind: e.kind,
+                    detail: String.from(e.description())
+                }
+            );
         },
     };
     var reactor = match OsReactor.new() {
         ok(r) => move r,
         err(e) => {
-            return err(TlsError { kind: .io, io_kind: e.kind, detail: String.from(e.description()) });
+            return err(
+                TlsError {
+                    kind: .io,
+                    io_kind: e.kind,
+                    detail: String.from(e.description())
+                }
+            );
         },
     };
     let sc = scope::from_context(ctx);
@@ -6825,7 +7776,13 @@ pub fn serve_async_one_tls<H: AsyncHandler + Share + Transfer>(
         ok(op) => move op,
         err(te) => {
             let norm = normalize_tls_handshake_error(move te);
-            emit_async_event((*handler).get(), .tls_handshake_failed, peer.to_string().view(), norm.description(), 0);
+            emit_async_event(
+                (*handler).get(),
+                .tls_handshake_failed,
+                peer.to_string().view(),
+                norm.description(),
+                0
+            );
             return err(norm);
         },
     };
@@ -6833,26 +7790,58 @@ pub fn serve_async_one_tls<H: AsyncHandler + Share + Transfer>(
     match reactor.block_on_ctx(&sc, move tls_op) {
         ok(ts_res) => {
             match move ts_res {
-                ok(ts) => { tls_opt = move ts; },
+                ok(ts) => {
+                    tls_opt = move ts;
+                },
                 err(te) => {
                     let norm = normalize_tls_handshake_error(move te);
-                    emit_async_event((*handler).get(), .tls_handshake_failed, peer.to_string().view(), norm.description(), 0);
+                    emit_async_event(
+                        (*handler).get(),
+                        .tls_handshake_failed,
+                        peer.to_string().view(),
+                        norm.description(),
+                        0
+                    );
                     return err(norm);
                 },
             }
         },
         err(e) => {
             let norm = normalize_tls_handshake_error(
-                TlsError { kind: .io, io_kind: e.kind, detail: String.from(e.description()) }
+                TlsError {
+                    kind: .io,
+                    io_kind: e.kind,
+                    detail: String.from(e.description())
+                }
             );
-            emit_async_event((*handler).get(), .tls_handshake_failed, peer.to_string().view(), norm.description(), 0);
+            emit_async_event(
+                (*handler).get(),
+                .tls_handshake_failed,
+                peer.to_string().view(),
+                norm.description(),
+                0
+            );
             return err(norm);
         },
     }
-    let tls_s = if let ts = move tls_opt { move ts } else {
-        return err(TlsError { kind: .io, io_kind: .other, detail: String.from("tls accept missing stream") });
+    let tls_s = if let ts = move tls_opt {
+        move ts
+    } else {
+        return err(
+            TlsError {
+                kind: .io,
+                io_kind: .other,
+                detail: String.from("tls accept missing stream")
+            }
+        );
     };
-    serve_one_async_wire(handler, H1Wire.tls { s: move tls_s }, peer.to_string().view(), ctx, true);
+    serve_one_async_wire(
+        handler,
+        H1Wire.tls { s: move tls_s },
+        peer.to_string().view(),
+        ctx,
+        true
+    );
     return ok();
 }
 
@@ -6935,7 +7924,9 @@ struct BorrowedSyncAdapter<H: ExchangeHandler + Share + Transfer> impl AsyncHand
 async fn BorrowedSyncAdapter.handle(self: &Self, ex: &mut Exchange): Response {
     let placeholder_req = match Request.new(.get, "/") {
         ok(r) => move r,
-        err(_) => { return Response.problem(500, "Internal Server Error", "adapter"); },
+        err(_) => {
+            return Response.problem(500, "Internal Server Error", "adapter");
+        },
     };
     let swapped_req = memory::replace(&mut (*ex).req, move placeholder_req);
     let swapped_body = memory::replace(&mut (*ex).body, BodySource.detached(0));
@@ -6986,7 +7977,13 @@ pub fn serve_one<H: ExchangeHandler + Share + Transfer>(
             has_events: (*h).has_server_events(),
         }
     );
-    serve_one_async_wire(&adapted, H1Wire.tcp { s: move ast }, peer.to_string().view(), ctx, false);
+    serve_one_async_wire(
+        &adapted,
+        H1Wire.tcp { s: move ast },
+        peer.to_string().view(),
+        ctx,
+        false
+    );
     return ok();
 }
 
@@ -7002,19 +7999,37 @@ pub fn serve_one_tls<H: ExchangeHandler + Share + Transfer>(
     let (st, peer) = match accept_std_with_ctx(listener, ctx) {
         ok(pair) => move pair,
         err(e) => {
-            return err(TlsError { kind: .io, io_kind: e.kind, detail: String.from(e.description()) });
+            return err(
+                TlsError {
+                    kind: .io,
+                    io_kind: e.kind,
+                    detail: String.from(e.description())
+                }
+            );
         },
     };
     let ast = match async_tcp::AsyncTcpStream.from_std(move st) {
         ok(a) => move a,
         err(e) => {
-            return err(TlsError { kind: .io, io_kind: e.kind, detail: String.from(e.description()) });
+            return err(
+                TlsError {
+                    kind: .io,
+                    io_kind: e.kind,
+                    detail: String.from(e.description())
+                }
+            );
         },
     };
     var reactor = match OsReactor.new() {
         ok(r) => move r,
         err(e) => {
-            return err(TlsError { kind: .io, io_kind: e.kind, detail: String.from(e.description()) });
+            return err(
+                TlsError {
+                    kind: .io,
+                    io_kind: e.kind,
+                    detail: String.from(e.description())
+                }
+            );
         },
     };
     let sc = scope::from_context(ctx);
@@ -7022,7 +8037,13 @@ pub fn serve_one_tls<H: ExchangeHandler + Share + Transfer>(
         ok(op) => move op,
         err(te) => {
             let norm = normalize_tls_handshake_error(move te);
-            emit_sync_event(h, .tls_handshake_failed, peer.to_string().view(), norm.description(), 0);
+            emit_sync_event(
+                h,
+                .tls_handshake_failed,
+                peer.to_string().view(),
+                norm.description(),
+                0
+            );
             return err(norm);
         },
     };
@@ -7030,24 +8051,50 @@ pub fn serve_one_tls<H: ExchangeHandler + Share + Transfer>(
     match reactor.block_on_ctx(&sc, move tls_op) {
         ok(ts_res) => {
             match move ts_res {
-                ok(ts) => { tls_opt = move ts; },
+                ok(ts) => {
+                    tls_opt = move ts;
+                },
                 err(te) => {
                     let norm = normalize_tls_handshake_error(move te);
-                    emit_sync_event(h, .tls_handshake_failed, peer.to_string().view(), norm.description(), 0);
+                    emit_sync_event(
+                        h,
+                        .tls_handshake_failed,
+                        peer.to_string().view(),
+                        norm.description(),
+                        0
+                    );
                     return err(norm);
                 },
             }
         },
         err(e) => {
             let norm = normalize_tls_handshake_error(
-                TlsError { kind: .io, io_kind: e.kind, detail: String.from(e.description()) }
+                TlsError {
+                    kind: .io,
+                    io_kind: e.kind,
+                    detail: String.from(e.description())
+                }
             );
-            emit_sync_event(h, .tls_handshake_failed, peer.to_string().view(), norm.description(), 0);
+            emit_sync_event(
+                h,
+                .tls_handshake_failed,
+                peer.to_string().view(),
+                norm.description(),
+                0
+            );
             return err(norm);
         },
     }
-    let tls_s = if let ts = move tls_opt { move ts } else {
-        return err(TlsError { kind: .io, io_kind: .other, detail: String.from("tls accept missing stream") });
+    let tls_s = if let ts = move tls_opt {
+        move ts
+    } else {
+        return err(
+            TlsError {
+                kind: .io,
+                io_kind: .other,
+                detail: String.from("tls accept missing stream")
+            }
+        );
     };
     var raw_addr: usize = 0;
     /// SAFETY(confined): `raw_addr` borrows `h` synchronously for the duration of `serve_one_async_wire`.
@@ -7061,7 +8108,13 @@ pub fn serve_one_tls<H: ExchangeHandler + Share + Transfer>(
             has_events: (*h).has_server_events(),
         }
     );
-    serve_one_async_wire(&adapted, H1Wire.tls { s: move tls_s }, peer.to_string().view(), ctx, true);
+    serve_one_async_wire(
+        &adapted,
+        H1Wire.tls { s: move tls_s },
+        peer.to_string().view(),
+        ctx,
+        true
+    );
     return ok();
 }
 
@@ -7074,7 +8127,9 @@ pub fn serve_listener<H: ExchangeHandler + Share + Transfer>(
     while (!(*ctx).is_done()) {
         match serve_one(h, listener, ctx) {
             ok() => {},
-            err(_) => { return; },
+            err(_) => {
+                return;
+            },
         }
     }
 }
@@ -7089,7 +8144,9 @@ pub fn serve_tls_listener<H: ExchangeHandler + Share + Transfer>(
     while (!(*ctx).is_done()) {
         match serve_one_tls(h, listener, tls_ctx, ctx) {
             ok() => {},
-            err(_) => { return; },
+            err(_) => {
+                return;
+            },
         }
     }
 }

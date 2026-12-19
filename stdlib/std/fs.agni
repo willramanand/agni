@@ -1,12 +1,11 @@
-/// Files and directories (history.md#r6a-os-interop R6a.4b / 4c): `File` (open / read / write, closed on
-/// drop), whole-file helpers `read_file`, `write_file`, `write_atomic`, `remove_file`, and
-/// `metadata` / `symlink_metadata` / `exists`, `canonical` / `absolute`, `create_dir` /
-/// `create_dir_all` / `remove_dir`, `read_dir`. Paths are
-/// `std::path::PathView`s; a NUL byte in one is `invalid_input` before any OS call (the OS
-/// would read a shorter path). On Windows std uses `CreateFileW` with UTF-16 from the WTF-8
-/// bytes, and an absolute path of 248 bytes or more takes the verbatim `\\?\` form, so long
-/// paths work without the process-wide opt-in (D980). Handles are never inherited by child
-/// processes (Windows: no inheritable security attributes; POSIX: O_CLOEXEC).
+/// Files and directories: `File` (open / read / write, closed on drop), whole-file helpers
+/// `read_file`, `write_file`, `write_atomic`, `remove_file`, and `metadata` / `symlink_metadata` /
+/// `exists`, `canonical` / `absolute`, `create_dir` / `create_dir_all` / `remove_dir`, `read_dir`.
+/// Paths are `std::path::PathView`s; a NUL byte in one is `invalid_input` before any OS call (the
+/// OS would read a shorter path). On Windows std uses `CreateFileW` with UTF-16 from the WTF-8
+/// bytes, and an absolute path of 248 bytes or more takes the verbatim `\\?\` form, so long paths
+/// work without the process-wide opt-in. Handles are never inherited by child processes (Windows:
+/// no inheritable security attributes; POSIX: O_CLOEXEC).
 module std::fs;
 
 import std::collection::array_list::ArrayList;
@@ -32,47 +31,11 @@ import std::sys::posix as sys;
 pub import std::fs::debounce::Debouncer;
 pub import std::fs::debounce::WatchEvent;
 pub import std::fs::debounce::WatchKind;
+pub import std::fs::options::OpenOptions;
 pub import std::fs::watch::WatchNext;
 pub import std::fs::watch::WatchOptions;
 pub import std::fs::watch::WatchOutcome;
 pub import std::fs::watch::Watcher;
-
-/// How `File.open_with` opens a file (all false from `OpenOptions.new()`).
-pub struct OpenOptions impl Copy {
-    /// Read access.
-    pub read: bool;
-    /// Write access.
-    pub write: bool;
-    /// Every write goes to the end of the file (implies write access).
-    pub append: bool;
-    /// Cut an existing file to length 0 (needs `write`).
-    pub truncate: bool;
-    /// Create the file when it is missing (needs `write` or `append`).
-    pub create: bool;
-    /// Create the file; fail `already_exists` when anything is at the path, a symlink too
-    /// (needs `write` or `append`; wins over `create` / `truncate`).
-    pub create_new: bool;
-    /// Open only a regular file (symlinks are followed): a directory fails `is_a_directory`,
-    /// a FIFO, socket or device fails `invalid_input` (both with `code` 0) and is closed again.
-    /// Opening never blocks on a FIFO (POSIX: O_NONBLOCK until the check, then cleared; a
-    /// FIFO opened write-only with no reader fails `invalid_input` too). Other open failures
-    /// (`already_exists` for `create_new`, too many open files, ..) are reported as they are.
-    /// `create` / `truncate` act before the check, as the OS applies them at open.
-    pub regular_only: bool;
-}
-
-/// No access, no creation.
-pub fn OpenOptions.new(): Self {
-    return OpenOptions {
-        read: false,
-        write: false,
-        append: false,
-        truncate: false,
-        create: false,
-        create_new: false,
-        regular_only: false,
-    };
-}
 
 /// An open file. `read` / `write` are single OS calls (short counts possible: use
 /// `io::read_to_end` / `io::write_all`); the handle closes when the `File` is dropped.
@@ -97,7 +60,7 @@ fn fail_of(code: i32): io_error::IoError {
 // WTF-8, which would alias another name) = invalid_input.
 fn check_path(path: PathView) fails io_error::IoError {
     let bytes = path.as_bytes();
-    if (bytes.len() == 0) {
+    if (bytes.is_empty()) {
         return err(io_error::IoError { kind: io_error::ErrorKind.not_found, code: 0 });
     }
     for (i in 0..bytes.len()) {
@@ -112,6 +75,7 @@ fn check_path(path: PathView) fails io_error::IoError {
 }
 
 /// Opens an existing file for reading.
+/// @fails Reports an invalid path or flags, access denial or an OS failure opening the file.
 pub fn File.open<ref P: PathLike>(path: P): File fails io_error::IoError {
     return open_view(path.as_path_view());
 }
@@ -123,6 +87,7 @@ fn open_view(path: PathView): File fails io_error::IoError {
 }
 
 /// Creates a file for writing, or truncates the existing one.
+/// @fails Reports an invalid path or flags, access denial or an OS failure opening the file.
 pub fn File.create<ref P: PathLike>(path: P): File fails io_error::IoError {
     return create_view(path.as_path_view());
 }
@@ -138,7 +103,11 @@ fn create_view(path: PathView): File fails io_error::IoError {
 /// Opens `path` as `options` say. Combinations that cannot work fail `invalid_input` before any
 /// OS call: no access at all, `truncate` without `write` (or with `append`), `create` /
 /// `create_new` without `write` / `append`.
-pub fn File.open_with<ref P: PathLike>(path: P, options: &OpenOptions): File fails io_error::IoError {
+/// @fails Reports an invalid path or flags, access denial or an OS failure opening the file.
+pub fn File.open_with<ref P: PathLike>(
+    path: P,
+    options: &OpenOptions
+): File fails io_error::IoError {
     return open_with_view(path.as_path_view(), options);
 }
 
@@ -155,16 +124,7 @@ fn open_with_view(path: PathView, options: &OpenOptions): File fails io_error::I
     }
     try check_path(path);
     let bytes = path.as_bytes();
-    match sys::open_file(
-        bytes,
-        options.read,
-        options.write,
-        options.append,
-        options.truncate,
-        options.create,
-        options.create_new,
-        options.regular_only
-    ) {
+    match sys::open_file(bytes, options) {
         ok(handle) => {
             let file = File { handle: handle };
             if (options.regular_only) {
@@ -182,7 +142,12 @@ fn open_with_view(path: PathView, options: &OpenOptions): File fails io_error::I
             if (options.create_new && kind_code) {
                 match stat_of(path, false) {
                     ok(_m) => {
-                        return err(io_error::IoError { kind: io_error::ErrorKind.already_exists, code: 0 });
+                        return err(
+                            io_error::IoError {
+                                kind: io_error::ErrorKind.already_exists,
+                                code: 0
+                            }
+                        );
                     },
                     err(_e) => {}, // fallback: keep the open error
                 }
@@ -191,7 +156,12 @@ fn open_with_view(path: PathView, options: &OpenOptions): File fails io_error::I
                 match stat_of(path, true) {
                     ok(m) => {
                         if (m.is_dir()) {
-                            return err(io_error::IoError { kind: io_error::ErrorKind.is_a_directory, code: 0 });
+                            return err(
+                                io_error::IoError {
+                                    kind: io_error::ErrorKind.is_a_directory,
+                                    code: 0
+                                }
+                            );
                         }
                         if (!m.is_file()) {
                             return err(invalid());
@@ -215,7 +185,9 @@ fn check_regular(file: &File) fails io_error::IoError {
         },
     };
     if (s.kind == sys::KIND_DIR) {
-        return err(io_error::IoError { kind: io_error::ErrorKind.is_a_directory, code: 0 });
+        return err(
+            io_error::IoError { kind: io_error::ErrorKind.is_a_directory, code: 0 }
+        );
     }
     if (s.kind != sys::KIND_FILE) {
         return err(invalid());
@@ -231,6 +203,7 @@ fn check_regular(file: &File) fails io_error::IoError {
 }
 
 /// One OS read (0 = end of file).
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn File.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError {
     match sys::read_handle(self.handle, buf) {
         ok(n) => {
@@ -243,6 +216,7 @@ pub fn File.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoEr
 }
 
 /// One OS write (may be short).
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn File.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::IoError {
     match sys::write_handle(self.handle, bytes) {
         ok(n) => {
@@ -255,12 +229,14 @@ pub fn File.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::IoEr
 }
 
 /// Flushes user-space write buffers for `self` (no-op for unbuffered `File`; use `sync_data` / `sync_all` for disk durability).
+/// @fails No buffered data needs flushing here. This implementation always succeeds.
 pub fn File.flush(self: &mut Self) fails io_error::IoError {
     &*self;
     return ok();
 }
 
 /// Moves the file cursor to `pos` and returns the new byte offset from the start.
+/// @fails Reports an invalid offset or an OS failure operating on the open file.
 pub fn File.seek(self: &mut Self, pos: io_stream::SeekFrom): u64 fails io_error::IoError {
     var whence: i32 = 0;
     var offset: i64 = 0;
@@ -292,11 +268,13 @@ pub fn File.seek(self: &mut Self, pos: io_stream::SeekFrom): u64 fails io_error:
 }
 
 /// Returns the current byte offset of the file cursor without moving it.
+/// @fails Reports an invalid offset or an OS failure operating on the open file.
 pub fn File.stream_position(self: &mut Self): u64 fails io_error::IoError {
     return self.seek(io_stream::SeekFrom.current { offset: 0 });
 }
 
 /// Flushes all modified file data and metadata to the underlying storage device.
+/// @fails Reports an OS synchronization failure. Durability is then uncertain.
 pub fn File.sync_all(self: &Self) fails io_error::IoError {
     match sys::file_sync_all(self.handle) {
         ok() => {
@@ -309,6 +287,7 @@ pub fn File.sync_all(self: &Self) fails io_error::IoError {
 }
 
 /// Flushes modified file data to the underlying storage device (metadata may lag).
+/// @fails Reports an OS synchronization failure. Durability is then uncertain.
 pub fn File.sync_data(self: &Self) fails io_error::IoError {
     match sys::file_sync_data(self.handle) {
         ok() => {
@@ -321,6 +300,7 @@ pub fn File.sync_data(self: &Self) fails io_error::IoError {
 }
 
 /// Truncates or extends the file to `size` bytes while preserving the current cursor position.
+/// @fails Reports an invalid offset or an OS failure operating on the open file.
 pub fn File.set_len(self: &Self, size: u64) fails io_error::IoError {
     if (size > 9223372036854775807) {
         return err(invalid());
@@ -379,13 +359,18 @@ drop fn File(self: &mut File) {
 /// Reads the entire contents of `path` into an `ArrayList<u8>` using the global heap allocator.
 /// Reads to end of file, so a file that grows or shrinks meanwhile gives what was there at each
 /// read, never a cut-off short read; on failure nothing partial is returned.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn read_file<ref P: PathLike>(path: P): ArrayList<u8> fails io_error::IoError {
     return read_file_view(path.as_path_view(), AllocRef.heap());
 }
 
 /// The whole file, in a list made with `allocator`. Reads to end of file; on failure nothing
 /// partial is returned.
-pub fn read_file_in<ref P: PathLike>(path: P, allocator: AllocRef): ArrayList<u8> fails io_error::IoError {
+/// @fails Propagates input errors from the underlying stream or operating system.
+pub fn read_file_in<ref P: PathLike>(
+    path: P,
+    allocator: AllocRef
+): ArrayList<u8> fails io_error::IoError {
     return read_file_view(path.as_path_view(), move allocator);
 }
 
@@ -397,21 +382,26 @@ fn read_file_view(path: PathView, allocator: AllocRef): ArrayList<u8> fails io_e
 }
 
 /// Reads the entire contents of `path` as bytes using the global heap allocator.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn read_bytes<ref P: PathLike>(path: P): ArrayList<u8> fails io_error::IoError {
     return read_file_view(path.as_path_view(), AllocRef.heap());
 }
 
 /// Reads the entire contents of `path` as a UTF-8 `String` (`invalid_data` on invalid UTF-8).
+/// @fails Reports a read failure or input that is not valid UTF-8.
 pub fn read_to_string<ref P: PathLike>(path: P): String fails io_error::IoError {
     let bytes = try read_file_view(path.as_path_view(), AllocRef.heap());
     return match String.from_utf8(move bytes) {
         ok(s) => ok(s),
-        err(_e) => err(io_error::IoError { kind: io_error::ErrorKind.invalid_data, code: 0 }),
+        err(_e) => err(
+            io_error::IoError { kind: io_error::ErrorKind.invalid_data, code: 0 }
+        ),
     };
 }
 
 /// Writes `bytes` as the whole file (created, or truncated first). Not atomic: a failure can
 /// leave a partial file; see `write_atomic`.
+/// @fails Reports file creation, write or finalization errors. Check the destination before retrying.
 pub fn write_file<ref P: PathLike>(path: P, bytes: Slice<u8>) fails io_error::IoError {
     return write_file_view(path.as_path_view(), bytes);
 }
@@ -423,6 +413,7 @@ fn write_file_view(path: PathView, bytes: Slice<u8>) fails io_error::IoError {
 }
 
 /// Renames `from` to `to`, replacing an existing file at `to` when possible.
+/// @fails Reports path conversion errors or a filesystem refusal such as insufficient access.
 pub fn rename<ref P: PathLike, ref Q: PathLike>(from: P, to: Q) fails io_error::IoError {
     return rename_view(from.as_path_view(), to.as_path_view());
 }
@@ -442,6 +433,7 @@ fn rename_view(from: PathView, to: PathView) fails io_error::IoError {
 
 /// Copies the contents of `from` to `to` (creating or truncating `to`), returning the number
 /// of bytes copied. Fails `invalid_input` if `from` and `to` resolve to the same canonical file.
+/// @fails Propagates read or write errors. The destination may already contain a prefix.
 pub fn copy<ref P: PathLike, ref Q: PathLike>(from: P, to: Q): u64 fails io_error::IoError {
     return copy_view(from.as_path_view(), to.as_path_view());
 }
@@ -468,7 +460,9 @@ fn copy_view(from: PathView, to: PathView): u64 fails io_error::IoError {
     }
     let meta = try metadata_view(from);
     if (meta.is_dir()) {
-        return err(io_error::IoError { kind: io_error::ErrorKind.is_a_directory, code: 0 });
+        return err(
+            io_error::IoError { kind: io_error::ErrorKind.is_a_directory, code: 0 }
+        );
     }
     var src = try open_view(from);
     var dst = try create_view(to);
@@ -481,7 +475,9 @@ fn copy_view(from: PathView, to: PathView): u64 fails io_error::IoError {
                     return ok(total);
                 }
                 if (n > 65536) {
-                    return err(io_error::IoError { kind: io_error::ErrorKind.other, code: 0 });
+                    return err(
+                        io_error::IoError { kind: io_error::ErrorKind.other, code: 0 }
+                    );
                 }
                 try io_stream::write_all(&mut dst, buf[0..n]);
                 total += n as u64;
@@ -499,6 +495,7 @@ fn copy_view(from: PathView, to: PathView): u64 fails io_error::IoError {
 }
 
 /// Deletes the file at `path`.
+/// @fails Reports path conversion errors or a filesystem refusal such as insufficient access.
 pub fn remove_file<ref P: PathLike>(path: P) fails io_error::IoError {
     return remove_file_view(path.as_path_view());
 }
@@ -551,7 +548,13 @@ fn temp_beside(path: PathView, name: PathView, salt: u64): Path {
 
 // Gives the open `file` the permissions `mode` (when `keep_mode`), writes `bytes` to it,
 // flushes it to disk (when `durable`), then closes it (drop) before returning.
-fn fill(file: File, bytes: Slice<u8>, keep_mode: bool, mode: u32, durable: bool) fails io_error::IoError {
+fn fill(
+    file: File,
+    bytes: Slice<u8>,
+    keep_mode: bool,
+    mode: u32,
+    durable: bool
+) fails io_error::IoError {
     var f = move file;
     if (keep_mode) {
         // Best effort: a file system that refuses chmod / attribute changes (CIFS, FUSE, vfat:
@@ -572,6 +575,7 @@ fn fill(file: File, bytes: Slice<u8>, keep_mode: bool, mode: u32, durable: bool)
 /// On POSIX, opens the directory and calls `fsync(2)`. On Windows, validates that `path`
 /// exists and is a directory (returns `not_a_directory` otherwise) as a documented no-op,
 /// since Win32 `FlushFileBuffers` on directory handles requires volume-level privileges.
+/// @fails Reports an OS synchronization failure. Durability is then uncertain.
 pub fn sync_dir<ref P: PathLike>(path: P) fails io_error::IoError {
     return sync_dir_view(path.as_path_view());
 }
@@ -588,21 +592,22 @@ fn sync_dir_view(path: PathView) fails io_error::IoError {
     }
 }
 
-/// Replaces the file at `path` with `bytes` so readers see the old or the new content, never a
-/// mix: writes a new file beside it (`.<name>.<random>.tmp`, created exclusively: CREATE_NEW /
-/// O_EXCL, so an existing file or symlink there is never followed or overwritten), then renames
-/// it over `path` (MoveFileExW REPLACE_EXISTING / rename(2)). On any failure the temporary file
-/// is removed and the old file stays as it was. Atomic, not durable: nothing is flushed to disk
-/// (D986), so a power cut may lose the new content (never mix it); use `write_atomic_durable`
-/// when crash durability is required. `path` must name a file (`invalid_input` when it has no
-/// file name). When a file is at `path`, the new one gets its permissions before any byte is
-/// written, through the open handle (never by name, so a swapped temporary cannot redirect it):
-/// POSIX the 0777 bits (setuid / setgid / sticky dropped), Windows the hidden / system / archive
-/// / not-content-indexed attributes. Not carried over: owner / group, the Windows ACL (the new
-/// file takes the directory's inherited ACL) and read-only (a read-only file cannot be replaced:
-/// `permission_denied`). A new path gets the defaults (0666 minus umask / inherited ACL).
-/// Copying the permissions is best effort: a file system that refuses the change (CIFS, FUSE,
-/// vfat) leaves the new file at the defaults and the write still succeeds.
+/// Replaces the file at `path` with `bytes` so readers see the old or the new content, never a mix:
+/// writes a new file beside it (`.<name>.<random>.tmp`, created exclusively: CREATE_NEW / O_EXCL,
+/// so an existing file or symlink there is never followed or overwritten), then renames it over
+/// `path` (MoveFileExW REPLACE_EXISTING / rename(2)). On any failure the temporary file is removed
+/// and the old file stays as it was. Atomic, not durable: nothing is flushed to disk, so a power
+/// cut may lose the new content (never mix it); use `write_atomic_durable` when crash durability is
+/// required. `path` must name a file (`invalid_input` when it has no file name). When a file is at
+/// `path`, the new one gets its permissions before any byte is written, through the open handle
+/// (never by name, so a swapped temporary cannot redirect it): POSIX the 0777 bits (setuid / setgid
+/// / sticky dropped), Windows the hidden / system / archive / not-content-indexed attributes. Not
+/// carried over: owner / group, the Windows ACL (the new file takes the directory's inherited ACL)
+/// and read-only (a read-only file cannot be replaced: `permission_denied`). A new path gets the
+/// defaults (0666 minus umask / inherited ACL). Copying the permissions is best effort: a file
+/// system that refuses the change (CIFS, FUSE, vfat) leaves the new file at the defaults and the
+/// write still succeeds.
+/// @fails Reports file creation, write or finalization errors. Check the destination before retrying.
 pub fn write_atomic<ref P: PathLike>(path: P, bytes: Slice<u8>) fails io_error::IoError {
     return write_atomic_impl(path.as_path_view(), bytes, false);
 }
@@ -611,11 +616,19 @@ pub fn write_atomic<ref P: PathLike>(path: P, bytes: Slice<u8>) fails io_error::
 /// durability: flushes the temporary file via `File.sync_all`, renames it over `path`
 /// (`MOVEFILE_WRITE_THROUGH` on Windows), and calls `sync_dir` on the parent directory (`.`
 /// for a bare filename). See `write_atomic` for naming, permission, and cleanup semantics.
-pub fn write_atomic_durable<ref P: PathLike>(path: P, bytes: Slice<u8>) fails io_error::IoError {
+/// @fails Reports file creation, write or finalization errors. Check the destination before retrying.
+pub fn write_atomic_durable<ref P: PathLike>(
+    path: P,
+    bytes: Slice<u8>
+) fails io_error::IoError {
     return write_atomic_impl(path.as_path_view(), bytes, true);
 }
 
-fn write_atomic_impl(path: PathView, bytes: Slice<u8>, durable: bool) fails io_error::IoError {
+fn write_atomic_impl(
+    path: PathView,
+    bytes: Slice<u8>,
+    durable: bool
+) fails io_error::IoError {
     try check_path(path);
     var name_end: usize = 0;
     if let name = path.file_name() {
@@ -660,7 +673,10 @@ fn write_atomic_impl(path: PathView, bytes: Slice<u8>, durable: bool) fails io_e
                 match renamed {
                     ok() => {
                         if (durable) {
-                            var dir = PathView.with_style_bytes(".".bytes(), path.style());
+                            var dir = PathView.with_style_bytes(
+                                ".".bytes(),
+                                path.style()
+                            );
                             if let parent = path.parent() {
                                 if (!parent.is_empty()) {
                                     dir = parent;
@@ -790,6 +806,7 @@ fn meta_of(s: sys::FileStat): Metadata {
 
 /// Kind, size and modification time of what `path` names, following symlinks (a dangling
 /// link is `not_found`).
+/// @fails Reports path conversion or metadata errors other than an explicitly handled missing path.
 pub fn metadata<ref P: PathLike>(path: P): Metadata fails io_error::IoError {
     return metadata_view(path.as_path_view());
 }
@@ -799,6 +816,7 @@ fn metadata_view(path: PathView): Metadata fails io_error::IoError {
 }
 
 /// Like `metadata`, but a symlink (Windows: junction too) describes the link itself.
+/// @fails Reports path conversion or metadata errors other than an explicitly handled missing path.
 pub fn symlink_metadata<ref P: PathLike>(path: P): Metadata fails io_error::IoError {
     return symlink_metadata_view(path.as_path_view());
 }
@@ -811,6 +829,7 @@ fn symlink_metadata_view(path: PathView): Metadata fails io_error::IoError {
 /// `not_found` means false; any other failure (no permission, NUL in the path) is an error,
 /// so "cannot tell" never reads as "missing". The answer can be stale by the time it is used:
 /// to create a file only when missing, use `OpenOptions.create_new` instead.
+/// @fails Reports path conversion or metadata errors other than an explicitly handled missing path.
 pub fn exists<ref P: PathLike>(path: P): bool fails io_error::IoError {
     return exists_view(path.as_path_view());
 }
@@ -843,12 +862,13 @@ fn is_dir_now(path: PathView): bool {
 
 /// The absolute path of `path` with every symlink / junction resolved and `.` / `..` gone
 /// (realpath(3) / GetFinalPathNameByHandleW). `path` must exist. Windows folds `..` in a
-/// non-verbatim path before the lookup (`missing/..` works); POSIX resolves each step (it
-/// fails). The result describes the moment of the call: a symlink changed afterwards can point
-/// elsewhere, so it is no access check. On Windows the OS answer is
-/// verbatim (`\\?\C:\..`); the prefix is dropped when the plain form names the same file
-/// (D849: drive or UNC form, under 260 bytes, no reserved device name such as `CON` / `nul.txt`,
-/// no name ending in `.` or space, no character Win32 paths forbid), else it is kept.
+/// non-verbatim path before the lookup (`missing/..` works); POSIX resolves each step (it fails).
+/// The result describes the moment of the call: a symlink changed afterwards can point elsewhere,
+/// so it is no access check. On Windows the OS answer is verbatim (`\\?\C:\..`); the prefix is
+/// dropped when the plain form names the same file (drive or UNC form, under 260 bytes, no reserved
+/// device name such as `CON` / `nul.txt`, no name ending in `.` or space, no character Win32 paths
+/// forbid), else it is kept.
+/// @fails Reports path conversion errors or a filesystem refusal such as insufficient access.
 pub fn canonical<ref P: PathLike>(path: P): Path fails io_error::IoError {
     return canonical_view(path.as_path_view());
 }
@@ -881,10 +901,10 @@ fn reserved_name(name: Slice<u8>): bool {
         end -= 1;
     }
     let stem = name[0..end];
-    if (same_ascii(stem, "con") || same_ascii(stem, "prn") || same_ascii(stem, "aux") || same_ascii(
-        stem,
-        "nul"
-    )) {
+    if (
+        same_ascii(stem, "con") || same_ascii(stem, "prn") || same_ascii(stem, "aux") ||
+            same_ascii(stem, "nul")
+    ) {
         return true;
     }
     if (stem.len() == 4 && stem[3] >= 48 && stem[3] <= 57) {
@@ -901,13 +921,16 @@ fn plain_names(rest: Slice<u8>): bool {
         if (i < rest.len() && rest[i] != 92) {
             let b = rest[i];
             // Win32 forbids these in names; `/` would become a separator.
-            if (b < 32 || b == 34 || b == 42 || b == 47 || b == 58 || b == 60 || b == 62 || b == 63 || b == 124) {
+            if (
+                b < 32 || b == 34 || b == 42 || b == 47 || b == 58 || b == 60 || b == 62 ||
+                    b == 63 || b == 124
+            ) {
                 return false;
             }
             continue;
         }
         let name = rest[start..i];
-        if (name.len() > 0) {
+        if (!name.is_empty()) {
             let last = name[name.len() - 1];
             if (last == 46 || last == 32 || reserved_name(name)) {
                 return false;
@@ -927,14 +950,16 @@ fn simplify_verbatim(bytes: Slice<u8>): ArrayList<u8> {
     if (verbatim && n >= 7 && n - 4 < 260) {
         let rest = bytes[4..n];
         let letter = rest[0].is_ascii_alphabetic();
-        if (letter && rest[1] == 58 && rest[2] == 92 && plain_names(rest[3..rest.len()])) {
+        if (
+            letter && rest[1] == 58 && rest[2] == 92 && plain_names(rest[3..rest.len()])
+        ) {
             out.extend_from_slice(rest);
             return out;
         }
     }
     if (verbatim && n >= 8 && n - 6 < 260 && same_ascii(bytes[4..8], "unc\\")) {
         let rest = bytes[8..n];
-        if (rest.len() > 0 && plain_names(rest)) {
+        if (!rest.is_empty() && plain_names(rest)) {
             out.push(92);
             out.push(92);
             out.extend_from_slice(rest);
@@ -945,11 +970,12 @@ fn simplify_verbatim(bytes: Slice<u8>): ArrayList<u8> {
     return out;
 }
 
-/// `path` made absolute without touching the file system beyond the current directory
-/// (symlinks are not resolved; `path` need not exist). Windows: GetFullPathNameW (joined to
-/// the drive's current directory, `.` / `..` folded, `/` -> `\`); a verbatim path comes back
-/// unchanged. POSIX (Rust's rule): joined to the current directory, `.` and repeated `/`
-/// dropped, `..` kept (it may cross a symlink), a leading `//` kept. Empty = `invalid_input`.
+/// `path` made absolute without touching the file system beyond the current directory (symlinks are
+/// not resolved; `path` need not exist). Windows: GetFullPathNameW (joined to the drive's current
+/// directory, `.` / `..` folded, `/` -> `\`); a verbatim path comes back unchanged. POSIX: joined
+/// to the current directory, `.` and repeated `/` dropped, `..` kept (it may cross a symlink), a
+/// leading `//` kept. Empty = `invalid_input`.
+/// @fails Reports path conversion errors or a filesystem refusal such as insufficient access.
 pub fn absolute<ref P: PathLike>(path: P): Path fails io_error::IoError {
     return absolute_view(path.as_path_view());
 }
@@ -992,7 +1018,9 @@ fn absolute_of(path: PathView): Path fails io_error::IoError {
     var base = ArrayList<u8>.new();
     if (path.is_absolute()) {
         base.push(47);
-        if (bytes.len() >= 2 && bytes[1] == 47 && (bytes.len() == 2 || bytes[2] != 47)) {
+        if (
+            bytes.len() >= 2 && bytes[1] == 47 && (bytes.len() == 2 || bytes[2] != 47)
+        ) {
             base.push(47);
         }
     } else {
@@ -1020,11 +1048,12 @@ fn absolute_of(path: PathView): Path fails io_error::IoError {
             break;
         }
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// Creates the directory `path`; its parent must exist (`not_found` otherwise) and nothing may
 /// be at `path` (`already_exists`).
+/// @fails Reports path conversion errors or a filesystem refusal such as insufficient access.
 pub fn create_dir<ref P: PathLike>(path: P) fails io_error::IoError {
     return create_dir_view(path.as_path_view());
 }
@@ -1041,9 +1070,10 @@ fn create_dir_view(path: PathView) fails io_error::IoError {
     }
 }
 
-/// Creates `path` and every missing parent. A directory that is already there (made by
-/// someone else meanwhile too: create_dir_all racing itself is fine) counts as success; a
-/// file in the way fails. Rust's rule: empty `path` = ok.
+/// Creates `path` and every missing parent. A directory that is already there (made by someone else
+/// meanwhile too: create_dir_all racing itself is fine) counts as success; a file in the way fails.
+/// An empty `path` succeeds.
+/// @fails Reports path conversion errors or a filesystem refusal such as insufficient access.
 pub fn create_dir_all<ref P: PathLike>(path: P) fails io_error::IoError {
     return create_dir_all_view(path.as_path_view());
 }
@@ -1088,6 +1118,7 @@ fn create_dir_all_view(path: PathView) fails io_error::IoError {
 
 /// Removes the empty directory `path` (`directory_not_empty` otherwise). A symlink / junction
 /// to a directory: Windows removes the link; POSIX fails `not_a_directory`.
+/// @fails Reports path conversion errors or a filesystem refusal such as insufficient access.
 pub fn remove_dir<ref P: PathLike>(path: P) fails io_error::IoError {
     return remove_dir_view(path.as_path_view());
 }
@@ -1108,6 +1139,7 @@ const REMOVE_DIR_ALL_MAX_DEPTH: usize = 256;
 
 /// Recursively removes `path` and all of its contents, without following symbolic links or
 /// junctions (`symlink_metadata` is inspected at every step).
+/// @fails Reports path conversion errors or a filesystem refusal such as insufficient access.
 pub fn remove_dir_all<ref P: PathLike>(path: P) fails io_error::IoError {
     return remove_dir_all_depth(path.as_path_view(), 0);
 }
@@ -1149,6 +1181,7 @@ fn remove_dir_all_depth(path: PathView, depth: usize) fails io_error::IoError {
 }
 
 /// Reads the target of the symbolic link (or Windows junction) at `path`.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn read_link<ref P: PathLike>(path: P): Path fails io_error::IoError {
     return read_link_view(path.as_path_view());
 }
@@ -1166,7 +1199,11 @@ fn read_link_view(path: PathView): Path fails io_error::IoError {
 }
 
 /// Creates a symbolic link at `link` pointing to `original` (intended for files).
-pub fn symlink_file<ref P: PathLike, ref Q: PathLike>(original: P, link: Q) fails io_error::IoError {
+/// @fails Reports path conversion errors or a filesystem refusal such as insufficient access.
+pub fn symlink_file<
+    ref P: PathLike,
+    ref Q: PathLike
+>(original: P, link: Q) fails io_error::IoError {
     return symlink_file_view(original.as_path_view(), link.as_path_view());
 }
 
@@ -1184,7 +1221,11 @@ fn symlink_file_view(original: PathView, link: PathView) fails io_error::IoError
 }
 
 /// Creates a symbolic link at `link` pointing to `original` (intended for directories).
-pub fn symlink_dir<ref P: PathLike, ref Q: PathLike>(original: P, link: Q) fails io_error::IoError {
+/// @fails Reports path conversion errors or a filesystem refusal such as insufficient access.
+pub fn symlink_dir<
+    ref P: PathLike,
+    ref Q: PathLike
+>(original: P, link: Q) fails io_error::IoError {
     return symlink_dir_view(original.as_path_view(), link.as_path_view());
 }
 
@@ -1212,6 +1253,7 @@ pub struct DirEntry {
 
 /// The entries of directory `path`, `.` and `..` left out, in no set order (the OS's). The list
 /// is read in full before return, so changes made meanwhile may or may not show.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn read_dir<ref P: PathLike>(path: P): ArrayList<DirEntry> fails io_error::IoError {
     return read_dir_view(path.as_path_view());
 }
@@ -1246,7 +1288,9 @@ fn read_dir_view(path: PathView): ArrayList<DirEntry> fails io_error::IoError {
             match out.try_push(DirEntry { name: move name, kind: kind_from(k) }) {
                 ok() => {},
                 err(_e) => { // fallback: error translated to domain error type
-                    return err(io_error::IoError { kind: io_error::ErrorKind.out_of_memory, code: 0 });
+                    return err(
+                        io_error::IoError { kind: io_error::ErrorKind.out_of_memory, code: 0 }
+                    );
                 },
             }
         } else {

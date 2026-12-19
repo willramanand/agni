@@ -1,6 +1,6 @@
-/// Cross-platform non-blocking UDP socket, reactor readiness leaf (`Readable`), batch
-/// offload (`UDP_SEGMENT` GSO / `UDP_SEND_MSG_SIZE` USO), GRO/URO receive coalescing, ECN, and
-/// Path MTU DF options (`docs/history.md#vortex-net-crypto`).
+/// Cross-platform non-blocking UDP socket, reactor readiness leaf (`Readable`), batch offload
+/// (`UDP_SEGMENT` GSO / `UDP_SEND_MSG_SIZE` USO), GRO/URO receive coalescing, ECN, and Path MTU DF
+/// options.
 ///
 /// Layer: os.
 module std::net::udp;
@@ -22,7 +22,7 @@ import std::ops::Eq;
 import std::os::wait;
 import std::sync::once::Once;
 import std::task;
-import std::time::duration::Duration;
+
 @target::family("posix")
 import std::sys::posix;
 
@@ -614,8 +614,8 @@ drop fn UdpSocket(self: &mut UdpSocket) {
     if (self.sock != WIN_INVALID_SOCKET) {
         /// SAFETY(ffi): `self.sock != WIN_INVALID_SOCKET` and `UdpSocket` owns the socket handle exclusively on drop.
         unsafe {
-            discard wsa_event_select(self.sock, 0, 0);
-            discard wsa_closesocket(self.sock);
+            wsa_event_select(self.sock, 0, 0);
+            wsa_closesocket(self.sock);
         }
         self.sock = WIN_INVALID_SOCKET;
     }
@@ -664,13 +664,17 @@ struct SockCap {
 }
 
 @target::os("windows")
-fn win_configure_socket(sock: usize, is_v6: bool, options: UdpOptions): SockCap fails io_error::IoError {
+fn win_configure_socket(
+    sock: usize,
+    is_v6: bool,
+    options: UdpOptions
+): SockCap fails io_error::IoError {
     if (is_v6) {
         var v6only: i32 = 1;
         if (options.dual_stack) {
             v6only = 0;
         }
-        discard win_set_sockopt_i32(sock, WIN_IPPROTO_IPV6, WIN_IPV6_V6ONLY, v6only);
+        win_set_sockopt_i32(sock, WIN_IPPROTO_IPV6, WIN_IPV6_V6ONLY, v6only);
     }
     var nb: u32 = 1;
     var connreset: u32 = 0;
@@ -680,7 +684,7 @@ fn win_configure_socket(sock: usize, is_v6: bool, options: UdpOptions): SockCap 
         if (wsa_ioctlsocket(sock, WIN_FIONBIO, &raw mut nb) != 0) {
             return err(io_error::IoError.from_os(wsa_get_last_error()));
         }
-        discard wsa_ioctl(
+        wsa_ioctl(
             sock,
             WIN_SIO_UDP_CONNRESET,
             (&raw mut connreset).cast<void>(),
@@ -692,7 +696,7 @@ fn win_configure_socket(sock: usize, is_v6: bool, options: UdpOptions): SockCap 
             null
         );
         var netreset: u32 = 0;
-        discard wsa_ioctl(
+        wsa_ioctl(
             sock,
             WIN_SIO_UDP_NETRESET,
             (&raw mut netreset).cast<void>(),
@@ -706,38 +710,30 @@ fn win_configure_socket(sock: usize, is_v6: bool, options: UdpOptions): SockCap 
     }
     if (options.dont_fragment) {
         if (is_v6) {
-            discard win_set_sockopt_i32(sock, WIN_IPPROTO_IPV6, WIN_IPV6_DONTFRAG, 1);
+            win_set_sockopt_i32(sock, WIN_IPPROTO_IPV6, WIN_IPV6_DONTFRAG, 1);
             if (options.dual_stack) {
-                discard win_set_sockopt_i32(sock, WIN_IPPROTO_IP, WIN_IP_DONTFRAGMENT, 1);
+                win_set_sockopt_i32(sock, WIN_IPPROTO_IP, WIN_IP_DONTFRAGMENT, 1);
             }
         } else {
-            discard win_set_sockopt_i32(sock, WIN_IPPROTO_IP, WIN_IP_DONTFRAGMENT, 1);
+            win_set_sockopt_i32(sock, WIN_IPPROTO_IP, WIN_IP_DONTFRAGMENT, 1);
         }
     }
     var ecn_ok = false;
     if (options.recv_ecn) {
         if (is_v6) {
-            ecn_ok = win_set_sockopt_i32(sock, WIN_IPPROTO_IPV6, WIN_IPV6_RECVECN, 1) || win_set_sockopt_i32(
-                sock,
-                WIN_IPPROTO_IPV6,
-                WIN_IPV6_RECVTCLASS,
-                1
-            );
+            ecn_ok = win_set_sockopt_i32(sock, WIN_IPPROTO_IPV6, WIN_IPV6_RECVECN, 1) ||
+                win_set_sockopt_i32(sock, WIN_IPPROTO_IPV6, WIN_IPV6_RECVTCLASS, 1);
             if (options.dual_stack) {
-                discard win_set_sockopt_i32(sock, WIN_IPPROTO_IP, WIN_IP_RECVECN, 1);
-                discard win_set_sockopt_i32(sock, WIN_IPPROTO_IP, WIN_IP_RECVTOS, 1);
+                win_set_sockopt_i32(sock, WIN_IPPROTO_IP, WIN_IP_RECVECN, 1);
+                win_set_sockopt_i32(sock, WIN_IPPROTO_IP, WIN_IP_RECVTOS, 1);
             }
         } else {
-            ecn_ok = win_set_sockopt_i32(sock, WIN_IPPROTO_IP, WIN_IP_RECVECN, 1) || win_set_sockopt_i32(
-                sock,
-                WIN_IPPROTO_IP,
-                WIN_IP_RECVTOS,
-                1
-            );
+            ecn_ok = win_set_sockopt_i32(sock, WIN_IPPROTO_IP, WIN_IP_RECVECN, 1) ||
+                win_set_sockopt_i32(sock, WIN_IPPROTO_IP, WIN_IP_RECVTOS, 1);
         }
     }
     if (options.recv_buf_bytes > 0) {
-        discard win_set_sockopt_i32(
+        win_set_sockopt_i32(
             sock,
             WIN_SOL_SOCKET,
             WIN_SO_RCVBUF,
@@ -745,7 +741,7 @@ fn win_configure_socket(sock: usize, is_v6: bool, options: UdpOptions): SockCap 
         );
     }
     if (options.send_buf_bytes > 0) {
-        discard win_set_sockopt_i32(
+        win_set_sockopt_i32(
             sock,
             WIN_SOL_SOCKET,
             WIN_SO_SNDBUF,
@@ -765,6 +761,7 @@ fn win_configure_socket(sock: usize, is_v6: bool, options: UdpOptions): SockCap 
 }
 
 /// Binds a non-blocking UDP socket to `addr` configured according to `options`.
+/// @fails Reports an invalid or unavailable address or a socket setup failure.
 @target::os("windows")
 pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_error::IoError {
     if (options.recv_buf_bytes > 2147483647 || options.send_buf_bytes > 2147483647) {
@@ -788,7 +785,7 @@ pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_erro
             event = wsa_create_event();
             if (event == 0) {
                 err_code = wsa_get_last_error();
-                discard wsa_closesocket(sock);
+                wsa_closesocket(sock);
             }
         }
     }
@@ -804,7 +801,7 @@ pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_erro
         err(e) => {
             /// SAFETY(ffi): `sock` is an owned socket handle closed on `win_configure_socket` error.
             unsafe {
-                discard wsa_closesocket(sock);
+                wsa_closesocket(sock);
             }
             return err(e);
         },
@@ -815,12 +812,12 @@ pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_erro
     unsafe {
         if (wsa_bind(sock, &raw sa.data[0], salen) != 0) {
             let code = wsa_get_last_error();
-            discard wsa_closesocket(sock);
+            wsa_closesocket(sock);
             return err(io_error::IoError.from_os(code));
         }
         if (wsa_event_select(sock, event, 1) != 0) {
             let code = wsa_get_last_error();
-            discard wsa_closesocket(sock);
+            wsa_closesocket(sock);
             return err(io_error::IoError.from_os(code));
         }
     }
@@ -847,31 +844,16 @@ fn posix_configure_socket(fd: c_int, is_v6: bool, options: UdpOptions): SockCap 
         if (options.dual_stack) {
             v6only = 0;
         }
-        discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_V6ONLY, v6only);
+        posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_V6ONLY, v6only);
     }
     if (options.dont_fragment) {
         if (is_v6) {
-            discard posix_set_sockopt_i32(
-                fd,
-                POSIX_IPPROTO_IPV6,
-                POSIX_IPV6_DF_OPTION,
-                POSIX_DF_VALUE
-            );
+            posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_DF_OPTION, POSIX_DF_VALUE);
             if (options.dual_stack) {
-                discard posix_set_sockopt_i32(
-                    fd,
-                    POSIX_IPPROTO_IP,
-                    POSIX_IP_DF_OPTION,
-                    POSIX_DF_VALUE
-                );
+                posix_set_sockopt_i32(fd, POSIX_IPPROTO_IP, POSIX_IP_DF_OPTION, POSIX_DF_VALUE);
             }
         } else {
-            discard posix_set_sockopt_i32(
-                fd,
-                POSIX_IPPROTO_IP,
-                POSIX_IP_DF_OPTION,
-                POSIX_DF_VALUE
-            );
+            posix_set_sockopt_i32(fd, POSIX_IPPROTO_IP, POSIX_IP_DF_OPTION, POSIX_DF_VALUE);
         }
     }
     var ecn_ok = false;
@@ -879,14 +861,14 @@ fn posix_configure_socket(fd: c_int, is_v6: bool, options: UdpOptions): SockCap 
         if (is_v6) {
             ecn_ok = posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_RECVTCLASS, 1);
             if (options.dual_stack) {
-                discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_IP, POSIX_IP_RECVTOS, 1);
+                posix_set_sockopt_i32(fd, POSIX_IPPROTO_IP, POSIX_IP_RECVTOS, 1);
             }
         } else {
             ecn_ok = posix_set_sockopt_i32(fd, POSIX_IPPROTO_IP, POSIX_IP_RECVTOS, 1);
         }
     }
     if (options.recv_buf_bytes > 0) {
-        discard posix_set_sockopt_i32(
+        posix_set_sockopt_i32(
             fd,
             POSIX_SOL_SOCKET,
             POSIX_SO_RCVBUF,
@@ -894,7 +876,7 @@ fn posix_configure_socket(fd: c_int, is_v6: bool, options: UdpOptions): SockCap 
         );
     }
     if (options.send_buf_bytes > 0) {
-        discard posix_set_sockopt_i32(
+        posix_set_sockopt_i32(
             fd,
             POSIX_SOL_SOCKET,
             POSIX_SO_SNDBUF,
@@ -911,6 +893,7 @@ fn posix_configure_socket(fd: c_int, is_v6: bool, options: UdpOptions): SockCap 
 }
 
 /// Binds a non-blocking UDP socket to `addr` configured according to `options`.
+/// @fails Reports an invalid or unavailable address or a socket setup failure.
 @target::family("posix")
 pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_error::IoError {
     if (options.recv_buf_bytes > 2147483647 || options.send_buf_bytes > 2147483647) {
@@ -960,6 +943,7 @@ pub fn UdpSocket.raw_socket(self: &Self): usize {
 }
 
 /// Returns the local bound `SocketAddr` (resolves ephemeral port `0` after bind).
+/// @fails Reports an unusable socket state or an error from the underlying transport.
 pub fn UdpSocket.local_addr(self: &Self): SocketAddr fails io_error::IoError {
     var sa = memory_core::c_zeroed<SockAddrRaw>();
     @target::os("windows") {
@@ -989,11 +973,17 @@ pub fn UdpSocket.local_addr(self: &Self): SocketAddr fails io_error::IoError {
 }
 
 /// Sends `payload` as a single UDP datagram to `target` without special ECN marking.
-pub fn UdpSocket.send_to(self: &Self, payload: Slice<u8>, target: SocketAddr): usize fails io_error::IoError {
+/// @fails Reports socket or destination errors. Check progress before resending a batch.
+pub fn UdpSocket.send_to(
+    self: &Self,
+    payload: Slice<u8>,
+    target: SocketAddr
+): usize fails io_error::IoError {
     return self.send_to_ecn(payload, target, Ecn.not_ect);
 }
 
 /// Sends `payload` as a single UDP datagram to `target` marked with `ecn`.
+/// @fails Reports socket or destination errors. Check progress before resending a batch.
 pub fn UdpSocket.send_to_ecn(
     self: &Self,
     payload: Slice<u8>,
@@ -1025,7 +1015,12 @@ fn win_append_cmsg_i32(
 }
 
 @target::os("windows")
-fn win_sendto_raw(sock: usize, sa: &SockAddrRaw, salen: c_int, chunk: Slice<u8>): usize fails io_error::IoError {
+fn win_sendto_raw(
+    sock: usize,
+    sa: &SockAddrRaw,
+    salen: c_int,
+    chunk: Slice<u8>
+): usize fails io_error::IoError {
     var sr: c_int = -1;
     var sr_err: i32 = 0;
     /// SAFETY(ffi): `sock` is live; `payload_ptr(chunk)` is valid for `chunk.len()` bytes and `&raw sa.data[0]` is valid for `salen` bytes.
@@ -1135,7 +1130,10 @@ fn win_send_loop(
                     sent_total += sent;
                 },
                 err(e) => {
-                    if (ecn_val != 0 && (e.code == WIN_WSAEINVAL || e.code == WIN_WSAEOPNOTSUPP)) {
+                    if (
+                        ecn_val != 0 &&
+                            (e.code == WIN_WSAEINVAL || e.code == WIN_WSAEOPNOTSUPP)
+                    ) {
                         sent_total += try win_sendto_raw(self.sock, sa, salen, chunk);
                     } else {
                         return err(e);
@@ -1251,9 +1249,9 @@ fn win_send_batch_impl(self: &UdpSocket, batch: &Batch): usize fails io_error::I
         lvl = WIN_IPPROTO_IPV6;
         tp = WIN_IPV6_ECN;
     }
-    let want_uso = batch.segment_size > 0 && batch.payload.len() > (batch.segment_size as usize) && !self.seg_off.load_explicit(
-        .relaxed
-    );
+    let want_uso = batch.segment_size > 0 &&
+        batch.payload.len() > (batch.segment_size as usize) &&
+        !self.seg_off.load_explicit(.relaxed);
     if (want_uso) {
         if let sfn = self.send_msg_fn {
             var ctrl = SendControl { data: [0; 64] };
@@ -1318,7 +1316,8 @@ fn posix_send_batch_impl(self: &UdpSocket, batch: &Batch): usize fails io_error:
     if (ecn_val != 0) {
         posix_append_cmsg_i32(&mut ctrl.data, &mut coff, lvl, tp, ecn_val);
     }
-    let segmented = batch.segment_size > 0 && batch.payload.len() > (batch.segment_size as usize);
+    let segmented = batch.segment_size > 0 &&
+        batch.payload.len() > (batch.segment_size as usize);
     if (!segmented) {
         return posix_sendmsg_raw(fd, &sa, salen, batch.payload, &mut ctrl.data, coff);
     }
@@ -1382,6 +1381,7 @@ fn posix_send_batch_impl(self: &UdpSocket, batch: &Batch): usize fails io_error:
 
 /// Sends a batch of UDP segments using GSO/USO when supported, falling back to a segmented loop
 /// when the kernel or adapter refuses the offload cmsg. Returns total payload bytes accepted.
+/// @fails Reports socket or destination errors. Check progress before resending a batch.
 pub fn UdpSocket.send_batch(self: &Self, batch: &Batch): usize fails io_error::IoError {
     @target::os("windows") {
         return win_send_batch_impl(self, batch);
@@ -1416,7 +1416,10 @@ fn win_parse_recv_cmsg(ctrl: &u8[128], clen: usize): (Ecn, u16) {
             unsafe {
                 v = *((&raw ctrl[off + 16]).cast<i32>());
             }
-            if ((level == WIN_IPPROTO_IP && (kind == WIN_IP_ECN || kind == WIN_IP_TOS)) || (level == WIN_IPPROTO_IPV6 && (kind == WIN_IPV6_ECN || kind == WIN_IPV6_TCLASS))) {
+            if (
+                (level == WIN_IPPROTO_IP && (kind == WIN_IP_ECN || kind == WIN_IP_TOS)) ||
+                    (level == WIN_IPPROTO_IPV6 && (kind == WIN_IPV6_ECN || kind == WIN_IPV6_TCLASS))
+            ) {
                 ecn = Ecn.from_u8((v & 3) as u8);
             } else if (level == WIN_IPPROTO_UDP && kind == WIN_UDP_COALESCED_INFO) {
                 seg_size = (v & 0xFFFF) as u16;
@@ -1432,7 +1435,11 @@ fn win_parse_recv_cmsg(ctrl: &u8[128], clen: usize): (Ecn, u16) {
 }
 
 @target::os("windows")
-fn win_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPacket fails io_error::IoError {
+fn win_recv_from_impl(
+    self: &UdpSocket,
+    dst_ptr: u8*,
+    dst_len: usize
+): RecvPacket fails io_error::IoError {
     var sa = memory_core::c_zeroed<SockAddrRaw>();
     if let rfn = self.recv_msg_fn {
         var ctrl = RecvControl { data: [0; 128] };
@@ -1573,7 +1580,11 @@ const EMSGSIZE: i32 = 90;
 const EMSGSIZE: i32 = 40;
 
 @target::family("posix")
-fn posix_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPacket fails io_error::IoError {
+fn posix_recv_from_impl(
+    self: &UdpSocket,
+    dst_ptr: u8*,
+    dst_len: usize
+): RecvPacket fails io_error::IoError {
     var sa = memory_core::c_zeroed<SockAddrRaw>();
     var ctrl = RecvControl { data: [0; 128] };
     var n: c_ptrdiff = -1;
@@ -1620,7 +1631,11 @@ fn posix_recv_from_impl(self: &UdpSocket, dst_ptr: u8*, dst_len: usize): RecvPac
 /// peer `SocketAddr`, received ECN bits, and coalesced segment size (`0` if unsegmented).
 /// Truncated payload or control data consumes the datagram and reports message_too_long.
 /// The next call receives the following datagram.
-pub fn UdpSocket.recv_from(self: &Self, buf: SliceMut<u8>): RecvPacket fails io_error::IoError {
+/// @fails Propagates input errors from the underlying stream or operating system.
+pub fn UdpSocket.recv_from(
+    self: &Self,
+    buf: SliceMut<u8>
+): RecvPacket fails io_error::IoError {
     var empty_dst: u8 = 0;
     var dst_ptr: u8* = &raw mut empty_dst;
     /// SAFETY(raw-rw): `buf.len() != 0` checked before taking `&raw mut buf[0]` for synchronous `recv_from_impl`.
@@ -1665,7 +1680,10 @@ pub fn UdpSocket.readable(self: &Self): Readable {
 /// (`timed_out`), or `ctx` is cancelled from any thread (`cancelled`).
 ///
 /// @fails Returns `io::IoError` if polling the UDP socket fails or the wake object cannot be created.
-pub fn UdpSocket.wait_readable(self: &Self, ctx: &Context): wait::WaitOutcome fails io_error::IoError {
+pub fn UdpSocket.wait_readable(
+    self: &Self,
+    ctx: &Context
+): wait::WaitOutcome fails io_error::IoError {
     return net_wait::wait(self.raw_socket(), .readable, ctx);
 }
 
@@ -1707,7 +1725,7 @@ fn win_poll_readable(
 ): task::Poll<io_error::IoError?> {
     /// SAFETY(ffi): `socket.wait_event` is a valid Winsock manual-reset event handle.
     unsafe {
-        discard wsa_reset_event(socket.wait_event.as_raw());
+        wsa_reset_event(socket.wait_event.as_raw());
     }
     // Re-check after resetting manual event so a datagram arriving before reset is never missed.
     match socket_is_readable(socket) {

@@ -8,13 +8,13 @@ import std::time::duration::Duration;
 import std::time::instant::Instant;
 
 /// A one-shot timer armed on the first poll. Dropping it cancels its registration.
+/// Completion returns null when the timer fires or the OS error that interrupted the wait.
 pub struct Sleep impl task::Operation {
     span: Duration;
     deadline: Instant?;
     registration: task::Registration?;
 }
 
-/// Finishes with null once the timer fired, or with the OS error that stopped it.
 type Sleep.Output = io_error::IoError?;
 
 /// An operation that finishes `span` after its first poll.
@@ -30,9 +30,9 @@ pub fn Sleep.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::
         return task::Poll<io_error::IoError?>.ready { value: r.to_io_error() };
     }
     let now = Instant.now();
-    let at = self.deadline ?? (now.checked_add(self.span) ?? Instant.from_nanos(
-        18446744073709551615
-    ));
+    let at = self.deadline ?? (now.checked_add(
+        self.span
+    ) ?? Instant.from_nanos(18446744073709551615));
     self.deadline = at;
     if (at <= now) {
         return task::Poll<io_error::IoError?>.ready { value: null };

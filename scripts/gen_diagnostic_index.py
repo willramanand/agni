@@ -83,6 +83,8 @@ def build(root: Path):
             fields = (name, *chapter_info(manual, name, code))
             cpp.append("    {" + ", ".join(map(cstr, fields)) + "},")
         cpp.append("    {nullptr, nullptr, nullptr, nullptr}};")
+        # Escape operators such as || only at the Markdown table boundary.
+        meaning = meaning.replace("|", r"\|")
         table.append(f"| `{code}` | {meaning} | {', '.join(links)}".rstrip() + " |")
     return {root / "src" / "diagnostic_chapters.inc": "\n".join(cpp) + "\n",
             path: current[:start] + "\n".join(table) + current[end:]}

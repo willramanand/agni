@@ -1,4 +1,4 @@
-/// Xoshiro256** 256-bit state PRNG (VG, G2a; Blackman & Vigna 2018).
+/// Xoshiro256** 256-bit state PRNG (Blackman & Vigna 2018).
 /// Layer: core.
 module std::random::xoshiro;
 

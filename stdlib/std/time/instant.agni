@@ -1,4 +1,4 @@
-/// Monotonic clock timestamps (`Instant`) (VG, G1a).
+/// Monotonic clock timestamps (`Instant`).
 /// Layer: os.
 module std::time::instant;
 

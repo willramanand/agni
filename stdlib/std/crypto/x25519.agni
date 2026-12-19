@@ -88,6 +88,12 @@ pub fn Secret.from_bytes(bytes: &u8[32]): Self {
 }
 
 /// Generates a fresh X25519 secret seeded exclusively from `std::random::os`.
+/// @fails entropy The randomness provider could not supply the required bytes.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed These cases belong to other operations on the shared
+/// error type.
 pub fn Secret.generate(): Secret fails CryptoError {
     var raw: u8[32] = [0; 32];
     os::fill(&mut raw[..]);
@@ -96,7 +102,7 @@ pub fn Secret.generate(): Secret fails CryptoError {
     unsafe {
         sys::OPENSSL_cleanse((&raw mut raw[0]).cast<void>(), 32);
     }
-    return ok(move s);
+    return ok(s);
 }
 
 /// Derives the corresponding 32-byte X25519 public key.
@@ -115,6 +121,11 @@ pub fn Secret.public_key(self: &Self): PublicKey {
 
 /// Computes the X25519 shared secret with `peer`. Fails `CryptoError.malformed` if the peer key is
 /// low-order and yields an all-zero output (RFC 7748 sec 6.1).
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn Secret.diffie_hellman(self: &Self, peer: &PublicKey): SharedSecret fails CryptoError {
     var shared: u8[32] = [0; 32];
     var rc: c_int = 0;

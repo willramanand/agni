@@ -97,7 +97,8 @@ pub struct PoolMetrics impl Copy, Plain {
 enum PoolBackend {
     /// A synchronous driver connector (`Pool.from_connector`, `Pool.connect_with`, `sqlite::open_pool`).
     wire { connector: WireConnector, single_conn: bool },
-    /// An async-capable pool (`Pool.from_async_connector`), isolating typed drivers under A6.
+    /// An async-capable pool (`Pool.from_async_connector`), keeping unrelated drivers out of the
+    /// program.
     async_boxed { connector: AsyncConnector, sync_connector: WireConnector? },
 }
 
@@ -108,7 +109,7 @@ struct IdleConn {
 }
 
 /// Erased idle `AsyncConnection` stored in `PoolState` so sync-only programs never link
-/// `std::sql::async_sql` destructors or drivers (preserving A6).
+/// `std::sql::async_sql` destructors or drivers.
 struct OpaqueAsyncIdle {
     ptr: u8*;
     has_ptr: bool;
@@ -135,7 +136,6 @@ struct AsyncWaiterEntry {
     timed_out: bool;
     notified: bool;
 }
-
 
 struct PoolState {
     idle: ArrayList<IdleConn>;
@@ -230,7 +230,11 @@ fn wake_one_async_waiter_locked(st: &mut PoolState): task::Waker? {
 /// Wakes at most one waiting acquirer (sync `Condvar` or async `Waker`), preferring the side
 /// whose idle pool is warm when `prefer_async` matches, and returning any `Waker` to fire
 /// AFTER the state mutex is unlocked.
-fn wake_one_waiter_locked(inner: &PoolInner, st: &mut PoolState, prefer_async: bool): task::Waker? {
+fn wake_one_waiter_locked(
+    inner: &PoolInner,
+    st: &mut PoolState,
+    prefer_async: bool
+): task::Waker? {
     if (prefer_async) {
         if let w = wake_one_async_waiter_locked(st) {
             return w;
@@ -295,7 +299,11 @@ fn new_pool_state_with_idle(
     };
 }
 
-fn build_pool(backend: PoolBackend, cfg: PoolConfig, max_connections: usize): Pool fails SqlError {
+fn build_pool(
+    backend: PoolBackend,
+    cfg: PoolConfig,
+    max_connections: usize
+): Pool fails SqlError {
     let is_single = match &backend {
         .wire { connector: _, single_conn } => *single_conn,
         _ => false,
@@ -336,8 +344,8 @@ pub fn Pool.connect_with<C: WireConfig>(drv_cfg: &C, cfg: PoolConfig): Pool fail
     return Pool.from_connector(move connector, cfg);
 }
 
-/// Opens a synchronous connection pool to MySQL using `mysql_cfg` (or any `WireConfig`),
-/// preserving A6 link isolation for callers that do not use other drivers or compression.
+/// Opens a synchronous connection pool to MySQL using `mysql_cfg` (or any `WireConfig`), preserving
+/// link isolation for callers that do not use other drivers or compression.
 /// @fails SqlError when connecting fails.
 pub fn Pool.connect_mysql<C: WireConfig>(mysql_cfg: &C, cfg: PoolConfig): Pool fails SqlError {
     return Pool.connect_with(mysql_cfg, cfg);
@@ -410,7 +418,13 @@ async fn connect_async_connector_owned(
     let first_op = ac.connect_wire();
     let first_wire = try await move first_op;
     let first = AsyncConnection.from_wire(move first_wire);
-    return await finish_boxed_async_pool(move first, move ac, move sync_connector, cfg, max_conns);
+    return await finish_boxed_async_pool(
+        move first,
+        move ac,
+        move sync_connector,
+        cfg,
+        max_conns
+    );
 }
 
 /// Opens an asynchronous connection pool from a driver-agnostic `AsyncConnector` (and optional
@@ -421,7 +435,9 @@ pub fn Pool.from_async_connector(
     cfg: PoolConfig
 ): AsyncResultOp<Pool> {
     return async_sql::into_result_op(
-        async_sql::erase_op(connect_async_connector_owned(move connector, move sync_connector, cfg))
+        async_sql::erase_op(
+            connect_async_connector_owned(move connector, move sync_connector, cfg)
+        )
     );
 }
 
@@ -429,14 +445,25 @@ pub fn Pool.from_async_connector(
 /// @fails SqlError when the initial connection fails.
 pub fn Pool.from_connector(connector: WireConnector, cfg: PoolConfig): Pool fails SqlError {
     let max_conns: usize = if (cfg.max_size == 0) { 1 as usize } else { cfg.max_size };
-    return build_pool(PoolBackend.wire { connector: move connector, single_conn: false }, cfg, max_conns);
+    return build_pool(
+        PoolBackend.wire { connector: move connector, single_conn: false },
+        cfg,
+        max_conns
+    );
 }
 
 /// Opens a single-connection pool whose connections come from `connector` (`max_size` clamped to `1`,
 /// e.g. shared `:memory:` SQLite).
 /// @fails SqlError when the initial connection fails.
-pub fn Pool.from_single_connector(connector: WireConnector, cfg: PoolConfig): Pool fails SqlError {
-    return build_pool(PoolBackend.wire { connector: move connector, single_conn: true }, cfg, 1 as usize);
+pub fn Pool.from_single_connector(
+    connector: WireConnector,
+    cfg: PoolConfig
+): Pool fails SqlError {
+    return build_pool(
+        PoolBackend.wire { connector: move connector, single_conn: true },
+        cfg,
+        1 as usize
+    );
 }
 
 /// Clones a handle pointing to the same underlying connection pool.
@@ -474,7 +501,10 @@ fn evict_expired_idle_all(
     evicted_sync: &mut ArrayList<Connection>,
     evicted_async: &mut ArrayList<OpaqueAsyncIdle>
 ) {
-    if ((st.idle.is_empty() && st.idle_async.is_empty()) || (cfg.max_lifetime == null && cfg.idle_timeout == null)) {
+    if (
+        (st.idle.is_empty() && st.idle_async.is_empty()) ||
+            (cfg.max_lifetime == null && cfg.idle_timeout == null)
+    ) {
         return;
     }
     let now = Instant.now();
@@ -508,7 +538,11 @@ fn evict_expired_idle_all(
     }
 }
 
-fn try_pop_or_reserve(inner: &PoolInner, max_connections: usize, initial_started: Instant?): AcquireStep fails SqlError {
+fn try_pop_or_reserve(
+    inner: &PoolInner,
+    max_connections: usize,
+    initial_started: Instant?
+): AcquireStep fails SqlError {
     var evicted_sync = ArrayList<Connection>.new();
     var evicted_async = ArrayList<OpaqueAsyncIdle>.new();
     var guard = inner.state.lock();
@@ -532,7 +566,10 @@ fn try_pop_or_reserve(inner: &PoolInner, max_connections: usize, initial_started
             }
         }
         if (st.in_use < max_connections) {
-            if (st.in_use + st.idle.len() + st.idle_async.len() >= max_connections && !st.idle_async.is_empty()) {
+            if (
+                st.in_use + st.idle.len() + st.idle_async.len() >= max_connections &&
+                    !st.idle_async.is_empty()
+            ) {
                 if let dead = st.idle_async.pop() {
                     evicted_async.push(move dead);
                 }
@@ -579,7 +616,9 @@ pub fn Pool.acquire(self: &Self): PooledConn fails SqlError {
         match move step {
             .got { conn, created_at } => {
                 var c = move conn;
-                if (c.is_broken() || (inner.cfg.test_on_acquire && !ping_conn(&mut c))) {
+                if (
+                    c.is_broken() || (inner.cfg.test_on_acquire && !ping_conn(&mut c))
+                ) {
                     discard move c;
                     var wake_waker: task::Waker? = null;
                     {
@@ -651,7 +690,6 @@ struct AsyncLeaseCookie {
     created_at: Instant;
 }
 
-
 fn take_lease_cookie(raw_cookie: u8*): AsyncLeaseCookie {
     var slot: AsyncLeaseCookie? = null;
     /// SAFETY(pun): `raw_cookie` was allocated via `box_value<AsyncLeaseCookie?>` and is consumed once before `release_boxed`.
@@ -706,7 +744,6 @@ struct SlotReservationGuard {
     armed: bool;
     count_evict: bool;
 }
-
 
 drop fn SlotReservationGuard(self: &mut SlotReservationGuard) {
     if (!self.armed) {
@@ -775,7 +812,9 @@ fn sweep_expired_async_waiters_locked(
     while (i < st.async_waiters.len()) {
         if (!st.async_waiters[i].timed_out && now >= st.async_waiters[i].deadline) {
             st.async_waiters[i].timed_out = true;
-            if (st.async_waiters[i].id != self_id && !st.async_waiters[i].notified) {
+            if (
+                st.async_waiters[i].id != self_id && !st.async_waiters[i].notified
+            ) {
                 st.async_waiters[i].notified = true;
                 wakers.push(st.async_waiters[i].waker.clone());
             }
@@ -837,7 +876,10 @@ drop fn PoolAcquireWaitOp(self: &mut PoolAcquireWaitOp) {
     }
 }
 
-fn PoolAcquireWaitOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncAcquireStep, SqlError>> {
+fn PoolAcquireWaitOp.poll(
+    self: &mut Self,
+    cx: &mut task::Cx
+): task::Poll<Result<AsyncAcquireStep, SqlError>> {
     if (self.done) {
         return task::Poll<Result<AsyncAcquireStep, SqlError>>.ready {
             value: err(
@@ -892,7 +934,10 @@ fn PoolAcquireWaitOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result
                         ready_res = ok(move ia);
                     }
                 } else if (st.in_use < self.max_connections) {
-                    if (st.in_use + st.idle.len() + st.idle_async.len() >= self.max_connections && !st.idle.is_empty()) {
+                    if (
+                        st.in_use + st.idle.len() + st.idle_async.len() >= self.max_connections &&
+                            !st.idle.is_empty()
+                    ) {
                         if let dead = st.idle.pop() {
                             evicted_sync.push(move dead.conn);
                         }
@@ -911,11 +956,9 @@ fn PoolAcquireWaitOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result
                     let dl = if let existing_dl = self.deadline {
                         existing_dl
                     } else {
-                        let computed = if let d = now.checked_add(inner.cfg.acquire_timeout) {
-                            d
-                        } else {
-                            now
-                        };
+                        let computed = if let d = now.checked_add(
+                            inner.cfg.acquire_timeout
+                        ) { d } else { now };
                         self.deadline = computed;
                         computed
                     };
@@ -999,6 +1042,7 @@ fn PoolAcquireWaitOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result
                 }
             ) {
                 ok(_) => {},
+                // Spawn failure drops the captured connections inline as a cleanup fallback.
                 err(_) => {},
             }
         } else {
@@ -1096,36 +1140,16 @@ fn new_async_lease(
     return AsyncPooledConn.new_with_hook(move conn, cookie_ptr, pool_release_async_conn);
 }
 
-async fn async_ping_conn(c: &mut AsyncConnection): bool {
-    match await c.query_rows_args("SELECT 1") {
-        ok(_) => {
-            return !c.is_broken();
-        },
-        err(_) => {
-            return false;
-        },
-    }
-}
-
-async fn check_idle_async_conn(mut_c: &mut AsyncConnection, test_on_acquire: bool): bool {
-    if (mut_c.is_broken()) {
-        return false;
-    }
-    if (test_on_acquire) {
-        return await async_ping_conn(mut_c);
-    }
-    return true;
-}
-
 @task::no_share
-async fn pool_acquire_async_impl(inner: AtomicShared<PoolInner>, max_connections: usize): AsyncPooledConn fails SqlError {
+async fn pool_acquire_async_impl(
+    inner: AtomicShared<PoolInner>,
+    max_connections: usize
+): AsyncPooledConn fails SqlError {
     try validate_async_pool_backend(inner.get());
     let now0 = Instant.now();
-    let deadline: Instant? = if let d = now0.checked_add(inner.get().cfg.acquire_timeout) {
-        d
-    } else {
-        now0
-    };
+    let deadline: Instant? = if let d = now0.checked_add(
+        inner.get().cfg.acquire_timeout
+    ) { d } else { now0 };
     while (true) {
         let step = try await (PoolAcquireWaitOp {
             inner: inner.clone(),
@@ -1289,7 +1313,11 @@ pub fn PooledConn.dialect(self: &Self): Dialect {
 
 /// Executes a parameterized SQL statement on the checked-out connection (`SqlExecutor`).
 /// @fails SqlError on SQL execution failure.
-pub fn PooledConn.exec(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError {
+pub fn PooledConn.exec(
+    self: &mut Self,
+    sql: StringView,
+    params: Slice<SqlParam>
+): u64 fails SqlError {
     return self.conn().exec(sql, params);
 }
 
@@ -1317,7 +1345,11 @@ pub fn PooledConn.prepare(self: &mut Self, sql: StringView): Statement fails Sql
 
 /// Queries raw `Row` objects on the checked-out connection (`SqlExecutor`).
 /// @fails SqlError on SQL execution or decode failure.
-pub fn PooledConn.query_rows(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError {
+pub fn PooledConn.query_rows(
+    self: &mut Self,
+    sql: StringView,
+    params: Slice<SqlParam>
+): ArrayList<Row> fails SqlError {
     return self.conn().query_rows(sql, params);
 }
 
@@ -1443,19 +1475,18 @@ pub fn PooledConn.insert_returning_id_args(
 
 /// `Connection.transaction` on the checked-out connection.
 /// @fails SqlError when beginning, running `f`, or committing fails.
-pub fn PooledConn.transaction<R, F: FnOnce(&mut Tx): Result<R, SqlError>>(
-    self: &mut Self,
-    f: F,
-): R fails SqlError {
+pub fn PooledConn.transaction<
+    R,
+    F: FnOnce(&mut Tx): Result<R, SqlError>
+>(self: &mut Self, f: F,): R fails SqlError {
     return self.conn().transaction<R, F>(move f);
 }
 
 /// `Connection.transaction_with` on the checked-out connection.
 /// @fails SqlError when beginning, running `f`, or committing fails.
-pub fn PooledConn.transaction_with<R, F: FnOnce(&mut Tx): Result<R, SqlError>>(
-    self: &mut Self,
-    iso: IsolationLevel,
-    f: F,
-): R fails SqlError {
+pub fn PooledConn.transaction_with<
+    R,
+    F: FnOnce(&mut Tx): Result<R, SqlError>
+>(self: &mut Self, iso: IsolationLevel, f: F,): R fails SqlError {
     return self.conn().transaction_with<R, F>(iso, move f);
 }

@@ -89,7 +89,10 @@ extern C fn RegisterServiceCtrlHandlerExW(
     lpContext: void*?,
 ): c_size;
 @link::library("advapi32")
-extern C fn SetServiceStatus(hServiceStatus: c_size, lpServiceStatus: const ServiceStatus*): c_int;
+extern C fn SetServiceStatus(
+    hServiceStatus: c_size,
+    lpServiceStatus: const ServiceStatus*
+): c_int;
 extern C fn GetLastError(): u32;
 
 c struct ServicePreshutdownInfo {
@@ -268,7 +271,7 @@ fn report_status(
     };
     /// SAFETY(ffi): `&raw st` points to live `ServiceStatus` for SCM handle `handle`.
     unsafe {
-        discard SetServiceStatus(handle, &raw st);
+        SetServiceStatus(handle, &raw st);
     }
 }
 
@@ -276,7 +279,7 @@ fn report_status(
 /// woke it, advances the STOP_PENDING checkpoint every tick until `finish` or the wait hint
 /// passed. `service_main_entry` joins it before SERVICE_STOPPED, so `ctx` outlives it.
 fn stop_ticker(ptr: usize, wake: &Context, finish: &Context) {
-    discard wake.wait(null);
+    wake.wait(null);
     if (finish.is_done()) {
         return;
     }
@@ -296,7 +299,7 @@ fn stop_ticker(ptr: usize, wake: &Context, finish: &Context) {
     let tick = Duration.from_millis(tick_ms);
     let started = Instant.now();
     while (true) {
-        discard finish.wait(tick);
+        finish.wait(tick);
         if (finish.is_done() || started.elapsed().as_millis() >= hint_ms) {
             return;
         }
@@ -332,7 +335,7 @@ fn preshutdown_config(wname: (const u16*)?, timeout_ms: u32): u32 {
         let svc = OpenServiceW(scm, wname, SERVICE_CHANGE_CONFIG);
         if (svc == 0) {
             let code = GetLastError();
-            discard CloseServiceHandle(scm);
+            CloseServiceHandle(scm);
             return code;
         }
         var info = ServicePreshutdownInfo { dw_preshutdown_timeout: timeout_ms };
@@ -341,8 +344,8 @@ fn preshutdown_config(wname: (const u16*)?, timeout_ms: u32): u32 {
         if (ChangeServiceConfig2W(svc, SERVICE_CONFIG_PRESHUTDOWN_INFO, info_ptr) == 0) {
             code = GetLastError();
         }
-        discard CloseServiceHandle(svc);
-        discard CloseServiceHandle(scm);
+        CloseServiceHandle(svc);
+        CloseServiceHandle(scm);
         return code;
     }
 }
@@ -354,7 +357,10 @@ fn preshutdown_config(wname: (const u16*)?, timeout_ms: u32): u32 {
 /// service's config (the LocalSystem default has it).
 /// @fails ServiceError `.register_failed` for an invalid name, `.os_error` with the Win32
 /// code (e.g. 1060 when no such service is installed, 5 when access is denied).
-pub fn set_preshutdown_timeout(service_name: StringView, timeout: Duration): void fails ServiceError {
+pub fn set_preshutdown_timeout(
+    service_name: StringView,
+    timeout: Duration
+): void fails ServiceError {
     let wname = try encode_wide_nul(service_name);
     let code = preshutdown_config(wname.as_slice().as_ptr(), duration_ms_u32(timeout));
     if (code != NO_ERROR) {
@@ -371,9 +377,12 @@ extern C fn service_ctrl_handler(
     event_data: void*?,
     context: void*?,
 ): u32 {
-    discard event_type;
-    discard event_data;
-    if (control == SERVICE_CONTROL_STOP || control == SERVICE_CONTROL_SHUTDOWN || control == SERVICE_CONTROL_PRESHUTDOWN) {
+    event_type;
+    event_data;
+    if (
+        control == SERVICE_CONTROL_STOP || control == SERVICE_CONTROL_SHUTDOWN ||
+            control == SERVICE_CONTROL_PRESHUTDOWN
+    ) {
         // Runs on the dispatcher thread, which cannot return (and free `ctx`) while this
         // handler runs; after SERVICE_STOPPED it touches nothing but the status flag.
         if let raw_ctx = context {
@@ -414,8 +423,8 @@ extern C fn service_ctrl_handler(
 }
 
 extern C fn service_main_entry(argc: u32, argv: void*?) {
-    discard argc;
-    discard argv;
+    argc;
+    argv;
     let ptr = ACTIVE_HOST_PTR.load_explicit(.acquire);
     if (ptr == 0) {
         return;
@@ -446,7 +455,7 @@ extern C fn service_main_entry(argc: u32, argv: void*?) {
         }
         if let pre_ms = (*ctx).preshutdown_ms {
             // Best effort: without the config the SCM's default preshutdown timeout applies.
-            discard preshutdown_config((*ctx).wname_ptr, pre_ms);
+            preshutdown_config((*ctx).wname_ptr, pre_ms);
             controls = controls | SERVICE_ACCEPT_PRESHUTDOWN;
         }
         {
@@ -477,7 +486,7 @@ extern C fn service_main_entry(argc: u32, argv: void*?) {
         var code: i32 = 0;
         var cb_opt: ServiceMainCb = null;
         let empty_cb: ServiceMainCb = null;
-        /// SAFETY(carried): `ctx` points to live `ServiceHostContext` across `StartServiceCtrlDispatcherW`; takes `main_cb` once before dispatch returns.
+        // Take main_cb exactly once while ctx is live for the dispatcher call.
         memory::copy_nonoverlapping(&raw (*ctx).main_cb, &raw mut cb_opt, 1);
         memory::copy_nonoverlapping(&raw empty_cb, &raw mut (*ctx).main_cb, 1);
         if let cb = move cb_opt {
@@ -486,7 +495,7 @@ extern C fn service_main_entry(argc: u32, argv: void*?) {
         finish.cancel();
         wake.cancel();
         if let t = move ticker {
-            discard (move t).join();
+            (move t).join();
         }
         discard move wake;
         discard move finish;
@@ -534,7 +543,7 @@ fn encode_wide_nul(name: StringView): ArrayList<u16> fails ServiceError {
         },
     }
     wide.push(0);
-    return ok(move wide);
+    return ok(wide);
 }
 
 /// Connects to the Windows Service Control Manager (`StartServiceCtrlDispatcherW`), registers
@@ -544,7 +553,10 @@ fn encode_wide_nul(name: StringView): ArrayList<u16> fails ServiceError {
 /// it (`is_done`, `wait`, `on_done`, or by passing it to blocking std ops) and returns.
 /// @fails ServiceError `.not_in_service_context` when started outside SCM, `.already_running`,
 /// `.register_failed`, or `.os_error`.
-pub fn run_service(service_name: StringView, main_fn: fn(&Context): i32,): i32 fails ServiceError {
+pub fn run_service(
+    service_name: StringView,
+    main_fn: fn(&Context): i32,
+): i32 fails ServiceError {
     var wrapped = fn [move main_fn](ctx: &Context): i32 => main_fn(ctx);
     return run_service_with(service_name, &mut wrapped);
 }
@@ -614,7 +626,10 @@ fn run_service_boxed(
     };
     /// SAFETY(ffi): Publishes stack `ctx` pointer for `StartServiceCtrlDispatcherW` dispatch and clears before return.
     unsafe {
-        ACTIVE_HOST_PTR.store_explicit(memory::transmute<usize>(&raw mut ctx), .release);
+        ACTIVE_HOST_PTR.store_explicit(
+            memory::transmute<usize>(&raw mut ctx),
+            .release
+        );
         let table: ServiceTableEntryW[2] = [
             ServiceTableEntryW {
                 lp_service_name: wname.as_slice().as_ptr(),
@@ -627,7 +642,7 @@ fn run_service_boxed(
             let code = GetLastError();
             discard move host_guard;
             if let reg_err = move ctx.reg_error {
-                return err(move reg_err);
+                return err(reg_err);
             }
             if (code == ERROR_FAILED_SERVICE_CONTROLLER_CONNECT) {
                 return err(
@@ -654,7 +669,7 @@ fn run_service_boxed(
     }
     discard move host_guard;
     if let reg_err = move ctx.reg_error {
-        return err(move reg_err);
+        return err(reg_err);
     }
     return ok(ctx.exit_code);
 }

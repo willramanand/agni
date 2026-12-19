@@ -1,5 +1,5 @@
-/// IPv4, IPv6, and socket address types with RFC 4291 parsing and RFC 5952 canonical
-/// formatting (`docs/history.md#vortex-net-crypto`). Pure Agni: no OS imports.
+/// IPv4, IPv6, and socket address types with RFC 4291 parsing and RFC 5952 canonical formatting.
+/// Pure Agni: no OS imports.
 ///
 /// Layer: core.
 module std::net::addr;
@@ -104,7 +104,8 @@ pub fn Ipv4Addr.is_unspecified(self: &Self): bool {
 
 /// Equality check for IPv4 addresses.
 pub fn Ipv4Addr.Eq.eq(self: &Self, other: &Self): bool {
-    return self.bytes[0] == other.bytes[0] && self.bytes[1] == other.bytes[1] && self.bytes[2] == other.bytes[2] && self.bytes[3] == other.bytes[3];
+    return self.bytes[0] == other.bytes[0] && self.bytes[1] == other.bytes[1] &&
+        self.bytes[2] == other.bytes[2] && self.bytes[3] == other.bytes[3];
 }
 
 /// Feeds the 4 address octets into `state`.
@@ -150,6 +151,8 @@ fn parse_v4_slice(raw: Slice<u8>): Ipv4Addr fails AddrParseError {
 }
 
 /// Parses a strict dotted-decimal IPv4 address (`a.b.c.d`, no leading zeros or whitespace).
+/// @fails invalid_ip,invalid_port,invalid_socket_addr The input does not match the requested IP
+/// address, port or socket address form.
 pub fn Ipv4Addr.parse<ref T: Text>(text: T): Self fails AddrParseError {
     return parse_v4_slice(text.view().bytes());
 }
@@ -198,6 +201,7 @@ pub fn Ipv4Addr.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes the formatted IPv4 address to `out`.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn Ipv4Addr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoError {
     var buf: u8[16] = [0; 16];
     let n = self.format_buf(&mut buf);
@@ -208,7 +212,7 @@ pub fn Ipv4Addr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoE
 pub fn Ipv4Addr.to_string(self: &Self): String {
     var s = String.new();
     self.format_to(&mut s);
-    return move s;
+    return s;
 }
 
 /// An IPv6 address stored as 16 octets in network byte order.
@@ -217,7 +221,16 @@ pub struct Ipv6Addr impl Eq, Hash, Copy, Plain {
 }
 
 /// Constructs an IPv6 address from eight 16-bit segments.
-pub fn Ipv6Addr.new(a: u16, b: u16, c: u16, d: u16, e: u16, f: u16, g: u16, h: u16): Self {
+pub fn Ipv6Addr.new(
+    a: u16,
+    b: u16,
+    c: u16,
+    d: u16,
+    e: u16,
+    f: u16,
+    g: u16,
+    h: u16
+): Self {
     return Ipv6Addr {
         bytes: [
             ((a >> 8) & 0xFF) as u8,
@@ -413,7 +426,9 @@ fn parse_v6_half(
     return ok();
 }
 
-/// Parses an IPv6 address per RFC 4291 section 2.2 (strict syntax matching Rust `std::net`).
+/// Parses an IPv6 address per RFC 4291 section 2.2.
+/// @fails invalid_ip,invalid_port,invalid_socket_addr The input does not match the requested IP
+/// address, port or socket address form.
 pub fn Ipv6Addr.parse<ref T: Text>(text: T): Self fails AddrParseError {
     return ipv6_parse_view(text.view());
 }
@@ -438,7 +453,10 @@ fn ipv6_parse_view(text: StringView): Ipv6Addr fails AddrParseError {
     }
     var segs: u16[8] = [0; 8];
     if let split = ellipsis {
-        if ((split > 0 && raw[split - 1] == 58) || (split + 2 < raw.len() && raw[split + 2] == 58)) {
+        if (
+            (split > 0 && raw[split - 1] == 58) ||
+                (split + 2 < raw.len() && raw[split + 2] == 58)
+        ) {
             return err(AddrParseError.invalid_ip);
         }
         var front: u16[8] = [0; 8];
@@ -585,6 +603,7 @@ pub fn Ipv6Addr.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes the canonical RFC 5952 IPv6 address to `out`.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn Ipv6Addr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoError {
     var buf: u8[46] = [0; 46];
     let n = self.format_buf(&mut buf);
@@ -595,7 +614,7 @@ pub fn Ipv6Addr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoE
 pub fn Ipv6Addr.to_string(self: &Self): String {
     var s = String.new();
     self.format_to(&mut s);
-    return move s;
+    return s;
 }
 
 /// Version-agnostic IP address (`v4` or `v6`).
@@ -605,6 +624,8 @@ pub enum IpAddr impl Eq, Hash, Copy {
 }
 
 /// Parses an IPv4 or IPv6 address literal.
+/// @fails invalid_ip,invalid_port,invalid_socket_addr The input does not match the requested IP
+/// address, port or socket address form.
 pub fn IpAddr.parse<ref T: Text>(text: T): Self fails AddrParseError {
     let view = text.view();
     match Ipv4Addr.parse(view) {
@@ -697,6 +718,7 @@ pub fn IpAddr.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes the formatted IP address to `out`.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn IpAddr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoError {
     return match *self {
         .v4 { addr } => addr.write_to(out),
@@ -708,7 +730,7 @@ pub fn IpAddr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoErr
 pub fn IpAddr.to_string(self: &Self): String {
     var s = String.new();
     self.format_to(&mut s);
-    return move s;
+    return s;
 }
 
 /// IP socket address pairing `ip` and UDP/TCP `port`.
@@ -767,6 +789,8 @@ fn parse_port_slice(raw: Slice<u8>): u16 fails AddrParseError {
 }
 
 /// Parses `a.b.c.d:port` or `[ipv6]:port`. Rejects bare hosts, missing ports, and zone IDs.
+/// @fails invalid_ip,invalid_port,invalid_socket_addr The input does not match the requested IP
+/// address, port or socket address form.
 pub fn SocketAddr.parse<ref T: Text>(text: T): Self fails AddrParseError {
     return socket_parse_view(text.view());
 }
@@ -901,6 +925,7 @@ pub fn SocketAddr.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes the formatted socket address to `out`.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn SocketAddr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoError {
     var buf: u8[64] = [0; 64];
     let n = self.format_buf(&mut buf);
@@ -911,5 +936,5 @@ pub fn SocketAddr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails I
 pub fn SocketAddr.to_string(self: &Self): String {
     var s = String.new();
     self.format_to(&mut s);
-    return move s;
+    return s;
 }

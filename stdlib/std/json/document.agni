@@ -1,4 +1,4 @@
-/// Flat-tape JSON DOM (`Document`, `Value`, RFC 6901 `pointer`, duplicate policies) (`docs/architecture/data-formats.md`).
+/// Flat-tape JSON DOM (`Document`, `Value`, RFC 6901 `pointer`, duplicate policies).
 ///
 /// Layer: coll.
 module std::json::document;
@@ -167,7 +167,12 @@ struct ContainerFrame {
     count: u64;
 }
 
-fn push_node(tape: &mut ArrayList<Node>, bytes: Slice<u8>, tag: u64, payload: u64) fails Error {
+fn push_node(
+    tape: &mut ArrayList<Node>,
+    bytes: Slice<u8>,
+    tag: u64,
+    payload: u64
+) fails Error {
     match tape.try_push(Node { tag: tag, payload: payload }) {
         ok() => {
             return ok();
@@ -241,10 +246,13 @@ fn sort_key_indices(doc: &Document, scratch: SliceMut<u32>) {
                 largest = left;
             }
             let right = left + 1;
-            if (right < n && check_dup_slice(
-                key_slice_at(doc, scratch[largest]),
-                key_slice_at(doc, scratch[right])
-            ) < 0) {
+            if (
+                right < n &&
+                    check_dup_slice(
+                        key_slice_at(doc, scratch[largest]),
+                        key_slice_at(doc, scratch[right])
+                    ) < 0
+            ) {
                 largest = right;
             }
             if (largest == root) {
@@ -276,10 +284,13 @@ fn sort_key_indices(doc: &Document, scratch: SliceMut<u32>) {
                 largest = left;
             }
             let right = left + 1;
-            if (right < end && check_dup_slice(
-                key_slice_at(doc, scratch[largest]),
-                key_slice_at(doc, scratch[right])
-            ) < 0) {
+            if (
+                right < end &&
+                    check_dup_slice(
+                        key_slice_at(doc, scratch[largest]),
+                        key_slice_at(doc, scratch[right])
+                    ) < 0
+            ) {
                 largest = right;
             }
             if (largest == root) {
@@ -435,7 +446,9 @@ fn resolve_object_duplicates(
         match scratch.try_resize_zeroed(2 * count) {
             ok() => {},
             err(_) => {
-                return err(err_mod::fail_at(doc.input.as_slice(), .out_of_memory, 0));
+                return err(
+                    err_mod::fail_at(doc.input.as_slice(), .out_of_memory, 0)
+                );
             },
         }
         if let changed = try_index_members(doc, policy, obj_idx, scratch.as_mut_slice()) {
@@ -451,7 +464,9 @@ fn resolve_object_duplicates(
         match scratch.try_push(cursor as u32) {
             ok() => {},
             err(_ae) => { // fallback: error translated to domain error type
-                return err(err_mod::fail_at(doc.input.as_slice(), .out_of_memory, 0));
+                return err(
+                    err_mod::fail_at(doc.input.as_slice(), .out_of_memory, 0)
+                );
             },
         }
         let val_node = doc.tape[cursor + 1];
@@ -504,11 +519,11 @@ fn compact_members(tape: &mut ArrayList<Node>, frames: &mut ArrayList<ContainerF
             }
             tape[idx].payload = write as u64;
             tape[idx].tag = (tape[idx].tag & 0xF) | (frames[top].count << 32);
-            discard frames.pop();
+            frames.pop();
         }
     }
     while (tape.len() > write) {
-        discard tape.pop();
+        tape.pop();
     }
 }
 
@@ -517,7 +532,11 @@ fn compact_members(tape: &mut ArrayList<Node>, frames: &mut ArrayList<ContainerF
 /// fail `input_too_large` whatever `Options.max_input_bytes` says (stream them with `Reader`).
 pub const MAX_DOCUMENT_BYTES: usize = 0xFFFFFFFF;
 
-fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef): Document fails Error {
+fn build_document(
+    owned_input: ArrayList<u8>,
+    options: &Options,
+    alloc: AllocRef
+): Document fails Error {
     try err_mod::validate_options(options);
     var input = move owned_input;
     if (input.len() > MAX_DOCUMENT_BYTES) {
@@ -764,16 +783,19 @@ fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef
 }
 
 /// Parses UTF-8 JSON bytes into an owned `Document` using `Heap` allocator and `options`.
+/// @fails Reports invalid JSON input, incompatible settings or exceeded parser limits.
 pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
     return Document.using(bytes, options, AllocRef.heap());
 }
 
 /// Parses any `Text` (`StringView`, `&String`) using strict RFC 8259 defaults (`Options.default()`).
+/// @fails Reports invalid JSON input, incompatible settings or exceeded parser limits.
 pub fn parse<ref T: Text>(text: T): Document fails Error {
     return parse_text_view(text.view());
 }
 
 /// Parses any `Text` (`StringView`, `&String`) using custom `options`.
+/// @fails Reports invalid JSON input, incompatible settings or exceeded parser limits.
 pub fn parse_with<ref T: Text>(text: T, options: &Options): Document fails Error {
     return parse_bytes(text.view().bytes(), options);
 }
@@ -785,6 +807,7 @@ fn parse_text_view(view: StringView): Document fails Error {
 
 /// Builds a `Document` taking ownership of `bytes` directly without copying the input buffer,
 /// using `bytes`'s allocator for the parsed node tape.
+/// @fails Reports invalid JSON input, incompatible settings or exceeded parser limits.
 pub fn Document.from_bytes(bytes: ArrayList<u8>, options: &Options): Document fails Error {
     try err_mod::validate_options(options);
     let alloc = bytes.allocator().clone();
@@ -792,10 +815,17 @@ pub fn Document.from_bytes(bytes: ArrayList<u8>, options: &Options): Document fa
 }
 
 /// Builds a `Document` copying `bytes` into an input buffer and node tape backed by `allocator`.
-pub fn Document.using(bytes: Slice<u8>, options: &Options, allocator: AllocRef): Document fails Error {
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
+pub fn Document.using(
+    bytes: Slice<u8>,
+    options: &Options,
+    allocator: AllocRef
+): Document fails Error {
     try err_mod::validate_options(options);
     if (bytes.len() > options.limits.max_input_bytes) {
-        return err(err_mod::fail_at(bytes, .input_too_large, options.limits.max_input_bytes));
+        return err(
+            err_mod::fail_at(bytes, .input_too_large, options.limits.max_input_bytes)
+        );
     }
     var buf = ArrayList<u8>.using(move allocator);
     match buf.try_extend_from_slice(bytes) {
@@ -818,15 +848,23 @@ pub fn Document.root(self: &Self): Value {
 
 fn doc_push_bytes(out: &mut ArrayList<u8>, s: Slice<u8>) fails Error {
     match out.try_extend_from_slice(s) {
-        ok() => { return ok(); },
-        err(_) => { return err(Error.from_kind(.out_of_memory)); },
+        ok() => {
+            return ok();
+        },
+        err(_) => {
+            return err(Error.from_kind(.out_of_memory));
+        },
     }
 }
 
 fn doc_push_byte(out: &mut ArrayList<u8>, b: u8) fails Error {
     match out.try_push(b) {
-        ok() => { return ok(); },
-        err(_) => { return err(Error.from_kind(.out_of_memory)); },
+        ok() => {
+            return ok();
+        },
+        err(_) => {
+            return err(Error.from_kind(.out_of_memory));
+        },
     }
 }
 
@@ -894,7 +932,9 @@ fn doc_append_value(out: &mut ArrayList<u8>, val: Value) fails Error {
                 at -= 1;
                 buf[at] = b'0' + ((mag % 10) as u8);
                 mag = mag / 10;
-                if (mag == 0) { break; }
+                if (mag == 0) {
+                    break;
+                }
             }
             if (neg) {
                 at -= 1;
@@ -910,7 +950,9 @@ fn doc_append_value(out: &mut ArrayList<u8>, val: Value) fails Error {
                 at -= 1;
                 buf[at] = b'0' + ((mag % 10) as u8);
                 mag = mag / 10;
-                if (mag == 0) { break; }
+                if (mag == 0) {
+                    break;
+                }
             }
             return doc_push_bytes(out, (&buf)[at..24]);
         }
@@ -938,7 +980,9 @@ fn doc_append_value(out: &mut ArrayList<u8>, val: Value) fails Error {
         try doc_push_byte(out, b'[');
         var first = true;
         for (item in val.items()) {
-            if (!first) { try doc_push_byte(out, b','); }
+            if (!first) {
+                try doc_push_byte(out, b',');
+            }
             first = false;
             try doc_append_value(out, item);
         }
@@ -948,7 +992,9 @@ fn doc_append_value(out: &mut ArrayList<u8>, val: Value) fails Error {
         try doc_push_byte(out, b'{');
         var first = true;
         for (m in val.members()) {
-            if (!first) { try doc_push_byte(out, b','); }
+            if (!first) {
+                try doc_push_byte(out, b',');
+            }
             first = false;
             try doc_push_quoted(out, m.key);
             try doc_push_byte(out, b':');
@@ -960,12 +1006,17 @@ fn doc_append_value(out: &mut ArrayList<u8>, val: Value) fails Error {
 }
 
 /// Serializes this `Document` into a compact JSON `String`.
+/// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
 pub fn Document.to_string(self: &Self): String fails Error {
     var out = ArrayList<u8>.new();
     try doc_append_value(&mut out, self.root());
     match String.from_utf8(move out) {
-        ok(s) => { return ok(s); },
-        err(_) => { return err(Error.from_kind(.writer_state)); },
+        ok(s) => {
+            return ok(s);
+        },
+        err(_) => {
+            return err(Error.from_kind(.writer_state));
+        },
     }
 }
 
@@ -1062,7 +1113,7 @@ pub fn Value.at(self: Self, index: usize): Value {
 }
 
 fn parse_pointer_index(token: Slice<u8>): usize? {
-    if (token.len() == 0) {
+    if (token.is_empty()) {
         return null;
     }
     if (token.len() == 1 && token[0] == b'0') {
@@ -1094,7 +1145,7 @@ pub fn Value.pointer<ref T: Text>(self: Self, path: T): Value {
 
 fn Value.pointer_view(self: Self, path: StringView): Value {
     let bytes = path.bytes();
-    if (bytes.len() == 0) {
+    if (bytes.is_empty()) {
         return self;
     }
     if (bytes[0] != b'/') {
@@ -1279,7 +1330,11 @@ pub fn Value.items(self: Self): Items {
     if ((node.tag & 0xF) != NK_ARRAY) {
         return Items { doc: self.doc, cursor: 0, end_idx: 0 };
     }
-    return Items { doc: self.doc, cursor: self.index + 1, end_idx: node.payload as usize };
+    return Items {
+        doc: self.doc,
+        cursor: self.index + 1,
+        end_idx: node.payload as usize
+    };
 }
 
 /// Returns the original digits of an integer too large for 64 bits, or null for other values.

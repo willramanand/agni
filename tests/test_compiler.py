@@ -6963,6 +6963,29 @@ fn main():i32{
         self.assertEqual(ir.count("@.panic.P0001 = "), 1)
         self.assertGreaterEqual(ir.count("ptr @.panic.P0001"), 3)
 
+    def test_grouped_failure_contracts(self):
+        prefix = ("module m;\n/// Status.\npub enum Status { first, second, other, }\n"
+                  "/// Poll.\n")
+        suffix = "pub fn poll() fails Status { return ok(); }\nfn main() {}\n"
+        cases = [
+            ("first,second Shared failure.\n/// @fails other Separate failure.", []),
+            ("first,second Shared failure.", ["W0706"]),
+            ("first,second,other", ["E0704"]),
+            ("first,second,other,typo Unknown.", ["E0704"]),
+            ("first,second,other, Broken.", ["E0704"]),
+            ("first,,second,other Broken.", ["E0704"]),
+            ("first,second,first,other Repeated.", ["E0704"]),
+            ("first,second,other Complete.\n/// @fails other Duplicate.", ["E0704"]),
+            ("first,second,other\n///   Continued explanation.", []),
+        ]
+        for tags, codes in cases:
+            with self.subTest(tags=tags):
+                source = self.fixture(prefix + "/// @fails " + tags + "\n" + suffix)
+                result = self.invoke("check", source, "--doc-check", "--format", "json")
+                found = self.envelope(result)["diagnostics"]
+                self.assertEqual([d["code"] for d in found], codes, found)
+                self.assertEqual(result.returncode, int("E0704" in codes))
+
     def test_doc_checks(self):
         # history.md#crux-doc step 2: one case per doc code under `check --doc-check`; W = warning (exit 0),
         # E = error (exit 1). Without the flag, doc comments cost and report nothing (D309).
@@ -7013,6 +7036,28 @@ fn main():i32{
                                 "/// L.\n    @target::os(\"linux\") fn f() {}\nfn main() {}")
         data = self.envelope(self.invoke("check", targeted, "--format", "json", "--doc-check"))
         self.assertEqual(data["diagnostics"], [])
+        # The comment precedes the entire field, including annotations and visibility.
+        annotated = self.fixture("""module sample;
+@meta::annotation("field")
+struct Mark { pub count: i32 = 1; }
+/// The current selection.
+pub struct Cursor {
+    /// Offset in bytes.
+    @sample::Mark { count: 2 }
+    pub offset: i32;
+    @sample::Mark { count: 1 }
+    /// Width in bytes.
+    pub width: i32;
+    /// Index for other package modules.
+    pub(pkg) index: i32;
+}
+fn main() {}
+""")
+        data = self.envelope(self.invoke("check", annotated, "--format", "json", "--doc-check"))
+        self.assertEqual(data["diagnostics"], [])
+        duplicate = self.fixture(annotated.read_text().replace("    pub offset:", "    /// Second.\n    pub offset:"))
+        data = self.envelope(self.invoke("check", duplicate, "--format", "json", "--doc-check"))
+        self.assertEqual([d["code"] for d in data["diagnostics"]], ["W0701"])
         # W0701 false positive (was: every `///` on an interface / requirement / associated type).
         interface = self.fixture("module m;\n/// Equality.\npub interface Eq<Rhs = Self> {\n"
                                  "    /// The test.\n    fn eq(self: &Self, other: &Rhs): bool;\n}\n"
@@ -7160,6 +7205,23 @@ fn main():i32{
         mixed = document("windows-x64", "import std::sys::posix as std_sys_posix;\n")
         self.assertEqual((mixed.returncode, mixed.stdout), (1, ""), mixed.stderr)
         self.assertIn(": error E0611: C symbol 'bind' is declared with a different signature", mixed.stderr)
+
+    def test_doc_interface_signatures(self):
+        source = self.fixture("""module m;
+pub interface Size {
+    fn width(): i32 { return 2; }
+    /// Required height.
+    fn height(): i32;
+    fn depth(): i32 { return 4; }
+}
+fn main() {}
+""")
+        result = self.invoke("doc", source, "--format", "json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        items = json.loads(result.stdout)["modules"][0]["items"]
+        self.assertEqual({i["name"]: i["signature"] for i in items if i["kind"] == "method"},
+                         {"Size.width": "fn width(): i32", "Size.height": "fn height(): i32",
+                          "Size.depth": "fn depth(): i32"})
 
     def test_doc_json(self):
         # history.md#crux-doc step 3: `agni doc --format json` schema 1.1 (1.0 + examples[]) on the two-module fixture.
@@ -8022,6 +8084,18 @@ fn main():i32{
         result = self.invoke("check", source, "--lint", "--format", "json")
         data = self.envelope(result)
         self.assertEqual((result.returncode, data["status"]), (0, "success"), data)
+        # W0955 wins only where the index merely selects an element. Switching
+        # it off must restore the entire published W0920 result, including spans.
+        self.assertEqual([(d["code"], d["primary_span"]["start_line"]) for d in data["diagnostics"]
+                          if d["code"] in ("W0920", "W0955")],
+                         [("W0955", 2), ("W0920", 4), ("W0920", 5), ("W0920", 18)])
+        policy = source.parent / "agni-lint.toml"
+        policy.write_text('[rules]\nmanual_index_loop = "off"\n', encoding="utf-8")
+        try:
+            data = self.envelope(self.invoke("check", source, "--lint", "--format", "json"))
+            self.assertFalse(any(d["code"] == "W0955" for d in data["diagnostics"]))
+        finally:
+            policy.unlink()
         text = source.read_text()
         got = [(d["code"], d["severity"], d["primary_span"]["start_line"],
                 text[d["primary_span"]["start_byte"]:d["primary_span"]["end_byte"]], d["message"])
@@ -66686,8 +66760,8 @@ fn main(): i32 {
             "    if (!round_trip(\"\\u{65e5}\\u{672c}\", 2)) { return 4; }\n"
             "    if (!round_trip(\"a\\u{1f600}b\", 4)) { return 5; }\n"
             "    // Statement cache gate: SQL_CB_DELETE drivers only cache inside an explicit tx.\n"
-            "    if (!odbc::stmt_cache_allowed(false, false) || !odbc::stmt_cache_allowed(false, true)) { return 13; }\n"
-            "    if (odbc::stmt_cache_allowed(true, false) || !odbc::stmt_cache_allowed(true, true)) { return 14; }\n"
+            "    if (!odbc::stmt_cache_allowed(.connection, .autocommit) || !odbc::stmt_cache_allowed(.connection, .explicit_tx)) { return 13; }\n"
+            "    if (odbc::stmt_cache_allowed(.transaction, .autocommit) || !odbc::stmt_cache_allowed(.transaction, .explicit_tx)) { return 14; }\n"
             "    // Units of U+1F600 are the surrogate pair D83D DE00.\n"
             "    let smile = units_of(\"\\u{1f600}\");\n"
             "    if (smile.len() != 2) { return 6; }\n"
@@ -71263,7 +71337,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             "                if (!ph.keep_alive) { return 3; }\n"
             "                let tag = if (req_idx == 0) { \"ka1\" } else { \"ka2\" };\n"
             "                var resp = http::Response.text(200, tag);\n"
-            "                match resp.write_to(&mut conn, true, false) { ok() => {}, err(_) => { return 4; } }\n"
+            "                match resp.write_to(&mut conn, http::ResponseWriteOptions { keep_alive: true, .. }) { ok() => {}, err(_) => { return 4; } }\n"
             "            } else { return 5; }\n"
             "            req_idx += 1;\n"
             "        }\n"
@@ -71284,7 +71358,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             "        if let ph = move head {\n"
             "            if let h_txt = ph.request.header(\"host\") {\n"
             "                var resp = http::Response.text(200, h_txt);\n"
-            "                match resp.write_to(&mut conn, false, false) { ok() => {}, err(_) => { return 3; } }\n"
+            "                match resp.write_to(&mut conn, http::ResponseWriteOptions { .. }) { ok() => {}, err(_) => { return 3; } }\n"
             "            } else { return 4; }\n"
             "        } else { return 5; }\n"
             "        return 0;\n"
@@ -75733,6 +75807,62 @@ fn main(): i32 {
         self.assertNotIn("SSL_", ir_text)
         self.assertNotIn("OPENSSL_", ir_text)
         self.assertNotIn("aws_lc", ir_text)
+
+    def test_std_decoder_mask_and_decimal_writer(self):
+        # Exercise the two package-private helpers in one fixture package. Keep their
+        # bodies intact and import the same collection and memory APIs as std.
+        def helper(path, name):
+            code = (ROOT / "stdlib/std" / (path + ".agni")).read_text(encoding="utf-8")
+            module = "module std::" + path.replace("/", "::") + ";"
+            self.assertIn(module, code)
+            return code.replace(module, "module " + name + ";")
+
+        source = self.module_fixture({
+            "digits.agni": helper("fmt/digits", "digits"),
+            "mask.agni": helper("serial/field_mask", "mask"),
+            "main.agni": """module main;
+import std::collection::ArrayList;
+import digits::push_padded_u64;
+import mask::FieldMask;
+import std::string::StringView;
+
+fn check_mask(n: usize): bool {
+    var seen = match FieldMask.new(n) {
+        ok(m) => move m,
+        err(_) => { return false; },
+    };
+    for (i in 0..n) {
+        if (seen.get(i)) { return false; }
+        if (i % 3 == 0 || i + 1 == n) {
+            seen.set(i);
+            seen.set(i);
+        }
+    }
+    for (i in 0..n) {
+        if (seen.get(i) != (i % 3 == 0 || i + 1 == n)) { return false; }
+    }
+    return true;
+}
+
+fn main(): i32 {
+    if (!check_mask(0) || !check_mask(63) || !check_mask(64) || !check_mask(65) ||
+        !check_mask(255) || !check_mask(256) || !check_mask(257) || !check_mask(513)) {
+        return 1;
+    }
+    var out = ArrayList<u8>.new();
+    push_padded_u64(&mut out, 0, 0);
+    push_padded_u64(&mut out, 7, 3);
+    push_padded_u64(&mut out, 1234, 2);
+    push_padded_u64(&mut out, 18446744073709551615, 22);
+    let expected: StringView = "000712340018446744073709551615";
+    if (!out.as_slice().eq(expected.bytes())) { return 2; }
+    return 0;
+}
+"""})
+        exe = source.parent / ("probe.exe" if os.name == "nt" else "probe")
+        result = self.invoke("build", source, "-o", exe, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        subprocess.run([exe], check=True, timeout=60)
 
     def test_std_csv_typed_meta(self):
         code = r"""module test_std_csv_typed_meta;

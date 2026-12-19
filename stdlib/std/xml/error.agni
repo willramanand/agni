@@ -1,4 +1,4 @@
-/// XML 1.0 error kinds, source positions, and trust-boundary options (`docs/architecture/data-formats.md`).
+/// XML 1.0 error kinds, source positions, and trust-boundary options.
 ///
 /// Layer: core.
 module std::xml::error;
@@ -36,8 +36,7 @@ pub fn Options.default(): Self {
 
 /// Equality check for `Options`.
 pub fn Options.eq(self: &Self, other: &Self): bool {
-    return self.limits == other.limits &&
-        self.max_attributes == other.max_attributes &&
+    return self.limits == other.limits && self.max_attributes == other.max_attributes &&
         self.max_name_bytes == other.max_name_bytes &&
         self.allow_empty_doctype == other.allow_empty_doctype &&
         self.ignore_whitespace_text == other.ignore_whitespace_text;
@@ -265,7 +264,10 @@ pub fn Error.from_io(io: IoError): Self {
 
 /// Equality check for `Error`.
 pub fn Error.eq(self: &Self, other: &Self): bool {
-    if (self.kind != other.kind || self.line != other.line || self.column != other.column || self.offset != other.offset) {
+    if (
+        self.kind != other.kind || self.line != other.line || self.column != other.column ||
+            self.offset != other.offset
+    ) {
         return false;
     }
     if let ea = &self.io {
@@ -299,6 +301,7 @@ pub(pkg) fn make_io_err(io: IoError, line: u64, column: u64, offset: usize): Err
 }
 
 /// Validates that all `Options` limits are positive.
+/// @fails Rejects incompatible XML settings before processing any records.
 pub(pkg) fn validate_options(opt: &Options) fails Error {
     if (!opt.limits.is_valid() || opt.max_attributes == 0 || opt.max_name_bytes == 0) {
         return err(Error.from_kind(.invalid_config));

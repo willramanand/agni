@@ -115,15 +115,31 @@ std::vector<Diagnostic> attach_doc_comments(const Source& source, const std::vec
                                             const std::vector<Trivia>& trivia, Module& module) {
     // First-token offset -> the doc span of the item starting there.
     std::map<size_t, Span*> items;
-    auto start_of = [&](Span name) {
-        // Fields start at their name; a `pub` before it is the field's first token.
+    auto register_field = [&](Field& field) {
+        // The parser stores a field span from its name. Annotations precede visibility,
+        // and the two kinds of annotations are stored separately in source order.
+        const auto name = field.span;
+        auto first = name.start;
+        if (!field.annotations.empty()) {
+            first = std::min(first, field.annotations.front().span.start);
+        }
+        if (!field.user_annotations.empty()) {
+            first = std::min(first, field.user_annotations.front().span.start);
+        }
+        // A comment immediately before visibility was also valid before annotations
+        // became documentation targets. Keep both spellings tied to one doc slot.
+        if (first != name.start) {
+            items[first] = &field.doc;
+        }
         auto it = std::lower_bound(tokens.begin(), tokens.end(), name.start,
                                    [](const Token& t, size_t at) { return t.span.start < at; });
-        if (it != tokens.begin() && it != tokens.end() && it->span.start == name.start &&
-            std::prev(it)->text == "pub") {
-            return std::prev(it)->span.start;
+        const auto prefix = field.package_only ? 4 : 1; // pub(pkg) or pub
+        if (it != tokens.end() && it->span.start == name.start && it - tokens.begin() >= prefix &&
+            std::prev(it, prefix)->text == "pub") {
+            items[std::prev(it, prefix)->span.start] = &field.doc;
+        } else {
+            items[name.start] = &field.doc;
         }
-        return name.start;
     };
     if (!tokens.empty() && (tokens.front().text == "module" || !module.target_conditions.empty())) {
         items[tokens.front().span.start] = &module.doc;
@@ -143,7 +159,7 @@ std::vector<Diagnostic> attach_doc_comments(const Source& source, const std::vec
     for (auto& structure : module.structures) {
         items[structure.span.start] = &structure.doc;
         for (auto& field : structure.fields) {
-            items[start_of(field.span)] = &field.doc;
+            register_field(field);
         }
     }
     for (auto& enumeration : module.enumerations) {
@@ -151,7 +167,7 @@ std::vector<Diagnostic> attach_doc_comments(const Source& source, const std::vec
         for (auto& variant : enumeration.variants) {
             items[variant.span.start] = &variant.doc;
             for (auto& field : variant.fields) {
-                items[start_of(field.span)] = &field.doc;
+                register_field(field);
             }
         }
     }
@@ -177,7 +193,7 @@ std::vector<Diagnostic> attach_doc_comments(const Source& source, const std::vec
     std::vector<Diagnostic> warnings;
     for (const auto& block : doc_blocks(source.text, trivia)) {
         auto item = block.target == std::string::npos ? items.end() : items.find(block.target);
-        if (item == items.end()) {
+        if (item == items.end() || item->second->end != 0) {
             // A SAFETY tag directly above an unsafe block documents the block itself.
             // It has no item doc slot. W0932 still validates the tag and its class.
             auto comment = std::string_view(source.text)
@@ -191,8 +207,9 @@ std::vector<Diagnostic> attach_doc_comments(const Source& source, const std::vec
                     continue;
                 }
             }
-            Diagnostic warning{
-                "W0701", "doc comment is not directly above an item", block.span, {}};
+            const char* message = item == items.end() ? "doc comment is not directly above an item"
+                                                      : "item already has a doc comment";
+            Diagnostic warning{"W0701", message, block.span, {}};
             warning.location = source.locate(block.span);
             warnings.push_back(std::move(warning));
             continue;

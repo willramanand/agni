@@ -1,13 +1,13 @@
-/// Owned growable UTF-8 text (spec section 10). `String` owns its bytes in an `ArrayList<u8>`
-/// and keeps them well-formed UTF-8: every safe operation appends whole scalars or validated
-/// text, so `view()` never needs to re-check. Non-allocating `StringView` methods live in
-/// `std::string::view` (D780 / L-DX.8); allocating methods returning `String`, view iterators
-/// (`Split`, `Lines`, `Chars`), and `Parse` live here.
+/// Owned growable UTF-8 text (spec section 10). `String` owns its bytes in an `ArrayList<u8>` and
+/// keeps them well-formed UTF-8: every safe operation appends whole scalars or validated text, so
+/// `view()` never needs to re-check. Non-allocating `StringView` methods live in
+/// `std::string::view`; allocating methods returning `String`, view iterators (`Split`, `Lines`,
+/// `Chars`), and `Parse` live here.
 ///
-/// Allocation follows `ArrayList` (D952, D830): `new` / `from` use the global heap, `using(a)`
-/// takes an explicit allocator. Every growing operation has a `try_` twin that returns
-/// `AllocError` and leaves the string unchanged; the plain form is built on it and stops the
-/// program with `P0009` ("String: allocation failed") when the allocator fails.
+/// Allocation follows `ArrayList`: `new` / `from` use the global heap, `using(a)` takes an explicit
+/// allocator. Every growing operation has a `try_` twin that returns `AllocError` and leaves the
+/// string unchanged; the plain form is built on it and stops the program with `P0009` ("String:
+/// allocation failed") when the allocator fails.
 module std::string;
 
 import std::memory::core::AllocError;
@@ -26,7 +26,7 @@ import std::string::view as sv;
 import std::string::view::Text;
 
 import std::string::float as float;
-/// Why decimal float parsing refused its text (`std::string::float`).
+// Why decimal float parsing refused its text (`std::string::float`).
 pub import std::string::float::ParseFloatError;
 import std::string::ascii;
 import std::string::utf8;
@@ -49,21 +49,26 @@ pub fn String.using(allocator: AllocRef): Self {
 
 /// An empty string on the global heap with room for at least `bytes` bytes, or the allocator's
 /// error.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn String.try_with_capacity(bytes: usize): Self fails AllocError {
     var made = String.new();
     try made.try_reserve(bytes);
     return ok(made);
 }
 
-/// `try_with_capacity`; stops the program when the allocator fails.
+/// Reserves at least `bytes` bytes for UTF-8 text on the global heap. The string remains empty. Use
+/// `try_with_capacity` to handle allocation failure.
 pub fn String.with_capacity(bytes: usize): Self {
     var made = String.new();
     made.reserve(bytes);
     return made;
 }
 
-/// An owned copy of `text` (a `StringView`, `&String`: any `Text`, D938) on the global heap, or
-/// the allocator's error.
+/// An owned copy of `text` (a `StringView`, `&String`: any `Text`) on the global heap, or the
+/// allocator's error.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn String.try_from<ref T: Text>(text: T): Self fails AllocError {
     return try_from_view(text.view());
 }
@@ -93,6 +98,8 @@ fn from_view(text: StringView): String {
 /// `bytes` as text on the global heap, each maximal ill-formed subpart replaced with U+FFFD
 /// (Unicode section 3.9 best practice, `utf8::maximal_subpart`), or the allocator's error.
 /// Always copies; well-formed input comes out byte for byte.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn String.try_from_utf8_lossy(bytes: Slice<u8>): Self fails AllocError {
     var made = String.new();
     try made.try_push_utf8_lossy(bytes);
@@ -122,8 +129,9 @@ pub fn String.from_utf8_lossy(bytes: Slice<u8>): Self {
     return made;
 }
 
-/// Takes ownership of `bytes` as text without copying, or fails with the first invalid
-/// sequence (its byte offset and kind); on failure `bytes` is dropped (D956).
+/// Takes ownership of `bytes` as text without copying, or fails with the first invalid sequence
+/// (its byte offset and kind); on failure `bytes` is dropped.
+/// @fails Rejects bytes that do not form valid UTF-8.
 pub fn String.from_utf8(bytes: ArrayList<u8>): Self fails Utf8Error {
     if let error = utf8::first_error(bytes.as_slice()) {
         return err(error);
@@ -218,6 +226,8 @@ pub fn String.make_ascii_uppercase(self: &mut Self) {
 }
 
 /// Makes room for at least `additional` more bytes. On failure nothing changes.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn String.try_reserve(self: &mut Self, additional: usize) fails AllocError {
     return self.bytes.try_reserve(additional);
 }
@@ -233,6 +243,8 @@ pub fn String.reserve(self: &mut Self, additional: usize) {
 }
 
 /// Appends the UTF-8 encoding of `c`. On failure the string is unchanged.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn String.try_push(self: &mut Self, c: char) fails AllocError {
     var encoded: u8[4] = [0; 4];
     let n = utf8::encode(c, &mut encoded);
@@ -250,6 +262,8 @@ pub fn String.push(self: &mut Self, c: char) {
 }
 
 /// Appends a single ASCII byte (`< 0x80`); panics if `byte >= 0x80` to preserve the UTF-8 invariant.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn String.try_push_byte(self: &mut Self, byte: u8) fails AllocError {
     assert(byte < 0x80, "String.try_push_byte: byte must be ASCII (< 0x80)");
     return self.bytes.try_push(byte);
@@ -261,7 +275,9 @@ pub fn String.push_byte(self: &mut Self, byte: u8) {
     self.bytes.push(byte);
 }
 
-/// Appends `text` (any `Text`, D938). On failure the string is unchanged.
+/// Appends `text` (any `Text`). On failure the string is unchanged.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn String.try_push_str<ref T: Text>(self: &mut Self, text: T) fails AllocError {
     return self.try_push_view(text.view());
 }
@@ -277,6 +293,8 @@ pub fn String.push_str<ref T: Text>(self: &mut Self, text: T) {
 
 /// Appends `text` directly (`String.try_write($"...")` lowers via `fmt::Handler` without a
 /// stack buffer or UTF-8 revalidation). On failure returns `AllocError`.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn String.try_write(self: &mut Self, text: StringView) fails AllocError {
     return self.try_push_view(text);
 }
@@ -332,6 +350,8 @@ pub fn String.fmt_begin(self: &mut Self): bool {
 }
 
 /// Completes one `try_write($"...")` sequence, returning `AllocError` if any step failed to allocate.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn String.fmt_finish(self: &mut Self, steps: Slice<bool>) fails AllocError {
     self.bytes.len();
     for (step in steps) {
@@ -414,16 +434,22 @@ fn String.fmt_digits(
     if (sign != 0) {
         match self.bytes.try_push(sign) {
             ok() => {},
-            err(_) => { return false; },
+            err(_) => {
+                return false;
+            },
         }
     }
     match self.try_push_repeated(0x30, zeros) {
         ok() => {},
-        err(_) => { return false; },
+        err(_) => {
+            return false;
+        },
     }
     match self.bytes.try_extend_from_slice((&scratch)[at..64]) {
         ok() => {},
-        err(_) => { return false; },
+        err(_) => {
+            return false;
+        },
     }
     return match self.try_push_repeated(0x20, trail) {
         ok() => true,
@@ -432,7 +458,13 @@ fn String.fmt_digits(
 }
 
 /// Appends an unsigned integer hole (`D` / `X` / `x` / `B`).
-pub fn String.fmt_unsigned(self: &mut Self, value: u64, align: i64, spec: u8, digits: u64): bool {
+pub fn String.fmt_unsigned(
+    self: &mut Self,
+    value: u64,
+    align: i64,
+    spec: u8,
+    digits: u64
+): bool {
     if (spec == 0x58) {
         return self.fmt_digits(value, 0, 16, true, digits, align);
     }
@@ -446,7 +478,14 @@ pub fn String.fmt_unsigned(self: &mut Self, value: u64, align: i64, spec: u8, di
 }
 
 /// Appends a signed integer hole (`D` / `X` / `x` / `B`).
-pub fn String.fmt_signed(self: &mut Self, value: i64, bits: u64, align: i64, spec: u8, digits: u64): bool {
+pub fn String.fmt_signed(
+    self: &mut Self,
+    value: i64,
+    bits: u64,
+    align: i64,
+    spec: u8,
+    digits: u64
+): bool {
     if (value >= 0) {
         return self.fmt_unsigned(value as u64, align, spec, digits); // bounded: value range validated by invariant
     }
@@ -461,7 +500,14 @@ pub fn String.fmt_signed(self: &mut Self, value: i64, bits: u64, align: i64, spe
 }
 
 /// Appends a floating-point hole (`{v}` shortest round-trip or `{v:F[n]}` fixed).
-pub fn String.fmt_float(self: &mut Self, value: f64, bits: u64, align: i64, spec: u8, digits: u64): bool {
+pub fn String.fmt_float(
+    self: &mut Self,
+    value: f64,
+    bits: u64,
+    align: i64,
+    spec: u8,
+    digits: u64
+): bool {
     var special: u8[16] = [0; 16];
     let sp = fmt::special_text(value, &mut special[..]);
     if (sp != 0) {
@@ -499,6 +545,8 @@ fn String.push_view(self: &mut Self, text: StringView) {
 /// Appends `bytes` as text, each maximal ill-formed subpart replaced with U+FFFD (Unicode
 /// section 3.9 best practice). Sizes the result first and grows at most once; on failure the
 /// string is unchanged.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn String.try_push_utf8_lossy(self: &mut Self, bytes: Slice<u8>) fails AllocError {
     // A valid slice can be appended directly after one validation pass.
     var at: usize = 0;
@@ -550,7 +598,7 @@ pub fn String.view(self: &Self): StringView {
     }
 }
 
-/// The text as is: what a `$"{s}"` hole prints (`fmt::Describe`, SA.7).
+/// The text as is: what a `$"{s}"` hole prints (`fmt::Describe`).
 pub fn String.description(self: &Self): StringView {
     return self.view();
 }
@@ -560,7 +608,7 @@ pub fn String.Eq<String>.eq(self: &Self, other: &Self): bool {
     return self.bytes.eq(&other.bytes);
 }
 
-/// Lexicographical comparison of UTF-8 bytes (Rust `String::cmp`).
+/// Lexicographical comparison of UTF-8 bytes.
 pub fn String.compare(self: &Self, other: &Self): ops::Ordering {
     let a = self.view();
     let b = other.view();
@@ -615,12 +663,11 @@ pub ref struct Split impl iter::Iterator, Copy {
 
 type Split.Item = StringView;
 
-/// The pieces of `self` between non-overlapping occurrences of `sep`, left to right (Rust
-/// `str::split` with a `&str` pattern): `"a,b,,c"` splits on `","` into `a`, `b`, empty, `c`;
-/// text without `sep` is one piece; empty text is one empty piece. An empty `sep` stops the
-/// program (Rust splits between scalars there, D777). Pieces borrow only the text (`next` is
-/// `from self.rest`); the iterator itself also holds `sep`, so it is `from self, sep` (one
-/// loan set per ref struct, no per-field lifetimes, D778).
+/// The pieces of `self` between non-overlapping occurrences of `sep`, left to right: `"a,b,,c"`
+/// splits on `","` into `a`, `b`, empty, `c`; text without `sep` is one piece; empty text is one
+/// empty piece. An empty `sep` stops the program. Pieces borrow only the text (`next` is `from
+/// self.rest`); the iterator itself also holds `sep`, so it is `from self, sep` (one loan set per
+/// ref struct, no per-field lifetimes).
 pub fn StringView.split(self: Self, sep: StringView): Split from self, sep {
     assert(sep.bytes().len() != 0, "split: empty separator");
     return Split { rest: self, sep: sep, done: false };
@@ -651,7 +698,7 @@ pub ref struct Lines impl iter::Iterator, Copy {
 
 type Lines.Item = StringView;
 
-/// Iterator over the lines of `self` (splitting on `\n` or `\r\n`, Rust `str::lines` semantics).
+/// Iterator over the lines of `self` (splitting on `\n` or `\r\n`).
 pub fn StringView.lines(self: Self): Lines {
     return Lines { rest: self };
 }
@@ -819,8 +866,14 @@ pub fn Chars.next(self: &mut Self): char? {
 }
 
 /// Returns a new `String` with every non-overlapping occurrence of `from` replaced by `to`
-/// (Rust `str::replace` semantics, including empty `from`), or `AllocError`.
-pub fn StringView.try_replace(self: Self, from: StringView, to: StringView): String fails AllocError {
+/// (including empty `from`), or `AllocError`.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
+pub fn StringView.try_replace(
+    self: Self,
+    from: StringView,
+    to: StringView
+): String fails AllocError {
     var out = String.new();
     let bytes = self.bytes();
     let len = bytes.len();
@@ -886,13 +939,16 @@ pub fn StringView.replace(self: Self, from: StringView, to: StringView): String 
 }
 
 /// Returns an owned ASCII-lowercased copy of `self`, or `AllocError`.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn StringView.try_to_ascii_lowercase(self: Self): String fails AllocError {
     var out = try try_from_view(self);
     out.make_ascii_lowercase();
     return ok(out);
 }
 
-/// `try_to_ascii_lowercase`; stops the program when the allocator fails.
+/// Returns an owned copy with ASCII uppercase letters converted to lowercase. Non-ASCII bytes are
+/// unchanged. Use `try_to_ascii_lowercase` to handle allocation failure.
 pub fn StringView.to_ascii_lowercase(self: Self): String {
     match self.try_to_ascii_lowercase() {
         ok(s) => {
@@ -906,13 +962,16 @@ pub fn StringView.to_ascii_lowercase(self: Self): String {
 }
 
 /// Returns an owned ASCII-uppercased copy of `self`, or `AllocError`.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn StringView.try_to_ascii_uppercase(self: Self): String fails AllocError {
     var out = try try_from_view(self);
     out.make_ascii_uppercase();
     return ok(out);
 }
 
-/// `try_to_ascii_uppercase`; stops the program when the allocator fails.
+/// Returns an owned copy with ASCII lowercase letters converted to uppercase. Non-ASCII bytes are
+/// unchanged. Use `try_to_ascii_uppercase` to handle allocation failure.
 pub fn StringView.to_ascii_uppercase(self: Self): String {
     match self.try_to_ascii_uppercase() {
         ok(s) => {
@@ -926,6 +985,8 @@ pub fn StringView.to_ascii_uppercase(self: Self): String {
 }
 
 /// Returns a new `String` repeating `self` `n` times, or `AllocError` on overflow or OOM.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn StringView.try_repeat(self: Self, n: usize): String fails AllocError {
     let bytes = self.bytes();
     let len = bytes.len();
@@ -960,6 +1021,8 @@ pub fn StringView.repeat(self: Self, n: usize): String {
 }
 
 /// Joins `parts` with `sep` between adjacent items into a new `String`, or `AllocError`.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn try_join(parts: Slice<StringView>, sep: StringView): String fails AllocError {
     if (parts.len() == 0) {
         return ok(String.new());
@@ -1007,7 +1070,7 @@ pub fn join(parts: Slice<StringView>, sep: StringView): String {
     }
 }
 
-/// Why `StringView.parse` refused its text (Rust `IntErrorKind`).
+/// Why `StringView.parse` refused its text.
 pub enum ParseIntError impl fmt::Describe, Copy {
     /// The text is empty.
     empty,
@@ -1038,27 +1101,36 @@ pub interface Parse {
 
 /// `self` as a `T` (`"42".parse<u32>()`, `"1.5".parse<f64>()`): strict decimal syntax;
 /// no whitespace or underscores. Integer overflow is an error, never a wrap.
+/// @fails Propagates the target type’s parse error.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::string_parse;
 /// import std::string;
-/// import std::string::ParseIntError;
 /// fn main(): i32 {
 ///     let n = match "4096".parse<u32>() { ok(v) => v, err(e) => 0, };
 ///     let m = match "-128".parse<i8>() { ok(v) => v, err(e) => 0, };
 ///     let f = match "1.5".parse<f64>() { ok(v) => v, err(e) => 0.0, };
-///     let big = match "256".parse<u8>() { ok(v) => false, err(e) => e == .pos_overflow, };
+///     let big = match "256".parse<u8>() {
+///         ok(_) => false,
+///         err(e) => match e { .pos_overflow => true, _ => false, },
+///     };
 ///     if (n != 4096 || m != -128 || f != 1.5 || !big) {
 ///         return 1;
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn StringView.parse<T: Parse>(self: Self): T fails T.Error {
     return T.parse_str(self);
 }
 
 // The magnitude of decimal `digits`, at most `limit` (overflow reported by `negative`).
-fn parse_magnitude(digits: Slice<u8>, limit: u64, negative: bool): u64 fails ParseIntError {
-    if (digits.len() == 0) {
+fn parse_magnitude(
+    digits: Slice<u8>,
+    limit: u64,
+    negative: bool
+): u64 fails ParseIntError {
+    if (digits.is_empty()) {
         return err(.invalid_digit);
     }
     var value: u64 = 0;
@@ -1081,7 +1153,7 @@ fn parse_magnitude(digits: Slice<u8>, limit: u64, negative: bool): u64 fails Par
 // Decimal text of an unsigned type whose maximum is `max`.
 fn parse_unsigned(text: StringView, max: u64): u64 fails ParseIntError {
     let bytes = text.bytes();
-    if (bytes.len() == 0) {
+    if (bytes.is_empty()) {
         return err(.empty);
     }
     if (bytes[0] == b'+') {
@@ -1093,7 +1165,7 @@ fn parse_unsigned(text: StringView, max: u64): u64 fails ParseIntError {
 // Decimal text of a signed type whose maximum is `max` (minimum `-max - 1`).
 fn parse_signed(text: StringView, max: u64): i64 fails ParseIntError {
     let bytes = text.bytes();
-    if (bytes.len() == 0) {
+    if (bytes.is_empty()) {
         return err(.empty);
     }
     if (bytes[0] == b'-') {
@@ -1116,6 +1188,8 @@ u8 impl Parse;
 type u8.Error = ParseIntError;
 
 /// Decimal text as a `u8` (`StringView.parse<u8>()`).
+/// @fails empty,invalid_digit The text lacks digits or contains an invalid digit.
+/// @fails pos_overflow,neg_overflow The parsed value would lie outside the target integer range.
 pub fn u8.parse_str(text: StringView): u8 fails ParseIntError {
     let value = try parse_unsigned(text, 255);
     return ok(value as u8); // bounded: value range validated by invariant
@@ -1125,6 +1199,8 @@ u16 impl Parse;
 type u16.Error = ParseIntError;
 
 /// Decimal text as a `u16` (`StringView.parse<u16>()`).
+/// @fails empty,invalid_digit The text lacks digits or contains an invalid digit.
+/// @fails pos_overflow,neg_overflow The parsed value would lie outside the target integer range.
 pub fn u16.parse_str(text: StringView): u16 fails ParseIntError {
     let value = try parse_unsigned(text, 65535);
     return ok(value as u16); // bounded: value range validated by invariant
@@ -1134,6 +1210,8 @@ u32 impl Parse;
 type u32.Error = ParseIntError;
 
 /// Decimal text as a `u32` (`StringView.parse<u32>()`).
+/// @fails empty,invalid_digit The text lacks digits or contains an invalid digit.
+/// @fails pos_overflow,neg_overflow The parsed value would lie outside the target integer range.
 pub fn u32.parse_str(text: StringView): u32 fails ParseIntError {
     let value = try parse_unsigned(text, 4294967295);
     return ok(value as u32); // bounded: value range validated by invariant
@@ -1143,6 +1221,8 @@ u64 impl Parse;
 type u64.Error = ParseIntError;
 
 /// Decimal text as a `u64` (`StringView.parse<u64>()`).
+/// @fails empty,invalid_digit The text lacks digits or contains an invalid digit.
+/// @fails pos_overflow,neg_overflow The parsed value would lie outside the target integer range.
 pub fn u64.parse_str(text: StringView): u64 fails ParseIntError {
     let value = try parse_unsigned(text, 18446744073709551615);
     return ok(value as u64);
@@ -1152,6 +1232,8 @@ usize impl Parse;
 type usize.Error = ParseIntError;
 
 /// Decimal text as a `usize` (`StringView.parse<usize>()`).
+/// @fails empty,invalid_digit The text lacks digits or contains an invalid digit.
+/// @fails pos_overflow,neg_overflow The parsed value would lie outside the target integer range.
 pub fn usize.parse_str(text: StringView): usize fails ParseIntError {
     let value = try parse_unsigned(text, ~(0 as usize) as u64);
     return ok(value as usize);
@@ -1161,6 +1243,8 @@ i8 impl Parse;
 type i8.Error = ParseIntError;
 
 /// Decimal text as an `i8` (`StringView.parse<i8>()`).
+/// @fails empty,invalid_digit The text lacks digits or contains an invalid digit.
+/// @fails pos_overflow,neg_overflow The parsed value would lie outside the target integer range.
 pub fn i8.parse_str(text: StringView): i8 fails ParseIntError {
     let value = try parse_signed(text, 127);
     return ok(value as i8); // bounded: value range validated by invariant
@@ -1170,6 +1254,8 @@ i16 impl Parse;
 type i16.Error = ParseIntError;
 
 /// Decimal text as an `i16` (`StringView.parse<i16>()`).
+/// @fails empty,invalid_digit The text lacks digits or contains an invalid digit.
+/// @fails pos_overflow,neg_overflow The parsed value would lie outside the target integer range.
 pub fn i16.parse_str(text: StringView): i16 fails ParseIntError {
     let value = try parse_signed(text, 32767);
     return ok(value as i16); // bounded: value range validated by invariant
@@ -1179,6 +1265,8 @@ i32 impl Parse;
 type i32.Error = ParseIntError;
 
 /// Decimal text as an `i32` (`StringView.parse<i32>()`).
+/// @fails empty,invalid_digit The text lacks digits or contains an invalid digit.
+/// @fails pos_overflow,neg_overflow The parsed value would lie outside the target integer range.
 pub fn i32.parse_str(text: StringView): i32 fails ParseIntError {
     let value = try parse_signed(text, 2147483647);
     return ok(value as i32); // bounded: value range validated by invariant
@@ -1188,6 +1276,8 @@ i64 impl Parse;
 type i64.Error = ParseIntError;
 
 /// Decimal text as an `i64` (`StringView.parse<i64>()`).
+/// @fails empty,invalid_digit The text lacks digits or contains an invalid digit.
+/// @fails pos_overflow,neg_overflow The parsed value would lie outside the target integer range.
 pub fn i64.parse_str(text: StringView): i64 fails ParseIntError {
     let value = try parse_signed(text, 9223372036854775807);
     return ok(value as i64);
@@ -1197,6 +1287,8 @@ isize impl Parse;
 type isize.Error = ParseIntError;
 
 /// Decimal text as an `isize` (`StringView.parse<isize>()`).
+/// @fails empty,invalid_digit The text lacks digits or contains an invalid digit.
+/// @fails pos_overflow,neg_overflow The parsed value would lie outside the target integer range.
 pub fn isize.parse_str(text: StringView): isize fails ParseIntError {
     let value = try parse_signed(text, (~(0 as usize) >> 1) as u64);
     return ok(value as isize);
@@ -1206,6 +1298,7 @@ f32 impl Parse;
 type f32.Error = ParseFloatError;
 
 /// Decimal text as an `f32` (`StringView.parse<f32>()`).
+/// @fails empty,invalid The text does not contain a valid floating-point number.
 pub fn f32.parse_str(text: StringView): f32 fails ParseFloatError {
     return float::parse_f32(text);
 }
@@ -1214,6 +1307,7 @@ f64 impl Parse;
 type f64.Error = ParseFloatError;
 
 /// Decimal text as an `f64` (`StringView.parse<f64>()`).
+/// @fails empty,invalid The text does not contain a valid floating-point number.
 pub fn f64.parse_str(text: StringView): f64 fails ParseFloatError {
     return float::parse_f64(text);
 }

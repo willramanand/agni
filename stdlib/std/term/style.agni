@@ -153,10 +153,11 @@ pub fn Style.new(): Self {
 
 /// Returns `true` when both styles have identical colors and attributes.
 pub fn Style.Eq.eq(self: &Self, other: &Self): bool {
-    return color_eq_opt(self.fg_color, other.fg_color) && color_eq_opt(
-        self.bg_color,
-        other.bg_color
-    ) && self.is_bold == other.is_bold && self.is_dim == other.is_dim && self.is_italic == other.is_italic && self.is_underline == other.is_underline && self.is_blink == other.is_blink && self.is_reverse == other.is_reverse && self.is_strikethrough == other.is_strikethrough;
+    return color_eq_opt(self.fg_color, other.fg_color) &&
+        color_eq_opt(self.bg_color, other.bg_color) && self.is_bold == other.is_bold &&
+        self.is_dim == other.is_dim && self.is_italic == other.is_italic &&
+        self.is_underline == other.is_underline && self.is_blink == other.is_blink &&
+        self.is_reverse == other.is_reverse && self.is_strikethrough == other.is_strikethrough;
 }
 
 /// Returns a copy of this style with foreground color `color`.
@@ -230,7 +231,10 @@ pub fn Style.reset(self: Self): Self {
 
 /// Returns `true` when no attributes or colors are set.
 pub fn Style.is_empty(self: &Self): bool {
-    if (self.is_bold || self.is_dim || self.is_italic || self.is_underline || self.is_blink || self.is_reverse || self.is_strikethrough) {
+    if (
+        self.is_bold || self.is_dim || self.is_italic || self.is_underline || self.is_blink ||
+            self.is_reverse || self.is_strikethrough
+    ) {
         return false;
     }
     if let _fg = self.fg_color {
@@ -391,7 +395,11 @@ pub fn Style.write_suffix<ref W: Write>(self: &Self, w: &mut W) fails IoError {
 /// Streams `text` wrapped in SGR prefix and `\x1b[0m` reset directly to `w` without allocating.
 /// Empty styles write `text` directly with no escape sequences.
 /// @fails IoError when writing to `w` fails.
-pub fn Style.write_styled<ref W: Write>(self: &Self, w: &mut W, text: StringView) fails IoError {
+pub fn Style.write_styled<ref W: Write>(
+    self: &Self,
+    w: &mut W,
+    text: StringView
+) fails IoError {
     let bytes = text.bytes();
     if (self.is_empty()) {
         return write_all(w, bytes);
@@ -415,7 +423,10 @@ pub fn Style.write_styled<ref W: Write>(self: &Self, w: &mut W, text: StringView
 
 /// Streams any `Text` (`StringView` or `&String`) wrapped with this style without heap allocation.
 /// @fails IoError when writing to `w` fails.
-pub fn Style.write_styled_text<ref W: Write, ref T: Text>(self: &Self, w: &mut W, text: T) fails IoError {
+pub fn Style.write_styled_text<
+    ref W: Write,
+    ref T: Text
+>(self: &Self, w: &mut W, text: T) fails IoError {
     return self.write_styled(w, text.view());
 }
 
@@ -450,7 +461,11 @@ pub fn StyledText.write_to<ref W: Write>(self: &Self, w: &mut W) fails IoError {
 
 /// Writes styled text when `colored` is `true`, or plain `self.text` when `false`.
 /// @fails IoError when writing to `w` fails.
-pub fn StyledText.write_to_if_colored<ref W: Write>(self: &Self, w: &mut W, colored: bool) fails IoError {
+pub fn StyledText.write_to_if_colored<ref W: Write>(
+    self: &Self,
+    w: &mut W,
+    colored: bool
+) fails IoError {
     if (!colored) {
         return write_all(w, self.text.bytes());
     }

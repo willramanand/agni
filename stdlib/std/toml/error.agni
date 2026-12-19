@@ -1,4 +1,4 @@
-/// TOML v1.0.0 error kinds, source positions, and trust-boundary options (`docs/architecture/data-formats.md`).
+/// TOML v1.0.0 error kinds, source positions, and trust-boundary options.
 ///
 /// Layer: core.
 module std::toml::error;
@@ -210,7 +210,10 @@ pub fn Error.from_io(io: IoError): Self {
 
 /// Equality check for `Error`.
 pub fn Error.eq(self: &Self, other: &Self): bool {
-    if (self.kind != other.kind || self.line != other.line || self.column != other.column || self.offset != other.offset) {
+    if (
+        self.kind != other.kind || self.line != other.line || self.column != other.column ||
+            self.offset != other.offset
+    ) {
         return false;
     }
     if let ea = &self.io {

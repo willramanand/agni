@@ -81,13 +81,14 @@ fn test_headers_and_config(t: &mut T) {
     // 2. HandshakeResponse41 zstd_compression_level byte presence/absence
     var wb_plain = WriteBuf.new(256);
     var seq_p: u8 = 1;
-    let base_caps = proto::negotiate_capabilities_with_compress(
+    let base_caps = proto::negotiate_capabilities(
         0xFFFFFFFF,
-        true,
-        true,
-        false,
-        false,
-        false
+        proto::CapabilityOptions {
+            has_db: true,
+            found_rows: true,
+            use_ssl: false,
+            compression: .off
+        }
     );
     let auth_bytes: u8[4] = [1, 2, 3, 4];
     discard proto::write_handshake_response41_zstd(
@@ -105,13 +106,14 @@ fn test_headers_and_config(t: &mut T) {
 
     var wb_zstd = WriteBuf.new(256);
     var seq_z: u8 = 1;
-    let zstd_caps = proto::negotiate_capabilities_with_compress(
+    let zstd_caps = proto::negotiate_capabilities(
         0xFFFFFFFF,
-        true,
-        true,
-        false,
-        false,
-        true
+        proto::CapabilityOptions {
+            has_db: true,
+            found_rows: true,
+            use_ssl: false,
+            compression: .zstd
+        }
     );
     t.ok((zstd_caps & proto::CLIENT_ZSTD_COMPRESSION_ALGORITHM) != 0, "zstd cap negotiated");
     t.ok((zstd_caps & proto::CLIENT_COMPRESS) == 0, "zlib cap not set with zstd");
@@ -179,7 +181,10 @@ fn test_headers_and_config(t: &mut T) {
             t.ok(false, "invalid compress algo must fail");
         },
         err(e) => {
-            t.ok(e.kind == SqlErrorKind.invalid_argument, "invalid compress invalid_argument");
+            t.ok(
+                e.kind == SqlErrorKind.invalid_argument,
+                "invalid compress invalid_argument"
+            );
         },
     }
     match MySqlConfig.from_url("mysql://crux@127.0.0.1/crux?zstd-compression-level=23") {

@@ -1,14 +1,9 @@
-/// Raw memory and allocation (spec section 15 Raw memory, spec section 6). A facade (R5.3d
-/// slice 2, D834): the items live in the leaves `std::memory::core` and
-/// `std::memory::alloc_ref` and are re-exported here with `pub import`, so
-/// `import std::memory::Heap;` and `memory::AllocRef.heap()` name the same declarations.
-/// The test allocators stay in `std::memory::testing`; the wipe-on-drop secret containers
-/// `SecretBytes` / `SecretString` in `std::memory::secret` (they need `ArrayList`, which imports
-/// this facade, so they are not re-exported here). Safe exchanges: `swap` (two places) and
-/// `replace` (put a value, get the old one back); `Uninit<T>` and `InteriorMut<T>` too.
+/// Use `swap` to exchange two values or `replace` to take the old value while installing a new one.
+/// `Layout` describes the size and alignment of a block. `Heap` uses the global heap and `AllocRef`
+/// owns a handle to the allocator a container uses.
 ///
-/// The compiler-provided operations (`size_of`, `bitcast`, `copy`, `alloc`, ..) are declared
-/// bodiless with `@runtime::builtin` in `std::memory::core` and re-exported here.
+/// Import test allocators from `std::memory::testing` and the wipe-on-drop containers `SecretBytes`
+/// and `SecretString` from `std::memory::secret`.
 module std::memory;
 
 pub import std::memory::core::swap;

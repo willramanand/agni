@@ -1,4 +1,4 @@
-/// Test helpers for `test "name" { }` declarations (L-3, D1049-D1051).
+/// Helpers for `test "name" { }` declarations and benchmarks.
 module std::test;
 
 import std::io::stdio as io_stdio;
@@ -21,8 +21,7 @@ pub fn skip(reason: StringView): never {
     process::exit(77);
 }
 
-/// Iteration handle for `bench "name" (b: &mut test::Bencher) { ... }` (VG, G1b).
-/// Layout matches `CruxBencher` in `runtime/panic.c`.
+/// Iteration handle for `bench "name" (b: &mut test::Bencher) { ... }`.
 @runtime::lang_item("Bencher")
 pub c struct Bencher {
     /// Iterations left in the current batch.

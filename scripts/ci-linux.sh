@@ -76,5 +76,8 @@ python3 -I "$repo/scripts/stage_vendors.py" "$work/build" --fetch
 python3 -IB "$repo/scripts/test_site_examples.py" "$work/build/agni"
 python3 -IB "$repo/scripts/test_release_plan.py"
 python3 -I "$repo/scripts/ci_linux_fast.py" "$work/build" "$shard"
+if [[ "$shard" == 1 ]]; then
+  ctest --test-dir "$work/build" -R '^std-policy$' --no-tests=error --output-on-failure
+fi
 # Check the exact counters against the original upstream LLVM reference.
 ctest --test-dir "$work/build" -R '^perf-gate$' --no-tests=error --output-on-failure

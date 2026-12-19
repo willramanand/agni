@@ -765,7 +765,12 @@ fn write_with<ref W: Write>(
         i += 640;
     }
     if (i < src.len()) {
-        let written = encode_into_slice(src[i..src.len()], &mut buf, alphabet, padded);
+        let written = encode_into_slice(
+            src[i..src.len()],
+            &mut buf,
+            alphabet,
+            padded
+        );
         try write_all(w, (&buf)[0..written]);
     }
     return ok();
@@ -992,7 +997,11 @@ fn decode_into_slice(
     return ok(j);
 }
 
-fn decode_with(src: StringView, table: Slice<u8>, padded: bool): ArrayList<u8> fails Base32Error {
+fn decode_with(
+    src: StringView,
+    table: Slice<u8>,
+    padded: bool
+): ArrayList<u8> fails Base32Error {
     if (src.is_empty()) {
         return ok(ArrayList<u8>.new());
     }
@@ -1027,6 +1036,8 @@ pub fn encode_hex_nopad(src: Slice<u8>): String {
 /// Encodes `src` using padded standard Base32 into `dst`, returning bytes written.
 ///
 /// @fails buffer_too_small if `dst.len()` is insufficient or output length overflows.
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical Encoding cannot reject malformed
+/// input text.
 pub fn encode_to(src: Slice<u8>, dst: SliceMut<u8>): usize fails Base32Error {
     return encode_to_with(src, move dst, STD_ALPHABET.bytes(), true);
 }
@@ -1034,6 +1045,8 @@ pub fn encode_to(src: Slice<u8>, dst: SliceMut<u8>): usize fails Base32Error {
 /// Encodes `src` using unpadded standard Base32 into `dst`, returning bytes written.
 ///
 /// @fails buffer_too_small if `dst.len()` is insufficient or output length overflows.
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical Encoding cannot reject malformed
+/// input text.
 pub fn encode_nopad_to(src: Slice<u8>, dst: SliceMut<u8>): usize fails Base32Error {
     return encode_to_with(src, move dst, STD_ALPHABET.bytes(), false);
 }
@@ -1041,6 +1054,8 @@ pub fn encode_nopad_to(src: Slice<u8>, dst: SliceMut<u8>): usize fails Base32Err
 /// Encodes `src` using padded extended hex Base32 into `dst`, returning bytes written.
 ///
 /// @fails buffer_too_small if `dst.len()` is insufficient or output length overflows.
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical Encoding cannot reject malformed
+/// input text.
 pub fn encode_hex_to(src: Slice<u8>, dst: SliceMut<u8>): usize fails Base32Error {
     return encode_to_with(src, move dst, HEX_ALPHABET.bytes(), true);
 }
@@ -1048,66 +1063,96 @@ pub fn encode_hex_to(src: Slice<u8>, dst: SliceMut<u8>): usize fails Base32Error
 /// Encodes `src` using unpadded extended hex Base32 into `dst`, returning bytes written.
 ///
 /// @fails buffer_too_small if `dst.len()` is insufficient or output length overflows.
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical Encoding cannot reject malformed
+/// input text.
 pub fn encode_hex_nopad_to(src: Slice<u8>, dst: SliceMut<u8>): usize fails Base32Error {
     return encode_to_with(src, move dst, HEX_ALPHABET.bytes(), false);
 }
 
 /// Streams padded standard Base32 output for `src` to `w` without heap allocation.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn write_to<ref W: Write>(w: &mut W, src: Slice<u8>) fails IoError {
     return write_with(w, src, STD_ALPHABET.bytes(), true);
 }
 
 /// Streams unpadded standard Base32 output for `src` to `w` without heap allocation.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn write_nopad_to<ref W: Write>(w: &mut W, src: Slice<u8>) fails IoError {
     return write_with(w, src, STD_ALPHABET.bytes(), false);
 }
 
 /// Streams padded extended hex Base32 output for `src` to `w` without heap allocation.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn write_hex_to<ref W: Write>(w: &mut W, src: Slice<u8>) fails IoError {
     return write_with(w, src, HEX_ALPHABET.bytes(), true);
 }
 
 /// Streams unpadded extended hex Base32 output for `src` to `w` without heap allocation.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn write_hex_nopad_to<ref W: Write>(w: &mut W, src: Slice<u8>) fails IoError {
     return write_with(w, src, HEX_ALPHABET.bytes(), false);
 }
 
 /// Decodes `src` using strict padded standard Base32 (RFC 4648 section 6).
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical The encoded text has invalid
+/// length, characters or trailing bits.
+/// @fails buffer_too_small The owned result does not use a caller-sized destination.
 pub fn decode(src: StringView): ArrayList<u8> fails Base32Error {
     return decode_with(src, &STD_DEC, true);
 }
 
 /// Decodes `src` using strict unpadded standard Base32 (RFC 4648 section 6).
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical The encoded text has invalid
+/// length, characters or trailing bits.
+/// @fails buffer_too_small The owned result does not use a caller-sized destination.
 pub fn decode_nopad(src: StringView): ArrayList<u8> fails Base32Error {
     return decode_with(src, &STD_DEC, false);
 }
 
 /// Decodes `src` using strict padded extended hex Base32 (RFC 4648 section 7).
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical The encoded text has invalid
+/// length, characters or trailing bits.
+/// @fails buffer_too_small The owned result does not use a caller-sized destination.
 pub fn decode_hex(src: StringView): ArrayList<u8> fails Base32Error {
     return decode_with(src, &HEX_DEC, true);
 }
 
 /// Decodes `src` using strict unpadded extended hex Base32 (RFC 4648 section 7).
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical The encoded text has invalid
+/// length, characters or trailing bits.
+/// @fails buffer_too_small The owned result does not use a caller-sized destination.
 pub fn decode_hex_nopad(src: StringView): ArrayList<u8> fails Base32Error {
     return decode_with(src, &HEX_DEC, false);
 }
 
 /// Decodes `src` using strict padded standard Base32 into `dst`, returning bytes written.
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical The encoded text has invalid
+/// length, characters or trailing bits.
+/// @fails buffer_too_small The supplied destination cannot hold the result.
 pub fn decode_to(src: StringView, dst: SliceMut<u8>): usize fails Base32Error {
     return decode_into_slice(src, move dst, &STD_DEC, true);
 }
 
 /// Decodes `src` using strict unpadded standard Base32 into `dst`, returning bytes written.
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical The encoded text has invalid
+/// length, characters or trailing bits.
+/// @fails buffer_too_small The supplied destination cannot hold the result.
 pub fn decode_nopad_to(src: StringView, dst: SliceMut<u8>): usize fails Base32Error {
     return decode_into_slice(src, move dst, &STD_DEC, false);
 }
 
 /// Decodes `src` using strict padded extended hex Base32 into `dst`, returning bytes written.
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical The encoded text has invalid
+/// length, characters or trailing bits.
+/// @fails buffer_too_small The supplied destination cannot hold the result.
 pub fn decode_hex_to(src: StringView, dst: SliceMut<u8>): usize fails Base32Error {
     return decode_into_slice(src, move dst, &HEX_DEC, true);
 }
 
 /// Decodes `src` using strict unpadded extended hex Base32 into `dst`, returning bytes written.
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical The encoded text has invalid
+/// length, characters or trailing bits.
+/// @fails buffer_too_small The supplied destination cannot hold the result.
 pub fn decode_hex_nopad_to(src: StringView, dst: SliceMut<u8>): usize fails Base32Error {
     return decode_into_slice(src, move dst, &HEX_DEC, false);
 }

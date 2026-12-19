@@ -14,6 +14,7 @@
 module std::sql::types;
 
 import std::collection::array_list::ArrayList;
+import std::fmt::digits::push_padded_u64;
 import std::ops::Eq;
 import std::sql::error::SqlError;
 import std::string::String;
@@ -42,30 +43,6 @@ fn days_in_month(year: i32, month: u8): u8 {
         return 30;
     }
     return 31;
-}
-
-/// Appends `v` in decimal, left-padded with zeros to `width` digits.
-fn push_padded(out: &mut ArrayList<u8>, v: u64, width: usize) {
-    var digits: u8[20] = [0; 20];
-    var n: usize = 0;
-    var x = v;
-    while (true) {
-        digits[n] = b'0' + ((x % 10) as u8); // bounded: one decimal digit
-        n += 1;
-        x /= 10;
-        if (x == 0) {
-            break;
-        }
-    }
-    var pad = n;
-    while (pad < width) {
-        out.push(b'0');
-        pad += 1;
-    }
-    while (n > 0) {
-        n -= 1;
-        out.push(digits[n]);
-    }
 }
 
 /// Byte cursor over untrusted text.
@@ -127,10 +104,10 @@ pub struct Date impl Eq, Copy {
 /// A validated date.
 /// @fails SqlError `invalid_argument` for a year outside `1..=9999` or a day not in the month.
 pub fn Date.new(year: i32, month: u8, day: u8): Date fails SqlError {
-    if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > days_in_month(
-        year,
-        month
-    )) {
+    if (
+        year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 ||
+            day > days_in_month(year, month)
+    ) {
         return err(bad_value("invalid date"));
     }
     return ok(Date { year: year, month: month, day: day });
@@ -188,11 +165,11 @@ pub fn Date.parse(text: StringView): Date fails SqlError {
 }
 
 fn Date.write(self: &Self, out: &mut ArrayList<u8>) {
-    push_padded(out, self.year as u64, 4); // bounded: year 1..=9999
+    push_padded_u64(out, self.year as u64, 4); // bounded: year 1..=9999
     out.push(b'-');
-    push_padded(out, self.month as u64, 2);
+    push_padded_u64(out, self.month as u64, 2);
     out.push(b'-');
-    push_padded(out, self.day as u64, 2);
+    push_padded_u64(out, self.day as u64, 2);
 }
 
 /// Canonical `YYYY-MM-DD`.
@@ -225,7 +202,8 @@ pub fn Time.new(hour: u8, minute: u8, second: u8, nanosecond: u32): Time fails S
 
 /// Field-wise equality.
 pub fn Time.eq(self: &Self, other: &Self): bool {
-    return self.hour == other.hour && self.minute == other.minute && self.second == other.second && self.nanosecond == other.nanosecond;
+    return self.hour == other.hour && self.minute == other.minute && self.second == other.second &&
+        self.nanosecond == other.nanosecond;
 }
 
 fn parse_time_at(c: &mut Cursor): Time fails SqlError {
@@ -294,11 +272,11 @@ pub fn Time.parse(text: StringView): Time fails SqlError {
 }
 
 fn Time.write(self: &Self, out: &mut ArrayList<u8>) {
-    push_padded(out, self.hour as u64, 2);
+    push_padded_u64(out, self.hour as u64, 2);
     out.push(b':');
-    push_padded(out, self.minute as u64, 2);
+    push_padded_u64(out, self.minute as u64, 2);
     out.push(b':');
-    push_padded(out, self.second as u64, 2);
+    push_padded_u64(out, self.second as u64, 2);
     if (self.nanosecond != 0) {
         var frac = self.nanosecond;
         var width: usize = 9;
@@ -307,7 +285,7 @@ fn Time.write(self: &Self, out: &mut ArrayList<u8>) {
             width -= 1;
         }
         out.push(b'.');
-        push_padded(out, frac as u64, width);
+        push_padded_u64(out, frac as u64, width);
     }
 }
 
@@ -333,6 +311,7 @@ pub fn Timestamp.eq(self: &Self, other: &Self): bool {
 
 /// UTC offset in seconds after a time, or `null` when the text has none. Accepts an optional
 /// space, then `Z` or `+HH`, `+HHMM`, `+HH:MM` (also `-`).
+/// @fails Rejects an invalid date, time or offset component.
 fn parse_offset_at(c: &mut Cursor): i32? fails SqlError {
     if (c.at_end()) {
         return ok(null);
@@ -383,6 +362,7 @@ pub struct ZonedStamp impl Copy {
 }
 
 /// Date, `T` or space, time, optional offset.
+/// @fails Rejects an invalid date, time or offset component.
 fn parse_stamp(text: StringView): ZonedStamp fails SqlError {
     var c = Cursor.of(text);
     let d = try parse_date_at(&mut c);
@@ -440,7 +420,7 @@ pub fn Timestamp.to_text(self: &Self): String {
 pub fn parse_decimal(text: StringView): Decimal fails SqlError {
     match Decimal.parse(text) {
         ok(d) => {
-            return ok(move d);
+            return ok(d);
         },
         err(e) => {
             return err(bad_text(e.description()));

@@ -1,5 +1,5 @@
-/// The `rwlock` leaf of `std::sync` (SO.1, docs/history.md#std-organization);
-/// users import it through the facade: `import std::sync::RwLock;`.
+/// Shared read access or exclusive write access. `std::sync::RwLock` guards release their locks on
+/// drop.
 module std::sync::rwlock;
 
 @target::os("windows")
@@ -100,7 +100,12 @@ pub fn RwLock.write_if_free(self: &Self): RwLockWriteGuard<T>? {
         if ((s & (WRITER_BIT | READER_MASK)) != 0) {
             return null;
         }
-        match self.state.compare_exchange_weak_explicit(s, s | WRITER_BIT, .acquire, .relaxed) {
+        match self.state.compare_exchange_weak_explicit(
+            s,
+            s | WRITER_BIT,
+            .acquire,
+            .relaxed
+        ) {
             ok(_old) => {
                 return RwLockWriteGuard<T> {
                     lock: self,
@@ -119,14 +124,14 @@ pub fn RwLock.write_if_free(self: &Self): RwLockWriteGuard<T>? {
 pub fn RwLock.with_read<R, F: FnOnce(&T): R>(self: &Self, f: F): R {
     let guard = self.read();
     let result = f(guard.get());
-    return move result;
+    return result;
 }
 
 /// Runs `f` with a mutable reference to the `T` under a write lock and returns what `f` returned.
 pub fn RwLock.with_write<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R {
     var guard = self.write();
     let result = f(guard.get_mut());
-    return move result;
+    return result;
 }
 
 /// The `T`, mutably, without locking: the `&mut` proves no other thread can reach the lock.
@@ -145,7 +150,7 @@ pub fn RwLock.into_inner(self: Self): T {
     unsafe {
         let value = (&raw self.value).read().into_inner();
         spent.write(move self);
-        return move value;
+        return value;
     }
 }
 
@@ -172,7 +177,12 @@ fn RwLock.acquire_read_contended(self: &Self) {
         while (true) {
             if ((s & (WRITER_BIT | WRITERS_WAITING_BIT)) == 0) {
                 assert((s & READER_MASK) < READER_MASK, "RwLock: reader count overflow");
-                match self.state.compare_exchange_weak_explicit(s, s + 1, .acquire, .relaxed) {
+                match self.state.compare_exchange_weak_explicit(
+                    s,
+                    s + 1,
+                    .acquire,
+                    .relaxed
+                ) {
                     ok(_old) => {
                         return;
                     },
@@ -236,7 +246,12 @@ fn RwLock.acquire_write_contended(self: &Self) {
     // Try once immediately before registering if only waiter bits were set.
     var s = self.state.load_explicit(.relaxed);
     if ((s & (WRITER_BIT | READER_MASK)) == 0) {
-        match self.state.compare_exchange_weak_explicit(s, s | WRITER_BIT, .acquire, .relaxed) {
+        match self.state.compare_exchange_weak_explicit(
+            s,
+            s | WRITER_BIT,
+            .acquire,
+            .relaxed
+        ) {
             ok(_old) => {
                 return;
             },

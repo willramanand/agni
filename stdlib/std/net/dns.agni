@@ -1,5 +1,5 @@
-/// Cancellable, RFC-compliant pure-Agni DNS resolver over `std::net::{udp, tcp, wait}`
-/// and `std::context::Context` (`docs/architecture/std-net-dns.md`).
+/// Cancellable, RFC-compliant pure-Agni DNS resolver over `std::net::{udp, tcp, wait}` and
+/// `std::context::Context`.
 ///
 /// Layer: os.
 module std::net::dns;

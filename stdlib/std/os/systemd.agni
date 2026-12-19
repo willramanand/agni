@@ -132,6 +132,7 @@ pub fn watchdog_interval(): Duration? {
                         return Duration.from_micros(v);
                     }
                 },
+                // Ignore a malformed watchdog interval just like an absent setting.
                 err(_) => {},
             }
         }

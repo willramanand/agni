@@ -226,31 +226,43 @@ pub fn escape_xml_attr(src: StringView): String {
 }
 
 /// Escapes `src` for HTML/XML element text nodes into `dst` without heap allocation.
+/// @fails buffer_too_small The escaped representation exceeds the output buffer.
+/// @fails invalid_entity,invalid_codepoint,io These cases belong to other operations on the shared
+/// error type.
 pub fn escape_text_to(src: StringView, dst: SliceMut<u8>): usize fails EscapeError {
     return escape_to_mode(src, move dst, MODE_TEXT);
 }
 
 /// Escapes `src` for HTML quoted attributes into `dst` without heap allocation.
+/// @fails buffer_too_small The escaped representation exceeds the output buffer.
+/// @fails invalid_entity,invalid_codepoint,io These cases belong to other operations on the shared
+/// error type.
 pub fn escape_attr_to(src: StringView, dst: SliceMut<u8>): usize fails EscapeError {
     return escape_to_mode(src, move dst, MODE_HTML_ATTR);
 }
 
 /// Escapes `src` for canonical XML 1.0 quoted attributes into `dst` without heap allocation.
+/// @fails buffer_too_small The escaped representation exceeds the output buffer.
+/// @fails invalid_entity,invalid_codepoint,io These cases belong to other operations on the shared
+/// error type.
 pub fn escape_xml_attr_to(src: StringView, dst: SliceMut<u8>): usize fails EscapeError {
     return escape_to_mode(src, move dst, MODE_XML_ATTR);
 }
 
 /// Streams `src` with `&`, `<`, `>` escaped directly to `w` without heap allocation.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn write_escaped_text(w: &mut Write, src: StringView) fails IoError {
     return write_escaped_mode(move w, src, MODE_TEXT);
 }
 
 /// Streams `src` with `&`, `<`, `>`, `"`, `'` (`&#39;`) escaped directly to `w` without heap allocation.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn write_escaped_attr(w: &mut Write, src: StringView) fails IoError {
     return write_escaped_mode(move w, src, MODE_HTML_ATTR);
 }
 
 /// Streams `src` with `&`, `<`, `>`, `"`, `'` (`&apos;`) escaped directly to `w` without heap allocation.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn write_escaped_xml_attr(w: &mut Write, src: StringView) fails IoError {
     return write_escaped_mode(move w, src, MODE_XML_ATTR);
 }
@@ -259,7 +271,7 @@ fn parse_numeric_entity(body: Slice<u8>): u32 fails EscapeError {
     var cp: u32 = 0;
     if (body.len() >= 2 && (body[1] == b'x' || body[1] == b'X')) {
         let digits = body[2..body.len()];
-        if (digits.len() == 0) {
+        if (digits.is_empty()) {
             return err(EscapeError.invalid_codepoint);
         }
         var i: usize = 0;
@@ -278,7 +290,7 @@ fn parse_numeric_entity(body: Slice<u8>): u32 fails EscapeError {
         }
     } else {
         let digits = body[1..body.len()];
-        if (digits.len() == 0) {
+        if (digits.is_empty()) {
             return err(EscapeError.invalid_codepoint);
         }
         var i: usize = 0;
@@ -302,7 +314,7 @@ fn parse_numeric_entity(body: Slice<u8>): u32 fails EscapeError {
 }
 
 fn decode_entity_bytes(body: Slice<u8>, out: SliceMut<u8>): usize fails EscapeError {
-    if (body.len() == 0) {
+    if (body.is_empty()) {
         return err(EscapeError.invalid_entity);
     }
     if (body[0] == b'#') {
@@ -384,6 +396,9 @@ fn write_unescaped_view(w: &mut Write, src: StringView) fails EscapeError {
 }
 
 /// Streams single-pass unescaped text to `w` (supports `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#D;`, `&#xH;`).
+/// @fails invalid_codepoint,invalid_entity An entity or code point cannot be decoded.
+/// @fails io The output writer failed while emitting decoded text.
+/// @fails buffer_too_small These cases belong to other operations on the shared error type.
 pub fn write_unescaped(w: &mut Write, src: StringView) fails EscapeError {
     return write_unescaped_view(move w, src);
 }
@@ -431,6 +446,7 @@ fn unescape_view(src: StringView): String fails EscapeError {
 ///
 /// @fails invalid_entity on unknown or unterminated entities.
 /// @fails invalid_codepoint on `0`, surrogates, or values above `U+10FFFF`.
+/// @fails buffer_too_small,io These cases belong to other operations on the shared error type.
 pub fn unescape(src: StringView): String fails EscapeError {
     return unescape_view(src);
 }
@@ -523,6 +539,7 @@ pub fn escape_js_string(src: StringView): String {
 }
 
 /// Streams `src` escaped for inline HTML `<script>` JavaScript string literals to `w`.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn write_escaped_js_string(w: &mut Write, src: StringView) fails IoError {
     let bytes = src.bytes();
     let len = bytes.len();

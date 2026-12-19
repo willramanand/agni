@@ -1,14 +1,10 @@
-/// Hashing (R5.10a, D962): the `Hash` / `Hasher` interfaces and `SipHash13`, keyed SipHash-1-3
-/// with a 64-bit output (Aumasson + Bernstein, "SipHash: a fast short-input PRF", 2012; the
-/// 1-3 round variant Rust's `HashMap` uses). Checked against the reference vectors in
-/// `tests/vectors/siphash.json`. A struct implements `Hash` field by field (see `hash_one`).
+/// Hashing: the `Hash` / `Hasher` interfaces and `SipHash13`, keyed SipHash-1-3 with a 64-bit
+/// output (Aumasson + Bernstein, "SipHash: a fast short-input PRF", 2012). Checked against the
+/// reference vectors in `tests/vectors/siphash.json`. A struct implements `Hash` field by field
+/// (see `hash_one`).
 ///
-/// Rust parity: `Hash` / `Hasher` / `SipHash13` are Rust's `Hash` / `Hasher` / `SipHasher13`;
-/// `hash_one(k0, k1, &v)` is `BuildHasher::hash_one`. Differences: `Hash.hash` takes the
-/// concrete `&mut SipHash13` (Agni has no generic interface methods yet, so no
-/// `fn hash<H: Hasher>`); integers feed their little-endian bytes (Rust: native-endian, the same
-/// bytes on every Agni target); `StringView` conforms to `Hash` (`write_str`), while raw byte
-/// views (`Slice<u8>`) feed `write`.
+/// Implement `Hash.hash` by writing each field to the supplied `&mut SipHash13`. Integers use
+/// little-endian bytes. `StringView` uses `write_str`, while a raw byte view uses `write`.
 module std::hash;
 
 import std::string::view as sv;
@@ -16,19 +12,18 @@ import std::ops::Eq;
 import std::string::view::Text;
 import std::meta;
 
-
 /// A value that feeds its identity into a hasher: equal values (`ops::Eq`) must feed equal
 /// bytes. Structs and enums can opt into the derived `const for` implementation via `impl Hash`.
 @runtime::lang_item("Hash")
 pub interface Hash {
     fn hash(self: &Self, state: &mut SipHash13) {
-        const for <linear ref F: Hash> (f in meta::fields<Self>()) {
+        const for <linear ref F: Hash>(f in meta::fields<Self>()) {
             f.get(self).hash(state);
         }
         const for (v in meta::variants<Self>()) {
             if (v.is(self)) {
                 v.tag().hash(state);
-                const for <linear ref F: Hash> (f in v.fields()) {
+                const for <linear ref F: Hash>(f in v.fields()) {
                     if let val = f.get_in(self) {
                         val.hash(state);
                     }
@@ -46,9 +41,8 @@ pub interface Hasher {
     fn finish(self: &Self): u64;
 }
 
-/// Keyed SipHash-1-3, 64-bit output (Rust `SipHasher13`). `with_keys` picks the 128-bit key as
-/// two little-endian halves; the same key and bytes always give the same hash, also across
-/// differently split `write` calls.
+/// Keyed SipHash-1-3, 64-bit output. `with_keys` picks the 128-bit key as two little-endian halves;
+/// the same key and bytes always give the same hash, also across differently split `write` calls.
 pub struct SipHash13 impl Hasher, Copy, Plain {
     v0: u64;
     v1: u64;
@@ -60,7 +54,7 @@ pub struct SipHash13 impl Hasher, Copy, Plain {
     length: usize;
 }
 
-/// A hasher with the all-zero key (Rust `SipHasher13::new`).
+/// A hasher with the all-zero key.
 pub fn SipHash13.new(): SipHash13 {
     return SipHash13.with_keys(0, 0);
 }
@@ -174,7 +168,7 @@ pub fn SipHash13.finish(self: &Self): u64 {
     return s.v0 ^ s.v1 ^ s.v2 ^ s.v3;
 }
 
-/// Feeds one byte (Rust `Hasher::write_u8`).
+/// Feeds one byte.
 pub fn SipHash13.write_u8(self: &mut Self, x: u8) {
     self.short_write(x, 1);
 }
@@ -199,15 +193,14 @@ pub fn SipHash13.write_usize(self: &mut Self, x: usize) {
     self.short_write(x as u64, 8);
 }
 
-/// Feeds text the way Rust's `str` hashes: its UTF-8 bytes, then `0xff` (a byte no UTF-8 text
-/// contains, so `("ab", "c")` and `("a", "bc")` feed different bytes).
-/// `text` is any `Text` (D938).
+/// Feeds text as UTF-8 bytes, then `0xff` (a byte no UTF-8 text contains, so `("ab", "c")` and
+/// `("a", "bc")` feed different bytes). `text` is any `Text`.
 pub fn SipHash13.write_str<ref T: Text>(self: &mut Self, text: T) {
     self.write(text.view().bytes());
     self.write_u8(0xff);
 }
 
-/// The SipHash-1-3 hash of `value` under key (`k0`, `k1`) (Rust `BuildHasher::hash_one`).
+/// The SipHash-1-3 hash of `value` under key (`k0`, `k1`).
 ///
 /// @example run expect-exit=0
 /// ```agni
@@ -329,7 +322,7 @@ pub fn isize.hash(self: &isize, state: &mut SipHash13) {
     state.short_write(twos((*self) as i64, 64), 8);
 }
 
-/// Feeds 1 byte: 1 for `true`, 0 for `false` (Rust parity).
+/// Feeds 1 byte: 1 for `true`, 0 for `false`.
 pub fn bool.hash(self: &bool, state: &mut SipHash13) {
     if (*self) {
         state.write_u8(1);
@@ -338,18 +331,10 @@ pub fn bool.hash(self: &bool, state: &mut SipHash13) {
     }
 }
 
-/// Feeds the scalar value as 4 little-endian bytes (Rust parity).
+/// Feeds the scalar value as 4 little-endian bytes.
 pub fn char.hash(self: &char, state: &mut SipHash13) {
     state.write_u32((*self) as u32);
 }
-
-/// IEEE 802.3 CRC-32 checksum (`crc32` and incremental `Crc32` hasher; V32).
-///
-/// Polynomial `0x04C11DB7` (reflected `0xEDB88320`), initial state `0xFFFFFFFF`, final XOR
-/// `0xFFFFFFFF` (matches RFC 1952 gzip, PKWARE ZIP, and PNG).
-///
-/// Layer: core.
-
 
 const T0: u32[256] = [
     0x00000000,
@@ -2424,6 +2409,8 @@ const T7: u32[256] = [
 ];
 
 /// Incremental IEEE 802.3 CRC-32 hasher (`update` bytes, then `finish` without resetting).
+/// Polynomial `0x04C11DB7` (reflected `0xEDB88320`), initial state `0xFFFFFFFF`, final XOR
+/// `0xFFFFFFFF` (matches RFC 1952 gzip, PKWARE ZIP, and PNG).
 pub struct Crc32 impl Eq, Copy, Plain {
     state: u32;
 }

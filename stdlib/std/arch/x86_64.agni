@@ -2,10 +2,10 @@
 ///
 /// Exact Intel names and semantics (`_mm_add_ps`, `_mm256_fmadd_ps`, `_mm_crc32_u32`), lowered
 /// straight to the IR clang's own headers produce. The intrinsics live in a compiler table
-/// generated from the pinned clang (scripts/gen_arch_intrinsics.py, D-H7.7): a program that
-/// names none pays nothing. Each is tagged with its `__target__` features: a call needs them
-/// enabled (a `@codegen::target_feature` fn, an `arch::has_feature` guard, the profile, or
-/// `unsafe`; E0851). Pointer-taking intrinsics (`_mm_loadu_ps`) are unsafe.
+/// generated from the pinned clang (scripts/gen_arch_intrinsics.py): a program that names none pays
+/// nothing. Each is tagged with its `__target__` features: a call needs them enabled (a
+/// `@codegen::target_feature` fn, an `arch::has_feature` guard, the profile, or `unsafe`; E0851).
+/// Pointer-taking intrinsics (`_mm_loadu_ps`) are unsafe.
 ///
 /// The vendor vector types below are `distinct` over `Simd`: `M128.from_repr(v)` /
 /// `m.repr()` convert to and from the lane view, `memory::bitcast` reinterprets

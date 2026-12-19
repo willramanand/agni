@@ -1,4 +1,4 @@
-/// Core pseudo-random number generation and sampling utilities (VG, G2a).
+/// Core pseudo-random number generation and sampling utilities.
 /// Layer: core.
 module std::random;
 

@@ -1,4 +1,5 @@
-/// Async multi-producer, single-consumer (MPSC) bounded and unbounded channels (`std::task::channel`, D6.10).
+/// Async multi-producer, single-consumer (MPSC) bounded and unbounded channels
+/// (`std::task::channel`).
 ///
 /// Mirrors `std::sync::mpsc` error shapes (`ChannelSendError`, `ChannelTrySendError`, `ChannelTryRecvError`) while
 /// providing non-blocking `Operation` leaves (`SendOp`, `RecvOp`) that wake registered wakers
@@ -77,7 +78,11 @@ ChannelTrySendError<T: Copy> impl Copy;
 
 /// Human-readable description of a non-blocking async send error (`fmt::Describe`).
 pub fn ChannelTrySendError.description(self: &Self): StringView {
-    return if (self.disconnected) { "async channel receiver closed" } else { "async channel is full" };
+    return if (self.disconnected) {
+        "async channel receiver closed"
+    } else {
+        "async channel is full"
+    };
 }
 
 /// Non-blocking receive failure reason.
@@ -167,6 +172,7 @@ pub fn unbounded<T: Transfer>(): Channel<T> {
 }
 
 /// Attempts to enqueue `value` without suspending; wakes the receiver once if waiting.
+/// @fails Returns the value if the receiver is closed or the queue has no space.
 pub fn Sender.try_send(self: &Self, value: T) fails ChannelTrySendError<T> {
     var wake_recv: Waker? = null;
     {
@@ -225,6 +231,8 @@ drop fn Sender(self: &mut Sender<T>) {
 }
 
 /// Attempts to dequeue the oldest message without suspending.
+/// @fails empty No value is ready, but a sender remains connected.
+/// @fails disconnected The channel is drained and no sender remains.
 pub fn Receiver.try_recv(self: &Self): T fails ChannelTryRecvError {
     var wake_send: Waker? = null;
     var out: T? = null;
@@ -245,18 +253,14 @@ pub fn Receiver.try_recv(self: &Self): T fails ChannelTryRecvError {
         wk.wake();
     }
     if let v = move out {
-        return ok(move v);
+        return ok(v);
     }
     return err(.empty);
 }
 
 /// Returns an `Operation` receiving the next message, or `null` once empty and disconnected.
 pub fn Receiver.recv(self: &Self): RecvOp<T> {
-    return RecvOp<T> {
-        state: self.state.clone(),
-        waiter_id: 0,
-        done: false,
-    };
+    return RecvOp<T> { state: self.state.clone(), waiter_id: 0, done: false, };
 }
 
 /// Closes the receiving end, waking any blocked senders so they observe `ChannelSendError`.
@@ -299,7 +303,7 @@ fn remove_send_waiter<T: Transfer>(st: &mut ChannelState<T>, waiter_id: u64) {
     var i: usize = 0;
     while (i < st.send_waiters.len()) {
         if (st.send_waiters[i].id == waiter_id) {
-            discard st.send_waiters.remove(i);
+            st.send_waiters.remove(i);
             return;
         }
         i += 1;
@@ -307,7 +311,10 @@ fn remove_send_waiter<T: Transfer>(st: &mut ChannelState<T>, waiter_id: u64) {
 }
 
 /// Polls send readiness; wakes a waiting receiver once on enqueue.
-pub fn SendOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<ChannelSendError<T>?> {
+pub fn SendOp.poll(
+    pin self: &mut Self,
+    cx: &mut task::Cx
+): task::Poll<ChannelSendError<T>?> {
     assert(!self.done, "task::channel::SendOp polled after completion");
     var wake_recv: Waker? = null;
     var closed_unsent: T? = null;
@@ -339,7 +346,9 @@ pub fn SendOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<ChannelSe
             if (self.waiter_id == 0) {
                 let id = st.next_waiter_id;
                 st.next_waiter_id += 1;
-                st.send_waiters.push(SendWaiter { id: id, waker: cx.waker().clone(), woken: false });
+                st.send_waiters.push(
+                    SendWaiter { id: id, waker: cx.waker().clone(), woken: false }
+                );
                 self.waiter_id = id;
             } else {
                 var i: usize = 0;

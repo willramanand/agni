@@ -1,4 +1,4 @@
-/// RFC 8259 / JSONC / RFC 6901 JSON parser, DOM, and writer (`docs/architecture/data-formats.md`).
+/// RFC 8259 / JSONC / RFC 6901 JSON parser, DOM, and writer.
 ///
 /// Layer: coll. (`std::json::file` is in the `os` layer; import it directly when reading files.)
 module std::json;

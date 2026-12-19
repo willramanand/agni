@@ -1,4 +1,4 @@
-/// XML pull-parser event types (`EventKind`, `Attr`, `Event`) (`docs/architecture/std-xml.md`).
+/// XML pull-parser event types (`EventKind`, `Attr`, `Event`).
 ///
 /// Layer: coll.
 module std::xml::event;

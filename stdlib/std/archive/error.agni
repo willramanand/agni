@@ -39,7 +39,11 @@ pub struct ArchiveLimits impl Eq, Copy {
 
 /// Equality check for `ArchiveLimits`.
 pub fn ArchiveLimits.Eq.eq(self: &Self, other: &Self): bool {
-    return self.max_entries == other.max_entries && self.max_entry_bytes == other.max_entry_bytes && self.max_total_bytes == other.max_total_bytes && self.max_header_bytes == other.max_header_bytes && self.max_path_bytes == other.max_path_bytes && self.max_compression_ratio == other.max_compression_ratio;
+    return self.max_entries == other.max_entries && self.max_entry_bytes == other.max_entry_bytes &&
+        self.max_total_bytes == other.max_total_bytes &&
+        self.max_header_bytes == other.max_header_bytes &&
+        self.max_path_bytes == other.max_path_bytes &&
+        self.max_compression_ratio == other.max_compression_ratio;
 }
 
 /// Returns conservative default `ArchiveLimits`.
@@ -73,7 +77,8 @@ pub struct ExtractOptions impl Eq, Copy {
 
 /// Equality check for `ExtractOptions`.
 pub fn ExtractOptions.Eq.eq(self: &Self, other: &Self): bool {
-    return self.limits == other.limits && self.allow_symlinks == other.allow_symlinks && self.allow_hardlinks == other.allow_hardlinks && self.overwrite == other.overwrite;
+    return self.limits == other.limits && self.allow_symlinks == other.allow_symlinks &&
+        self.allow_hardlinks == other.allow_hardlinks && self.overwrite == other.overwrite;
 }
 
 /// Returns secure default `ExtractOptions` (symlinks/hardlinks/overwrites disabled).
@@ -228,7 +233,10 @@ pub struct ArchiveError impl Eq, fmt::Describe, Copy {
 
 /// Equality check for `ArchiveError`.
 pub fn ArchiveError.Eq.eq(self: &Self, other: &Self): bool {
-    if (self.kind != other.kind || self.entry_index != other.entry_index || self.offset != other.offset) {
+    if (
+        self.kind != other.kind || self.entry_index != other.entry_index ||
+            self.offset != other.offset
+    ) {
         return false;
     }
     if let a = self.io {
@@ -273,14 +281,19 @@ pub fn from_io_error(e: io_error_::IoError, entry_index: usize, offset: u64): Ar
 }
 
 /// Validates `ArchiveLimits`, failing `ArchiveErrorKind.invalid_config` if any required bound is zero.
+/// @fails Rejects invalid bounds or an archive operation that exceeds the configured limits.
 pub fn validate_limits(limits: &ArchiveLimits) fails ArchiveError {
-    if (limits.max_entries == 0 || limits.max_entry_bytes == 0 || limits.max_total_bytes == 0 || limits.max_header_bytes == 0 || limits.max_path_bytes == 0) {
+    if (
+        limits.max_entries == 0 || limits.max_entry_bytes == 0 || limits.max_total_bytes == 0 ||
+            limits.max_header_bytes == 0 || limits.max_path_bytes == 0
+    ) {
         return err(make_error(.invalid_config));
     }
     return ok();
 }
 
 /// Checks compression ratio (`uncompressed <= compressed * ratio`) without integer overflow.
+/// @fails Rejects invalid bounds or an archive operation that exceeds the configured limits.
 pub fn check_compression_ratio(
     uncompressed: u64,
     compressed: u64,
@@ -295,7 +308,10 @@ pub fn check_compression_ratio(
         return err(make_error_at(.corrupt, entry_index, offset));
     }
     let ratio = max_ratio as u64;
-    if (uncompressed / compressed > ratio || (uncompressed / compressed == ratio && uncompressed % compressed > 0)) {
+    if (
+        uncompressed / compressed > ratio ||
+            (uncompressed / compressed == ratio && uncompressed % compressed > 0)
+    ) {
         return err(make_error_at(.limit_exceeded, entry_index, offset));
     }
     return ok();

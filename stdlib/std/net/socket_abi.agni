@@ -241,7 +241,7 @@ fn own_socket(fd: c_int, nonblocking: bool): wait::WaitHandle fails io_error::Io
         }
         try posix_set_nonblocking_fd(fd, nonblocking);
     }
-    return ok(move owner);
+    return ok(owner);
 }
 
 @target::os("linux")

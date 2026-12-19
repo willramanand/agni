@@ -1,5 +1,5 @@
-/// Immutable compact collections (`R5d.3`): `FrozenList<T>`, `FrozenMap<K, V>`, and `FrozenSet<K>`;
-/// users import them through `std::collection`: `import std::collection::FrozenMap;`.
+/// Read-only collections for shared lookups. Import `FrozenList`, `FrozenMap` or `FrozenSet` from
+/// `std::collection`.
 ///
 /// Lookup dispatch for `FrozenMap` / `FrozenSet`:
 /// - `len == 0`: zero heap allocations.
@@ -34,11 +34,9 @@ const MODE_FALLBACK: u8 = 3;
 const MPH_MAX_SEEDS: usize = 8;
 
 /// Zero-sized value used internally by `FrozenSet`.
-pub struct FrozenUnit impl Copy {}
-
 /// `Copy` / `Share` / `Transfer` / `ReloadSafe` follow automatically for empty structs.
 /// Thread safety: empty marker type.
-
+pub struct FrozenUnit impl Copy {}
 
 fn dangling<T>(): T* {
     /// SAFETY(pun): synthesizes an aligned non-null sentinel `T*` with no provenance for `count == 0` or ZST.
@@ -90,6 +88,8 @@ fn free_typed<T>(alloc: &AllocRef, ptr: T*, count: usize) {
 }
 
 /// Allocates a buffer of `count` elements of `T` (helper for container `.freeze()` methods).
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn alloc_buffer<T>(alloc: &AllocRef, count: usize): T* fails AllocError {
     return alloc_typed_mut<T>(alloc, count);
 }
@@ -98,7 +98,6 @@ pub fn alloc_buffer<T>(alloc: &AllocRef, count: usize): T* fails AllocError {
 pub unsafe fn free_buffer<T>(alloc: &AllocRef, ptr: T*, count: usize) {
     free_typed<T>(alloc, ptr, count);
 }
-
 
 // ============================================================================
 // FrozenMap<K, V>
@@ -162,7 +161,10 @@ pub fn FrozenMap.empty(): Self {
 
 /// An empty frozen map associated with `allocator`; allocates nothing.
 pub fn FrozenMap.using(allocator: AllocRef): Self {
-    return FrozenMap<K, V> {
+    return FrozenMap<
+        K,
+        V
+    > {
         key_buf: dangling<K>(),
         val_buf: dangling<V>(),
         pilots: null_bytes(),
@@ -180,6 +182,8 @@ pub fn FrozenMap.using(allocator: AllocRef): Self {
 /// Attempts to build a PtrHash-style pilot table + slot table across up to `MPH_MAX_SEEDS` seeds.
 /// Returns `ok(true)` if `pilots` + `slots` hold a valid MPH mapping under `(sk0, sk1)`, or
 /// `ok(false)` if all seeds encountered collisions; returns `AllocError` on allocation failure.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 fn try_build_mph<K: hash::Hash + ops::Eq>(
     keys: const K*,
     count: usize,
@@ -423,6 +427,8 @@ fn build_fallback_table<K: hash::Hash + ops::Eq>(
 /// exact length `count` (allocated from `allocator` via `alloc_buffer`). On `AllocError`, frees
 /// the `(keys, vals)` *blocks* WITHOUT dropping elements so the caller's map still owns and drops
 /// them cleanly.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub unsafe fn FrozenMap.try_from_owned_buffers(
     keys: K*,
     vals: V*,
@@ -438,7 +444,10 @@ pub unsafe fn FrozenMap.try_from_owned_buffers(
     }
     if (count <= 8) {
         return ok(
-            FrozenMap<K, V> {
+            FrozenMap<
+                K,
+                V
+            > {
                 key_buf: keys,
                 val_buf: vals,
                 pilots: null_bytes(),
@@ -481,7 +490,10 @@ pub unsafe fn FrozenMap.try_from_owned_buffers(
     };
     if (mph_ok) {
         return ok(
-            FrozenMap<K, V> {
+            FrozenMap<
+                K,
+                V
+            > {
                 key_buf: keys,
                 val_buf: vals,
                 pilots: pilots,
@@ -513,7 +525,10 @@ pub unsafe fn FrozenMap.try_from_owned_buffers(
         },
     };
     return ok(
-        FrozenMap<K, V> {
+        FrozenMap<
+            K,
+            V
+        > {
             key_buf: keys,
             val_buf: vals,
             pilots: null_bytes(),
@@ -841,6 +856,8 @@ pub fn FrozenSet.using(allocator: AllocRef): Self {
 
 /// Builds a `FrozenSet<K>` taking ownership of pre-packed `keys` of exact length `count`.
 /// On `AllocError`, frees the `keys` block WITHOUT dropping any elements.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub unsafe fn FrozenSet.try_from_owned_keys_in(
     keys: K*,
     count: usize,
@@ -850,7 +867,10 @@ pub unsafe fn FrozenSet.try_from_owned_keys_in(
 ): Self fails AllocError {
     /// SAFETY(owner): caller transfers unique ownership of initialized `keys[0..count)` allocated by `allocator`.
     unsafe {
-        let fm = try FrozenMap<K, FrozenUnit>.try_from_owned_buffers(
+        let fm = try FrozenMap<
+            K,
+            FrozenUnit
+        >.try_from_owned_buffers(
             keys,
             dangling<FrozenUnit>(),
             count,

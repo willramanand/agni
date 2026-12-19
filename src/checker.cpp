@@ -15,6 +15,7 @@
 #include "memory_ops.hpp"
 #include "owned_string.hpp"
 #include "progress.hpp"
+#include "qualified_member.hpp"
 #include "stack.hpp"
 #include "stage_timer.hpp"
 #include "summary.hpp"
@@ -831,24 +832,6 @@ const Unit::ImportedSymbol* imported_symbol(const Unit& unit, const std::string&
         return &found->second;
     }
     return nullptr;
-}
-// IS1 A6: `fn Vec3.Mul<f32>.mul` keeps `Vec3.mul` as its name (receiver + method, so `Self` /
-// method_type work) and declares / links as `Vec3.Mul<f32>.mul`.
-// The written spelling of an interface qualifier with its args (`Mul<f32>`).
-std::string qualifier_text(const Type& q) {
-    std::string text = display_type(q);
-    if (q.args && !q.args->empty() && text.find('<') == std::string::npos) {
-        for (size_t i = 0; i < q.args->size(); ++i) {
-            text += (i ? ", " : "<") + display_type((*q.args)[i].type);
-        }
-        text += '>';
-    }
-    return text;
-}
-std::string qualified_member_name(const Function& f) {
-    const auto dot = f.name.rfind('.');
-    return f.name.substr(0, dot) + '.' + qualifier_text(*f.conformance_qualifier) +
-           f.name.substr(dot);
 }
 // D733: an unqualified interface name the module does not declare may be a symbol import
 // (`import std::ops::Add;` / `import std::ops::Add as Plus;`): its home module + real name.

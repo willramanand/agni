@@ -73,7 +73,11 @@ fn scratch_sv(scratch: &ArrayList<u8>, sp: (usize, usize)): StringView {
     };
 }
 
-fn vc_str(raw: Slice<u8>, scratch: &ArrayList<u8>, sp: (bool, usize, usize)): String {
+fn vc_str(
+    raw: Slice<u8>,
+    scratch: &ArrayList<u8>,
+    sp: (bool, usize, usize)
+): String {
     let bytes = if (sp.0) {
         scratch.as_slice()[sp.1..sp.2]
     } else {
@@ -604,7 +608,8 @@ fn try_decode_plp(
         .text_val { v: s } => {
             *len_out = s.view().byte_len();
             let b = s.view().bytes();
-            *fl_out = (b.len() == 35000 && b[0] == b'A' && b[34999] == b'A' + ((34999 % 26) as u8));
+            *fl_out = (b.len() == 35000 && b[0] == b'A' &&
+                b[34999] == b'A' + ((34999 % 26) as u8));
             return true;
         },
         _ => {
@@ -613,7 +618,21 @@ fn try_decode_plp(
     }
 }
 
+fn calendar_round_trip(year: i32, month: u8, day: u8, unix_days: i64): bool {
+    let (y, m, d) = codec::civil_from_days(unix_days);
+    return y == year && m == month && d == day &&
+        codec::days_from_civil(year, month, day) == unix_days;
+}
+
 fn main(): i32 {
+    if (
+        !calendar_round_trip(1, 1, 1, -719162) || !calendar_round_trip(1900, 3, 1, -25508) ||
+            !calendar_round_trip(1969, 12, 31, -1) || !calendar_round_trip(1970, 1, 1, 0) ||
+            !calendar_round_trip(2000, 2, 29, 11016) ||
+            !calendar_round_trip(9999, 12, 31, 2932896)
+    ) {
+        return 202;
+    }
     var t = T { n: 0, first: 0 };
     check_guid(&mut t);
     check_decimal_and_money(&mut t);

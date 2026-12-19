@@ -16,6 +16,7 @@
 #include "doc/check.hpp"
 #include "formatter.hpp"
 #include "hash.hpp"
+#include "lint_policy.hpp"
 #include "lsp.hpp"
 #include "lsp_json.hpp"
 #include "noop.hpp"
@@ -3045,6 +3046,19 @@ std::string edit_label(const FixEdit& e) {
     }
     return tag + "@" + std::to_string(e.start) + ".." + std::to_string(e.end);
 }
+void reject_overlapping_fixes(const std::vector<FixEdit>& edits, const std::string& rel_str) {
+    for (size_t i = 1; i < edits.size(); ++i) {
+        const auto& prev = edits[i - 1];
+        const auto& curr = edits[i];
+        const bool overlaps = curr.start < prev.end;
+        const bool same_insert =
+            prev.start == prev.end && curr.start == curr.end && prev.start == curr.start;
+        if (overlaps || same_insert) {
+            throw cp::Error("PKG0011", "overlapping edits in " + rel_str + ": " + edit_label(prev) +
+                                           " conflicts with " + edit_label(curr));
+        }
+    }
+}
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
 struct ParsedMigrationDiagnostics {
     std::map<fs::path, std::vector<FixEdit>> by_file;
@@ -3269,21 +3283,10 @@ int run_migrate_fix_command(
             return std::tie(a.start, a.end, a.fix_id, a.edit_index) <
                    std::tie(b.start, b.end, b.fix_id, b.edit_index);
         });
-        for (size_t i = 1; i < edits.size(); ++i) {
-            const auto& prev = edits[i - 1];
-            const auto& curr = edits[i];
-            const bool overlaps = curr.start < prev.end;
-            const bool same_insert =
-                prev.start == prev.end && curr.start == curr.end && prev.start == curr.start;
-            if (overlaps || same_insert) {
-                throw cp::Error("PKG0011", "overlapping edits in " + rel_str + ": " +
-                                               edit_label(prev) + " conflicts with " +
-                                               edit_label(curr));
-            }
-        }
-
+        reject_overlapping_fixes(edits, rel_str);
         auto expanded = edits;
         apply_empty_line_expansion(text, expanded);
+        reject_overlapping_fixes(expanded, rel_str);
         std::string updated = apply_edits_in_memory(text, expanded);
         if (updated != text) {
             std::string diff = build_unified_diff(rel_str, text, updated);
@@ -3382,7 +3385,20 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
         const auto parsed = crux::lsp::parse_json(checked.out);
         const auto* status = parsed.string_at("status");
         const auto* diagnostics = parsed.get("diagnostics");
-        if (!status || *status != "success" || !diagnostics || !diagnostics->is_array()) {
+        // Strict findings still carry the same machine-applicable edits. Never continue
+        // after a compiler, configuration or exception error.
+        const bool only_lints =
+            status && *status == "error" && diagnostics && diagnostics->is_array() &&
+            !diagnostics->items().empty() &&
+            std::all_of(diagnostics->items().begin(), diagnostics->items().end(),
+                        [](const auto& d) {
+                            const auto* severity = d.string_at("severity");
+                            const auto* code = d.string_at("code");
+                            return severity && code &&
+                                   (*severity != "error" || !crux::lint_rule_name(*code).empty());
+                        });
+        if (!status || (*status != "success" && !only_lints) || !diagnostics ||
+            !diagnostics->is_array()) {
             if (!report.json && diagnostics && diagnostics->is_array()) {
                 const auto p = crux::ansi_palette(report.color);
                 for (const auto& diag : diagnostics->items()) {
@@ -3482,13 +3498,16 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
         }
     }
 
+    // Validate the complete edit set before replacing even the first source.
+    std::map<fs::path, std::string> replacements;
     size_t total_fixes = 0;
     size_t modified_files = 0;
     const auto p = crux::ansi_palette(report.color);
     for (auto& [file_path, edits] : by_file) {
+        const auto rel_str = file_path.lexically_relative(norm_root).generic_string();
         const auto read = crux::read_bounded(file_path, crux::source_size_limit());
         if (read.status != crux::BoundedRead::Ok) {
-            continue;
+            throw cp::Error("PKG0002", "cannot read fix target source: " + rel_str);
         }
         const std::string& text = read.text;
         const std::string file_sha = crux::sha256_hex(text);
@@ -3503,44 +3522,37 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
                                            a.original_sha256 == b.original_sha256;
                                 }),
                     edits.end());
-        std::vector<FixEdit> kept;
-        size_t last_end = 0;
-        for (const auto& e : edits) {
-            if (!e.original_sha256.empty() && e.original_sha256 != file_sha) {
-                continue;
+        for (const auto& edit : edits) {
+            if ((!edit.original_sha256.empty() && edit.original_sha256 != file_sha) ||
+                edit.end > text.size() || edit.start > edit.end) {
+                throw cp::Error("PKG0011", "stale or out-of-bounds edit in " + rel_str + ": " +
+                                               edit_label(edit));
             }
-            const bool same_insert = !kept.empty() && e.start == e.end &&
-                                     kept.back().start == kept.back().end &&
-                                     e.start == kept.back().start;
-            if (e.end > text.size() || e.start < last_end || same_insert) {
-                continue;
-            }
-            kept.push_back(e);
-            last_end = e.end;
         }
-        if (kept.empty()) {
-            continue;
-        }
-        apply_empty_line_expansion(text, kept);
-        std::string updated = apply_edits_in_memory(text, kept);
+        reject_overlapping_fixes(edits, rel_str);
+        apply_empty_line_expansion(text, edits);
+        reject_overlapping_fixes(edits, rel_str);
+        std::string updated = apply_edits_in_memory(text, edits);
         if (updated != text) {
-            total_fixes += kept.size();
+            total_fixes += edits.size();
             ++modified_files;
-            const auto rel_str = file_path.lexically_relative(norm_root).generic_string();
             if (dry_run) {
                 if (!report.json && !report.quiet) {
-                    for (const auto& e : kept) {
+                    for (const auto& e : edits) {
                         std::cerr << p.cyan_bold << "would fix" << p.reset << ' ' << rel_str << ':'
                                   << e.line << ':' << e.column << ": [" << e.code << "] "
                                   << e.message << '\n';
                     }
                 }
             } else {
-                crux::replace_file(file_path, updated);
+                replacements.emplace(file_path, std::move(updated));
             }
         }
     }
 
+    for (const auto& [file_path, updated] : replacements) {
+        crux::replace_file(file_path, updated);
+    }
     if (!report.json) {
         report.compiler.reset();
         if (!report.quiet) {
@@ -3852,9 +3864,9 @@ int run_project(int argc, char** argv) {
         fs::path manifest = fs::current_path(), output, path, timings, doc_out;
         std::vector<std::string> positional, program_arguments;
         bool release = false, library = false, open_site = false, passthrough = false;
-        bool lint_check = is_lint_command, doc_check = false, check_conventions = false,
-             check_tests = false, deny_warnings = false, dry_run = false, apply_flag = false,
-             has_migrate = false, quiet = false, verbose = false;
+        bool inspect_policy = false, lint_check = is_lint_command, doc_check = false,
+             check_conventions = false, check_tests = false, deny_warnings = false, dry_run = false,
+             apply_flag = false, has_migrate = false, quiet = false, verbose = false;
         std::string migrate_target;
         std::set<std::string> fix_codes;
         fs::path diagnostics_json_path;
@@ -4172,6 +4184,8 @@ int run_project(int argc, char** argv) {
                 doc_out = value();
             } else if (arg == "--open") {
                 open_site = true;
+            } else if (arg == "--policy" && is_lint_command) {
+                inspect_policy = true;
             } else if (arg == "--lint") {
                 lint_check = true;
             } else if (arg == "--deny-warnings") {
@@ -4760,6 +4774,26 @@ int run_project(int argc, char** argv) {
             test_filter = positional[0];
             positional.clear();
         }
+        if (inspect_policy && positional.size() <= 1) {
+            const auto root = cp::discover(manifest);
+            const auto file = positional.empty()
+                                  ? root / "agni.toml"
+                                  : fs::weakly_canonical(fs::absolute(positional[0]));
+            const auto relative = file.lexically_relative(root);
+            if (relative.empty() || *relative.begin() == ".." || !fs::is_regular_file(file) ||
+                (!positional.empty() && file.extension() != ".agni")) {
+                throw cp::Error("PKG0001",
+                                "policy source must be an existing .agni file in this project");
+            }
+            try {
+                crux::LintResolver resolver(cp::virtual_workspace_root(root) ? fs::path{} : root);
+                const auto& policy = resolver.resolve(file);
+                std::cout << crux::describe_lint_policy(policy, file, report.json);
+                return 0;
+            } catch (const std::runtime_error& error) {
+                throw cp::Error("PKG0001", "invalid lint policy: " + std::string(error.what()));
+            }
+        }
         if ((!graph_commands.contains(report.command) && !vendor) || !positional.empty()) {
             report.suggest_usage = true;
             throw cp::Error("PKG0901", "command is not implemented; consult " +
@@ -4921,6 +4955,18 @@ int run_project(int argc, char** argv) {
             report.phases.push_back({"veyl", elapsed(began), ui->cached});
         }
         const auto compiler = crux::executable_path();
+        bool strict_build = false;
+        if (report.command == "build" &&
+            (fs::exists(fs::symlink_status(root / "agni-lint.toml")) ||
+             (report.graph->root != root &&
+              fs::exists(fs::symlink_status(report.graph->root / "agni-lint.toml"))))) {
+            try {
+                crux::LintResolver resolver;
+                strict_build = resolver.resolve(root / "agni.toml").build_checks();
+            } catch (const std::runtime_error& error) {
+                throw cp::Error("PKG0001", "invalid lint policy: " + std::string(error.what()));
+            }
+        }
         // RF1.h (F-002, D-B6): a library package (entry `lib.agni`, the `agni new --lib` layout)
         // has no `main`, so `build` checks it (no executable) instead of failing E0107.
         // RF2.a2 (history.md#library-output): a `[lib]` table makes `build` link that library
@@ -5266,8 +5312,8 @@ int run_project(int argc, char** argv) {
             const bool effective_dev_shared_deps =
                 crux::resolve_dev_shared_deps(dev_shared_deps_flag, opt, library_kind, sanitize_set,
                                               no_incremental, verify_incremental, *selected);
-            if (!checking && !panic_gated && !no_incremental && !verify_incremental &&
-                current_build(compiler)) {
+            if (!checking && !strict_build && !panic_gated && !no_incremental &&
+                !verify_incremental && current_build(compiler)) {
                 if (auto hit = noop_in_process(
                         compiler, plan_text, entry.entry, cache_root, destination, report_path,
                         crux::opt_option(opt), debug_level, sanitize_key, jobs, borrow_scale,
@@ -5307,6 +5353,9 @@ int run_project(int argc, char** argv) {
                             {"--diagnostics-version",
                              *diagnostics == crux::DiagnosticVersion::v12 ? "1.2" : "1.1"});
                     }
+                }
+                if (strict_build) {
+                    command.push_back("--strict-build");
                 }
                 if (checking && lint_check) {
                     command.push_back("--lint");

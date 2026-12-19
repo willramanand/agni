@@ -1,12 +1,12 @@
-/// Operator interfaces (spec section 11 Operators, R4c c7). A user type gets an operator only by
-/// implementing the matching interface: `struct Vec3 impl ops::Add { .. }` makes `a + b` call
-/// `fn Vec3.add`. The left operand's type selects the conformance; mixed operand types are
-/// explicit conformances (`impl ops::Mul<f32>`) with qualified methods
-/// (`fn Vec3.Mul<f32>.mul`). Operator methods cannot declare `fails`; they may trap like
-/// built-in arithmetic. `&&`, `||`, `??`, assignment, `move`, `&` and `as` are not overloadable.
+/// Operator interfaces (spec section 11 Operators, c7). A user type gets an operator only by
+/// implementing the matching interface: `struct Vec3 impl ops::Add { .. }` makes `a + b` call `fn
+/// Vec3.add`. The left operand's type selects the conformance; mixed operand types are explicit
+/// conformances (`impl ops::Mul<f32>`) with qualified methods (`fn Vec3.Mul<f32>.mul`). Operator
+/// methods cannot declare `fails`; they may trap like built-in arithmetic. `&&`, `||`, `??`,
+/// assignment, `move`, `&` and `as` are not overloadable.
 ///
-/// `Copy` stays a compiler-known marker bound (D121); linear admission is the `<linear T>`
-/// parameter prefix (D-C216), not an interface.
+/// `Copy` stays a compiler-known marker bound; linear admission is the `<linear T>` parameter
+/// prefix, not an interface.
 module std::ops;
 
 import std::memory::core as memory;
@@ -101,7 +101,7 @@ pub interface BitNot {
 @runtime::lang_item("Eq")
 pub interface Eq<Rhs = Self> {
     fn eq(self: &Self, other: &Rhs): bool {
-        const for <linear ref F: Eq> (f in meta::fields<Self>()) {
+        const for <linear ref F: Eq>(f in meta::fields<Self>()) {
             if (!f.get(self).eq(f.get(other))) {
                 return false;
             }
@@ -113,7 +113,7 @@ pub interface Eq<Rhs = Self> {
                 return false;
             }
             if (a) {
-                const for <linear ref F: Eq> (f in v.fields()) {
+                const for <linear ref F: Eq>(f in v.fields()) {
                     if let lhs = f.get_in(self) {
                         if let rhs = f.get_in(other) {
                             if (!lhs.eq(rhs)) {
@@ -245,7 +245,7 @@ pub fn Ordering.is_ge(self: Ordering): bool {
     }
 }
 
-/// Reverses the ordering: `less` <-> `greater`, `equal` stays `equal` (Rust `Ordering::reverse`).
+/// Reverses the ordering: `less` <-> `greater`, `equal` stays `equal`.
 pub fn Ordering.reverse(self: Ordering): Ordering {
     match (self) {
         .less => {
@@ -260,8 +260,7 @@ pub fn Ordering.reverse(self: Ordering): Ordering {
     }
 }
 
-/// Chains two comparisons lexicographically: `self` when non-equal, else `other` (Rust
-/// `Ordering::then`).
+/// Chains two comparisons lexicographically: `self` when non-equal, else `other`.
 pub fn Ordering.then(self: Ordering, other: Ordering): Ordering {
     match (self) {
         .equal => {
@@ -292,7 +291,7 @@ pub interface DerefMut {
     fn deref_mut(self: &mut Self): &mut Self.Target;
 }
 
-/// Chains a lazy comparison: `self` when non-equal, else `f()` (Rust `Ordering::then_with`).
+/// Chains a lazy comparison: `self` when non-equal, else `f()`.
 pub fn Ordering.then_with<F: Fn(): Ordering>(self: Ordering, f: F): Ordering {
     match (self) {
         .equal => {
@@ -312,7 +311,7 @@ pub fn Ordering.then_with<F: Fn(): Ordering>(self: Ordering, f: F): Ordering {
 @runtime::lang_item("Order")
 pub interface Order {
     fn compare(self: &Self, other: &Self): Ordering {
-        const for <linear ref F: Order> (f in meta::fields<Self>()) {
+        const for <linear ref F: Order>(f in meta::fields<Self>()) {
             let ord = f.get(self).compare(f.get(other));
             if (!ord.is_eq()) {
                 return ord;
@@ -328,7 +327,7 @@ pub interface Order {
                 return Ordering.greater;
             }
             if (a && b) {
-                const for <linear ref F: Order> (f in v.fields()) {
+                const for <linear ref F: Order>(f in v.fields()) {
                     if let lhs = f.get_in(self) {
                         if let rhs = f.get_in(other) {
                             let ord = lhs.compare(rhs);
@@ -347,7 +346,7 @@ pub interface Order {
 
 sv::StringView impl Order;
 
-/// Lexicographical comparison on borrowed text views by unsigned UTF-8 bytes (Rust `str::cmp`).
+/// Lexicographical comparison on borrowed text views by unsigned UTF-8 bytes.
 pub fn sv::StringView.compare(self: &sv::StringView, other: &sv::StringView): Ordering {
     let a = (*self).bytes();
     let b = (*other).bytes();
@@ -372,7 +371,7 @@ pub fn sv::StringView.compare(self: &sv::StringView, other: &sv::StringView): Or
 }
 
 /// Wraps a value so its `Order` compares in reverse (turns max-heaps or ascending sorts into
-/// min-heaps or descending order, Rust `std::cmp::Reverse`).
+/// min-heaps or descending order).
 pub struct Reverse<T> impl Deref, DerefMut {
     /// The wrapped value.
     pub value: T;
@@ -411,8 +410,8 @@ pub fn Reverse<T: Eq + Order>.compare(self: &Self, other: &Self): Ordering {
     return Ordering.equal;
 }
 
-/// Three-way comparison via `ops::Order` (`<` / `>`, Rust `Ord::cmp`). Works for both built-in
-/// scalars and user `Order` types.
+/// Three-way comparison via `ops::Order` (`<` / `>`). Works for both built-in scalars and user
+/// `Order` types.
 pub fn compare<T: Eq + Order>(a: &T, b: &T): Ordering {
     if (a < b) {
         return Ordering.less;
@@ -423,8 +422,9 @@ pub fn compare<T: Eq + Order>(a: &T, b: &T): Ordering {
     return Ordering.equal;
 }
 
-/// Returns the lesser of `a` and `b`; returns `a` when both compare equal (Rust `std::cmp::min`).
+/// Returns the lesser of `a` and `b`; returns `a` when both compare equal.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::ops_min_max_clamp;
 /// import std::ops;
 /// fn main(): i32 {
@@ -436,31 +436,32 @@ pub fn compare<T: Eq + Order>(a: &T, b: &T): Ordering {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn min<T: Eq + Order>(a: T, b: T): T {
     if (!(&a > &b)) {
-        return move a;
+        return a;
     }
-    return move b;
+    return b;
 }
 
-/// Returns the greater of `a` and `b`; returns `b` when both compare equal (Rust `std::cmp::max`).
+/// Returns the greater of `a` and `b`; returns `b` when both compare equal.
 pub fn max<T: Eq + Order>(a: T, b: T): T {
     if (&a > &b) {
-        return move a;
+        return a;
     }
-    return move b;
+    return b;
 }
 
-/// Restricts `value` to the inclusive range `[lo, hi]` (Rust `Ord::clamp`). Panics if `lo > hi`.
+/// Restricts `value` to the inclusive range `[lo, hi]`. Panics if `lo > hi`.
 pub fn clamp<T: Eq + Order>(value: T, lo: T, hi: T): T {
     assert(!(&hi < &lo), "ops::clamp: lo must be <= hi");
     if (&value < &lo) {
-        return move lo;
+        return lo;
     }
     if (&value > &hi) {
-        return move hi;
+        return hi;
     }
-    return move value;
+    return value;
 }
 
 /// `a[i]` read: `a[i]` is the place `*a.index(i)`, a shared borrow of `a` (copy out, `&a[i]`,
@@ -479,9 +480,8 @@ pub interface IndexMut<Idx = usize> {
     fn index_mut(self: &mut Self, idx: Idx): &mut Self.Output;
 }
 
-/// `a..b` as a value (L1, D628): the integers from `start` up to, not including, `end`.
-/// `for (i in r)` counts like `for (i in a..b)` (the compiler's counting loop, D631) over a
-/// copy, so `r` is unchanged.
+/// `a..b` as a value: the integers from `start` up to, not including, `end`. `for (i in r)` counts
+/// like `for (i in a..b)` (the compiler's counting loop) over a copy, so `r` is unchanged.
 @runtime::lang_item("Range")
 pub struct Range<T: Copy> impl Copy, Clone {
     /// The first value.
@@ -503,17 +503,20 @@ pub struct RangeInclusive<T: Copy> impl Copy, Clone {
 // conformance so generic bounds (`T: Eq + Order`) and concrete scalar values answer the same way.
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn bool.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn bool.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn char.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn char.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `char` values.
-@codegen::inline pub fn char.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline
+pub fn char.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -524,22 +527,26 @@ pub struct RangeInclusive<T: Copy> impl Copy, Clone {
 }
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn f32.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn f32.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn f64.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn f64.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn i8.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn i8.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `i8` values.
-@codegen::inline pub fn i8.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline
+pub fn i8.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -550,12 +557,14 @@ pub struct RangeInclusive<T: Copy> impl Copy, Clone {
 }
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn i16.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn i16.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `i16` values.
-@codegen::inline pub fn i16.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline
+pub fn i16.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -566,12 +575,14 @@ pub struct RangeInclusive<T: Copy> impl Copy, Clone {
 }
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn i32.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn i32.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `i32` values.
-@codegen::inline pub fn i32.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline
+pub fn i32.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -582,12 +593,14 @@ pub struct RangeInclusive<T: Copy> impl Copy, Clone {
 }
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn i64.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn i64.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `i64` values.
-@codegen::inline pub fn i64.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline
+pub fn i64.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -598,12 +611,14 @@ pub struct RangeInclusive<T: Copy> impl Copy, Clone {
 }
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn i128.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn i128.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `i128` values.
-@codegen::inline pub fn i128.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline
+pub fn i128.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -614,12 +629,14 @@ pub struct RangeInclusive<T: Copy> impl Copy, Clone {
 }
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn isize.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn isize.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `isize` values.
-@codegen::inline pub fn isize.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline
+pub fn isize.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -630,12 +647,14 @@ pub struct RangeInclusive<T: Copy> impl Copy, Clone {
 }
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn u8.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn u8.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `u8` values.
-@codegen::inline pub fn u8.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline
+pub fn u8.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -646,12 +665,14 @@ pub struct RangeInclusive<T: Copy> impl Copy, Clone {
 }
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn u16.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn u16.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `u16` values.
-@codegen::inline pub fn u16.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline
+pub fn u16.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -662,12 +683,14 @@ pub struct RangeInclusive<T: Copy> impl Copy, Clone {
 }
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn u32.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn u32.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `u32` values.
-@codegen::inline pub fn u32.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline
+pub fn u32.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -678,12 +701,14 @@ pub struct RangeInclusive<T: Copy> impl Copy, Clone {
 }
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn u64.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn u64.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `u64` values.
-@codegen::inline pub fn u64.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline
+pub fn u64.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -694,12 +719,14 @@ pub struct RangeInclusive<T: Copy> impl Copy, Clone {
 }
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn u128.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn u128.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `u128` values.
-@codegen::inline pub fn u128.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline
+pub fn u128.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -710,12 +737,14 @@ pub struct RangeInclusive<T: Copy> impl Copy, Clone {
 }
 
 /// Returns `true` when `*self == *other`.
-@codegen::inline pub fn usize.eq(self: &Self, other: &Self): bool {
+@codegen::inline
+pub fn usize.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `usize` values.
-@codegen::inline pub fn usize.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline
+pub fn usize.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -728,10 +757,10 @@ pub struct RangeInclusive<T: Copy> impl Copy, Clone {
 type CloneBytePtr = u8*;
 type CloneFieldPtr<linear ref T> = T*;
 
-/// Explicit value duplication (Rust `Clone`): returns an owned copy of `*self`.
-/// Structs whose visible fields all implement `Clone` inherit a member-wise implementation via
-/// `const for`; structs with hidden non-`pub` fields must make fields `pub`, annotate
-/// `@meta::fields("all")`, or implement `fn T.clone` explicitly.
+/// Explicit value duplication: returns an owned copy of `*self`. Structs whose visible fields all
+/// implement `Clone` inherit a member-wise implementation via `const for`; structs with hidden
+/// non-`pub` fields must make fields `pub`, annotate `@meta::fields("all")`, or implement `fn
+/// T.clone` explicitly.
 pub interface Clone {
     fn clone(self: &Self): Self {
         static_assert(
@@ -739,7 +768,7 @@ pub interface Clone {
             "derived ops::Clone needs every field pub or @meta::fields(\"all\")"
         );
         var slot = memory::Uninit<Self>.new();
-        const for <linear ref F: Clone> (f in meta::fields<Self>()) {
+        const for <linear ref F: Clone>(f in meta::fields<Self>()) {
             let val = f.get(self).clone();
             /// SAFETY(init): Initializes `f.offset()` slot inside `Uninit<Self>` before `assume_init`.
             unsafe {
@@ -757,70 +786,121 @@ pub interface Clone {
 
 bool impl Eq, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn bool.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn bool.clone(self: &Self): Self {
+    return *self;
+}
 
 char impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn char.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn char.clone(self: &Self): Self {
+    return *self;
+}
 
 f32 impl Eq, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn f32.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn f32.clone(self: &Self): Self {
+    return *self;
+}
 
 f64 impl Eq, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn f64.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn f64.clone(self: &Self): Self {
+    return *self;
+}
 
 i8 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn i8.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn i8.clone(self: &Self): Self {
+    return *self;
+}
 
 i16 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn i16.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn i16.clone(self: &Self): Self {
+    return *self;
+}
 
 i32 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn i32.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn i32.clone(self: &Self): Self {
+    return *self;
+}
 
 i64 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn i64.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn i64.clone(self: &Self): Self {
+    return *self;
+}
 
 i128 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn i128.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn i128.clone(self: &Self): Self {
+    return *self;
+}
 
 isize impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn isize.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn isize.clone(self: &Self): Self {
+    return *self;
+}
 
 u8 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn u8.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn u8.clone(self: &Self): Self {
+    return *self;
+}
 
 u16 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn u16.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn u16.clone(self: &Self): Self {
+    return *self;
+}
 
 u32 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn u32.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn u32.clone(self: &Self): Self {
+    return *self;
+}
 
 u64 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn u64.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn u64.clone(self: &Self): Self {
+    return *self;
+}
 
 u128 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn u128.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn u128.clone(self: &Self): Self {
+    return *self;
+}
 
 usize impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
-@codegen::inline pub fn usize.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn usize.clone(self: &Self): Self {
+    return *self;
+}
 
 /// Returns a copy of `*self`.
-@codegen::inline pub fn Ordering.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn Ordering.clone(self: &Self): Self {
+    return *self;
+}
 
 Reverse<T: Clone> impl Clone;
 /// Clones the wrapped value.
@@ -829,10 +909,16 @@ pub fn Reverse<T: Clone>.clone(self: &Self): Self {
 }
 
 /// Returns a copy of `*self`.
-@codegen::inline pub fn Range.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn Range.clone(self: &Self): Self {
+    return *self;
+}
 
 /// Returns a copy of `*self`.
-@codegen::inline pub fn RangeInclusive.clone(self: &Self): Self { return *self; }
+@codegen::inline
+pub fn RangeInclusive.clone(self: &Self): Self {
+    return *self;
+}
 
 Option<T: Clone> impl Clone;
 /// Clones the contained value if present, or returns `null`.
@@ -845,6 +931,7 @@ pub fn Option<T: Clone>.clone(self: &Self): Self {
 
 Result<T: Clone, E: Clone> impl Clone;
 /// Clones the `ok` value or the `err` value.
+/// @fails Cloning an error result produces an independent copy of that error.
 pub fn Result<T: Clone, E: Clone>.clone(self: &Self): Self {
     match (self) {
         ok(v) => {

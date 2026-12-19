@@ -1,4 +1,4 @@
-/// Random number generator interface (VG, G2a).
+/// Random number generator interface.
 /// Layer: core.
 module std::random::rng;
 

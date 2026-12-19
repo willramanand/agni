@@ -1,7 +1,6 @@
 /// Time spans (`Duration`), monotonic timestamps (`Instant`), wall-clock dates (`SystemTime`,
 /// `DateTime`), civil time (`Date`, `TimeOfDay`, `LocalDateTime`, `UtcOffset`), clocks (`Clock`,
-/// `SystemClock`, `ManualClock`), and IANA time zones (`std::time::zone`) (R8.1, V-005, V8,
-/// V30, G1.2).
+/// `SystemClock`, `ManualClock`), and IANA time zones (`std::time::zone`).
 module std::time;
 
 // SO.1 (D940): items live in the leaves; this facade re-exports them.

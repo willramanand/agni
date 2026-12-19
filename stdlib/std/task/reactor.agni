@@ -1,12 +1,11 @@
-/// The OS reactor (R9 step 2, docs/history.md#async section 2.3): a `task::Reactor` over
-/// native wake sources, sockets and a shared timer heap plus a single-thread executor
-/// (`block_on`, `run_local`).
+/// The OS reactor: a `task::Reactor` over native wake sources, sockets and a shared timer heap plus
+/// a single-thread executor (`block_on`, `run_local`).
 ///
 /// Socket readiness is backed by `std::task::poll::Poller` (Windows: IOCP + `\Device\Afd`, no
 /// 63-handle cap; Linux: epoll), while `WaitHandle`s use `WaitForMultipleObjectsEx` on Windows
 /// (bridged cleanly via `RegisterWaitForSingleObject` when both sockets and `WaitHandle`s are
 /// active) and epoll on Linux. Opt-in: nothing here is linked unless a program imports
-/// `std::task::reactor` (D1064).
+/// `std::task::reactor`.
 module std::task::reactor;
 
 @target::os("windows")
@@ -152,11 +151,17 @@ extern C fn RegisterWaitForSingleObject(
 @target::os("windows")
 extern C fn UnregisterWaitEx(wait_handle: usize, completion_event: usize): i32;
 @target::os("windows")
-extern C fn PostQueuedCompletionStatus(port: usize, bytes: u32, key: usize, overlapped: usize): i32;
+extern C fn PostQueuedCompletionStatus(
+    port: usize,
+    bytes: u32,
+    key: usize,
+    overlapped: usize
+): i32;
 @target::os("windows")
 extern C fn GetLastError(): u32;
 
 /// A reactor with no registrations.
+/// @fails Reports failure to set up or drive the task reactor.
 pub fn OsReactor.new(): OsReactor fails io_error::IoError {
     var sock_poller = try poll::Poller.new();
     let poll_waker = sock_poller.waker();
@@ -211,7 +216,9 @@ pub fn OsReactor.new(): OsReactor fails io_error::IoError {
     }
     var handles = ArrayList<usize>.new();
     handles.push(os_wake);
-    let wake_state = AtomicShared.new(ReactorWake { os_wake: os_wake, poll_waker: move poll_waker });
+    let wake_state = AtomicShared.new(
+        ReactorWake { os_wake: os_wake, poll_waker: move poll_waker }
+    );
     let core = ReactorCore {
         os_wake: os_wake,
         poller: ep,
@@ -331,6 +338,7 @@ pub fn OsReactor.waker(self: &Self): task::Waker {
 }
 
 /// Watches `source` until it is signalled, then wakes `waker` once (`task::Reactor`).
+/// @fails Reports failure to register the requested wakeup with the active reactor.
 pub fn OsReactor.register(
     self: &mut Self,
     source: &wait::WaitHandle,
@@ -363,6 +371,7 @@ pub fn OsReactor.register(
 
 /// Watches raw OS socket `socket` for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`)
 /// through `std::task::poll::Poller` until ready, then wakes `waker` once (`task::Reactor`).
+/// @fails Reports failure to register the requested wakeup with the active reactor.
 pub fn OsReactor.register_socket(
     self: &mut Self,
     socket: usize,
@@ -400,7 +409,11 @@ pub fn OsReactor.register_socket(
                 }
             } else {
                 slot_idx = alloc_slot(core);
-                let poller_id = match core.sock_poller.register(socket, slot_idx as u64, masked) {
+                let poller_id = match core.sock_poller.register(
+                    socket,
+                    slot_idx as u64,
+                    masked
+                ) {
                     ok(pid) => pid,
                     err(e) => {
                         core.slots[slot_idx].alive = false;
@@ -437,7 +450,12 @@ pub fn OsReactor.register_socket(
 
 /// Wakes `waker` once when the monotonic clock reaches `at`. Dropping the registration
 /// on any thread cancels the pending wake.
-pub fn OsReactor.register_timer(self: &mut Self, at: Instant, waker: task::Waker): task::Registration fails io_error::IoError {
+/// @fails Reports failure to register the requested wakeup with the active reactor.
+pub fn OsReactor.register_timer(
+    self: &mut Self,
+    at: Instant,
+    waker: task::Waker
+): task::Registration fails io_error::IoError {
     let pin = self.pin.get();
     var id: u64 = 0;
     {
@@ -476,6 +494,7 @@ fn wait_limit(pin: &ReactorPin, timeout: Duration?): Duration? {
 
 /// Sleeps until a source, socket or timer is ready, `wake` is signalled, or `timeout`
 /// runs out (null means no caller limit). Ready timers fire once after the IO poll.
+/// @fails Reports failure to set up or drive the task reactor.
 pub fn OsReactor.wait(self: &mut Self, timeout: Duration?) fails io_error::IoError {
     let pin = self.pin.get();
     let effective = wait_limit(pin, timeout);
@@ -520,7 +539,7 @@ fn block_on_reactor_inner<ref O: task::Operation>(
         match move poll_res {
             .ready { value } => {
                 discard move cancel_hook;
-                return ok(move value);
+                return ok(value);
             }
             .pending => {}
         }
@@ -540,12 +559,17 @@ fn block_on_reactor_inner<ref O: task::Operation>(
 
 /// Runs `op` to completion on this thread: polls it with this reactor and root `Scope.none()`,
 /// sleeping in `wait` while pending. `op` is dropped (deregistering what it holds) before returning.
-pub fn OsReactor.block_on<ref O: task::Operation>(self: &mut Self, var op: O): O.Output fails io_error::IoError {
+/// @fails Reports failure to set up or drive the task reactor.
+pub fn OsReactor.block_on<ref O: task::Operation>(
+    self: &mut Self,
+    var op: O
+): O.Output fails io_error::IoError {
     return block_on_reactor_inner(self, task::Scope.none(), move op);
 }
 
 /// Runs `op` to completion on this thread under ambient cancellation/deadline `scope`, waking
 /// immediately from `wait` when `scope` is cancelled or its deadline expires.
+/// @fails Reports failure to set up or drive the task reactor.
 pub fn OsReactor.block_on_ctx<ref O: task::Operation>(
     self: &mut Self,
     scope: &task::Scope,
@@ -556,7 +580,11 @@ pub fn OsReactor.block_on_ctx<ref O: task::Operation>(
 
 /// Drives all tasks spawned on `executor` to completion on this thread, using this reactor for
 /// socket and timer readiness whenever no tasks are immediately runnable.
-pub fn OsReactor.run_local(self: &mut Self, executor: &mut local::LocalExecutor) fails io_error::IoError {
+/// @fails Reports failure to set up or drive the task reactor.
+pub fn OsReactor.run_local(
+    self: &mut Self,
+    executor: &mut local::LocalExecutor
+) fails io_error::IoError {
     while (executor.len() > 0) {
         if (executor.run_until_stalled_with(&mut *self) == 0) {
             try self.wait(null);
@@ -698,7 +726,9 @@ fn Timers.insert(self: &mut Self, at: Instant, waker: task::Waker): u64 {
 
 fn Timers.remove(self: &mut Self, id: u64): task::Waker? {
     let idx = (id & 4294967295) as usize;
-    if (idx >= self.slots.len() || self.id(idx) != id || self.slots[idx].waker == null) {
+    if (
+        idx >= self.slots.len() || self.id(idx) != id || self.slots[idx].waker == null
+    ) {
         return null;
     }
     let pos = self.slots[idx].pos;
@@ -715,7 +745,7 @@ fn Timers.remove(self: &mut Self, id: u64): task::Waker? {
         self.slots[idx].gen += 1;
         self.free.push(idx);
     }
-    return move waker;
+    return waker;
 }
 
 fn Timers.next(self: &Self): Instant? {
@@ -804,7 +834,7 @@ extern C fn mixed_wait_cb(ctx: usize, _timed_out: u8) {
     unsafe {
         let slot = memory_core::with_exposed_provenance<MixedWaitSlot>(ctx);
         (*slot).fired.store(1);
-        discard PostQueuedCompletionStatus((*slot).port, 0, 1, 0);
+        PostQueuedCompletionStatus((*slot).port, 0, 1, 0);
     }
 }
 
@@ -822,7 +852,11 @@ fn ensure_mixed_slots(reactor: &mut ReactorCore) {
 }
 
 @target::os("windows")
-fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fails io_error::IoError {
+fn wait_backend(
+    reactor: &mut ReactorCore,
+    timeout: Duration?,
+    millis: u64
+) fails io_error::IoError {
     // Fast path 1: no sockets registered — pure WaitHandle wait (existing path).
     if (reactor.sock_live == 0) {
         var fired: usize? = null;
@@ -839,7 +873,10 @@ fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fail
                 fire(reactor, index - 1);
             } else {
                 // Cross-thread wake event fired: drain any paired PollWaker packet in IOCP.
-                discard reactor.sock_poller.wait(&mut reactor.sock_events, Duration.from_millis(0));
+                discard reactor.sock_poller.wait(
+                    &mut reactor.sock_events,
+                    Duration.from_millis(0)
+                );
             }
         }
         return ok();
@@ -867,7 +904,10 @@ fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fail
             return err(io_error::IoError.from_os(code));
         },
     }
-    let sock_now = try reactor.sock_poller.wait(&mut reactor.sock_events, Duration.from_millis(0));
+    let sock_now = try reactor.sock_poller.wait(
+        &mut reactor.sock_events,
+        Duration.from_millis(0)
+    );
     if (sock_now > 0) {
         dispatch_sock_events(reactor);
     }
@@ -942,7 +982,7 @@ fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fail
     while (j < registered) {
         /// SAFETY(ffi): `WIN_INVALID_HANDLE` blocks in `UnregisterWaitEx` until any active `mixed_wait_cb` finishes.
         unsafe {
-            discard UnregisterWaitEx(wait_handles[j], WIN_INVALID_HANDLE);
+            UnregisterWaitEx(wait_handles[j], WIN_INVALID_HANDLE);
         }
         j += 1;
     }
@@ -971,7 +1011,11 @@ fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fail
 }
 
 @target::family("posix")
-fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fails io_error::IoError {
+fn wait_backend(
+    reactor: &mut ReactorCore,
+    timeout: Duration?,
+    millis: u64
+) fails io_error::IoError {
     if (reactor.ids.len() == 0 && reactor.sock_live > 0) {
         let n = try reactor.sock_poller.wait(&mut reactor.sock_events, timeout);
         if (n == 0) {
@@ -1002,7 +1046,10 @@ fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fail
         }
     }
     if (check_socks) {
-        let n = try reactor.sock_poller.wait(&mut reactor.sock_events, Duration.from_millis(0));
+        let n = try reactor.sock_poller.wait(
+            &mut reactor.sock_events,
+            Duration.from_millis(0)
+        );
         if (n > 0) {
             dispatch_sock_events(reactor);
         }
@@ -1029,7 +1076,7 @@ fn position(reactor: &ReactorCore, id: u64): usize? {
 fn unwatch(reactor: &mut ReactorCore, at: usize): task::Waker {
     let raw = reactor.handles.remove(at + 1);
     @target::os("windows") {
-        discard raw;
+        raw;
     }
     @target::family("posix") {
         sys::epoll_remove(reactor.poller, raw);
@@ -1040,7 +1087,7 @@ fn unwatch(reactor: &mut ReactorCore, at: usize): task::Waker {
 
 fn release_handle_local(reactor: &mut ReactorCore, id: u64) {
     if let at = position(&*reactor, id) {
-        discard unwatch(reactor, at);
+        unwatch(reactor, at);
     }
 }
 
@@ -1254,7 +1301,10 @@ fn dispatch_sock_events(reactor: &mut ReactorCore) {
             if let widx = cur {
                 let nxt = reactor.watches[widx].next;
                 if ((reactor.watches[widx].interest & ev_mask) != 0) {
-                    if let wk = memory_core::replace(&mut reactor.watches[widx].waker, null) {
+                    if let wk = memory_core::replace(
+                        &mut reactor.watches[widx].waker,
+                        null
+                    ) {
                         reactor.fired_wakers.push(move wk);
                     }
                     reactor.watches[widx].active = false;

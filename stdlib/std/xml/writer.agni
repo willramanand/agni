@@ -1,4 +1,4 @@
-/// Streaming XML 1.0 writer (`Writer<ref W: io::Write>`) with well-formedness validation (`docs/architecture/std-xml.md`).
+/// Streaming XML 1.0 writer (`Writer<ref W: io::Write>`) with well-formedness validation.
 ///
 /// Layer: coll.
 module std::xml::writer;
@@ -61,6 +61,7 @@ pub fn Writer.new(inner: W): Self {
 }
 
 /// Creates a streaming XML `Writer` targeting `inner` with validated `options`.
+/// @fails Rejects incompatible XML settings before processing any records.
 pub fn Writer.with_options(inner: W, options: Options): Self fails Error {
     try err_mod::validate_options(&options);
     var w = Writer<W>.new(move inner);
@@ -74,6 +75,7 @@ pub fn writer_to(out: &mut Write): Writer<WriteRef> {
 }
 
 /// Creates a streaming XML `Writer` borrowing `out` with validated `options`.
+/// @fails Rejects incompatible XML settings before processing any records.
 pub fn writer_to_with(out: &mut Write, options: Options): Writer<WriteRef> fails Error {
     return Writer<WriteRef>.with_options(WriteRef.new(move out), options);
 }
@@ -229,13 +231,17 @@ fn Writer.record_attr_name(self: &mut Self, name: Slice<u8>) fails Error {
 }
 
 /// Writes an XML declaration (`<?xml version="1.0" encoding="..." standalone="yes|no"?>`) at document start.
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn Writer.write_decl(
     self: &mut Self,
     version: StringView,
     encoding: StringView?,
     standalone: bool?
 ) fails Error {
-    if (self.has_decl || self.has_prolog_misc || self.has_root || self.in_start_tag || self.stack_ends.len() != 0) {
+    if (
+        self.has_decl || self.has_prolog_misc || self.has_root || self.in_start_tag ||
+            self.stack_ends.len() != 0
+    ) {
         return err(Error.from_kind(.writer_state));
     }
     if (!chars::is_valid_version_num(version)) {
@@ -267,6 +273,7 @@ pub fn Writer.write_decl(
 }
 
 /// Opens a new XML element from a `StringView` `<name`.
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn Writer.start_element_view(self: &mut Self, view: StringView) fails Error {
     if (self.root_closed) {
         return err(Error.from_kind(.multiple_roots));
@@ -303,11 +310,13 @@ pub fn Writer.start_element_view(self: &mut Self, view: StringView) fails Error 
 }
 
 /// Opens a new XML element `<name`, allowing subsequent `attr()` calls before closing or writing content.
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn Writer.start_element<ref T: Text>(self: &mut Self, name: T) fails Error {
     return self.start_element_view(name.view());
 }
 
 /// Appends an attribute `nv="escaped_value"` from `StringView`s to the open start element.
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn Writer.attr_view(self: &mut Self, nv: StringView, vv: StringView) fails Error {
     if (!self.in_start_tag) {
         return err(Error.from_kind(.writer_state));
@@ -331,11 +340,17 @@ pub fn Writer.attr_view(self: &mut Self, nv: StringView, vv: StringView) fails E
 }
 
 /// Appends an attribute `name="escaped_value"` to the currently open `start_element`.
-pub fn Writer.attr<ref K: Text, ref V: Text>(self: &mut Self, name: K, value: V) fails Error {
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
+pub fn Writer.attr<ref K: Text, ref V: Text>(
+    self: &mut Self,
+    name: K,
+    value: V
+) fails Error {
     return self.attr_view(name.view(), value.view());
 }
 
 /// Closes the innermost open element (emitting `/>` if empty or `</name>` otherwise).
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn Writer.end_element(self: &mut Self) fails Error {
     let depth = self.stack_ends.len();
     if (depth == 0) {
@@ -362,6 +377,7 @@ pub fn Writer.end_element(self: &mut Self) fails Error {
 }
 
 /// Verifies the innermost open element matches `expected` and closes it.
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn Writer.end_element_named_view(self: &mut Self, expected: StringView) fails Error {
     let depth = self.stack_ends.len();
     if (depth == 0) {
@@ -376,11 +392,13 @@ pub fn Writer.end_element_named_view(self: &mut Self, expected: StringView) fail
 }
 
 /// Verifies the innermost open element matches `expected` and closes it.
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn Writer.end_element_named<ref T: Text>(self: &mut Self, expected: T) fails Error {
     return self.end_element_named_view(expected.view());
 }
 
 /// Writes escaped element text content inside an open element from a `StringView`.
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn Writer.write_text_view(self: &mut Self, tv: StringView) fails Error {
     if (self.stack_ends.len() == 0) {
         return err(Error.from_kind(.writer_state));
@@ -398,11 +416,13 @@ pub fn Writer.write_text_view(self: &mut Self, tv: StringView) fails Error {
 }
 
 /// Writes escaped element text content inside an open element via `std::encoding::escape`.
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn Writer.write_text<ref T: Text>(self: &mut Self, text: T) fails Error {
     return self.write_text_view(text.view());
 }
 
 /// Writes a CDATA section from a `StringView` inside an open element.
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn Writer.write_cdata_view(self: &mut Self, tv: StringView) fails Error {
     if (self.stack_ends.len() == 0) {
         return err(Error.from_kind(.writer_state));
@@ -418,15 +438,17 @@ pub fn Writer.write_cdata_view(self: &mut Self, tv: StringView) fails Error {
 }
 
 /// Writes a CDATA section `<![CDATA[...]]>` inside an open element, rejecting embedded `]]>`.
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn Writer.write_cdata<ref T: Text>(self: &mut Self, text: T) fails Error {
     return self.write_cdata_view(text.view());
 }
 
 /// Writes an XML comment `<!--...-->` from a `StringView`.
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn Writer.write_comment_view(self: &mut Self, tv: StringView) fails Error {
     let tb = tv.bytes();
     try self.validate_token_slice(tb);
-    if (tv.contains("--") || (tb.len() > 0 && tb[tb.len() - 1] == b'-')) {
+    if (tv.contains("--") || (!tb.is_empty() && tb[tb.len() - 1] == b'-')) {
         return err(Error.from_kind(.invalid_comment));
     }
     try self.close_open_start_tag();
@@ -439,11 +461,13 @@ pub fn Writer.write_comment_view(self: &mut Self, tv: StringView) fails Error {
 }
 
 /// Writes an XML comment `<!--...-->`, rejecting `--` or trailing `-`.
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn Writer.write_comment<ref T: Text>(self: &mut Self, text: T) fails Error {
     return self.write_comment_view(text.view());
 }
 
 /// Writes a processing instruction `<?target data?>` from `StringView`s.
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn Writer.write_pi_view(self: &mut Self, tv: StringView, dv: StringView) fails Error {
     let tb = tv.bytes();
     try self.validate_name_slice(tb);
@@ -468,11 +492,16 @@ pub fn Writer.write_pi_view(self: &mut Self, tv: StringView, dv: StringView) fai
 }
 
 /// Writes a processing instruction `<?target data?>` (or `<?target?>` when `data` is empty).
-pub fn Writer.write_pi<ref K: Text, ref V: Text>(self: &mut Self, target: K, data: V) fails Error {
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
+pub fn Writer.write_pi<
+    ref K: Text,
+    ref V: Text
+>(self: &mut Self, target: K, data: V) fails Error {
     return self.write_pi_view(target.view(), data.view());
 }
 
 /// Writes a single `Event` to the stream (ignores `.eof`).
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn Writer.write_event(self: &mut Self, ev: &Event) fails Error {
     match ev {
         .xml_decl { version, encoding, standalone } => {
@@ -516,6 +545,7 @@ pub fn Writer.write_event(self: &mut Self, ev: &Event) fails Error {
 }
 
 /// Verifies a root element was written and all opened elements have been closed.
+/// @fails Rejects incomplete XML output or propagates an error finishing the underlying writer.
 pub fn Writer.finish(self: &Self) fails Error {
     if (!self.has_root) {
         return err(Error.from_kind(.missing_root));
@@ -527,12 +557,14 @@ pub fn Writer.finish(self: &Self) fails Error {
 }
 
 /// Serializes a slice of `Event` values into an owned XML `String` with `Options.default()`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn to_string(events: Slice<Event>): String fails Error {
     let opts = Options.default();
     return to_string_with(events, &opts);
 }
 
 /// Writes `events` as XML into `out` using `Options.default()`.
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn write_to<ref W: Write>(events: Slice<Event>, out: &mut W) fails Error {
     let opts = Options.default();
     var w = try Writer<WriteRef>.with_options(WriteRef.new(move out), opts);
@@ -546,6 +578,7 @@ pub fn write_to<ref W: Write>(events: Slice<Event>, out: &mut W) fails Error {
 }
 
 /// Serializes a slice of `Event` values into an owned XML `String` using `options`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn to_string_with(events: Slice<Event>, options: &Options): String fails Error {
     var sink = ByteWriter.new();
     {

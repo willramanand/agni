@@ -1,5 +1,5 @@
-/// The `barrier` leaf of `std::sync` (SO.1, docs/history.md#std-organization);
-/// users import it through the facade: `import std::sync::Barrier;`.
+/// A reusable rendezvous for a fixed number of threads. Exactly one participant in each round of
+/// `std::sync::Barrier.wait` receives `true`.
 module std::sync::barrier;
 
 import std::sync::mutex::Mutex;

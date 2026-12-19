@@ -8,6 +8,7 @@
 module std::http::core::h1;
 
 import std::collection::array_list::ArrayList;
+import std::fmt::digits::push_padded_u64;
 import std::http::parser::HttpReader;
 import std::http::parser::ParsedHead;
 import std::http::types::Headers;
@@ -26,25 +27,6 @@ import std::sys::vendor::llhttp;
 
 const EMPTY_BYTE: u8 = 0;
 const MAX_INFO_STATUSES: usize = 8;
-
-fn push_u64_dec(dst: &mut ArrayList<u8>, value: u64) {
-    var digits: u8[24] = [0; 24];
-    var count: usize = 0;
-    var v = value;
-    if (v == 0) {
-        dst.push(48);
-        return;
-    }
-    while (v > 0) {
-        digits[count] = 48 + ((v % 10) as u8);
-        v = v / 10;
-        count += 1;
-    }
-    while (count > 0) {
-        count -= 1;
-        dst.push(digits[count]);
-    }
-}
 
 fn push_usize_hex(dst: &mut ArrayList<u8>, value: usize) {
     var digits: u8[20] = [0; 20];
@@ -68,6 +50,7 @@ fn push_usize_hex(dst: &mut ArrayList<u8>, value: usize) {
 }
 
 /// Validates HTTP header name and value before wire serialization.
+/// @fails Rejects a header name or value that is invalid on the wire.
 fn validate_wire_header(name: StringView, value: StringView) fails HttpError {
     if (!is_valid_header_name(name) || !is_valid_header_value(value)) {
         return err(HttpError.with_detail(.invalid_header, "invalid HTTP/1.1 wire header"));
@@ -75,28 +58,37 @@ fn validate_wire_header(name: StringView, value: StringView) fails HttpError {
     return ok();
 }
 
+/// Framing and persistence for a single HTTP/1.1 head.
+pub struct HeadOptions impl Copy {
+    /// Value for Content-Length. Leave absent when the length is unknown.
+    pub content_len: usize? = null;
+    /// Use chunked transfer encoding instead of the supplied length.
+    pub chunked: bool = false;
+    /// Request a persistent connection instead of closing after this message.
+    pub keep_alive: bool = false;
+}
+
 /// Encodes an HTTP/1.1 response status line and headers into `dst`.
 ///
-/// Automatically emits `Content-Length` (when `content_len != null` and not chunked) or
-/// `Transfer-Encoding: chunked` (when `chunked == true`), plus `Connection: keep-alive` / `close`
-/// unless emitting a `1xx` interim status (such as `101 Switching Protocols`).
+/// When `chunked` is true, chunked transfer encoding takes precedence over `content_len`.
+/// Status codes 1xx, 204 and 304 omit both framing headers. `keep_alive` selects the
+/// connection policy except for status 101, which preserves the supplied `Connection` header.
 ///
-/// @fails Returns `HttpError` if any header name or value is invalid.
+/// @fails Returns `HttpError` on an invalid header. A prefix may already be in `dst`.
 pub fn encode_response_head(
     dst: &mut ArrayList<u8>,
     status: Status,
     headers: &Headers,
-    content_len: usize?,
-    chunked: bool,
-    keep_alive: bool
+    options: HeadOptions
 ) fails HttpError {
     dst.extend_from_slice("HTTP/1.1 ".bytes());
-    push_u64_dec(dst, status.code);
+    push_padded_u64(dst, status.code, 0);
     dst.push(32);
     dst.extend_from_slice(status.reason().bytes());
     dst.extend_from_slice("\r\n".bytes());
 
-    let no_body_status = status.code == 204 || status.code == 304 || (status.code >= 100 && status.code < 200);
+    let no_body_status = status.code == 204 || status.code == 304 ||
+        (status.code >= 100 && status.code < 200);
     let is_upgrade = status.code == 101;
     var saw_connection = false;
 
@@ -106,7 +98,10 @@ pub fn encode_response_head(
         let nm = hdrs[i].name.view();
         let vl = hdrs[i].value.view();
         try validate_wire_header(nm, vl);
-        if (!nm.eq_ignore_ascii_case("content-length") && !nm.eq_ignore_ascii_case("transfer-encoding")) {
+        if (
+            !nm.eq_ignore_ascii_case("content-length") &&
+                !nm.eq_ignore_ascii_case("transfer-encoding")
+        ) {
             if (nm.eq_ignore_ascii_case("connection")) {
                 if (!is_upgrade) {
                     i += 1;
@@ -123,16 +118,16 @@ pub fn encode_response_head(
     }
 
     if (!no_body_status) {
-        if (chunked) {
+        if (options.chunked) {
             dst.extend_from_slice("Transfer-Encoding: chunked\r\n".bytes());
-        } else if let cl = content_len {
+        } else if let cl = options.content_len {
             dst.extend_from_slice("Content-Length: ".bytes());
-            push_u64_dec(dst, cl as u64);
+            push_padded_u64(dst, cl as u64, 0);
             dst.extend_from_slice("\r\n".bytes());
         }
     }
     if (!is_upgrade && !saw_connection) {
-        if (keep_alive) {
+        if (options.keep_alive) {
             dst.extend_from_slice("Connection: keep-alive\r\n".bytes());
         } else {
             dst.extend_from_slice("Connection: close\r\n".bytes());
@@ -144,7 +139,7 @@ pub fn encode_response_head(
 
 /// Encodes one non-empty HTTP/1.1 chunked transfer-encoding data frame (`<hex-len>\r\n<data>\r\n`) into `dst`.
 pub fn encode_chunk_frame(dst: &mut ArrayList<u8>, data: Slice<u8>) {
-    if (data.len() == 0) {
+    if (data.is_empty()) {
         return;
     }
     push_usize_hex(dst, data.len());
@@ -173,16 +168,18 @@ fn is_valid_token_ascii_bytes(s: StringView): bool {
 
 /// Encodes an HTTP/1.1 request head (`METHOD target HTTP/1.1\r\nHost: ...\r\n...`) into `dst`.
 ///
-/// @fails Returns `HttpError` if `host` or any header name/value is invalid.
+/// An empty `target` becomes `/`, and `host` supplies the Host header. `chunked` takes
+/// precedence over `content_len`. `keep_alive` selects the Connection header independently
+/// of body framing. These arguments override the corresponding entries in `headers`.
+///
+/// @fails Returns `HttpError` on an invalid host, target or header. A prefix may already be in `dst`.
 pub fn encode_request_head(
     dst: &mut ArrayList<u8>,
     method: Method,
     target: StringView,
     host: StringView,
     headers: &Headers,
-    content_len: usize?,
-    chunked: bool,
-    keep_alive: bool
+    options: HeadOptions
 ) fails HttpError {
     if (host.byte_len() == 0 || !is_valid_token_ascii_bytes(host)) {
         return err(HttpError.with_detail(.invalid_header, "invalid Host header"));
@@ -204,8 +201,11 @@ pub fn encode_request_head(
         let nm = hdrs[i].name.view();
         let vl = hdrs[i].value.view();
         try validate_wire_header(nm, vl);
-        if (!nm.eq_ignore_ascii_case("host") && !nm.eq_ignore_ascii_case("content-length") &&
-            !nm.eq_ignore_ascii_case("transfer-encoding") && !nm.eq_ignore_ascii_case("connection")) {
+        if (
+            !nm.eq_ignore_ascii_case("host") && !nm.eq_ignore_ascii_case("content-length") &&
+                !nm.eq_ignore_ascii_case("transfer-encoding") &&
+                !nm.eq_ignore_ascii_case("connection")
+        ) {
             dst.extend_from_slice(nm.bytes());
             dst.extend_from_slice(": ".bytes());
             dst.extend_from_slice(vl.bytes());
@@ -214,14 +214,14 @@ pub fn encode_request_head(
         i += 1;
     }
 
-    if (chunked) {
+    if (options.chunked) {
         dst.extend_from_slice("Transfer-Encoding: chunked\r\n".bytes());
-    } else if let cl = content_len {
+    } else if let cl = options.content_len {
         dst.extend_from_slice("Content-Length: ".bytes());
-        push_u64_dec(dst, cl as u64);
+        push_padded_u64(dst, cl as u64, 0);
         dst.extend_from_slice("\r\n".bytes());
     }
-    if (keep_alive) {
+    if (options.keep_alive) {
         dst.extend_from_slice("Connection: keep-alive\r\n\r\n".bytes());
     } else {
         dst.extend_from_slice("Connection: close\r\n\r\n".bytes());
@@ -237,10 +237,7 @@ pub struct H1ServerCore {
 
 /// Creates a sans-IO `H1ServerCore` enforcing `limits`.
 pub fn H1ServerCore.new(limits: ServerLimits): Self {
-    return H1ServerCore {
-        reader: HttpReader.new(limits),
-        limits: limits,
-    };
+    return H1ServerCore { reader: HttpReader.new(limits), limits: limits, };
 }
 
 /// Appends received wire bytes into the server parser buffer without performing I/O.
@@ -251,7 +248,10 @@ pub fn H1ServerCore.feed(self: &mut Self, bytes: Slice<u8>) {
 /// Advances request-head parsing over fed bytes; returns `null` when more wire bytes are required.
 ///
 /// @fails Returns `HttpError` if headers violate HTTP/1.1 framing or exceed configured limits.
-pub fn H1ServerCore.poll_head(self: &mut Self, remote_addr: StringView): ParsedHead? fails HttpError {
+pub fn H1ServerCore.poll_head(
+    self: &mut Self,
+    remote_addr: StringView
+): ParsedHead? fails HttpError {
     return self.reader.poll_head(self.limits, remote_addr);
 }
 
@@ -403,7 +403,11 @@ fn RespParseState.reset_for_next(
     self.body_out_len = 0;
 }
 
-unsafe fn resp_append_c_bytes(dst: &mut ArrayList<u8>, at: (const c_char*)?, len: usize) {
+unsafe fn resp_append_c_bytes(
+    dst: &mut ArrayList<u8>,
+    at: (const c_char*)?,
+    len: usize
+) {
     if (len == 0) {
         return;
     }
@@ -449,7 +453,11 @@ extern C fn resp_cb_status(
             let n = len as usize;
             if (st.charge_reason) {
                 if (n > st.max_header_bytes - st.header_bytes) {
-                    return resp_fail(st, .header_too_large, "HTTP response reason exceeds max_header_bytes");
+                    return resp_fail(
+                        st,
+                        .header_too_large,
+                        "HTTP response reason exceeds max_header_bytes"
+                    );
                 }
                 st.header_bytes += n;
             }
@@ -619,7 +627,9 @@ extern C fn resp_cb_body(
                 if let src = at {
                     let up = memory::transmute<const u8*>(src);
                     let anchor: u8 = 0;
-                    st.body_buf.extend_from_slice(Slice.from_raw_parts(&anchor, up.add(copied), n - copied));
+                    st.body_buf.extend_from_slice(
+                        Slice.from_raw_parts(&anchor, up.add(copied), n - copied)
+                    );
                 }
             }
         }
@@ -665,6 +675,7 @@ fn resp_err_to_http(st: &RespParseState, parser: &llhttp::llhttp_t): HttpError {
                 ok(s) => {
                     return HttpError.with_detail(.protocol, s.view());
                 },
+                // Use the generic protocol error as a fallback for invalid UTF-8.
                 err(_) => {},
             }
         }
@@ -745,7 +756,11 @@ fn H1ClientCore.compact_buffer(self: &mut Self) {
     self.buf_pos = 0;
 }
 
-fn H1ClientCore.exec_slice(self: &mut Self, start: usize, len: usize): (llhttp::llhttp_errno_t, usize) {
+fn H1ClientCore.exec_slice(
+    self: &mut Self,
+    start: usize,
+    len: usize
+): (llhttp::llhttp_errno_t, usize) {
     self.sync_ptrs();
     if (len == 0) {
         /// SAFETY(ffi): `self.parser` is synced and `EMPTY_SENTINEL` satisfies non-null `llhttp_execute` arg.
@@ -799,7 +814,7 @@ pub fn H1ClientCore.feed(self: &mut Self, bytes: Slice<u8>) {
         self.buf.clear();
         self.buf_pos = 0;
     }
-    if (bytes.len() > 0) {
+    if (!bytes.is_empty()) {
         self.buf.extend_from_slice(bytes);
     }
 }
@@ -807,7 +822,10 @@ pub fn H1ClientCore.feed(self: &mut Self, bytes: Slice<u8>) {
 /// Parses response status and headers from fed bytes; returns `null` if more bytes are required.
 ///
 /// @fails Returns `HttpError` if response status/headers violate HTTP/1.x framing or exceed limits.
-pub fn H1ClientCore.poll_head(self: &mut Self, is_head: bool): H1ResponseHead? fails HttpError {
+pub fn H1ClientCore.poll_head(
+    self: &mut Self,
+    is_head: bool
+): H1ResponseHead? fails HttpError {
     if (!self.head_active) {
         self.reset_for_next(is_head);
     }
@@ -818,13 +836,17 @@ pub fn H1ClientCore.poll_head(self: &mut Self, is_head: bool): H1ResponseHead? f
         let step = self.exec_slice(start, avail);
         let rc_u = step.0.raw();
         self.buf_pos += step.1;
-        if ((rc_u == llhttp::llhttp_errno.HPE_PAUSED.raw()
-                || rc_u == llhttp::llhttp_errno.HPE_PAUSED_UPGRADE.raw())
-            && self.state.headers_complete) {
+        if (
+            (rc_u == llhttp::llhttp_errno.HPE_PAUSED.raw() ||
+                rc_u == llhttp::llhttp_errno.HPE_PAUSED_UPGRADE.raw()) &&
+                self.state.headers_complete
+        ) {
             paused_upgrade = rc_u == llhttp::llhttp_errno.HPE_PAUSED_UPGRADE.raw();
             break;
         }
-        if (rc_u != llhttp::llhttp_errno.HPE_OK.raw() || self.state.error_kind != null) {
+        if (
+            rc_u != llhttp::llhttp_errno.HPE_OK.raw() || self.state.error_kind != null
+        ) {
             self.head_active = false;
             return err(resp_err_to_http(&self.state, &self.parser));
         }
@@ -841,9 +863,11 @@ pub fn H1ClientCore.poll_head(self: &mut Self, is_head: bool): H1ResponseHead? f
         }
         let after = self.exec_slice(0, 0);
         after_u = after.0.raw();
-        if (after_u != llhttp::llhttp_errno.HPE_OK.raw()
-            && after_u != llhttp::llhttp_errno.HPE_PAUSED_UPGRADE.raw()
-            && !(after_u == llhttp::llhttp_errno.HPE_PAUSED.raw() && self.state.message_complete)) {
+        if (
+            after_u != llhttp::llhttp_errno.HPE_OK.raw() &&
+                after_u != llhttp::llhttp_errno.HPE_PAUSED_UPGRADE.raw() &&
+                !(after_u == llhttp::llhttp_errno.HPE_PAUSED.raw() && self.state.message_complete)
+        ) {
             self.head_active = false;
             return err(resp_err_to_http(&self.state, &self.parser));
         }
@@ -892,7 +916,9 @@ fn H1ClientCore.drain_body_buf(self: &mut Self, out: SliceMut<u8>): usize {
     }
     let avail = self.state.body_buf.len() - self.state.body_buf_pos;
     let take = if (avail < out.len()) { avail } else { out.len() };
-    out[0..take].copy_from(self.state.body_buf.as_slice()[self.state.body_buf_pos..(self.state.body_buf_pos + take)]);
+    out[0..take].copy_from(
+        self.state.body_buf.as_slice()[self.state.body_buf_pos..(self.state.body_buf_pos + take)]
+    );
     self.state.body_buf_pos += take;
     if (self.state.body_buf_pos >= self.state.body_buf.len()) {
         self.state.body_buf.clear();
@@ -904,10 +930,14 @@ fn H1ClientCore.drain_body_buf(self: &mut Self, out: SliceMut<u8>): usize {
 /// Decodes response body bytes into `out`, returning `(bytes_copied, is_body_eof)`.
 ///
 /// @fails Returns `HttpError` on malformed framing or `.body_too_large`.
-pub fn H1ClientCore.poll_body_chunk(self: &mut Self, out: SliceMut<u8>): (usize, bool) fails HttpError {
+pub fn H1ClientCore.poll_body_chunk(
+    self: &mut Self,
+    out: SliceMut<u8>
+): (usize, bool) fails HttpError {
     let buffered = self.drain_body_buf(out);
     if (buffered > 0) {
-        let done = self.state.message_complete && self.state.body_buf_pos >= self.state.body_buf.len();
+        let done = self.state.message_complete &&
+            self.state.body_buf_pos >= self.state.body_buf.len();
         return ok((buffered, done));
     }
     if (self.state.message_complete) {
@@ -919,7 +949,10 @@ pub fn H1ClientCore.poll_body_chunk(self: &mut Self, out: SliceMut<u8>): (usize,
     self.state.body_out_ptr = out.as_mut_ptr();
     self.state.body_out_cap = out.len();
     self.state.body_out_len = 0;
-    while (self.state.body_out_len == 0 && !self.state.message_complete && self.buf_pos < self.buf.len()) {
+    while (
+        self.state.body_out_len == 0 && !self.state.message_complete &&
+            self.buf_pos < self.buf.len()
+    ) {
         let start = self.buf_pos;
         let avail = self.buf.len() - start;
         let out_rem = out.len() - self.state.body_out_len;
@@ -927,10 +960,14 @@ pub fn H1ClientCore.poll_body_chunk(self: &mut Self, out: SliceMut<u8>): (usize,
         let step = self.exec_slice(start, feed);
         let rc_u = step.0.raw();
         self.buf_pos += step.1;
-        if (rc_u == llhttp::llhttp_errno.HPE_PAUSED.raw() && self.state.message_complete) {
+        if (
+            rc_u == llhttp::llhttp_errno.HPE_PAUSED.raw() && self.state.message_complete
+        ) {
             break;
         }
-        if (rc_u != llhttp::llhttp_errno.HPE_OK.raw() || self.state.error_kind != null) {
+        if (
+            rc_u != llhttp::llhttp_errno.HPE_OK.raw() || self.state.error_kind != null
+        ) {
             self.state.body_out_ptr = null;
             self.state.body_out_cap = 0;
             self.state.body_out_len = 0;
@@ -958,10 +995,11 @@ pub fn H1ClientCore.finish_eof(self: &mut Self): HttpError? {
         fin = llhttp::llhttp_finish(&raw mut self.parser);
     }
     let fin_u = fin.raw();
-    if ((fin_u == llhttp::llhttp_errno.HPE_OK.raw()
-            || fin_u == llhttp::llhttp_errno.HPE_PAUSED.raw()
-            || fin_u == llhttp::llhttp_errno.HPE_PAUSED_UPGRADE.raw())
-        && self.state.message_complete) {
+    if (
+        (fin_u == llhttp::llhttp_errno.HPE_OK.raw() ||
+            fin_u == llhttp::llhttp_errno.HPE_PAUSED.raw() ||
+            fin_u == llhttp::llhttp_errno.HPE_PAUSED_UPGRADE.raw()) && self.state.message_complete
+    ) {
         return null;
     }
     return HttpError.with_detail(.protocol, "unexpected EOF while reading response");

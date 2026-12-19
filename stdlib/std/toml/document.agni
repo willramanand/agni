@@ -1,4 +1,4 @@
-/// Owned TOML v1.0.0 `Document` wrapping the root `Table` (`docs/architecture/data-formats.md`).
+/// Owned TOML v1.0.0 `Document` wrapping the root `Table`.
 ///
 /// Layer: coll.
 module std::toml::document;
@@ -19,9 +19,7 @@ pub struct Document impl ops::Eq {
 
 /// Creates an empty `Document`.
 pub fn Document.new(): Self {
-    return Document {
-        root_table: Table.new()
-    };
+    return Document { root_table: Table.new() };
 }
 
 /// Takes ownership of the document's root table.
@@ -31,7 +29,7 @@ pub(pkg) fn Document.from_root(root: Table): Self {
 
 /// Consumes this `Document` and returns its root `Table`.
 pub(pkg) fn Document.into_root(self: Self): Table {
-    return move self.root_table;
+    return self.root_table;
 }
 
 /// Returns a reference to the root `Table`.

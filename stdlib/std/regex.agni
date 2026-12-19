@@ -231,7 +231,9 @@ fn is_quant_start(b: u8): bool {
 }
 
 fn is_escapable_punct(b: u8): bool {
-    return b == b'\\' || b == b'|' || b == b'(' || b == b')' || b == b'[' || b == b']' || b == b'{' || b == b'}' || b == b'*' || b == b'+' || b == b'?' || b == b'.' || b == b'^' || b == b'$' || b == b'-' || b == b'/';
+    return b == b'\\' || b == b'|' || b == b'(' || b == b')' || b == b'[' || b == b']' ||
+        b == b'{' || b == b'}' || b == b'*' || b == b'+' || b == b'?' || b == b'.' || b == b'^' ||
+        b == b'$' || b == b'-' || b == b'/';
 }
 
 fn Compiler.at_end(self: &Self): bool {
@@ -289,10 +291,10 @@ fn empty_frag(): Frag {
 
 fn Compiler.concat_frags(self: &mut Self, a: Frag, b: Frag): Frag {
     if (a.start == UNPATCHED) {
-        return move b;
+        return b;
     }
     if (b.start == UNPATCHED) {
-        return move a;
+        return a;
     }
     self.patch_all(&a.exits, b.start);
     return Frag { start: a.start, exits: move b.exits };
@@ -364,7 +366,12 @@ fn Compiler.alt_frags(self: &mut Self, a: Frag, b: Frag): Frag fails RegexError 
     return ok(Frag { start: sp, exits: move exits });
 }
 
-fn Compiler.clone_frag(self: &mut Self, base: usize, end: usize, src: &Frag): (usize, usize, Frag) fails RegexError {
+fn Compiler.clone_frag(
+    self: &mut Self,
+    base: usize,
+    end: usize,
+    src: &Frag
+): (usize, usize, Frag) fails RegexError {
     if (src.start == UNPATCHED) {
         return ok((self.insts.len(), self.insts.len(), empty_frag()));
     }
@@ -594,7 +601,11 @@ fn sort_and_merge_ranges(local: &mut ArrayList<CharRange>) {
     local.truncate(write + 1);
 }
 
-fn Compiler.emit_class(self: &mut Self, local: &mut ArrayList<CharRange>, negated: bool): Frag fails RegexError {
+fn Compiler.emit_class(
+    self: &mut Self,
+    local: &mut ArrayList<CharRange>,
+    negated: bool
+): Frag fails RegexError {
     sort_and_merge_ranges(local);
     let range_start = self.ranges.len();
     let range_len = local.len();
@@ -653,7 +664,10 @@ fn Compiler.parse_char_class(self: &mut Self): Frag fails RegexError {
         }
         first = false;
         let tok = try self.parse_class_token();
-        if (!self.at_end() && self.peek_byte() == b'-' && self.pos + 1 < self.bytes.len() && self.bytes[self.pos + 1] != b']') {
+        if (
+            !self.at_end() && self.peek_byte() == b'-' && self.pos + 1 < self.bytes.len() &&
+                self.bytes[self.pos + 1] != b']'
+        ) {
             match tok.kind {
                 .scalar => {},
                 _ => {
@@ -1144,7 +1158,7 @@ fn Compiler.apply_quantifier(
         var cur_base = base;
         var cur_end = end;
         var cur = move frag;
-        var acc_start = cur.start;
+        let acc_start = cur.start;
         var i: usize = 1;
         while (i < q.min) {
             let (nb, ne, nxt) = try self.clone_frag(cur_base, cur_end, &cur);
@@ -1163,7 +1177,7 @@ fn Compiler.apply_quantifier(
         return ok(empty_frag());
     }
     if (q.min == 1 && q.max == 1) {
-        return ok(move frag);
+        return ok(frag);
     }
     if (q.min == 0 && q.max == 1) {
         return self.wrap_opt(move frag, q.greedy);
@@ -1203,7 +1217,7 @@ fn Compiler.apply_quantifier(
         }
         idx += 1;
     }
-    return ok(move acc);
+    return ok(acc);
 }
 
 fn Compiler.parse_piece(self: &mut Self): Frag fails RegexError {
@@ -1301,7 +1315,7 @@ fn Compiler.parse_piece(self: &mut Self): Frag fails RegexError {
         let quantified = try self.apply_quantifier(base, end, move frag, q);
         frag = move quantified;
     }
-    return ok(move frag);
+    return ok(frag);
 }
 
 fn Compiler.parse_concat(self: &mut Self): Frag fails RegexError {
@@ -1315,7 +1329,7 @@ fn Compiler.parse_concat(self: &mut Self): Frag fails RegexError {
         let next_acc = self.concat_frags(move acc, move piece);
         acc = move next_acc;
     }
-    return ok(move acc);
+    return ok(acc);
 }
 
 fn Compiler.parse_alt(self: &mut Self): Frag fails RegexError {
@@ -1326,10 +1340,14 @@ fn Compiler.parse_alt(self: &mut Self): Frag fails RegexError {
         let next_acc = try self.alt_frags(move acc, move rhs);
         acc = move next_acc;
     }
-    return ok(move acc);
+    return ok(acc);
 }
 
 /// Compiles `pattern` into a linear-time `Regex` automaton.
+/// @fails pattern_too_large The compiled expression exceeds the size limit.
+/// @fails empty_pattern,syntax,unclosed_group,unclosed_class The pattern is empty or incomplete.
+/// @fails invalid_escape,invalid_quantifier,invalid_range An escape, character range or quantifier is
+/// invalid.
 pub fn Regex.compile<ref T: Text>(pattern: T): Self fails RegexError {
     return compile_view(pattern.view());
 }
@@ -1439,9 +1457,8 @@ fn class_matches(ranges: Slice<CharRange>, inst: Inst, ch: u32): bool {
 fn inst_matches_char(ranges: Slice<CharRange>, inst: Inst, ch: u32): bool {
     return match inst.kind {
         .any_char => inst.aux != 0 || ch != 10,
-        .literal => ch == inst.cp || (inst.aux != 0 && ascii_to_lower_cp(ch) == ascii_to_lower_cp(
-            inst.cp
-        )),
+        .literal => ch == inst.cp || (inst.aux != 0 &&
+            ascii_to_lower_cp(ch) == ascii_to_lower_cp(inst.cp)),
         .char_class => class_matches(ranges, inst, ch),
         _ => false,
     };
@@ -1509,7 +1526,9 @@ fn add_nfa_thread(
                     }
                 },
                 .assert_end => {
-                    if (at_pos == bytes.len() || (inst.aux != 0 && bytes[at_pos] == b'\n')) {
+                    if (
+                        at_pos == bytes.len() || (inst.aux != 0 && bytes[at_pos] == b'\n')
+                    ) {
                         work.push(inst.out1);
                     }
                 },
@@ -1526,7 +1545,12 @@ fn add_nfa_thread(
     }
 }
 
-fn Regex.find_nfa(self: &Self, text: StringView, start_at: usize, stop_on_first: bool): Match? {
+fn Regex.find_nfa(
+    self: &Self,
+    text: StringView,
+    start_at: usize,
+    stop_on_first: bool
+): Match? {
     if (!text.is_char_boundary(start_at)) {
         return null;
     }
@@ -1547,7 +1571,17 @@ fn Regex.find_nfa(self: &Self, text: StringView, start_at: usize, stop_on_first:
 
     while (true) {
         if (!found) {
-            add_nfa_thread(insts, &mut curr, visited, gen, &mut work, 0, pos, bytes, pos);
+            add_nfa_thread(
+                insts,
+                &mut curr,
+                visited,
+                gen,
+                &mut work,
+                0,
+                pos,
+                bytes,
+                pos
+            );
         }
         if (curr.is_empty()) {
             if (found || pos >= bytes.len()) {
@@ -1687,7 +1721,9 @@ fn add_pike_thread(
                     }
                 },
                 .assert_end => {
-                    if (at_pos == bytes.len() || (inst.aux != 0 && bytes[at_pos] == b'\n')) {
+                    if (
+                        at_pos == bytes.len() || (inst.aux != 0 && bytes[at_pos] == b'\n')
+                    ) {
                         work.push(PikeWork { pc: inst.out1, save_idx: item.save_idx });
                     }
                 },
@@ -1862,7 +1898,7 @@ fn Regex.find_all_view(self: &Self, text: StringView): ArrayList<Match> {
             break;
         }
     }
-    return move out;
+    return out;
 }
 
 /// Returns the capture groups for the leftmost-first match in `text`, or `null`.
@@ -1883,7 +1919,7 @@ fn Regex.replace_view(self: &Self, text: StringView, rep: StringView): String {
         out.push_str(text.slice(0, m.start));
         out.push_str(rep);
         out.push_str(text.slice(m.end, len));
-        return move out;
+        return out;
     }
     return String.from(text);
 }
@@ -1921,7 +1957,7 @@ fn Regex.replace_all_view(self: &Self, text: StringView, rep: StringView): Strin
     if (last < len) {
         out.push_str(text.slice(last, len));
     }
-    return move out;
+    return out;
 }
 
 /// Splits `text` at every non-overlapping match of this regular expression.
@@ -1952,5 +1988,5 @@ fn Regex.split_view(self: &Self, text: StringView): ArrayList<String> {
         }
     }
     out.push(String.from(text.slice(last, len)));
-    return move out;
+    return out;
 }

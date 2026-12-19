@@ -67,7 +67,10 @@ c struct WinCertContext {
 extern C fn CertOpenSystemStoreW(h_prov: usize, subsystem: const u16*): usize;
 @target::os("windows")
 @link::library("crypt32")
-extern C fn CertEnumCertificatesInStore(store: usize, prev: WinCertContext*?): WinCertContext*?;
+extern C fn CertEnumCertificatesInStore(
+    store: usize,
+    prev: WinCertContext*?
+): WinCertContext*?;
 @target::os("windows")
 @link::library("crypt32")
 extern C fn CertCloseStore(store: usize, flags: u32): c_int;
@@ -236,7 +239,7 @@ fn make_cstr(text: StringView): ArrayList<u8>? {
     out.reserve(raw.len() + 1);
     append_bytes(&mut out, raw);
     out.push(0);
-    return move out;
+    return out;
 }
 
 fn is_safe_dns_san(name: StringView): bool {
@@ -247,7 +250,8 @@ fn is_safe_dns_san(name: StringView): bool {
     var i: usize = 0;
     while (i < raw.len()) {
         let ch = raw[i];
-        let ok_ch = (ch >= 97 && ch <= 122) || (ch >= 65 && ch <= 90) || (ch >= 48 && ch <= 57) || ch == 45 || ch == 46 || ch == 95;
+        let ok_ch = (ch >= 97 && ch <= 122) || (ch >= 65 && ch <= 90) || (ch >= 48 && ch <= 57) ||
+            ch == 45 || ch == 46 || ch == 95;
         if (!ok_ch) {
             return false;
         }
@@ -336,13 +340,12 @@ fn populate_x509_fields(
 ): bool {
     /// SAFETY(ffi): `cert` and `pkey` are live handles; `cn_bytes` and `san_cstr` are NUL-terminated slices passed to `X509_NAME_add_entry_by_txt` and `add_x509_ext_nid`.
     unsafe {
-        var ok_all = awslc::X509_set_version(cert, 2) == 1 && set_random_serial(cert) && awslc::X509_gmtime_adj(
-            awslc::X509_getm_notBefore(cert),
-            -60
-        ) != null && awslc::X509_gmtime_adj(awslc::X509_getm_notAfter(cert), secs as c_long) != null && awslc::X509_set_pubkey( // ffi: range checked for C ABI / wire boundary
-            cert,
-            pkey
-        ) == 1;
+        var ok_all = awslc::X509_set_version(cert, 2) == 1 && set_random_serial(cert) &&
+            awslc::X509_gmtime_adj(awslc::X509_getm_notBefore(cert), -60) != null &&
+            awslc::X509_gmtime_adj(
+                awslc::X509_getm_notAfter(cert),
+                secs as c_long // The caller clamps validity to 60..=315360000 seconds.
+            ) != null && awslc::X509_set_pubkey(cert, pkey) == 1;
         if (!ok_all) {
             return false;
         }
@@ -382,15 +385,17 @@ fn populate_x509_fields(
             cert,
             NID_BASIC_CONSTRAINTS,
             (&raw bc_z[0]).cast<c_char>()
-        ) && add_x509_ext_nid(cert, NID_KEY_USAGE, (&raw ku_z[0]).cast<c_char>()) && add_x509_ext_nid(
-            cert,
-            NID_EXT_KEY_USAGE,
-            (&raw eku_z[0]).cast<c_char>()
-        ) && add_x509_ext_nid(
-            cert,
-            NID_SUBJECT_ALT_NAME,
-            (&raw san_cstr[0]).cast<c_char>()
-        ) && awslc::X509_sign(cert, pkey, awslc::EVP_sha256()) > 0;
+        ) && add_x509_ext_nid(cert, NID_KEY_USAGE, (&raw ku_z[0]).cast<c_char>()) &&
+            add_x509_ext_nid(
+                cert,
+                NID_EXT_KEY_USAGE,
+                (&raw eku_z[0]).cast<c_char>()
+            ) &&
+            add_x509_ext_nid(
+                cert,
+                NID_SUBJECT_ALT_NAME,
+                (&raw san_cstr[0]).cast<c_char>()
+            ) && awslc::X509_sign(cert, pkey, awslc::EVP_sha256()) > 0;
     }
 }
 
@@ -414,7 +419,7 @@ fn export_cert_der(cert: awslc::X509*): ArrayList<u8> fails TlsError {
                 j += 1;
             }
             awslc::OPENSSL_free(p.cast<void>());
-            return ok(move out);
+            return ok(out);
         }
         return err(TlsError.of(.internal));
     }
@@ -444,7 +449,7 @@ fn export_key_der(pkey: awslc::EVP_PKEY*): ArrayList<u8> fails TlsError {
             }
             awslc::OPENSSL_cleanse(p.cast<void>(), n as c_size); // ffi: range checked for C ABI / wire boundary
             awslc::OPENSSL_free(p.cast<void>());
-            return ok(move out);
+            return ok(out);
         }
         return err(TlsError.of(.internal));
     }
@@ -461,7 +466,7 @@ fn export_mem_bio_bytes(bio: awslc::BIO*, cleanse: bool): ArrayList<u8> fails Tl
             &raw mut len
         );
         if (rc != 1 || ptr == null) {
-            discard awslc::BIO_free(bio);
+            awslc::BIO_free(bio);
             return err(TlsError.of(.internal));
         }
         if let p = ptr {
@@ -475,10 +480,10 @@ fn export_mem_bio_bytes(bio: awslc::BIO*, cleanse: bool): ArrayList<u8> fails Tl
             if (cleanse && len > 0) {
                 awslc::OPENSSL_cleanse(p.cast_mut().cast<void>(), len);
             }
-            discard awslc::BIO_free(bio);
-            return ok(move out);
+            awslc::BIO_free(bio);
+            return ok(out);
         }
-        discard awslc::BIO_free(bio);
+        awslc::BIO_free(bio);
         return err(TlsError.of(.internal));
     }
 }
@@ -543,7 +548,7 @@ pub fn Identity.cert_pem(self: &Self): ArrayList<u8> fails TlsError {
         if let cert = self.x509 {
             if let bio = awslc::BIO_new(awslc::BIO_s_mem()) {
                 if (awslc::PEM_write_bio_X509(bio, cert) != 1) {
-                    discard awslc::BIO_free(bio);
+                    awslc::BIO_free(bio);
                     return err(TlsError.of(.internal));
                 }
                 return export_mem_bio_bytes(bio, false);
@@ -569,7 +574,7 @@ fn identity_from_handles(
                 awslc::X509_free(cert);
                 awslc::EVP_PKEY_free(pkey);
             }
-            return err(move e);
+            return err(e);
         },
     }
     var key_der = ArrayList<u8>.new();
@@ -583,7 +588,7 @@ fn identity_from_handles(
                 awslc::X509_free(cert);
                 awslc::EVP_PKEY_free(pkey);
             }
-            return err(move e);
+            return err(e);
         },
     }
     let digest = sha2::sha256(cert_der.as_slice());
@@ -599,7 +604,11 @@ fn identity_from_handles(
     );
 }
 
-fn generate_self_signed_impl(names: Slice<StringView>, validity: Duration, is_ca: bool): Identity fails TlsError {
+fn generate_self_signed_impl(
+    names: Slice<StringView>,
+    validity: Duration,
+    is_ca: bool
+): Identity fails TlsError {
     /// SAFETY(ffi): `CRYPTO_library_init()` is thread-safe and idempotent in aws-lc.
     unsafe {
         awslc::CRYPTO_library_init();
@@ -658,7 +667,10 @@ fn generate_self_signed_impl(names: Slice<StringView>, validity: Duration, is_ca
 /// (`CA:FALSE`, suitable for `Trust.pinned`).
 ///
 /// @fails Returns `TlsError` if `names` is invalid or certificate generation fails.
-pub fn Identity.self_signed(names: Slice<StringView>, validity: Duration): Identity fails TlsError {
+pub fn Identity.self_signed(
+    names: Slice<StringView>,
+    validity: Duration
+): Identity fails TlsError {
     return generate_self_signed_impl(names, validity, false);
 }
 
@@ -666,7 +678,10 @@ pub fn Identity.self_signed(names: Slice<StringView>, validity: Duration): Ident
 /// test/development trust anchor with `Trust.from_ca_pem`).
 ///
 /// @fails Returns `TlsError` if `names` is invalid or certificate generation fails.
-pub fn Identity.self_signed_ca(names: Slice<StringView>, validity: Duration): Identity fails TlsError {
+pub fn Identity.self_signed_ca(
+    names: Slice<StringView>,
+    validity: Duration
+): Identity fails TlsError {
     return generate_self_signed_impl(names, validity, true);
 }
 
@@ -674,8 +689,14 @@ pub fn Identity.self_signed_ca(names: Slice<StringView>, validity: Duration): Id
 /// verifying that the key matches the certificate.
 ///
 /// @fails Returns `TlsError` if the DER bytes are malformed or the key does not match the cert.
-pub fn Identity.from_der(cert_der: Slice<u8>, key_der: Slice<u8>): Identity fails TlsError {
-    if (cert_der.len() == 0 || key_der.len() == 0 || cert_der.len() > MAX_IDENTITY_BYTES || key_der.len() > MAX_IDENTITY_BYTES) {
+pub fn Identity.from_der(
+    cert_der: Slice<u8>,
+    key_der: Slice<u8>
+): Identity fails TlsError {
+    if (
+        cert_der.len() == 0 || key_der.len() == 0 || cert_der.len() > MAX_IDENTITY_BYTES ||
+            key_der.len() > MAX_IDENTITY_BYTES
+    ) {
         return err(TlsError.with_detail(.invalid_input, "empty or oversized DER identity"));
     }
     /// SAFETY(ffi): `cert_der` and `key_der` are non-empty validated slices passed to `d2i_X509` and `d2i_AutoPrivateKey`, freeing partial handles on error.
@@ -713,7 +734,10 @@ pub fn Identity.from_der(cert_der: Slice<u8>, key_der: Slice<u8>): Identity fail
                 return err(TlsError.with_detail(.invalid_input, "invalid DER private key"));
             }
             if let pkey = pkey_opt {
-                if (awslc::X509_check_private_key(cert.cast_const(), pkey.cast_const()) != 1) {
+                if (awslc::X509_check_private_key(
+                    cert.cast_const(),
+                    pkey.cast_const()
+                ) != 1) {
                     awslc::EVP_PKEY_free(pkey);
                     awslc::X509_free(cert);
                     return err(
@@ -739,8 +763,14 @@ pub fn Identity.from_der(cert_der: Slice<u8>, key_der: Slice<u8>): Identity fail
 /// chain certificates following) and an unencrypted PEM private key. Encrypted PEM keys are rejected.
 ///
 /// @fails Returns `TlsError` if PEM parsing fails or the key does not match the leaf certificate.
-pub fn Identity.from_pem(cert_pem: Slice<u8>, key_pem: Slice<u8>): Identity fails TlsError {
-    if (cert_pem.len() == 0 || key_pem.len() == 0 || cert_pem.len() > MAX_IDENTITY_BYTES || key_pem.len() > MAX_IDENTITY_BYTES) {
+pub fn Identity.from_pem(
+    cert_pem: Slice<u8>,
+    key_pem: Slice<u8>
+): Identity fails TlsError {
+    if (
+        cert_pem.len() == 0 || key_pem.len() == 0 || cert_pem.len() > MAX_IDENTITY_BYTES ||
+            key_pem.len() > MAX_IDENTITY_BYTES
+    ) {
         return err(TlsError.with_detail(.invalid_input, "empty or oversized PEM identity"));
     }
     /// SAFETY(ffi): `cert_pem` and `key_pem` are non-empty slices wrapped in read-only `BIO_new_mem_buf` and parsed via `PEM_read_bio_*`, freeing BIOs and partial handles.
@@ -776,17 +806,17 @@ pub fn Identity.from_pem(cert_pem: Slice<u8>, key_pem: Slice<u8>): Identity fail
                         },
                         err(e) => {
                             awslc::X509_free(ex);
-                            discard awslc::BIO_free(cert_bio);
+                            awslc::BIO_free(cert_bio);
                             if let lf = leaf_opt {
                                 awslc::X509_free(lf);
                             }
-                            return err(move e);
+                            return err(e);
                         },
                     }
                     awslc::X509_free(ex);
                 }
             }
-            discard awslc::BIO_free(cert_bio);
+            awslc::BIO_free(cert_bio);
         }
         if let cert = leaf_opt {
             let key_bio_opt = awslc::BIO_new_mem_buf(
@@ -805,10 +835,13 @@ pub fn Identity.from_pem(cert_pem: Slice<u8>, key_pem: Slice<u8>): Identity fail
                     reject_pem_password,
                     null
                 );
-                discard awslc::BIO_free(key_bio);
+                awslc::BIO_free(key_bio);
             }
             if let pkey = pkey_opt {
-                if (awslc::X509_check_private_key(cert.cast_const(), pkey.cast_const()) != 1) {
+                if (awslc::X509_check_private_key(
+                    cert.cast_const(),
+                    pkey.cast_const()
+                ) != 1) {
                     awslc::EVP_PKEY_free(pkey);
                     awslc::X509_free(cert);
                     return err(
@@ -914,21 +947,21 @@ pub fn ServerConfig.with_alpn(self: Self, alpn: Slice<StringView>): Self fails T
         i += 1;
     }
     next.alpn = move protos;
-    return ok(move next);
+    return ok(next);
 }
 
 /// Sets the minimum allowed TLS protocol version.
 pub fn ServerConfig.with_min_version(self: Self, version: ProtocolVersion): Self {
     var next = move self;
     next.min_version = version;
-    return move next;
+    return next;
 }
 
 /// Sets the maximum allowed TLS protocol version.
 pub fn ServerConfig.with_max_version(self: Self, version: ProtocolVersion): Self {
     var next = move self;
     next.max_version = version;
-    return move next;
+    return next;
 }
 
 /// TLS client configuration builder.
@@ -963,7 +996,7 @@ pub fn ClientConfig.new(trust: Trust): Self {
 pub fn ClientConfig.with_identity(self: Self, identity: Identity): Self {
     var next = move self;
     next.identity = move identity;
-    return move next;
+    return next;
 }
 
 /// Disables peer hostname/IP matching while still verifying the certificate chain (for SQL
@@ -971,7 +1004,7 @@ pub fn ClientConfig.with_identity(self: Self, identity: Identity): Self {
 pub fn ClientConfig.without_hostname_check(self: Self): Self {
     var next = move self;
     next.verify_hostname = false;
-    return move next;
+    return next;
 }
 
 /// Disables server certificate verification while keeping TLS encryption (for SQL
@@ -980,7 +1013,7 @@ pub fn ClientConfig.without_cert_verify(self: Self): Self {
     var next = move self;
     next.skip_verify = true;
     next.verify_hostname = false;
-    return move next;
+    return next;
 }
 
 /// Creates a `ClientConfig` verifying against the OS trust store.
@@ -1004,21 +1037,21 @@ pub fn ClientConfig.with_alpn(self: Self, alpn: Slice<StringView>): Self fails T
         i += 1;
     }
     next.alpn = move protos;
-    return ok(move next);
+    return ok(next);
 }
 
 /// Sets the minimum allowed TLS protocol version.
 pub fn ClientConfig.with_min_version(self: Self, version: ProtocolVersion): Self {
     var next = move self;
     next.min_version = version;
-    return move next;
+    return next;
 }
 
 /// Sets the maximum allowed TLS protocol version.
 pub fn ClientConfig.with_max_version(self: Self, version: ProtocolVersion): Self {
     var next = move self;
     next.max_version = version;
-    return move next;
+    return next;
 }
 
 struct AlpnWire {
@@ -1045,7 +1078,9 @@ fn encode_alpn_wire(alpn: &ArrayList<String>): own AlpnWire fails TlsError {
             return err(TlsError.with_detail(.invalid_input, "invalid ALPN label"));
         }
         if (wire.len() + 1 + s.len() > 65535) {
-            return err(TlsError.with_detail(.invalid_input, "ALPN protocol list too large"));
+            return err(
+                TlsError.with_detail(.invalid_input, "ALPN protocol list too large")
+            );
         }
         wire.push(s.len() as u8); // ffi: range checked for C ABI / wire boundary
         append_bytes(&mut wire, s);
@@ -1124,7 +1159,10 @@ fn reject_pin(out_alert: u8*?): awslc::ssl_verify_result_t {
     return awslc::ssl_verify_result_t.ssl_verify_invalid;
 }
 
-extern C fn client_pin_verify_cb(ssl: awslc::SSL*?, out_alert: u8*?): awslc::ssl_verify_result_t {
+extern C fn client_pin_verify_cb(
+    ssl: awslc::SSL*?,
+    out_alert: u8*?
+): awslc::ssl_verify_result_t {
     /// SAFETY(ffi): reads `SSL_get_ex_data` `TlsConnState` (`pins` live in `own TlsConnState`) and hashes `SSL_get0_peer_certificates` leaf DER via `CRYPTO_BUFFER`.
     unsafe {
         if let s = ssl {
@@ -1149,7 +1187,7 @@ extern C fn client_pin_verify_cb(ssl: awslc::SSL*?, out_alert: u8*?): awslc::ssl
                             return reject_pin(out_alert);
                         }
                         var leaf_digest: u8[32] = [0; 32];
-                        discard awslc::SHA256(dptr, dlen, &raw mut leaf_digest[0]);
+                        awslc::SHA256(dptr, dlen, &raw mut leaf_digest[0]);
                         let pins = &(*st).pins.hashes;
                         var i: usize = 0;
                         var matched = false;
@@ -1193,13 +1231,18 @@ drop fn ServerContext(self: &mut ServerContext) {
     }
 }
 
-fn configure_ctx_identity(ctx: awslc::SSL_CTX*, identity: &Identity, role: StringView) fails TlsError {
+fn configure_ctx_identity(
+    ctx: awslc::SSL_CTX*,
+    identity: &Identity,
+    role: StringView
+) fails TlsError {
     /// SAFETY(ffi): `ctx` and `identity` handles are live; loads leaf cert, private key, and extra chain certs via `BIO_new_mem_buf`/`PEM`/`d2i_X509`.
     unsafe {
-        if (awslc::SSL_CTX_use_certificate(ctx, identity.x509) != 1 || awslc::SSL_CTX_use_PrivateKey(
-            ctx,
-            identity.pkey
-        ) != 1 || awslc::SSL_CTX_check_private_key(ctx.cast_const()) != 1) {
+        if (
+            awslc::SSL_CTX_use_certificate(ctx, identity.x509) != 1 ||
+                awslc::SSL_CTX_use_PrivateKey(ctx, identity.pkey) != 1 ||
+                awslc::SSL_CTX_check_private_key(ctx.cast_const()) != 1
+        ) {
             var msg = String.from("failed to configure ");
             msg.push_str(role);
             msg.push_str(" certificate or key");
@@ -1248,10 +1291,10 @@ pub fn ServerContext.new(config: ServerConfig): Self fails TlsError {
     /// SAFETY(ffi): allocates server `SSL_CTX*`, configures protocol versions, `identity`, and `ServerContext.alpn_wire` callbacks, freeing `ctx` on failure.
     unsafe {
         if let ctx = awslc::SSL_CTX_new(awslc::TLS_server_method()) {
-            if (awslc::SSL_CTX_set_min_proto_version(ctx, min_v) != 1 || awslc::SSL_CTX_set_max_proto_version(
-                ctx,
-                max_v
-            ) != 1) {
+            if (
+                awslc::SSL_CTX_set_min_proto_version(ctx, min_v) != 1 ||
+                    awslc::SSL_CTX_set_max_proto_version(ctx, max_v) != 1
+            ) {
                 awslc::SSL_CTX_free(ctx);
                 return err(TlsError.of(.internal));
             }
@@ -1259,7 +1302,7 @@ pub fn ServerContext.new(config: ServerConfig): Self fails TlsError {
                 ok() => {},
                 err(e) => {
                     awslc::SSL_CTX_free(ctx);
-                    return err(move e);
+                    return err(e);
                 },
             }
             if (has_alpn) {
@@ -1279,7 +1322,10 @@ pub fn ServerContext.new(config: ServerConfig): Self fails TlsError {
 /// Accepts an inbound TLS handshake over `stream`, returning a ready `TlsStream<S>`.
 ///
 /// @fails Returns `TlsError` if the TLS handshake or ALPN negotiation fails.
-pub fn ServerContext.accept<S: io_stream::Read + io_stream::Write>(self: &Self, stream: S): TlsStream<S> fails TlsError {
+pub fn ServerContext.accept<S: io_stream::Read + io_stream::Write>(
+    self: &Self,
+    stream: S
+): TlsStream<S> fails TlsError {
     let session = try self.new_session();
     return TlsStream<S>.from_session(move stream, move session);
 }
@@ -1303,21 +1349,17 @@ pub fn ServerContext.new_session(self: &Self): TlsSession fails TlsError {
             let wbio_opt = awslc::BIO_new(awslc::BIO_s_mem());
             if (rbio_opt == null || wbio_opt == null) {
                 if let rb = rbio_opt {
-                    discard awslc::BIO_free(rb);
+                    awslc::BIO_free(rb);
                 }
                 if let wb = wbio_opt {
-                    discard awslc::BIO_free(wb);
+                    awslc::BIO_free(wb);
                 }
                 awslc::SSL_free(ssl);
                 return err(TlsError.of(.internal));
             }
             if let rbio = rbio_opt {
                 if let wbio = wbio_opt {
-                    discard awslc::SSL_set_ex_data(
-                        ssl,
-                        0,
-                        (&raw mut *st_ptr).cast<void>()
-                    );
+                    awslc::SSL_set_ex_data(ssl, 0, (&raw mut *st_ptr).cast<void>());
                     awslc::SSL_set_accept_state(ssl);
                     awslc::SSL_set_bio(ssl, rbio, wbio);
                     return ok(
@@ -1368,7 +1410,7 @@ fn load_system_roots(ctx: awslc::SSL_CTX*): bool {
                                 (&raw mut cursor).cast<(const u8*)>(),
                                 (*ctx_p).cert_len as c_long // ffi: range checked for C ABI / wire boundary
                             ) {
-                                discard awslc::X509_STORE_add_cert(store, x);
+                                awslc::X509_STORE_add_cert(store, x);
                                 awslc::X509_free(x);
                             }
                         }
@@ -1377,7 +1419,7 @@ fn load_system_roots(ctx: awslc::SSL_CTX*): bool {
                 cur = CertEnumCertificatesInStore(h_store, cur);
             }
             awslc::ERR_clear_error();
-            discard CertCloseStore(h_store, 0);
+            CertCloseStore(h_store, 0);
         }
         return true;
     }
@@ -1434,7 +1476,7 @@ fn load_ca_pem_into_store(ctx: awslc::SSL_CTX*, pem: Slice<u8>): usize fails Tls
         if (store == null) {
             return err(TlsError.of(.internal));
         }
-        discard awslc::X509_STORE_set_flags(store, X509_V_FLAG_PARTIAL_CHAIN);
+        awslc::X509_STORE_set_flags(store, X509_V_FLAG_PARTIAL_CHAIN);
         let bio_opt = awslc::BIO_new_mem_buf(
             (&raw pem[0]).cast<void>(),
             pem.len() as awslc::ossl_ssize_t // ffi: range checked for C ABI / wire boundary
@@ -1457,7 +1499,7 @@ fn load_ca_pem_into_store(ctx: awslc::SSL_CTX*, pem: Slice<u8>): usize fails Tls
                     awslc::X509_free(x);
                 }
             }
-            discard awslc::BIO_free(bio);
+            awslc::BIO_free(bio);
         }
         if (count == 0) {
             return err(
@@ -1535,16 +1577,20 @@ fn build_client_context(
     /// SAFETY(ffi): allocates client `SSL_CTX*`, sets min/max TLS versions, ALPN protos, trust store/verify callbacks, and optional client identity, freeing on error.
     unsafe {
         if let ctx = awslc::SSL_CTX_new(awslc::TLS_client_method()) {
-            if (awslc::SSL_CTX_set_min_proto_version(ctx, min_v) != 1 || awslc::SSL_CTX_set_max_proto_version(
-                ctx,
-                max_v
-            ) != 1) {
+            if (
+                awslc::SSL_CTX_set_min_proto_version(ctx, min_v) != 1 ||
+                    awslc::SSL_CTX_set_max_proto_version(ctx, max_v) != 1
+            ) {
                 awslc::SSL_CTX_free(ctx);
                 return err(TlsError.of(.internal));
             }
             if (has_alpn) {
                 let wslice = wire.bytes.as_slice();
-                if (awslc::SSL_CTX_set_alpn_protos(ctx, &raw wslice[0], wslice.len()) != 0) {
+                if (awslc::SSL_CTX_set_alpn_protos(
+                    ctx,
+                    &raw wslice[0],
+                    wslice.len()
+                ) != 0) {
                     awslc::SSL_CTX_free(ctx);
                     return err(TlsError.of(.internal));
                 }
@@ -1570,7 +1616,7 @@ fn build_client_context(
                             ok(_cnt) => {},
                             err(e) => {
                                 awslc::SSL_CTX_free(ctx);
-                                return err(move e);
+                                return err(e);
                             },
                         }
                         awslc::SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, null);
@@ -1589,7 +1635,7 @@ fn build_client_context(
                     ok() => {},
                     err(e) => {
                         awslc::SSL_CTX_free(ctx);
-                        return err(move e);
+                        return err(e);
                     },
                 }
             } else if let id = client_identity {
@@ -1597,7 +1643,7 @@ fn build_client_context(
                     ok() => {},
                     err(e) => {
                         awslc::SSL_CTX_free(ctx);
-                        return err(move e);
+                        return err(e);
                     },
                 }
             }
@@ -1678,7 +1724,10 @@ pub fn ClientContext.connect_sql<S: io_stream::Read + io_stream::Write>(
 /// until it returns `true`.
 ///
 /// @fails Returns `TlsError` if `server_name` is invalid or AWS-LC cannot allocate the session.
-pub fn ClientContext.new_session(self: &Self, server_name: StringView): TlsSession fails TlsError {
+pub fn ClientContext.new_session(
+    self: &Self,
+    server_name: StringView
+): TlsSession fails TlsError {
     return self.new_session_sql(server_name, self.verify_hostname);
 }
 
@@ -1699,7 +1748,9 @@ pub fn ClientContext.new_session_sql(
         if let nz = make_cstr(server_name) {
             name_z = move nz;
         } else {
-            return err(TlsError.with_detail(.invalid_input, "server_name contains NUL byte"));
+            return err(
+                TlsError.with_detail(.invalid_input, "server_name contains NUL byte")
+            );
         }
     }
     var pin_copy = ArrayList<u8[32]>.new();
@@ -1731,24 +1782,20 @@ pub fn ClientContext.new_session_sql(
             let wbio_opt = awslc::BIO_new(awslc::BIO_s_mem());
             if (rbio_opt == null || wbio_opt == null) {
                 if let rb = rbio_opt {
-                    discard awslc::BIO_free(rb);
+                    awslc::BIO_free(rb);
                 }
                 if let wb = wbio_opt {
-                    discard awslc::BIO_free(wb);
+                    awslc::BIO_free(wb);
                 }
                 awslc::SSL_free(ssl);
                 return err(TlsError.of(.internal));
             }
             if let rbio = rbio_opt {
                 if let wbio = wbio_opt {
-                    discard awslc::SSL_set_ex_data(
-                        ssl,
-                        0,
-                        (&raw mut *st_ptr).cast<void>()
-                    );
+                    awslc::SSL_set_ex_data(ssl, 0, (&raw mut *st_ptr).cast<void>());
                     awslc::SSL_set_connect_state(ssl);
                     if (server_name.byte_len() > 0 && !is_ip) {
-                        discard awslc::SSL_set_tlsext_host_name(
+                        awslc::SSL_set_tlsext_host_name(
                             ssl,
                             (&raw name_z[0]).cast<c_char>()
                         );
@@ -1807,7 +1854,11 @@ pub fn ClientContext.new_session_sql(
 /// Connects via TCP to `host:port` and completes a TLS client handshake verifying `host`.
 ///
 /// @fails Returns `TlsError` if TCP connection or TLS handshake fails.
-pub fn ClientContext.connect_tcp(self: &Self, host: StringView, port: u16): TlsStream<TcpStream> fails TlsError {
+pub fn ClientContext.connect_tcp(
+    self: &Self,
+    host: StringView,
+    port: u16
+): TlsStream<TcpStream> fails TlsError {
     var tcp_opt: TcpStream? = null;
     match TcpStream.connect_host(&Context.none(), host, port) {
         ok(s) => {
@@ -2357,7 +2408,7 @@ pub fn tls_server_end_point(cert_der: Slice<u8>): ArrayList<u8> fails TlsError {
     }
     var res = ArrayList<u8>.new();
     append_bytes(&mut res, &out[0..md_len]);
-    return ok(move res);
+    return ok(res);
 }
 
 /// Encrypted TLS stream wrapping an underlying byte stream `S: io::Read + io::Write`: a
@@ -2375,7 +2426,7 @@ pub struct TlsStream<S: io_stream::Read + io_stream::Write> impl io_stream::Read
 pub fn TlsStream.from_session(stream: S, session: TlsSession): Self fails TlsError {
     var tls_stream = TlsStream<S> { inner: move stream, sess: move session };
     try tls_stream.do_handshake();
-    return ok(move tls_stream);
+    return ok(tls_stream);
 }
 
 /// Returns the sans-IO session under this stream.
@@ -2385,7 +2436,9 @@ pub fn TlsStream.session(self: &Self): &TlsSession {
 
 // Writes queued ciphertext straight from the output queue and drops only what the transport
 // accepted, so a transport error loses nothing: a later flush resends the rest.
-fn flush_wbio_impl<S: io_stream::Read + io_stream::Write>(self: &mut TlsStream<S>) fails io_error::IoError {
+fn flush_wbio_impl<S: io_stream::Read + io_stream::Write>(
+    self: &mut TlsStream<S>
+) fails io_error::IoError {
     var tmp: u8[IO_CHUNK_BYTES] = [0; IO_CHUNK_BYTES];
     let anchor: u8 = 0;
     while (true) {
@@ -2447,7 +2500,9 @@ fn flush_wbio_impl<S: io_stream::Read + io_stream::Write>(self: &mut TlsStream<S
     }
 }
 
-fn fill_rbio_impl<S: io_stream::Read + io_stream::Write>(self: &mut TlsStream<S>): bool fails io_error::IoError {
+fn fill_rbio_impl<S: io_stream::Read + io_stream::Write>(
+    self: &mut TlsStream<S>
+): bool fails io_error::IoError {
     var tmp: u8[IO_CHUNK_BYTES] = [0; IO_CHUNK_BYTES];
     let n = try self.inner.read(&mut tmp[..]);
     if (n == 0) {
@@ -2555,7 +2610,7 @@ fn TlsStream.do_handshake(self: &mut TlsStream<S>) fails TlsError {
             },
             err(e) => {
                 discard flush_wbio_impl(self);
-                return err(move e);
+                return err(e);
             },
         }
     }
@@ -2659,7 +2714,7 @@ pub fn TlsStream.shutdown(self: &mut Self) fails TlsError {
                         return err(tls_err_from_io(fe));
                     },
                 }
-                return err(move e);
+                return err(e);
             },
         }
         match flush_wbio_impl(self) {

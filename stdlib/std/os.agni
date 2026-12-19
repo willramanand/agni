@@ -1,10 +1,10 @@
-/// OS objects a program waits on (history.md#r6a-os-interop `### R6a-3 os::WaitHandle`, D891-D893),
-/// process/console signals (`SignalListener`; `signal::cancel_on` cancels a `context` scope), and
-/// Windows-specific interop modules under `std::os::windows::*` (including
-/// `std::os::windows::service` for native Win32 SCM hosting, `std::os::windows::eventlog` for
-/// Windows Event Log reporting via `advapi32`, `com`, `ole`, and `bstr`; imported directly so
-/// only callers pay for their OS libraries), and `std::os::systemd` (`sd_notify` readiness /
-/// stopping / watchdog notification; a no-op off Linux or without systemd).
+/// OS objects a program waits on, process/console signals (`SignalListener`; `signal::cancel_on`
+/// cancels a `context` scope), and Windows-specific interop modules under `std::os::windows::*`
+/// (including `std::os::windows::service` for native Win32 SCM hosting,
+/// `std::os::windows::eventlog` for Windows Event Log reporting via `advapi32`, `com`, `ole`, and
+/// `bstr`; imported directly so only callers pay for their OS libraries), and `std::os::systemd`
+/// (`sd_notify` readiness / stopping / watchdog notification; a no-op off Linux or without
+/// systemd).
 ///
 /// `WaitHandle` owns one waitable OS object: a Win32 `HANDLE` (event, waitable timer, process,
 /// thread, DXGI frame-latency object) or a POSIX file descriptor (eventfd, pipe, timerfd,

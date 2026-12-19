@@ -1,4 +1,4 @@
-/// Safe dev-only hot-reload loader built on `--lib reloadable` and `std::dylib` (`docs/history.md#vortex-mid-gaps`, RO.8).
+/// Safe dev-only hot-reload loader built on `--lib reloadable` and `std::dylib`.
 ///
 /// Layer: os.
 module std::dylib::reload;
@@ -396,7 +396,7 @@ fn copy_to_hot(src: &Path, hot_dir: &Path, gen: u64): Path fails DylibError {
     let sview = src.view();
     if let e = sview.extension() {
         let eb = e.as_bytes();
-        if (eb.len() > 0) {
+        if (!eb.is_empty()) {
             name.push(46); // '.'
             for (i in 0..eb.len()) {
                 name.push(eb[i]);
@@ -434,7 +434,10 @@ unsafe fn load_candidate<Api>(staged_dll: &Path): (Loaded<Api>, ReloadInfo) fail
             );
         }
         let expected_api = reflect::layout_id<Api>();
-        if (loaded_info.api_layout_hi != expected_api.hi || loaded_info.api_layout_lo != expected_api.lo) {
+        if (
+            loaded_info.api_layout_hi != expected_api.hi ||
+                loaded_info.api_layout_lo != expected_api.lo
+        ) {
             return err(
                 dylib_missing(staged_dll.as_bytes(), "Reloadable API table layout mismatch")
             );
@@ -448,6 +451,7 @@ unsafe fn load_candidate<Api>(staged_dll: &Path): (Loaded<Api>, ReloadInfo) fail
 /// host's own owner-only `.agni/hot/<pid>-<nonce>/` directory next to it (so rebuilds are never
 /// blocked by Windows file locking and no other host's mapped image is overwritten), binding
 /// host runtime hooks, and loading the `Api` symbol table.
+/// @fails Reports an invalid library path or a loader error.
 pub unsafe fn Reloadable.open<ref P: PathLike>(dll: P): Self fails DylibError {
     let view = dll.as_path_view();
     let src = path_copy(view);
@@ -516,7 +520,9 @@ pub fn Reloadable.info(self: &Self): ReloadInfo {
     return self.cur_info;
 }
 
-unsafe fn Reloadable.stage_next(self: &mut Self): (Loaded<Api>?, ReloadInfo?, ReloadOutcome?) fails DylibError {
+unsafe fn Reloadable.stage_next(
+    self: &mut Self
+): (Loaded<Api>?, ReloadInfo?, ReloadOutcome?) fails DylibError {
     var next_stamp = ArrayList<u8>.new();
     if let st = read_stamp(&self.stamp_path) {
         next_stamp = move st;
@@ -563,7 +569,9 @@ unsafe fn Reloadable.stage_next(self: &mut Self): (Loaded<Api>?, ReloadInfo?, Re
             );
         }
         let expected_api = reflect::layout_id<Api>();
-        if (next_info.api_layout_hi != expected_api.hi || next_info.api_layout_lo != expected_api.lo) {
+        if (
+            next_info.api_layout_hi != expected_api.hi || next_info.api_layout_lo != expected_api.lo
+        ) {
             return ok(
                 (
                     null,
@@ -586,6 +594,7 @@ unsafe fn Reloadable.stage_next(self: &mut Self): (Loaded<Api>?, ReloadInfo?, Re
 
 /// Polls for a newly published `.reload` stamp and swaps to the new guest if API and state
 /// layouts match (refusing state layout changes without migration).
+/// @fails Reports a load or compatibility failure for the proposed generation.
 pub unsafe fn Reloadable.poll(self: &mut Self): ReloadOutcome? fails DylibError {
     /// SAFETY(ffi): Caller ensures no incompatible live state borrows across hot-reload candidate swap.
     unsafe {
@@ -595,7 +604,8 @@ pub unsafe fn Reloadable.poll(self: &mut Self): ReloadOutcome? fails DylibError 
         }
         if let nl = move maybe_loaded {
             if let ni = maybe_info {
-                let state_changed = ni.state_layout_hi != self.cur_info.state_layout_hi || ni.state_layout_lo != self.cur_info.state_layout_lo;
+                let state_changed = ni.state_layout_hi != self.cur_info.state_layout_hi ||
+                    ni.state_layout_lo != self.cur_info.state_layout_lo;
                 if (state_changed) {
                     var drop_nl = move nl;
                     self.retired.push(move drop_nl);
@@ -618,6 +628,7 @@ pub unsafe fn Reloadable.poll(self: &mut Self): ReloadOutcome? fails DylibError 
 
 /// Polls for a newly published `.reload` stamp; if `state_layout` differs, invokes
 /// `migrate(old_fns, new_fns, old_info, new_info, ctx)` and commits the swap only when it returns `true`.
+/// @fails Reports a load or compatibility failure for the proposed generation.
 pub unsafe fn Reloadable.poll_migrating(
     self: &mut Self,
     ctx: u8*,
@@ -632,7 +643,8 @@ pub unsafe fn Reloadable.poll_migrating(
         if let nl = move maybe_loaded {
             if let ni = maybe_info {
                 var cand = move nl;
-                let state_changed = ni.state_layout_hi != self.cur_info.state_layout_hi || ni.state_layout_lo != self.cur_info.state_layout_lo;
+                let state_changed = ni.state_layout_hi != self.cur_info.state_layout_hi ||
+                    ni.state_layout_lo != self.cur_info.state_layout_lo;
                 if (state_changed) {
                     if (!migrate(
                         self.current.fns(),

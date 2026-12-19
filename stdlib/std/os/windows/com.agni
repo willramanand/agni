@@ -1,14 +1,14 @@
-/// COM (Windows; spec §14 "COM (Windows)", history.md#native-interop `### COM`, H9.3c): reference-owning
-/// interface pointers, HRESULT failures and object creation.
+/// COM (Windows; spec §14 "COM (Windows)"): reference-owning interface pointers, HRESULT failures
+/// and object creation.
 ///
-/// Interfaces are the sealed structs `agni bind-c --com` emits from SDK C declarations
-/// (`pub struct IFoo impl unsafe com::Interface { lpVtbl: const IFooVtbl*; com_seal: Sealed; }`
-/// + `fn IFoo.iid()` + typed wrapper methods on `IFoo`). `Com<IFoo>` owns one reference:
-/// `clone` = AddRef, drop = Release, `cast<U>` = QueryInterface; `get()` reaches the wrapper
-/// methods. Safe code cannot make, copy or write an interface struct (private fields, not Copy),
-/// so a `&IFoo` always is a live object's interface: wrappers whose arguments the binding proves
-/// (values, references from SAL `_In_` / `_Out_`, `Com<T>` / `Bstr` results) are safe `fn`s;
-/// the rest (raw buffers, `void*`) stay `unsafe fn`s (H9.3e).
+/// Interfaces are the sealed structs `agni bind-c --com` emits from SDK C declarations (`pub struct
+/// IFoo impl unsafe com::Interface { lpVtbl: const IFooVtbl*; com_seal: Sealed; }` + `fn
+/// IFoo.iid()` + typed wrapper methods on `IFoo`). `Com<IFoo>` owns one reference: `clone` =
+/// AddRef, drop = Release, `cast<U>` = QueryInterface; `get()` reaches the wrapper methods. Safe
+/// code cannot make, copy or write an interface struct (private fields, not Copy), so a `&IFoo`
+/// always is a live object's interface: wrappers whose arguments the binding proves (values,
+/// references from SAL `_In_` / `_Out_`, `Com<T>` / `Bstr` results) are safe `fn`s; the rest (raw
+/// buffers, `void*`) stay `unsafe fn`s.
 ///
 /// ```agni
 /// let scope = try ole::initialize();
@@ -19,13 +19,13 @@
 /// try frame.get().GetSize(&mut w, &mut h);
 /// ```
 ///
-/// HRESULT (D-C72): `HResult` is `distinct i32`; a wrapper fails with it when the code is
-/// negative. Positive success codes (`S_FALSE`, `DXGI_STATUS_OCCLUDED`) are returned as the value
-/// only by methods the binding config marks `status`.
+/// HRESULT: `HResult` is `distinct i32`; a wrapper fails with it when the code is negative.
+/// Positive success codes (`S_FALSE`, `DXGI_STATUS_OCCLUDED`) are returned as the value only by
+/// methods the binding config marks `status`.
 ///
-/// Thread-safety (D-C75): `Com<T>` is `Share` / `Transfer` exactly when the interface struct `T`
-/// is; the binding tool grants those per interface from its config, with the SDK citation as the
-/// invariant. Unlisted interfaces are neither.
+/// Thread-safety: `Com<T>` is `Share` / `Transfer` exactly when the interface struct `T` is; the
+/// binding tool grants those per interface from its config, with the SDK citation as the invariant.
+/// Unlisted interfaces are neither.
 ///
 /// Creating objects and apartments is `std::os::windows::ole` (links `ole32` when imported); `BSTR` is
 /// `std::os::windows::bstr` (links `oleaut32`). A program that only passes `Com<T>` around links nothing
@@ -54,7 +54,9 @@ pub c struct Guid impl Copy, Plain {
 
 /// Field-wise equality.
 pub fn Guid.equals(self: &Guid, other: &Guid): bool {
-    if (self.data1 != other.data1 || self.data2 != other.data2 || self.data3 != other.data3) {
+    if (
+        self.data1 != other.data1 || self.data2 != other.data2 || self.data3 != other.data3
+    ) {
         return false;
     }
     for (var i: usize = 0; i < 8; i += 1) {
@@ -65,7 +67,7 @@ pub fn Guid.equals(self: &Guid, other: &Guid): bool {
     return true;
 }
 
-/// A COM `HRESULT` (D-C72): negative = failure, 0 = `S_OK`, positive = a success code.
+/// A COM `HRESULT`: negative = failure, 0 = `S_OK`, positive = a success code.
 pub distinct HResult: i32;
 HResult impl Copy, Plain;
 
@@ -117,6 +119,7 @@ fn message_text(code: i32, out: &mut ArrayList<u8>) {
 fn message_text(code: i32, out: &mut ArrayList<u8>) {}
 
 /// `Ok(())`-style check: fails with the code when it is negative.
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn check(code: i32): i32 fails HResult {
     if (code < 0) {
         return err(HResult.from_repr(code));
@@ -126,6 +129,7 @@ pub fn check(code: i32): i32 fails HResult {
 
 /// Fails with the code when it is negative; drops success codes (generated wrappers of
 /// methods returning `HRESULT`).
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn require(code: i32) fails HResult {
     if (code < 0) {
         return err(HResult.from_repr(code));
@@ -133,8 +137,9 @@ pub fn require(code: i32) fails HResult {
     return ok();
 }
 
-/// A `status` method's result (D-C72): the success code itself (`S_FALSE`,
-/// `DXGI_STATUS_OCCLUDED`) as the value, a negative code as the failure.
+/// A `status` method's result: the success code itself (`S_FALSE`, `DXGI_STATUS_OCCLUDED`) as the
+/// value, a negative code as the failure.
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn status(code: i32): HResult fails HResult {
     if (code < 0) {
         return err(HResult.from_repr(code));
@@ -191,10 +196,9 @@ pub unsafe fn opt_this<T>(r: (&T)?): T*? {
     return null;
 }
 
-/// The seal of an interface struct (H9.3e): a zero-sized field with a destructor, so the
-/// struct is not Copy and a `&IFoo` cannot be copied out to an address that is not the object.
-/// The destructor never runs: no interface struct value exists (only references into COM
-/// objects).
+/// The seal of an interface struct: a zero-sized field with a destructor, so the struct is not Copy
+/// and a `&IFoo` cannot be copied out to an address that is not the object. The destructor never
+/// runs: no interface struct value exists (only references into COM objects).
 pub struct Sealed {}
 
 drop fn Sealed(self: &mut Sealed) {}
@@ -284,13 +288,14 @@ pub fn Com.clone(self: &Self): Self {
     /// SAFETY(ffi): Invokes COM vtable slot 1 (`AddRef`) on live owned `self.raw`.
     unsafe {
         let u = unknown(self.raw);
-        discard ((*(*u).lpVtbl).AddRef)(u);
+        ((*(*u).lpVtbl).AddRef)(u);
     }
     return Com<T> { raw: self.raw };
 }
 
 /// The same object through interface `U` (QueryInterface with `U`'s IID): fails with the
 /// HRESULT (`E_NOINTERFACE`) when the object does not implement it; nothing leaks either way.
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn Com.cast<U: Interface>(self: &Self): Com<U> fails HResult {
     let iid = U.iid();
     var out: void*? = null;
@@ -311,6 +316,7 @@ pub fn Com.cast<U: Interface>(self: &Self): Com<U> fails HResult {
 /// generated `_COM_Outptr_` wrapper) wrote to `out`: fails with `hr` when it is negative, with
 /// `E_POINTER` when the call succeeded but wrote null.
 /// Unsafe: on success `out` must be a `T` interface pointer carrying one reference.
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub unsafe fn Com.adopt_out(hr: i32, out: void*?): Com<T> fails HResult {
     if (hr < 0) {
         return err(HResult.from_repr(hr));
@@ -326,6 +332,7 @@ pub unsafe fn Com.adopt_out(hr: i32, out: void*?): Com<T> fails HResult {
 
 /// Adopts the reference a typed out-parameter call wrote to `out` (as `adopt_out`).
 /// Unsafe: on success `out` must be a `T` pointer carrying one reference.
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub unsafe fn Com.adopt_ptr(hr: i32, out: T*?): Com<T> fails HResult {
     if (hr < 0) {
         return err(HResult.from_repr(hr));
@@ -345,18 +352,18 @@ drop fn Com(self: &mut Com<T>) {
     /// SAFETY(ffi): Invokes COM vtable slot 2 (`Release`) for this handle's owned count.
     unsafe {
         let u = unknown(self.raw);
-        discard ((*(*u).lpVtbl).Release)(u);
+        ((*(*u).lpVtbl).Release)(u);
     }
 }
 
 // ---- Crux-implemented COM objects (H9.3d, D-C73, D-C398) ----
 
 /// A COM object implemented in Agni: one allocation whose interface pointer (the address COM
-/// callers hold) is the object itself, so the vtable pointer comes first (C layout, D-C398), then
-/// the reference count, the vtable `V` itself (`lpVtbl` points at `vtbl`: no generic statics
-/// yet) and the value. Never a value of its own: `new_object` returns the interface pointer, the
-/// slots reach `value` through it, the last Release drops it.
-/// `agni bind-c --com` emits `X.implement(value)` + one `extern C` thunk per slot over these.
+/// callers hold) is the object itself, so the vtable pointer comes first (C layout), then the
+/// reference count, the vtable `V` itself (`lpVtbl` points at `vtbl`: no generic statics yet) and
+/// the value. Never a value of its own: `new_object` returns the interface pointer, the slots reach
+/// `value` through it, the last Release drops it. `agni bind-c --com` emits `X.implement(value)` +
+/// one `extern C` thunk per slot over these.
 pub c struct Object<V, T> {
     lpVtbl: const V*;
     refs: u32;
@@ -460,7 +467,7 @@ pub unsafe fn Object.release<P>(this: P*): u32 {
         if (old != 1) {
             return old - 1;
         }
-        discard (*refs).load_explicit(.acquire);
+        (*refs).load_explicit(.acquire);
         // Count 0 while the value drops: a Release / AddRef from its destructor stops above.
         drop_now((&raw (*o).value).read());
         memory_core::free(
@@ -500,7 +507,7 @@ pub unsafe fn Object.query<P>(
                 if (!known) {
                     return E_NOINTERFACE;
                 }
-                discard Object<V, T>.add_ref(this);
+                Object<V, T>.add_ref(this);
                 slot.write(memory_core::transmute<VoidPtr>(this));
                 return S_OK;
             }
@@ -543,9 +550,9 @@ extern C fn owner_release<T: Share + Transfer>(this: IUnknown*): u32 {
     }
 }
 
-/// An IUnknown object that keeps `value` alive until COM releases its last reference (a COM
-/// "owner" / lifetime handle: DirectWrite `CreateInMemoryFontFileReference`'s `referenceKey`
-/// owner, Ptah P-006). QueryInterface answers IUnknown only.
+/// An IUnknown object that keeps `value` alive until COM releases its last reference (a COM "owner"
+/// / lifetime handle: DirectWrite `CreateInMemoryFontFileReference`'s `referenceKey` owner, Ptah).
+/// QueryInterface answers IUnknown only.
 pub fn new_owner<T: Share + Transfer>(value: T): Com<IUnknown> {
     let vtbl = IUnknownVtbl {
         QueryInterface: owner_query<T>,
@@ -554,9 +561,10 @@ pub fn new_owner<T: Share + Transfer>(value: T): Com<IUnknown> {
     };
     /// SAFETY(handle): Wraps `Owner<T>` in `IUnknown` with matching AddRef/Release/QueryInterface thunks.
     unsafe {
-        return new_object<IUnknown, IUnknownVtbl, Owner<T>>(
-            Owner<T> { value: move value },
-            vtbl
-        );
+        return new_object<
+            IUnknown,
+            IUnknownVtbl,
+            Owner<T>
+        >(Owner<T> { value: move value }, vtbl);
     }
 }

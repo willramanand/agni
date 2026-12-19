@@ -673,7 +673,48 @@ fn check_numerics(): i32 {
     return 0;
 }
 
+fn check_numeric_arrays(): i32 {
+    let ints: (i64?)[4] = [10, null, -5, 42];
+    let empty: (i64?)[0] = [];
+    let floats: (f64?)[3] = [1.25, null, -2.5];
+    match codec::pg_array_i64(&ints) {
+        .text_val { v } => {
+            if (v.view() != "{10,NULL,-5,42}") {
+                return 201;
+            }
+        },
+        _ => {
+            return 202;
+        },
+    }
+    match codec::pg_array_i64(&empty) {
+        .text_val { v } => {
+            if (v.view() != "{}") {
+                return 203;
+            }
+        },
+        _ => {
+            return 204;
+        },
+    }
+    match codec::pg_array_f64(&floats) {
+        .text_val { v } => {
+            if (v.view() != "{1.25,NULL,-2.5}") {
+                return 205;
+            }
+        },
+        _ => {
+            return 206;
+        },
+    }
+    return 0;
+}
+
 fn main(): i32 {
+    let arrays = check_numeric_arrays();
+    if (arrays != 0) {
+        return arrays;
+    }
     let r1 = check_scalars();
     if (r1 != 0) {
         return r1;

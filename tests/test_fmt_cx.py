@@ -337,6 +337,31 @@ fn main(): i32 {{
 
 # Declaration shapes the corpus lacks (layout mode only; all must parse in C++).
 LAYOUT_SNIPPETS = {
+    # The native parser must make pattern bindings visible to closure captures exactly
+    # for the guard and successful arm, including tuple and renamed payloads.
+    "match-result-captures": (b"module m;\nfn f(){match open(){"
+                              b"ok((sock,_)) if test(fn[move sock]() {}) => {let cb=fn[move sock](){};},"
+                              b"err(why)=>fn[move why](){},}}\n"),
+    "match-variant-alternatives": (b"module m;\nfn f(){match acquire(){"
+                                   b".ready {image} | .suboptimal {image} => fn[move image](){},"
+                                   b".a{x,y:p} | .b{p,x} => fn[move x,move p](){},"
+                                   b"ok(value)|err(value)=>fn[move value](){},"
+                                   b".idle|.none|ok(_)=>{},}}\n"),
+    "let-pattern-captures": (b"module m;\nfn f(){if let ok(verifier)=next(){let cb=fn[move verifier](){};}"
+                             b"while let .a{x} | .b{x}=poll(){let cb=fn[move x](){};}"
+                             b"let z=if let ok({tag:t})=poll(){fn[move t](){}}else{fn(){}};}\n"),
+    "contextual-tasks": b"module m;\nfn f(tasks: Tasks){tasks.dispose_scope(1);}\n",
+    "reject-match-missing-binding": b"module m;\nfn f(){match a{.x{v}|.y=>{},}}\n",
+    "reject-match-wrong-binding": b"module m;\nfn f(){match a{.x{v}|.y{w}=>{},}}\n",
+    "reject-match-duplicate-first": b"module m;\nfn f(){match a{.x{v,w:v}|.y{v,w}=>{},}}\n",
+    "reject-match-duplicate-next": b"module m;\nfn f(){match a{.x{v,w}|.y{v,w:v}=>{},}}\n",
+    "reject-match-alt-wildcard": b"module m;\nfn f(){match a{.x|_=>{},}}\n",
+    "reject-match-alt-tuple": b"module m;\nfn f(){match a{(i,j)|.y{i,j}=>{},}}\n",
+    "reject-match-capture-label": b"module m;\nfn f(){match a{.x{a:v}=>fn[move a](){},}}\n",
+    "reject-match-cross-arm": b"module m;\nfn f(){match a{ok(v)=>{},err(e)=>fn[move v](){},}}\n",
+    "reject-let-pattern-else": b"module m;\nfn f(){if let ok(x)=g(){}else{let cb=fn[move x](){};}}\n",
+    "reject-let-pattern-input": b"module m;\nfn f(){if let ok(x)=g(fn[move x](){}){}}\n",
+    "reject-let-pattern-loop": b"module m;\nfn f(){while let ok(x)=g(){}let cb=fn[move x](){};}\n",
     "ok-lang-items": (b'module m;\n@runtime::lang_item("Atomic") pub struct Atomic<T> { value: T; }\n'
                       b'@runtime::lang_item("P\\u{6f}ll") pub enum Poll<T> { ready { value: T }, pending }\n'),
     "reject-lang-item-name": b'module m;\n@runtime::lang_item("AtomicX") struct AtomicX {}\n',

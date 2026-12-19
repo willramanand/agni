@@ -1,8 +1,8 @@
-/// Single-thread interior mutability (spec section 12 Atomics rule 6, GE.1b, D-C215).
+/// Single-thread interior mutability (spec section 12 Atomics rule 6).
 ///
 /// `Cell<T>` copies values in and out; it never hands out a reference to its contents, so no
-/// runtime flag is needed. It is built only on `std::memory::InteriorMut<T>` and, like it, is
-/// not `Share`: it never crosses threads (H4.1 adds the check).
+/// runtime flag is needed. It is built only on `std::memory::InteriorMut<T>` and, like it, is not
+/// `Share`: it never crosses threads.
 module std::cell;
 
 import std::memory::core as memory;
@@ -18,8 +18,8 @@ pub const fn Cell.new(value: T): Self {
     return Cell<T> { inner: InteriorMut<T>.new(move value) };
 }
 
-/// A copy of the contents. `T` must be Copy (a bounded member, SA.6).
-/// help: a non-Copy `T` moves out with `replace` or `into_inner`
+/// A copy of the contents. `T` must be Copy (a bounded member). help: a non-Copy `T` moves out with
+/// `replace` or `into_inner`
 pub fn Cell<T: Copy>.get(self: &Self): T {
     /// SAFETY(raw-rw): Single-threaded (`not Share`) `Cell` keeps `inner` aligned and initialized for bitwise `Copy` read.
     unsafe {
@@ -27,7 +27,7 @@ pub fn Cell<T: Copy>.get(self: &Self): T {
     }
 }
 
-/// Stores `value`; the old contents are dropped (D-C125: any `T`).
+/// Stores `value`; the old contents are dropped (any `T`).
 pub fn Cell.set(self: &Self, value: T) {
     let _old = self.replace(move value);
 }
@@ -39,7 +39,7 @@ pub fn Cell.replace(self: &Self, value: T): T {
         let p = self.inner.get_ptr();
         let old = p.read();
         p.write(move value);
-        return move old;
+        return old;
     }
 }
 
@@ -62,6 +62,6 @@ pub fn Cell.into_inner(self: Self): T {
     unsafe {
         let value = self.inner.get_ptr().read();
         memory::forget(move self);
-        return move value;
+        return value;
     }
 }

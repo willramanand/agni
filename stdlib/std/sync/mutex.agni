@@ -1,5 +1,5 @@
-/// The `mutex` leaf of `std::sync` (SO.1, docs/history.md#std-organization);
-/// users import it through the facade: `import std::sync::Mutex;`.
+/// Exclusive access to a shared value. A `std::sync::Mutex` guard keeps the lock held until the
+/// guard drops.
 module std::sync::mutex;
 
 @target::os("windows")
@@ -23,8 +23,7 @@ const CONTENDED: u32 = 2;
 // Relaxed re-reads of a held lock before sleeping (Rust's std uses the same bound).
 const SPINS: u32 = 100;
 
-/// `word`'s address as the OS wait / wake key.
-/// Std-internal (SO.1 D945: a sibling leaf calls it; `pub(pkg)`, D939).
+/// `word`'s address as the OS wait / wake key. Std-internal (a sibling leaf calls it; `pub(pkg)`).
 pub(pkg) fn key(word: &Atomic<u32>): const u32* {
     return word.as_ptr().cast_const();
 }
@@ -79,7 +78,7 @@ pub fn Mutex.lock_if_free(self: &Self): MutexGuard<T>? {
 pub fn Mutex.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R {
     var guard = self.lock();
     let result = f(guard.get_mut());
-    return move result;
+    return result;
 }
 
 /// The `T`, mutably, without locking: the `&mut` proves no other thread can reach the mutex.
@@ -98,7 +97,7 @@ pub fn Mutex.into_inner(self: Self): T {
     unsafe {
         let value = (&raw self.value).read().into_inner();
         spent.write(move self);
-        return move value;
+        return value;
     }
 }
 
@@ -129,7 +128,9 @@ fn Mutex.acquire_contended(self: &Self) {
     while (true) {
         // Taking it as CONTENDED (not LOCKED) is conservative: this thread cannot know whether
         // others still sleep, so its unlock wakes one.
-        if (state != CONTENDED && self.state.swap_explicit(CONTENDED, .acquire) == UNLOCKED) {
+        if (
+            state != CONTENDED && self.state.swap_explicit(CONTENDED, .acquire) == UNLOCKED
+        ) {
             return;
         }
         /// SAFETY(sync): `self.state` is a live `&Atomic<u32>` inside `&Mutex` while `acquire_contended` waits.
@@ -220,20 +221,18 @@ pub const fn Condvar.new(): Condvar {
     return Condvar { seq: Atomic<u32>.new(0) };
 }
 
-/// Unlocks `guard`'s mutex, sleeps until notified (or a spurious wake), then locks it again
-/// (the guard stays valid throughout, D874). A notify between the unlock and the sleep is not
-/// lost.
+/// Unlocks `guard`'s mutex, sleeps until notified (or a spurious wake), then locks it again (the
+/// guard stays valid throughout). A notify between the unlock and the sleep is not lost.
 pub fn Condvar.wait<linear T: Owned>(self: &Self, guard: &mut MutexGuard<T>) {
     self.sleep(guard, sys::FUTEX_FOREVER);
 }
 
 /// Waits (as `wait`) while `condition(&mut T)` holds; returns with the lock held and the
 /// condition false.
-pub fn Condvar.wait_while<T: Owned, F: FnMut(&mut T): bool>(
-    self: &Self,
-    guard: &mut MutexGuard<T>,
-    condition: F
-) {
+pub fn Condvar.wait_while<
+    T: Owned,
+    F: FnMut(&mut T): bool
+>(self: &Self, guard: &mut MutexGuard<T>, condition: F) {
     var check = move condition;
     while (check(guard.get_mut())) {
         self.sleep(guard, sys::FUTEX_FOREVER);
@@ -251,7 +250,11 @@ pub fn Condvar.wait_timeout<linear T: Owned>(
 }
 
 /// The wait: read the sequence, unlock, sleep while the sequence is unchanged, lock.
-fn Condvar.sleep<linear T: Owned>(self: &Self, guard: &mut MutexGuard<T>, nanos: u64): bool {
+fn Condvar.sleep<linear T: Owned>(
+    self: &Self,
+    guard: &mut MutexGuard<T>,
+    nanos: u64
+): bool {
     let mutex = guard.mutex;
     let seen = self.seq.load_explicit(.relaxed);
     mutex.release();

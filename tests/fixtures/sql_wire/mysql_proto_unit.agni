@@ -135,7 +135,10 @@ fn test_packet_framing(t: &mut T) {
     var pr_big = PacketReader.new(packet::DEFAULT_MAX_PACKET);
     match pr_big.next_packet(&mut recv_lg) {
         ok(ready) => {
-            t.ok(!ready && recv_lg.allocated() <= 33554432, "lying hdr clamped & incomplete");
+            t.ok(
+                !ready && recv_lg.allocated() <= 33554432,
+                "lying hdr clamped & incomplete"
+            );
         },
         err(_) => {
             t.ok(false, "incomplete should not fail");
@@ -228,9 +231,12 @@ fn test_handshake_and_caps(t: &mut T) {
                     t.ok(v10.auth_plugin_name == "caching_sha2_password", "hs plugin");
                     let caps = proto::negotiate_capabilities(
                         v10.capabilities,
-                        true,
-                        true,
-                        true
+                        proto::CapabilityOptions {
+                            has_db: true,
+                            found_rows: true,
+                            use_ssl: true,
+                            ..
+                        }
                     );
                     t.ok((caps & proto::CLIENT_LOCAL_FILES) == 0, "LOCAL_FILES never set");
                     t.ok(
@@ -271,7 +277,10 @@ fn test_packets_and_state(t: &mut T) {
             );
             var st = ProtoState.new();
             st.update_from_ok(&ok_p);
-            t.ok(st.in_transaction() && st.backslash_escapes(), "state in_tx + backslash");
+            t.ok(
+                st.in_transaction() && st.backslash_escapes(),
+                "state in_tx + backslash"
+            );
         },
         err(_) => {
             t.ok(false, "parse_ok_packet failed");

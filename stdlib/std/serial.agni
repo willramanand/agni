@@ -1,4 +1,5 @@
-/// Shared typed serialization vocabulary: annotations, support flags, limits, and error classification (`docs/architecture/data-formats.md`).
+/// Shared typed serialization vocabulary: annotations, support flags, limits, and error
+/// classification.
 ///
 /// Layer: core.
 module std::serial;
@@ -42,10 +43,8 @@ pub struct Support impl Copy, ops::Eq {
 
 /// Structural equality on `Support`.
 pub fn Support.eq(self: &Self, other: &Self): bool {
-    return self.rename == other.rename &&
-        self.skip == other.skip &&
-        self.default == other.default &&
-        self.deny_unknown == other.deny_unknown;
+    return self.rename == other.rename && self.skip == other.skip &&
+        self.default == other.default && self.deny_unknown == other.deny_unknown;
 }
 
 /// Returns `true` when `T` carries any shared `@serial::*` annotation not enabled in `s`.
@@ -115,20 +114,15 @@ pub fn Limits.default(): Self {
 
 /// Returns `true` when every field in `self` is strictly positive.
 pub fn Limits.is_valid(self: &Self): bool {
-    return self.max_input_bytes > 0 &&
-        self.max_depth > 0 &&
-        self.max_string_bytes > 0 &&
-        self.max_number_bytes > 0 &&
-        self.max_items > 0;
+    return self.max_input_bytes > 0 && self.max_depth > 0 && self.max_string_bytes > 0 &&
+        self.max_number_bytes > 0 && self.max_items > 0;
 }
 
 /// Equality on `Limits`.
 pub fn Limits.eq(self: &Self, other: &Self): bool {
-    return self.max_input_bytes == other.max_input_bytes &&
-        self.max_depth == other.max_depth &&
+    return self.max_input_bytes == other.max_input_bytes && self.max_depth == other.max_depth &&
         self.max_string_bytes == other.max_string_bytes &&
-        self.max_number_bytes == other.max_number_bytes &&
-        self.max_items == other.max_items;
+        self.max_number_bytes == other.max_number_bytes && self.max_items == other.max_items;
 }
 
 /// Broad error category shared across structured format `ErrorKind` enums.

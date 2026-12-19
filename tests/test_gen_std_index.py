@@ -24,6 +24,23 @@ class StdIndexImports(unittest.TestCase):
         self.assertIn("| `X` | re-export | `pub import a::X` |", text)
         self.assertIn("| `Z` | re-export | `pub import a::b::Y as Z` |", text)
 
+    def test_wrapped_signature(self):
+        params = [f"arg{i}: T" for i in range(14)]
+        flat = "pub fn compare<T: Eq>(" + ", ".join(params) + "): bool {}\n"
+        wrapped = ("pub fn compare<\n    T: Eq\n>(\n    " + ",\n    ".join(params) +
+                   "\n): bool {}\n")
+        self.assertEqual(self.render(wrapped), self.render(flat))
+        self.assertEqual(self.render(flat.replace("): bool", ",): bool")), self.render(flat))
+        self.assertEqual(self.render("pub fn Group.spawn (self: &Self) {}\n"),
+                         self.render("pub fn Group.spawn(self: &Self) {}\n"))
+
+    def test_inline_function_annotation(self):
+        doc = "/// Compares the operands.\n@codegen::inline"
+        body = "pub fn bool.eq(self: &Self, other: &Self): bool {}\n"
+        before = self.render(doc + " " + body)
+        self.assertIn("bool.eq", before)
+        self.assertEqual(before, self.render(doc + "\n" + body))
+
     def test_nested_aliases_and_docs(self):
         doc = '/// Common types. Further details.\n@target::family("posix")\n'
         grouped = doc + "pub import a::{X, b::{Y as Z, d::Q,}, R as Alias};\n"

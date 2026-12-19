@@ -1,5 +1,5 @@
-/// The `error` leaf of `std::io` (SO.1, docs/history.md#std-organization);
-/// users import it through the facade: `import std::io::ErrorKind;`.
+/// I/O failures in `std::io`. Use `ErrorKind` to handle errors portably and `IoError` to retain
+/// details from the operating system.
 module std::io::error;
 
 import std::fmt;
@@ -11,7 +11,7 @@ pub enum ErrorKind impl Copy {
     not_found,
     permission_denied,
     /// Write to a pipe whose reader closed. On POSIX std leaves SIGPIPE at its default (ends the
-    /// process), so this kind reaches the caller only once the program ignores SIGPIPE (D844).
+    /// process), so this kind reaches the caller only once the program ignores SIGPIPE.
     broken_pipe,
     interrupted,
     invalid_input,
@@ -69,8 +69,8 @@ pub struct IoError impl fmt::Describe, Copy {
     pub code: i32;
 }
 
-/// The kind as readable text ("not found", "permission denied", ..): what `$"{e}"` prints and
-/// what `main(): .. fails io::IoError` shows after `error: ` (D851).
+/// The kind as readable text ("not found", "permission denied", ..): what `$"{e}"` prints and what
+/// `main(): .. fails io::IoError` shows after `error: `.
 pub fn IoError.description(self: &Self): StringView {
     return match self.kind {
         .other => "other error",
@@ -104,7 +104,7 @@ pub fn IoError.description(self: &Self): StringView {
     };
 }
 
-/// Std-internal (SO.1 D945: a sibling leaf calls it; `pub(pkg)`, D939).
+/// Std-internal (a sibling leaf calls it; `pub(pkg)`).
 pub(pkg) fn os_error(code: i32): IoError {
     return IoError { kind: kind_of(code), code: code };
 }
