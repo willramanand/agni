@@ -121,6 +121,12 @@ foreach(lib IN LISTS crux_vendor_net_libs)
     ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
 endforeach()
 # Vendored C step 6 slice 1 (D-C32): link inputs (closure, order, each once) + notices.
+add_executable(agni-link-demand-tests tests/probes/link_demands_test.cc src/driver/link_demands.cc)
+target_link_libraries(agni-link-demand-tests PRIVATE crux_frontend)
+target_compile_options(agni-link-demand-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME link-demands COMMAND agni-link-demand-tests)
+set_tests_properties(link-demands PROPERTIES LABELS "fast;vendor" ENVIRONMENT "AGNI_INTERNAL_VENDOR_LINKS=")
+
 add_executable(crux-vendor-link-tests tests/vendor_link.cpp)
 target_link_libraries(crux-vendor-link-tests PRIVATE crux_codegen crux_frontend)
 target_compile_options(crux-vendor-link-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
