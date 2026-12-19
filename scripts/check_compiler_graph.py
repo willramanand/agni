@@ -165,6 +165,21 @@ def check_boundaries(graph, build, config, windows):
                     f"{dependency} links the bootstrapped formatter")
 
 
+def check_platform(graph, owners):
+    platform = graph.get("agni_platform")
+    require(platform and platform["type"] == "STATIC_LIBRARY" and not platform["dependencies"],
+            "agni_platform must be an independent static library")
+    for consumer in ("agni_compiler", "crux-type-tests"):
+        require("agni_platform" in closure(graph, consumer), f"{consumer} missing agni_platform")
+    for test in ("agni-platform-tests", "crux-capture-tests"):
+        compare(closure(graph, test), {test, "agni_platform"}, f"{test} dependencies")
+    # process_tuning remains in its original location until its separate move.
+    units = {p for p in owners if p.startswith("src/platform/") or p == "src/process_tuning.cpp"}
+    require(units, "empty platform implementation inventory")
+    for path in sorted(units):
+        require(owners[path] == ["agni_platform"], f"{path} must belong only to agni_platform: {owners[path]}")
+
+
 def check_inventory(src, tests, rows, windows, owners, graph, identity):
     style_configs = {p for p in src if PurePosixPath(p).name == ".clang-format"}
     active = source_map(src - style_configs, rows, windows)
@@ -188,6 +203,7 @@ def audit(build, config, src, tests, rows, windows):
     entries = compile_entries(read_json(build / "compile_commands.json"), paths, config, multi)
     owners, graph, generated = inspect_targets(targets, entries)
     check_boundaries(graph, paths["build"], config, windows)
+    check_platform(graph, owners)
     check_generated(graph, paths, config, multi, windows)
     manifest = build / "generated/identity-inputs.txt"
     identity = set(manifest.read_text(encoding="utf-8").splitlines())

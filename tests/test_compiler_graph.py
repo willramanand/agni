@@ -24,6 +24,42 @@ def graph_fixture():
 
 
 class GraphTest(unittest.TestCase):
+    def test_platform_boundary(self):
+        def fixture():
+            graph = graph_fixture()
+            graph["agni_platform"] = dict(type="STATIC_LIBRARY", dependencies=[])
+            for target in ("agni_compiler", "crux-type-tests", "agni-platform-tests", "crux-capture-tests"):
+                graph[target] = dict(dependencies=["agni_platform"])
+            return graph
+
+        owners = {"src/platform/files.cc": ["agni_platform"], "src/process_tuning.cpp": ["agni_platform"]}
+        gate.check_platform(fixture(), owners)
+        for target in ("agni_compiler", "crux-type-tests", "agni-platform-tests", "crux-capture-tests"):
+            graph = fixture()
+            graph[target]["dependencies"].clear()
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, target):
+                gate.check_platform(graph, owners)
+        for target in ("agni_platform", "agni-platform-tests", "crux-capture-tests"):
+            graph = fixture()
+            graph[target]["dependencies"].append("crux_runtime")
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, target):
+                gate.check_platform(graph, owners)
+        graph = fixture()
+        del graph["agni_platform"]
+        with self.assertRaisesRegex(ValueError, "agni_platform"):
+            gate.check_platform(graph, owners)
+        graph = fixture()
+        graph["agni_platform"]["type"] = "OBJECT_LIBRARY"
+        with self.assertRaisesRegex(ValueError, "static library"):
+            gate.check_platform(graph, owners)
+        for path in owners:
+            duplicate = dict(owners)
+            duplicate[path] = ["agni_platform", "crux_frontend"]
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, path):
+                gate.check_platform(fixture(), duplicate)
+        with self.assertRaisesRegex(ValueError, "empty"):
+            gate.check_platform(fixture(), {})
+
     def test_bootstrap_closure(self):
         graph = graph_fixture()
         gate.check_boundaries(graph, "/build", "Release", False)
