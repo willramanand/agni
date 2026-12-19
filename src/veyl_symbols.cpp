@@ -625,7 +625,7 @@ struct Index {
                          {"decode_event_", "watch_", "clear_", "read_", "upsert_", "remove_",
                           "set_", "get_", "on_"}) {
                         if (name.starts_with(method)) {
-                            use(member_name(receiver, name).substr(method.size()),
+                            use(member_name(receiver, std::string_view(name).substr(method.size())),
                                 f.at(i, method.size()));
                             break;
                         }
