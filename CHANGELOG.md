@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0
+
+- ci: pin verified Veyl samples alongside the regenerated bindings ([f76134972](https://github.com/willramanand/agni/commit/f761349720bc87bf15bd8599b9ce70ef0d32df77))
+- ci: exercise the regenerated cross-target bindings and typed SQL drivers ([217e9f2f2](https://github.com/willramanand/agni/commit/217e9f2f2281e1450e17cbe1c009fd237434784a))
+- fix(bind-c): keep Windows COM HRESULT signed and 32-bit under LP64 cross-checks ([373d0e954](https://github.com/willramanand/agni/commit/373d0e954eaffff906a0bb5052e024304af10f42))
+- test(std): verify mutable callback state and short-circuiting with the final package pin ([12e0ee894](https://github.com/willramanand/agni/commit/12e0ee894b657ee15fa626cbdd85bab986ad49ed))
+- ci: verify SQL consumers against the matching typed driver revision ([3dde145a1](https://github.com/willramanand/agni/commit/3dde145a14b0daf433f24a182b99d3192afe2d21))
+- feat(std)!: type SQL column kinds and separate asynchronous state transitions ([538440cfd](https://github.com/willramanand/agni/commit/538440cfdcc676ac8f0f87a66a48e1d455f4c6d2))
+
 ## 0.7.0
 
 - fix(std): reuse integer formatting without growing the UUID import closure ([12b735512](https://github.com/willramanand/agni/commit/12b7355129ede6ba6ffe49aa6ef6ae7edcbb71b7))
