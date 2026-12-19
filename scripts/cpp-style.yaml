@@ -35,7 +35,7 @@ CheckOptions:
 # Enable explicitly with --checks=custom-* after validating built-in check names.
 CustomChecks:
   - Name: agni-class-field
-    Query: 'match fieldDecl(unless(isExpansionInSystemHeader()), hasParent(cxxRecordDecl(isClass())), unless(matchesName("(^|::)[a-z][a-z0-9]*(_[a-z0-9]+)*_$"))).bind("field")'
+    Query: 'match fieldDecl(unless(isImplicit()), unless(isExpansionInSystemHeader()), hasParent(cxxRecordDecl(isClass())), unless(matchesName("(^|::)[a-z][a-z0-9]*(_[a-z0-9]+)*_$"))).bind("field")'
     Diagnostic:
       - BindName: field
         Message: 'use lower_case_ for class fields'

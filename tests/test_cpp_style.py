@@ -27,7 +27,10 @@ class Named {
 class Other : public Named { void Visit() override {} };
 enum class Kind { kZero, kOne };
 constexpr int kMaximum = 1;
-int AddOne(int number) { int result = number + 1; return result; }
+int AddOne(int number) {
+  auto add = [number](int other) { return number + other; };
+  return add(1);
+}
 extern "C" int public_abi();
 }  // namespace agni
 """
