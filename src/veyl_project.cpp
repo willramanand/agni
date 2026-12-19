@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <limits>
 #include <set>
 
 namespace crux::project {
@@ -102,10 +103,16 @@ std::string inputs(const Package& package, const Sdk& sdk, const fs::path& revis
     if (!options.models.empty()) {
         watch(key, options.models);
         std::set<fs::path> files;
-        for (const auto& file : fs::recursive_directory_iterator(package.source_root)) {
-            if (file.path().extension() == ".agni" && file.is_regular_file()) {
-                files.insert(file.path());
+        for (fs::recursive_directory_iterator it(package.source_root), end; it != end; ++it) {
+            const auto& path = it->path();
+            if (it->is_symlink() || path.filename() == ".agni" || path.filename() == ".git") {
+                it.disable_recursion_pending();
+            } else if (it->is_regular_file() && path.extension() == ".agni") {
+                files.insert(path);
             }
+        }
+        if (!package.entry.empty() && fs::is_regular_file(package.entry)) {
+            files.insert(package.entry);
         }
         for (const auto& file : files) {
             watch(key, file);
@@ -120,7 +127,12 @@ std::string inputs(const Package& package, const Sdk& sdk, const fs::path& revis
         if (!path.is_string() || !fs::path(path.text()).is_absolute()) {
             throw Error("PKG0002", "expected absolute Veyl input path");
         }
-        watch(key, path.text());
+        // The model export is a derived artifact covered by tree_hash. Its numbered
+        // directory must not change the identity of otherwise equal input sets.
+        const auto relative = fs::path(path.text()).lexically_relative(revision);
+        if (options.models.empty() || relative.empty() || *relative.begin() != "models") {
+            watch(key, path.text());
+        }
     }
     return key.hex_digest();
 }
@@ -389,6 +401,7 @@ VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
     Json current;
     std::optional<fs::path> previous;
     bool hit = false;
+    std::string before;
     const auto artifacts = [&](const fs::path& revision, bool cached) {
         return VeylBuild{sdk.runtime, embed ? fs::path{} : revision / "bundle.uib",
                          cache.parent_path(), cached};
@@ -399,9 +412,12 @@ VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
             current = parse_json(read_file(pointer, 16384));
             revision = generation(cache, current, "revision");
             previous = generation(cache, current, "sources");
+            if (revision) {
+                before = inputs(owner, sdk, *revision, target, embed);
+            }
             hit = revision && previous && matches(current, "outputs", tree_hash(*revision)) &&
                   matches(current, "bindings", tree_hash(*previous / "src")) &&
-                  matches(current, "inputs", inputs(owner, sdk, *revision, target, embed));
+                  matches(current, "inputs", before);
         } catch (const std::exception&) {
             // A missing or damaged local cache is a miss, never permission to use stale output.
             previous.reset();
@@ -412,12 +428,35 @@ VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
         index_veyl(owner, *revision, *previous / "src");
         return artifacts(*revision, true);
     }
-    int64_t next = 1;
-    while (!fs::create_directory(cache / std::to_string(next))) {
-        ++next;
+    auto next = current.integer_at("revision").value_or(0);
+    if (next < 0 || next == std::numeric_limits<int64_t>::max()) {
+        next = 0;
+    }
+    while (!fs::create_directory(cache / std::to_string(++next))) {
+        if (next == std::numeric_limits<int64_t>::max()) {
+            throw Error("PKG0003", "no Veyl generation directory available");
+        }
     }
     const auto fresh = cache / std::to_string(next);
+    struct Unpublished {
+        fs::path path;
+        ~Unpublished() {
+            if (!path.empty()) {
+                std::error_code ignored;
+                fs::remove_all(path, ignored);
+            }
+        }
+    } cleanup{fresh};
+
     generate(owner, sdk, fresh, embed);
+    const auto discovered = inputs(owner, sdk, fresh, target, embed);
+    if (before != discovered) {
+        // First build or a changed dependency graph. Only publish output made
+        // with the complete input set observed on both sides of generation.
+        fs::remove_all(fresh);
+        fs::create_directory(fresh);
+        generate(owner, sdk, fresh, embed);
+    }
     const auto signature = tree_hash(fresh / "src");
     const bool same = previous && fs::is_directory(*previous / "src") &&
                       tree_hash(*previous / "src") == signature;
@@ -427,10 +466,14 @@ VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
     auto update = Json::object();
     update.set("revision", Json::number(next));
     update.set("sources", Json::number(same ? *current.integer_at("sources") : next));
-    update.set("inputs", Json::string(inputs(owner, sdk, fresh, target, embed)));
+    if (inputs(owner, sdk, fresh, target, embed) != discovered) {
+        throw Error("PKG0002", "Veyl inputs changed during generation. Run the build again.");
+    }
+    update.set("inputs", Json::string(discovered));
     update.set("outputs", Json::string(tree_hash(fresh)));
     update.set("bindings", Json::string(signature));
     replace_file(pointer, update.dump());
+    cleanup.path.clear();
     return artifacts(fresh, false);
 }
 
