@@ -24,6 +24,8 @@ Start with the smallest useful operation. Provide explicit control of allocation
 * Prefer `new`, `with_capacity` and the corresponding `try_` forms when there is an infallible alternative. Put the allocator last in an explicit `_in` form. Preserve allocation failure behavior and growth guarantees.
 * Use `len`, `is_empty`, `contains`, `get`, `clear` and `reserve` consistently. Distinguish additional space from total capacity.
 * Use `as_` for a borrowed view, `into_` for a consuming conversion, and `clone` for explicit independent ownership. Name any work that may block or copy. Keep the order of common arguments and the meanings of results consistent across synchronous and asynchronous entry points.
+* Choose an integer width that fits the domain. Check incoming lengths before allocation and native calls. A guard using a literal or a named integer constant can prove a conversion safe, including on the right side of a short-circuit expression. Immutable loop indices inherit fixed range bounds. Use saturation only when the API calls for clamping. Explain where a representation intentionally loses precision.
+* Use `ArrayList.from_slice` or `try_from_slice` to take an independent copy of contiguous values. Reserve once before appending a known batch. Keep separate storage for independently mutable rows.
 * Prefer private visibility until a consumer needs the symbol. Before changing a public name or type, find its consumers, document the migration, and test layout, numeric values, unknown wire values and inferred contracts. Record breaking changes in release notes. Avoid compatibility aliases.
 
 ## Control flow and ownership

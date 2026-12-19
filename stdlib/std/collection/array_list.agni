@@ -858,6 +858,23 @@ fn ArrayList.shrink_block(self: &mut Self) fails AllocError {
     return ok();
 }
 
+/// Copies a slice into an independent list with at most one allocation.
+/// An empty slice needs no allocation.
+/// @fails out_of_memory The allocator refused the required capacity.
+/// @fails invalid_layout The requested storage exceeds the supported layout.
+pub fn ArrayList<T: Copy>.try_from_slice(items: Slice<T>): Self fails AllocError {
+    var result = ArrayList<T>.new();
+    try result.try_extend_from_slice(items);
+    return ok(result);
+}
+
+/// Copies the slice into an independent list. Use `try_from_slice` for fallible allocation.
+pub fn ArrayList<T: Copy>.from_slice(items: Slice<T>): Self {
+    var result = ArrayList<T>.new();
+    result.extend_from_slice(items);
+    return result;
+}
+
 /// Appends a copy of every element of `items` (one `memcpy`), growing once; on failure the list is
 /// unchanged.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.

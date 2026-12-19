@@ -682,18 +682,33 @@ struct IntegerInterval {
 // A guard can establish facts only when both operands are read without calls,
 // user-defined operators or stores. Dropping evidence is always conservative.
 bool plain_guard(const Expr* e, int depth = 0) {
-    if (!e || depth >= 16 || !e->link_name.empty()) {
+    if (!e || depth >= 16) {
+        return false;
+    }
+    // A resolved scalar constant can carry a link name. Its checked value
+    // is as precise as a literal. Still exclude overloaded operators.
+    if (e->kind == Expr::Name && e->constant) {
+        return e->type.integer();
+    }
+    if (!e->link_name.empty()) {
         return false;
     }
     if (e->kind == Expr::Name || e->constant) {
         return e->type.integer();
     }
+    if (e->kind == Expr::Cast && e->type.integer() && e->args.size() == 1) {
+        return plain_guard(e->args.front().get(), depth + 1);
+    }
     if (e->kind != Expr::Binary || e->args.size() != 2) {
         return false;
     }
     const std::string_view op = e->text;
+    // Built-in integer arithmetic can share a condition with a proven bound.
+    // IntegerInterval only infers facts from direct name/literal comparisons.
     return (op == "||" || op == "&&" || op == "<" || op == "<=" || op == ">" || op == ">=" ||
-            op == "==" || op == "!=") &&
+            op == "==" || op == "!=" ||
+            (e->type.integer() &&
+             (op == "+" || op == "-" || op == "*" || op == "/" || op == "%"))) &&
            plain_guard(e->args[0].get(), depth + 1) && plain_guard(e->args[1].get(), depth + 1);
 }
 
@@ -708,7 +723,58 @@ bool immutable_guard(const Expr& test) {
            });
 }
 
+// A checked range binds an immutable copy of the counter on each iteration.
+// Resolve the synthetic start and stop by symbol, since literal ranges can
+// evaluate the upper bound first. Never infer these bounds for a mutable copy.
+struct RangeBounds {
+    const RangeBounds* outer = nullptr;
+    int symbol = -1;
+    const Expr* lower = nullptr;
+    const Expr* upper = nullptr;
+    bool inclusive = false;
+
+    bool read(const Stmt& range) {
+        if (!range.range_for || range.statements.size() < 3) {
+            return false;
+        }
+        const auto& loop = *range.statements.back();
+        const auto* test = loop.condition.get();
+        // Inclusive ranges stop via a synthetic flag before the last increment.
+        if (test && test->kind == Expr::Binary && test->text == "&&" && test->args.size() == 2) {
+            test = test->args[1].get();
+        }
+        if (loop.kind != Stmt::For || !loop.body || loop.body->statements.empty() || !test ||
+            test->kind != Expr::Binary || (test->text != "<" && test->text != "<=") ||
+            test->args.size() != 2 || test->args[0]->kind != Expr::Name ||
+            test->args[1]->kind != Expr::Name || !test->link_name.empty()) {
+            return false;
+        }
+        const auto& binding = *loop.body->statements.front();
+        if (binding.kind != Stmt::Binding || binding.mutable_binding || binding.symbol < 0 ||
+            !binding.type.integer() || !binding.expr || binding.expr->kind != Expr::Name ||
+            binding.expr->symbol != test->args[0]->symbol) {
+            return false;
+        }
+        symbol = binding.symbol;
+        inclusive = test->text == "<=";
+        for (size_t i = 0; i < 2; ++i) {
+            const auto& bound = *range.statements[i];
+            if (bound.kind != Stmt::Binding || !bound.expr || !bound.expr->constant ||
+                bound.type != binding.type || !bound.expr->type.integer()) {
+                continue;
+            }
+            if (bound.symbol == test->args[0]->symbol) {
+                lower = bound.expr.get();
+            } else if (bound.symbol == test->args[1]->symbol) {
+                upper = bound.expr.get();
+            }
+        }
+        return lower || upper;
+    }
+};
+
 struct IntegerGuards {
+    const RangeBounds* ranges = nullptr;
     struct Predicate {
         const Expr* condition;
         bool truth;
@@ -735,8 +801,8 @@ struct IntegerGuards {
     }
 
     bool fits(const Expr& value, const Type& dst) const {
-        if (size == 0 || value.kind != Expr::Name || value.symbol < 0 || !value.type.integer() ||
-            !dst.integer()) {
+        if ((!ranges && size == 0) || value.kind != Expr::Name || value.symbol < 0 ||
+            !value.type.integer() || !dst.integer()) {
             return false;
         }
         const int width = value.type.bits();
@@ -746,6 +812,18 @@ struct IntegerGuards {
         const bool sign = value.type.signed_int();
         const Wide boundary = Wide{1} << (width - (sign ? 1 : 0));
         IntegerInterval interval{sign ? -boundary : Wide{0}, boundary - 1};
+        for (auto* range = ranges; range; range = range->outer) {
+            if (range->symbol != value.symbol) {
+                continue;
+            }
+            if (range->lower) {
+                interval.low = *range->lower->constant;
+            }
+            if (range->upper) {
+                interval.high = *range->upper->constant - (range->inclusive ? 0 : 1);
+            }
+            break;
+        }
         for (size_t i = 0; i < size; ++i) {
             interval.narrow(*predicates[i].condition, predicates[i].truth, value.symbol);
         }
@@ -2051,7 +2129,7 @@ struct Linter {
             visit_guard(*st);
             return;
         }
-        if (integer_guards.size == 0) {
+        if (integer_guards.size == 0 && !st->range_for) {
             visit_statement(st, restrictions_only);
             integer_guards.size = 0;
             remember_assertion(*st, restrictions_only);
@@ -2071,6 +2149,11 @@ struct Linter {
             integer_guards.invalidate_writable();
         }
         const auto before = integer_guards;
+        RangeBounds range;
+        if (!restrictions_only && st->range_for && range.read(*st)) {
+            range.outer = integer_guards.ranges;
+            integer_guards.ranges = &range;
+        }
         visit_statement(st, restrictions_only);
         integer_guards = before;
         if (!simple || st->kind == Stmt::Assign) {
@@ -2285,6 +2368,22 @@ struct Linter {
             lambda(arm->guard.get(), statement, restrictions_only);
             lambda(arm->expr.get(), statement, restrictions_only);
             stmt(arm->body.get(), restrictions_only);
+        }
+        // Only the right operand can rely on the short-circuit predicate.
+        // A call or a write there may invalidate evidence about a mutable value.
+        if (!restrictions_only && e->kind == Expr::Binary && e->link_name.empty() &&
+            (e->text == "&&" || e->text == "||") && e->args.size() == 2 &&
+            plain_guard(e->args.front().get())) {
+            const auto& left = *e->args.front();
+            const auto* right = e->args.back().get();
+            lambda(&left, statement);
+            const auto before = integer_guards;
+            if (immutable_guard(left) || plain_guard(right)) {
+                integer_guards.add(left, e->text == "&&");
+            }
+            lambda(right, statement);
+            integer_guards = before;
+            return;
         }
         for (const auto& a : e->args) {
             lambda(a.get(), statement, restrictions_only);
