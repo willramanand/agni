@@ -347,6 +347,7 @@ endif()
 add_library(crux_frontend STATIC src/interner.cpp src/arena.cpp src/source.cpp src/diagnostic_render.cpp src/progress.cpp src/hash.cpp src/build_cache.cpp src/summary.cpp src/std_snapshot.cpp src/daemon.cpp src/daemon_cache.cpp src/ast_codec.cpp src/file_system.cpp src/process_capture.cpp src/source_plan.cpp src/ir_failure.cpp src/parser.cpp src/annotations.cpp src/layout.cpp src/c_header.cpp src/modules.cpp src/checker.cpp src/const_eval.cpp src/lint.cpp src/borrowing.cpp src/pinning.cpp src/async_transform.cpp src/lowering/builder.cpp src/lowering/text_sink.cpp src/lowering/ir.cpp src/lowering/types.cpp src/lowering/abi.cpp src/lowering/c_abi.cpp src/lowering/expressions.cpp src/lowering/simd.cpp src/lowering/math_fast.cpp src/lowering/arch.cpp src/lowering/statements.cpp src/lowering/async.cpp src/lowering/module.cpp src/lowering/debug_types.cpp src/natvis.cpp src/formatter.cpp src/formatter_config.cpp src/target.cpp src/arch_intrinsics.cpp src/stack.cpp src/process_tuning.cpp src/crash.cpp src/resolution.cpp src/borrow_cfg.cpp src/borrow_place.cpp src/borrow_ssa.cpp src/analysis_session.cpp src/doc/doc_comment.cpp src/doc/check.cpp src/doc/model.cpp src/doc/json.cpp src/doc/markdown.cpp src/doc/html.cpp src/doc/editor.cpp src/lsp_json.cpp src/diagnostic_index.cpp src/codegen/pool.cpp)
 find_package(Threads REQUIRED)
 target_sources(crux_frontend PRIVATE src/capability_graph.cpp)
+target_sources(crux_frontend PRIVATE src/veyl_export.cpp)
 target_link_libraries(crux_frontend PUBLIC Threads::Threads crux_blake3)
 if(WIN32)
   target_sources(crux_frontend PRIVATE src/windows_sdk.cpp)
@@ -1299,6 +1300,9 @@ if(BUILD_TESTING)
   add_test(NAME l4-7-xpkg-inline COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_7_xpkg_inline.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-7-xpkg-inline-work")
   set_tests_properties(l4-7-xpkg-inline PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME veyl-model-export COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_veyl_export.py"
+    "$<TARGET_FILE:agni>")
+  set_tests_properties(veyl-model-export PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME l0-4-daemon-ast COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l0_4_daemon_ast.py"
     "$<TARGET_FILE:crux-ast-codec-tests>" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-l0-4-daemon-ast-work")
   set_tests_properties(l0-4-daemon-ast PROPERTIES LABELS fast TIMEOUT 180)

@@ -43,6 +43,7 @@
 #include "stdlib_cache.hpp"
 #include "summary.hpp"
 #include "verify_incremental.hpp"
+#include "veyl_export.hpp"
 
 #include <algorithm>
 #include <array>
@@ -525,7 +526,8 @@ static int run_compiler(int argc, char** argv) {
          lint_check = false, deny_warnings = false;
     std::string command = argc > 1 ? argv[1] : "help", target = host;
     fs::path input, output, timings_path, emit_deps_path, module_root, source_plan_path, doc_out,
-        std_root, layout_path;
+        std_root, layout_path, veyl_selector, veyl_out;
+    std::optional<veyl::Selection> veyl_models;
     bool human_format = false, html_format = false, doc_command = false;
     fs::path cache_root = fs::path(".agni") / "compiler";
     Source source{"<command>", "", {}};
@@ -873,6 +875,11 @@ static int run_compiler(int argc, char** argv) {
                 if (emit_deps_path.empty()) {
                     source.fail("E0005", "missing value after --emit-deps=", {0, 0});
                 }
+            } else if (arg == "--veyl-export" || arg == "--veyl-out") {
+                auto& path = arg == "--veyl-export" ? veyl_selector : veyl_out;
+                if (!path.empty() || (path = value()).empty()) {
+                    source.fail("E0005", arg + " requires exactly one path", {0, 0});
+                }
             } else if (arg == "--emit-layout") {
                 layout_path = value(); // H3.1b3 (D703): layout oracle input (D-C54)
             } else if (arg == "--module-root") {
@@ -945,6 +952,15 @@ static int run_compiler(int argc, char** argv) {
             } else {
                 source.fail("E0005", "only one source input is supported", {0, 0});
             }
+        }
+        if (!veyl_selector.empty() || !veyl_out.empty()) {
+            if (command != "check" || veyl_selector.empty() || veyl_out.empty() ||
+                module_root.empty() || !source_plan_path.empty() || !test_modules_path.empty()) {
+                source.fail("E0005", "use check FILE --module-root DIR --veyl-export SELECTOR "
+                                     "--veyl-out DIR for a standalone model export", {0, 0});
+            }
+            // An export must validate the selector and reproduce every artifact on each check.
+            no_incremental = true;
         }
         if (version_seen && (!json || (command != "check" && command != "build"))) {
             source.fail("E0005", "--diagnostics-version needs check or build with --format json",
@@ -2331,6 +2347,9 @@ static int run_compiler(int argc, char** argv) {
             }
             summaries->index();
         }
+        if (!veyl_selector.empty()) {
+            veyl_models = veyl::read_selection(source, veyl_selector);
+        }
         Program program;
         size_t std_hydrated_units = 0;
         size_t pkg_hydrated_units = 0;
@@ -2343,6 +2362,10 @@ static int run_compiler(int argc, char** argv) {
             program = std::move(*warm_entry->program);
         } else {
             program = timings.measure("load_modules", [&] {
+                if (veyl_models) {
+                    return veyl::load_models(source, std::move(module), module_root, build,
+                                             *veyl_models);
+                }
                 Program loaded = load_program_with_pkg_snapshots(
                     source, std::move(module), module_root, source_plan ? &*source_plan : nullptr,
                     build, summaries ? &*summaries : nullptr,
@@ -2467,6 +2490,7 @@ static int run_compiler(int argc, char** argv) {
                     }
                 };
                 add_always(source_plan_path);
+                add_always(veyl_selector);
                 if (source_plan) {
                     for (const auto& [id, package] : source_plan->packages) {
                         (void)id;
@@ -2587,6 +2611,9 @@ static int run_compiler(int argc, char** argv) {
             }
             if (!test_modules_path.empty()) {
                 deps.push_back(fs::absolute(test_modules_path).lexically_normal().string());
+            }
+            if (veyl_models) {
+                deps.push_back(fs::absolute(veyl_selector).lexically_normal().string());
             }
             for (const auto& archive : link_archives) {
                 deps.push_back(archive);
@@ -2884,6 +2911,28 @@ static int run_compiler(int argc, char** argv) {
             // Parametric check only: generic function bodies are instantiated on demand during
             // `build` for reachable instances (matching Rust monomorphization).
             const bool denied_warnings = deny_warnings && !source.warnings.empty();
+            if (veyl_models && !denied_warnings) {
+                const auto artifacts = veyl::render(program, *veyl_models);
+                for (const auto& [name, bytes] : artifacts) {
+                    const auto path = veyl_out / name;
+                    if (protects_input(path) ||
+                        (!timings_path.empty() && same_path(path, timings_path)) ||
+                        (!emit_deps_path.empty() && same_path(path, emit_deps_path)) ||
+                        (!layout_path.empty() && same_path(path, layout_path))) {
+                        source.fail("E0005", "Veyl export conflicts with another file: " +
+                                                path.string(), {0, 0});
+                    }
+                }
+                fs::create_directories(veyl_out);
+                for (const auto& [name, bytes] : artifacts) {
+                    const auto path = veyl_out / name;
+                    std::error_code ec;
+                    if (!fs::is_regular_file(path, ec) || fs::file_size(path, ec) != bytes.size() ||
+                        read_file(path) != bytes) {
+                        replace_file(path, bytes);
+                    }
+                }
+            }
             source.report(json, checks, "check", target, std::cout, std::cerr, deny_warnings,
                           version);
             for (const auto& unit : program.units) {
