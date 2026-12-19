@@ -1,0 +1,270 @@
+#include "cli/project_report.h"
+
+#include <cstddef>
+#include <iostream>
+#include <optional>
+#include <sstream>
+#include <string>
+
+#include "cli/relay.h"
+#include "config.hpp"
+#include "diagnostic_render.hpp"
+#include "progress.hpp"
+#include "project.hpp"
+#include "protocol/json_string.h"
+#include "support/tool_name.h"
+#include "target.hpp"
+
+namespace crux::cli {
+void ProjectReport::Emit(int code, const std::string& diagnostic,
+                         const std::string& message) const {
+  crux::progress::stop();  // the report never lands on the progress line
+  if (!json) {
+    if (code == 0 && migration.active && !migration.unified_diff.empty()) {
+      Relay(std::cout, migration.unified_diff);
+    }
+    if (compiler) {
+      // Preserve program stdout even for a nonzero child exit.
+      if (!program && (!quiet || code != 0)) {
+        Relay(std::cout, compiler->out);
+      }
+      Relay(std::cerr, compiler->err);
+    }
+    const bool rich = style == crux::DiagnosticStyle::Rich;
+    const auto p = crux::ansi_palette(color);
+    if (!quiet && graph) {
+      for (const auto& w : graph->warnings) {
+        if (rich) {
+          std::cerr << p.yellow_bold << "warning" << p.reset
+                    << " (project): " << w << '\n';
+        } else {
+          std::cerr << "warning: " << w << '\n';
+        }
+      }
+    }
+    if (program) {
+      Relay(std::cout, program->out);
+      Relay(std::cerr, program->err);
+    }
+    if (!diagnostic.empty()) {
+      if (rich || color) {
+        std::cerr << p.red_bold << "error[" << diagnostic << ']' << p.reset
+                  << p.bold << ": " << message << p.reset << '\n';
+      } else {
+        std::cerr << diagnostic << ": " << message << '\n';
+      }
+      if (rich && suggest_usage) {
+        std::cerr << "  " << p.cyan_bold << "help:" << p.reset << " Run `"
+                  << crux::tool_name << " --help` for commands and options.\n";
+      }
+    }
+    return;
+  }
+  std::cout << "{\"schema_version\":\"1.0\",\"component\":"
+            << crux::json_string(std::string(crux::tool_name))
+            << ",\"tool_version\":"
+               "\"" CRUX_COMPILER_VERSION "\",\"command\":"
+            << crux::json_string(command) << ",\"status\":"
+            << crux::json_string(code == 0 ? "success" : "error")
+            << ",\"exit_code\":" << code
+            << ",\"offline\":" << (offline ? "true" : "false")
+            << ",\"target_model\":" << crux::target_description_json(*target)
+            << ",\"locked\":" << (locked ? "true" : "false") << ",\"phases\":[";
+  bool first = true;
+  for (const auto& phase : phases) {
+    if (!first) {
+      std::cout << ',';
+    }
+    first = false;
+    std::cout << "{\"name\":" << crux::json_string(phase.name)
+              << ",\"milliseconds\":" << phase.milliseconds << ",\"cache_hit\":"
+              << (phase.cache_hit ? (*phase.cache_hit ? "true" : "false")
+                                  : "null")
+              << '}';
+  }
+  std::cout << "],\"packages\":"
+            << (graph ? project::graph_json(*graph) : "[]");
+  if (compiler) {
+    std::cout << ",\"compiler_report_json\":"
+              << crux::json_string(compiler->out)
+              << ",\"compiler_stderr\":" << crux::json_string(compiler->err)
+              << ",\"compiler_output_truncated\":"
+              << (compiler->truncated ? "true" : "false");
+  }
+  if (program) {
+    std::cout << ",\"program_stdout\":" << crux::json_string(program->out)
+              << ",\"program_stderr\":" << crux::json_string(program->err)
+              << ",\"program_output_truncated\":"
+              << (program->truncated ? "true" : "false");
+  }
+  std::cout << ",\"tests\":[";
+  first = true;
+  for (const auto& test : tests) {
+    if (!first) {
+      std::cout << ',';
+    }
+    first = false;
+    std::cout << "{\"path\":" << crux::json_string(test.path)
+              << ",\"exit_code\":" << test.exit_code
+              << ",\"compiler_report_json\":"
+              << crux::json_string(test.compiler_json)
+              << ",\"stdout\":" << crux::json_string(test.out)
+              << ",\"stderr\":" << crux::json_string(test.err)
+              << ",\"output_truncated\":"
+              << (test.output_truncated ? "true" : "false") << '}';
+  }
+  std::cout << ']';
+  if (unit_ran) {
+    // L3 (D639): `test_cases` (one per selected declaration) + `test_summary`.
+    std::size_t passed = 0, skipped = 0;
+    std::cout << ",\"test_cases\":[";
+    first = true;
+    for (const auto& test : unit_tests) {
+      passed += test.status == "pass" ? 1 : 0;
+      skipped += test.status == "skipped" ? 1 : 0;  // L-3 (D1049)
+      std::cout << (first ? "" : ",")
+                << "{\"module\":" << crux::json_string(test.module)
+                << ",\"name\":" << crux::json_string(test.name)
+                << ",\"expected_panic\":"
+                << (test.expected_panic.empty()
+                        ? "null"
+                        : crux::json_string(test.expected_panic))
+                << ",\"serial\":" << (test.serial ? "true" : "false")
+                << ",\"tags\":[";
+      for (std::size_t ti = 0; ti < test.tags.size(); ++ti) {
+        std::cout << (ti ? "," : "") << crux::json_string(test.tags[ti]);
+      }
+      std::cout << "],\"status\":" << crux::json_string(test.status)
+                << ",\"message\":" << crux::json_string(test.message)
+                << ",\"stdout\":" << crux::json_string(test.out)
+                << ",\"stderr\":" << crux::json_string(test.err) << '}';
+      first = false;
+    }
+    std::cout << "],\"test_summary\":{\"passed\":" << passed
+              << ",\"failed\":" << unit_tests.size() - passed - skipped
+              << ",\"skipped\":" << skipped << ",\"filtered\":" << unit_filtered
+              << '}';
+  }
+  if (bench_ran) {
+    auto opt_num = [](const std::optional<double>& v) -> std::string {
+      if (!v) {
+        return "null";
+      }
+      std::ostringstream oss;
+      oss << *v;
+      return oss.str();
+    };
+    std::cout << ",\"bench_cases\":[";
+    first = true;
+    for (const auto& b : bench_cases) {
+      std::cout << (first ? "" : ",")
+                << "{\"module\":" << crux::json_string(b.module)
+                << ",\"name\":" << crux::json_string(b.name)
+                << ",\"samples\":" << b.samples
+                << ",\"iters_per_sample\":" << b.iters_per_sample
+                << ",\"median_ns\":" << b.median_ns
+                << ",\"p95_ns\":" << b.p95_ns << ",\"min_ns\":" << b.min_ns
+                << ",\"mad_ns\":" << b.mad_ns
+                << ",\"mb_per_sec\":" << opt_num(b.mb_per_sec)
+                << ",\"cpu_wall_ratio\":" << b.cpu_wall_ratio
+                << ",\"ratio_median\":" << opt_num(b.ratio_median)
+                << ",\"ratio_min\":" << opt_num(b.ratio_min)
+                << ",\"ratio_max\":" << opt_num(b.ratio_max) << '}';
+      first = false;
+    }
+    std::cout << ']';
+  }
+  if (!copied_artifacts.empty()) {
+    std::cout << ",\"copied_artifacts\":[";
+    for (std::size_t i = 0; i < copied_artifacts.size(); ++i) {
+      std::cout << (i ? "," : "") << crux::json_string(copied_artifacts[i]);
+    }
+    std::cout << ']';
+  }
+  if (graph && !graph->warnings.empty()) {
+    std::cout << ",\"warnings\":[";
+    for (std::size_t i = 0; i < graph->warnings.size(); ++i) {
+      std::cout << (i ? "," : "") << crux::json_string(graph->warnings[i]);
+    }
+    std::cout << ']';
+  }
+  if (publish_summary) {
+    std::cout
+        << ",\"publish\":{\"name\":" << crux::json_string(publish_summary->name)
+        << ",\"version\":" << crux::json_string(publish_summary->version)
+        << ",\"registry\":" << crux::json_string(publish_summary->registry)
+        << ",\"archive_sha256\":"
+        << crux::json_string(publish_summary->archive_sha256)
+        << ",\"tree_blake3\":"
+        << crux::json_string(publish_summary->tree_blake3)
+        << ",\"uncompressed_bytes\":" << publish_summary->uncompressed_bytes
+        << ",\"compressed_bytes\":" << publish_summary->compressed_bytes
+        << ",\"dry_run\":" << (publish_summary->dry_run ? "true" : "false")
+        << ",\"files\":[";
+    for (std::size_t i = 0; i < publish_summary->files.size(); ++i) {
+      std::cout << (i ? "," : "")
+                << crux::json_string(publish_summary->files[i]);
+    }
+    std::cout << "]}";
+  }
+  if (owners_listed) {
+    std::cout << ",\"owners\":[";
+    for (std::size_t i = 0; i < owners_list.size(); ++i) {
+      std::cout << (i ? "," : "") << "{\"github_login\":"
+                << crux::json_string(owners_list[i].first)
+                << ",\"added_at\":" << crux::json_string(owners_list[i].second)
+                << '}';
+    }
+    std::cout << ']';
+  }
+  if (upgrade_result) {
+    std::cout << ",\"upgrade\":{\"current_version\":"
+              << crux::json_string(upgrade_result->current_version)
+              << ",\"target_version\":"
+              << crux::json_string(upgrade_result->target_version)
+              << ",\"tag_name\":" << crux::json_string(upgrade_result->tag_name)
+              << ",\"repo\":" << crux::json_string(upgrade_result->repo)
+              << ",\"asset\":" << crux::json_string(upgrade_result->asset_name)
+              << ",\"install_root\":"
+              << crux::json_string(upgrade_result->install_root)
+              << ",\"check_only\":"
+              << (upgrade_result->check_only ? "true" : "false")
+              << ",\"update_available\":"
+              << (upgrade_result->update_available ? "true" : "false")
+              << ",\"upgraded\":"
+              << (upgrade_result->upgraded ? "true" : "false")
+              << ",\"forced\":" << (upgrade_result->forced ? "true" : "false")
+              << '}';
+  }
+  if (migration.active) {
+    std::cout << ",\"migrate_id\":"
+              << crux::json_string(migration.migrate_target)
+              << ",\"dry_run\":" << (migration.dry_run ? "true" : "false")
+              << ",\"applied_files\":" << migration.files_changed
+              << ",\"applied_fixes\":" << migration.edits_applied
+              << ",\"verified_empty_second_diff\":"
+              << (migration.verified_empty_second_diff ? "true" : "false")
+              << ",\"diff\":" << crux::json_string(migration.unified_diff)
+              << ",\"deferred\":[";
+    for (std::size_t i = 0; i < migration.deferred.size(); ++i) {
+      const auto& item = migration.deferred[i];
+      std::cout << (i ? "," : "")
+                << "{\"file\":" << crux::json_string(item.file)
+                << ",\"line\":" << item.line << ",\"column\":" << item.column
+                << ",\"code\":" << crux::json_string(item.code)
+                << ",\"rule\":" << crux::json_string(item.rule)
+                << ",\"migration_id\":" << crux::json_string(item.migration_id)
+                << ",\"guide\":" << crux::json_string(item.guide)
+                << ",\"message\":" << crux::json_string(item.message) << '}';
+    }
+    std::cout << ']';
+  }
+  std::cout << ",\"diagnostics\":[";
+  if (!diagnostic.empty()) {
+    std::cout << "{\"code\":" << crux::json_string(diagnostic)
+              << ",\"message\":" << crux::json_string(message) << '}';
+  }
+  std::cout << "]}\n";
+}
+
+}  // namespace crux::cli

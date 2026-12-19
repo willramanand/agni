@@ -6,6 +6,7 @@
 #include "build_id.hpp"
 #include "c_source.hpp"
 #include "cli/project_options.h"
+#include "cli/project_report.h"
 #include "cli/project_request.h"
 #include "cli/relay.h"
 #include "cli_help.hpp"
@@ -1588,23 +1589,6 @@ class PlanFile {
         fs::remove(directory, error);
     }
 };
-struct Phase {
-    std::string name;
-    double milliseconds;
-    std::optional<bool> cache_hit;
-};
-struct TestResult {
-    std::string path;
-    int exit_code;
-    std::string compiler_json, out, err;
-    bool output_truncated = false;
-};
-// L3 (D639): one `test "name" { }` declaration's outcome.
-struct UnitTestResult {
-    std::string module, name, expected_panic, status, out, err, message;
-    bool serial = false;
-    std::vector<std::string> tags;
-};
 struct UnitTestOptions {
     std::string filter;
     std::vector<std::string> excludes;
@@ -1614,279 +1598,6 @@ struct UnitTestOptions {
     // Failed tests: emit the report and its PKG0010 here (`--fail-fast`), or only return 1 so the
     // caller runs tests/*.agni programs too and reports every failure at once.
     bool emit_failure = true;
-};
-// VG (G1b): one `bench "name" (b: &mut test::Bencher) { }` measurement.
-struct BenchCaseResult {
-    std::string module, name;
-    size_t samples = 0;
-    uint64_t iters_per_sample = 0;
-    double median_ns = 0, p95_ns = 0, min_ns = 0, mad_ns = 0, cpu_wall_ratio = 1.0;
-    std::optional<double> mb_per_sec, ratio_median{}, ratio_min{}, ratio_max{};
-};
-struct DeferredMigrationItem {
-    std::string file;
-    size_t line = 0;
-    size_t column = 0;
-    std::string code;
-    std::string rule;
-    std::string migration_id;
-    std::string guide;
-    std::string message;
-};
-struct MigrationSummary {
-    bool active = false;
-    std::string migrate_target;
-    bool dry_run = true;
-    bool verified_empty_second_diff = false;
-    size_t files_changed = 0;
-    size_t edits_applied = 0;
-    std::string unified_diff;
-    std::vector<DeferredMigrationItem> deferred;
-};
-struct Report : crux::cli::ProjectReportOptions {
-    bool color = false, quiet = false;
-    std::optional<crux::DiagnosticStyle> style;
-    const crux::TargetDescription* target = &crux::host_target();
-    std::vector<Phase> phases;
-    std::optional<cp::Graph> graph;
-    std::optional<crux::ProcessOutput> compiler, program;
-    std::vector<TestResult> tests;
-    std::vector<UnitTestResult> unit_tests;
-    size_t unit_filtered = 0;
-    bool unit_ran = false;
-    std::vector<BenchCaseResult> bench_cases;
-    bool bench_ran = false;
-    std::vector<std::string> copied_artifacts;
-    MigrationSummary migration;
-    std::optional<cp::PublishSummary> publish_summary;
-    std::optional<cp::UpgradeResult> upgrade_result;
-    std::vector<std::pair<std::string, std::string>> owners_list;
-    bool owners_listed = false;
-    void emit(int code, const std::string& diagnostic = {}, const std::string& message = {}) const {
-        crux::progress::stop(); // the report never lands on the progress line
-        if (!json) {
-            if (code == 0 && migration.active && !migration.unified_diff.empty()) {
-                crux::cli::Relay(std::cout, migration.unified_diff);
-            }
-            if (compiler) {
-                // Preserve program stdout even for a nonzero child exit.
-                if (!program && (!quiet || code != 0)) {
-                    crux::cli::Relay(std::cout, compiler->out);
-                }
-                crux::cli::Relay(std::cerr, compiler->err);
-            }
-            const bool rich = style == crux::DiagnosticStyle::Rich;
-            const auto p = crux::ansi_palette(color);
-            if (!quiet && graph) {
-                for (const auto& w : graph->warnings) {
-                    if (rich) {
-                        std::cerr << p.yellow_bold << "warning" << p.reset << " (project): " << w
-                                  << '\n';
-                    } else {
-                        std::cerr << "warning: " << w << '\n';
-                    }
-                }
-            }
-            if (program) {
-                crux::cli::Relay(std::cout, program->out);
-                crux::cli::Relay(std::cerr, program->err);
-            }
-            if (!diagnostic.empty()) {
-                if (rich || color) {
-                    std::cerr << p.red_bold << "error[" << diagnostic << ']' << p.reset << p.bold
-                              << ": " << message << p.reset << '\n';
-                } else {
-                    std::cerr << diagnostic << ": " << message << '\n';
-                }
-                if (rich && suggest_usage) {
-                    std::cerr << "  " << p.cyan_bold << "help:" << p.reset << " Run `"
-                              << crux::tool_name << " --help` for commands and options.\n";
-                }
-            }
-            return;
-        }
-        std::cout << "{\"schema_version\":\"1.0\",\"component\":"
-                  << crux::json_string(std::string(crux::tool_name))
-                  << ",\"tool_version\":"
-                     "\"" CRUX_COMPILER_VERSION "\",\"command\":"
-                  << crux::json_string(command)
-                  << ",\"status\":" << crux::json_string(code == 0 ? "success" : "error")
-                  << ",\"exit_code\":" << code << ",\"offline\":" << (offline ? "true" : "false")
-                  << ",\"target_model\":" << crux::target_description_json(*target)
-                  << ",\"locked\":" << (locked ? "true" : "false") << ",\"phases\":[";
-        bool first = true;
-        for (const auto& phase : phases) {
-            if (!first) {
-                std::cout << ',';
-            }
-            first = false;
-            std::cout << "{\"name\":" << crux::json_string(phase.name)
-                      << ",\"milliseconds\":" << phase.milliseconds << ",\"cache_hit\":"
-                      << (phase.cache_hit ? (*phase.cache_hit ? "true" : "false") : "null") << '}';
-        }
-        std::cout << "],\"packages\":" << (graph ? cp::graph_json(*graph) : "[]");
-        if (compiler) {
-            std::cout << ",\"compiler_report_json\":" << crux::json_string(compiler->out)
-                      << ",\"compiler_stderr\":" << crux::json_string(compiler->err)
-                      << ",\"compiler_output_truncated\":"
-                      << (compiler->truncated ? "true" : "false");
-        }
-        if (program) {
-            std::cout << ",\"program_stdout\":" << crux::json_string(program->out)
-                      << ",\"program_stderr\":" << crux::json_string(program->err)
-                      << ",\"program_output_truncated\":"
-                      << (program->truncated ? "true" : "false");
-        }
-        std::cout << ",\"tests\":[";
-        first = true;
-        for (const auto& test : tests) {
-            if (!first) {
-                std::cout << ',';
-            }
-            first = false;
-            std::cout << "{\"path\":" << crux::json_string(test.path)
-                      << ",\"exit_code\":" << test.exit_code
-                      << ",\"compiler_report_json\":" << crux::json_string(test.compiler_json)
-                      << ",\"stdout\":" << crux::json_string(test.out)
-                      << ",\"stderr\":" << crux::json_string(test.err)
-                      << ",\"output_truncated\":" << (test.output_truncated ? "true" : "false")
-                      << '}';
-        }
-        std::cout << ']';
-        if (unit_ran) {
-            // L3 (D639): `test_cases` (one per selected declaration) + `test_summary`.
-            size_t passed = 0, skipped = 0;
-            std::cout << ",\"test_cases\":[";
-            first = true;
-            for (const auto& test : unit_tests) {
-                passed += test.status == "pass" ? 1 : 0;
-                skipped += test.status == "skipped" ? 1 : 0; // L-3 (D1049)
-                std::cout << (first ? "" : ",") << "{\"module\":" << crux::json_string(test.module)
-                          << ",\"name\":" << crux::json_string(test.name) << ",\"expected_panic\":"
-                          << (test.expected_panic.empty() ? "null"
-                                                          : crux::json_string(test.expected_panic))
-                          << ",\"serial\":" << (test.serial ? "true" : "false") << ",\"tags\":[";
-                for (size_t ti = 0; ti < test.tags.size(); ++ti) {
-                    std::cout << (ti ? "," : "") << crux::json_string(test.tags[ti]);
-                }
-                std::cout << "],\"status\":" << crux::json_string(test.status)
-                          << ",\"message\":" << crux::json_string(test.message)
-                          << ",\"stdout\":" << crux::json_string(test.out)
-                          << ",\"stderr\":" << crux::json_string(test.err) << '}';
-                first = false;
-            }
-            std::cout << "],\"test_summary\":{\"passed\":" << passed
-                      << ",\"failed\":" << unit_tests.size() - passed - skipped
-                      << ",\"skipped\":" << skipped << ",\"filtered\":" << unit_filtered << '}';
-        }
-        if (bench_ran) {
-            auto opt_num = [](const std::optional<double>& v) -> std::string {
-                if (!v) {
-                    return "null";
-                }
-                std::ostringstream oss;
-                oss << *v;
-                return oss.str();
-            };
-            std::cout << ",\"bench_cases\":[";
-            first = true;
-            for (const auto& b : bench_cases) {
-                std::cout << (first ? "" : ",") << "{\"module\":" << crux::json_string(b.module)
-                          << ",\"name\":" << crux::json_string(b.name)
-                          << ",\"samples\":" << b.samples
-                          << ",\"iters_per_sample\":" << b.iters_per_sample
-                          << ",\"median_ns\":" << b.median_ns << ",\"p95_ns\":" << b.p95_ns
-                          << ",\"min_ns\":" << b.min_ns << ",\"mad_ns\":" << b.mad_ns
-                          << ",\"mb_per_sec\":" << opt_num(b.mb_per_sec)
-                          << ",\"cpu_wall_ratio\":" << b.cpu_wall_ratio
-                          << ",\"ratio_median\":" << opt_num(b.ratio_median)
-                          << ",\"ratio_min\":" << opt_num(b.ratio_min)
-                          << ",\"ratio_max\":" << opt_num(b.ratio_max) << '}';
-                first = false;
-            }
-            std::cout << ']';
-        }
-        if (!copied_artifacts.empty()) {
-            std::cout << ",\"copied_artifacts\":[";
-            for (size_t i = 0; i < copied_artifacts.size(); ++i) {
-                std::cout << (i ? "," : "") << crux::json_string(copied_artifacts[i]);
-            }
-            std::cout << ']';
-        }
-        if (graph && !graph->warnings.empty()) {
-            std::cout << ",\"warnings\":[";
-            for (size_t i = 0; i < graph->warnings.size(); ++i) {
-                std::cout << (i ? "," : "") << crux::json_string(graph->warnings[i]);
-            }
-            std::cout << ']';
-        }
-        if (publish_summary) {
-            std::cout << ",\"publish\":{\"name\":" << crux::json_string(publish_summary->name)
-                      << ",\"version\":" << crux::json_string(publish_summary->version)
-                      << ",\"registry\":" << crux::json_string(publish_summary->registry)
-                      << ",\"archive_sha256\":"
-                      << crux::json_string(publish_summary->archive_sha256)
-                      << ",\"tree_blake3\":" << crux::json_string(publish_summary->tree_blake3)
-                      << ",\"uncompressed_bytes\":" << publish_summary->uncompressed_bytes
-                      << ",\"compressed_bytes\":" << publish_summary->compressed_bytes
-                      << ",\"dry_run\":" << (publish_summary->dry_run ? "true" : "false")
-                      << ",\"files\":[";
-            for (size_t i = 0; i < publish_summary->files.size(); ++i) {
-                std::cout << (i ? "," : "") << crux::json_string(publish_summary->files[i]);
-            }
-            std::cout << "]}";
-        }
-        if (owners_listed) {
-            std::cout << ",\"owners\":[";
-            for (size_t i = 0; i < owners_list.size(); ++i) {
-                std::cout << (i ? "," : "")
-                          << "{\"github_login\":" << crux::json_string(owners_list[i].first)
-                          << ",\"added_at\":" << crux::json_string(owners_list[i].second) << '}';
-            }
-            std::cout << ']';
-        }
-        if (upgrade_result) {
-            std::cout << ",\"upgrade\":{\"current_version\":"
-                      << crux::json_string(upgrade_result->current_version)
-                      << ",\"target_version\":" << crux::json_string(upgrade_result->target_version)
-                      << ",\"tag_name\":" << crux::json_string(upgrade_result->tag_name)
-                      << ",\"repo\":" << crux::json_string(upgrade_result->repo)
-                      << ",\"asset\":" << crux::json_string(upgrade_result->asset_name)
-                      << ",\"install_root\":" << crux::json_string(upgrade_result->install_root)
-                      << ",\"check_only\":" << (upgrade_result->check_only ? "true" : "false")
-                      << ",\"update_available\":"
-                      << (upgrade_result->update_available ? "true" : "false")
-                      << ",\"upgraded\":" << (upgrade_result->upgraded ? "true" : "false")
-                      << ",\"forced\":" << (upgrade_result->forced ? "true" : "false") << '}';
-        }
-        if (migration.active) {
-            std::cout << ",\"migrate_id\":" << crux::json_string(migration.migrate_target)
-                      << ",\"dry_run\":" << (migration.dry_run ? "true" : "false")
-                      << ",\"applied_files\":" << migration.files_changed
-                      << ",\"applied_fixes\":" << migration.edits_applied
-                      << ",\"verified_empty_second_diff\":"
-                      << (migration.verified_empty_second_diff ? "true" : "false")
-                      << ",\"diff\":" << crux::json_string(migration.unified_diff)
-                      << ",\"deferred\":[";
-            for (size_t i = 0; i < migration.deferred.size(); ++i) {
-                const auto& item = migration.deferred[i];
-                std::cout << (i ? "," : "") << "{\"file\":" << crux::json_string(item.file)
-                          << ",\"line\":" << item.line << ",\"column\":" << item.column
-                          << ",\"code\":" << crux::json_string(item.code)
-                          << ",\"rule\":" << crux::json_string(item.rule)
-                          << ",\"migration_id\":" << crux::json_string(item.migration_id)
-                          << ",\"guide\":" << crux::json_string(item.guide)
-                          << ",\"message\":" << crux::json_string(item.message) << '}';
-            }
-            std::cout << ']';
-        }
-        std::cout << ",\"diagnostics\":[";
-        if (!diagnostic.empty()) {
-            std::cout << "{\"code\":" << crux::json_string(diagnostic)
-                      << ",\"message\":" << crux::json_string(message) << '}';
-        }
-        std::cout << "]}\n";
-    }
 };
 double elapsed(std::chrono::steady_clock::time_point start);
 // L3: every module of the package's source root but the entry, as the logical names the entry
@@ -1956,7 +1667,7 @@ void print_test_summary(
 // continues with the remaining indices of its batch. Nonzero = build failure (emitted;
 // `report.unit_ran` false) or failed test (emitted only with `opts.emit_failure`).
 template <class Compile>
-int run_unit_tests(Report& report, Compile& compile, bool& unit_tests, const fs::path& build_root,
+int run_unit_tests(crux::cli::ProjectReport& report, Compile& compile, bool& unit_tests, const fs::path& build_root,
                    bool release, const UnitTestOptions& opts) {
     const auto& entry = report.graph->packages.at(report.graph->entry);
     const auto binary = build_root / (release ? "release" : "dev") / "tests" /
@@ -1965,7 +1676,7 @@ int run_unit_tests(Report& report, Compile& compile, bool& unit_tests, const fs:
     const int built = compile(*report.graph, binary);
     unit_tests = false;
     if (built) {
-        report.emit(built);
+        report.Emit(built);
         return built;
     }
     if (!report.json && report.compiler) {
@@ -1979,7 +1690,7 @@ int run_unit_tests(Report& report, Compile& compile, bool& unit_tests, const fs:
     if (listing.exit_code) {
         throw cp::Error("PKG0010", "test binary did not list its tests: " + listing.err);
     }
-    std::vector<UnitTestResult> all;
+    std::vector<crux::cli::UnitTestResult> all;
     std::istringstream lines(listing.out);
     for (std::string line; std::getline(lines, line);) {
         if (!line.empty() && line.back() == '\r') {
@@ -2012,7 +1723,7 @@ int run_unit_tests(Report& report, Compile& compile, bool& unit_tests, const fs:
         all.push_back({line.substr(0, first), name, panics == "-" ? std::string() : panics, "", "",
                        "", "", serial, std::move(tags)});
     }
-    const auto matches_filter = [&](const UnitTestResult& test) -> bool {
+    const auto matches_filter = [&](const crux::cli::UnitTestResult& test) -> bool {
         const std::string full = test.module + "::" + test.name;
         if (full.find(opts.filter) == std::string::npos) {
             return false;
@@ -2330,7 +2041,7 @@ int run_unit_tests(Report& report, Compile& compile, bool& unit_tests, const fs:
     }
     if (failed) {
         if (opts.emit_failure) {
-            report.emit(1, "PKG0010", std::to_string(failed) + " test(s) failed");
+            report.Emit(1, "PKG0010", std::to_string(failed) + " test(s) failed");
         }
         return 1;
     }
@@ -2412,7 +2123,7 @@ double bench_median(std::vector<double> vals) {
     return (n % 2 == 1) ? vals[n / 2] : 0.5 * (vals[n / 2 - 1] + vals[n / 2]);
 }
 template <class Compile>
-int run_benchmarks(Report& report, Compile& compile, bool& bench_build, const fs::path& build_root,
+int run_benchmarks(crux::cli::ProjectReport& report, Compile& compile, bool& bench_build, const fs::path& build_root,
                    bool release, const std::string& filter, const fs::path& save_path,
                    const fs::path& ab_path, const std::optional<double>& max_ratio) {
     const auto& entry = report.graph->packages.at(report.graph->entry);
@@ -2422,7 +2133,7 @@ int run_benchmarks(Report& report, Compile& compile, bool& bench_build, const fs
     const int built = compile(*report.graph, binary);
     bench_build = false;
     if (built) {
-        report.emit(built);
+        report.Emit(built);
         return built;
     }
     if (!report.json && report.compiler) {
@@ -2468,7 +2179,7 @@ int run_benchmarks(Report& report, Compile& compile, bool& bench_build, const fs
         if (run.bytes_per_iter > 0 && med > 0.0) {
             mbps = (static_cast<double>(run.bytes_per_iter) * 1000.0) / med;
         }
-        BenchCaseResult row{b.module, b.name, n, run.iters, med, p95, min_v, mad, cw, mbps};
+        crux::cli::BenchCaseResult row{b.module, b.name, n, run.iters, med, p95, min_v, mad, cw, mbps};
         if (cw < 0.9 && !report.json) {
             std::cerr << crux::tool_name << ": warning: bench " << b.module << "::" << b.name
                       << " cpu/wall = " << cw << " (< 0.9, possible machine contention)\n";
@@ -2557,10 +2268,10 @@ int run_benchmarks(Report& report, Compile& compile, bool& bench_build, const fs
         crux::WriteWholeFile(save_path, saved.str());
     }
     if (ratio_exceeded) {
-        report.emit(1, "PKG0010", "benchmark A/B median ratio exceeded --max-ratio");
+        report.Emit(1, "PKG0010", "benchmark A/B median ratio exceeded --max-ratio");
         return 1;
     }
-    report.emit(0);
+    report.Emit(0);
     return 0;
 }
 double elapsed(std::chrono::steady_clock::time_point start) {
@@ -2592,7 +2303,7 @@ fs::path resolve_build_root(const fs::path& root, const std::string& cli_build_d
     return root / std::string(".agni") / "build";
 }
 int run_clean_command(const fs::path& manifest, const std::string& cli_build_dir,
-                      const Report& report) {
+                      const crux::cli::ProjectReport& report) {
     const auto root = cp::discover(manifest);
     size_t removed_files = 0;
     size_t removed_dirs = 0;
@@ -2692,7 +2403,7 @@ int run_clean_command(const fs::path& manifest, const std::string& cli_build_dir
             std::cerr << "Nothing to clean\n";
         }
     }
-    report.emit(0);
+    report.Emit(0);
     return 0;
 }
 struct FixEdit {
@@ -3038,7 +2749,7 @@ void reject_overlapping_fixes(const std::vector<FixEdit>& edits, const std::stri
 struct ParsedMigrationDiagnostics {
     std::map<fs::path, std::vector<FixEdit>> by_file;
     std::map<fs::path, std::string> rel_names;
-    std::vector<DeferredMigrationItem> deferred;
+    std::vector<crux::cli::DeferredMigrationItem> deferred;
     size_t machine_fix_groups = 0;
 };
 ParsedMigrationDiagnostics
@@ -3179,7 +2890,7 @@ int run_migrate_fix_command(
     const std::string& error_limit, const std::string& borrow_scale,
     const std::string& priority_flag, const std::string& migrate_target, bool dry_run,
     const fs::path& diagnostics_json_path,
-    const std::vector<std::pair<std::string, std::string>>& diag_environment, Report& report) {
+    const std::vector<std::pair<std::string, std::string>>& diag_environment, crux::cli::ProjectReport& report) {
     crux::lsp::Json parsed;
     if (!diagnostics_json_path.empty()) {
         const auto abs_diag = fs::absolute(diagnostics_json_path).lexically_normal();
@@ -3201,7 +2912,7 @@ int run_migrate_fix_command(
         if (!report.json) {
             report.compiler.reset();
         }
-        report.emit(1, "PKG0002", "invalid compiler diagnostics JSON output");
+        report.Emit(1, "PKG0002", "invalid compiler diagnostics JSON output");
         return 1;
     }
 
@@ -3336,7 +3047,7 @@ int run_migrate_fix_command(
             }
         }
     }
-    report.emit(0);
+    report.Emit(0);
     return 0;
 }
 int run_fix_command(const fs::path& root, const cp::Graph& graph,
@@ -3350,7 +3061,7 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
                     const std::vector<cp::Graph>& test_graphs,
                     const cp::FeatureSets& test_feature_sets,
                     const std::vector<std::pair<std::string, std::string>>& diag_environment,
-                    Report& report) {
+                    crux::cli::ProjectReport& report) {
     const auto norm_root = fs::weakly_canonical(root);
     const auto norm_root_raw = fs::absolute(root).lexically_normal();
     const auto excluded_roots = dependency_roots(graph, norm_root);
@@ -3395,7 +3106,7 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
             if (!report.json) {
                 report.compiler.reset();
             }
-            report.emit(1, "PKG0010", "cannot apply fixes while compilation errors exist");
+            report.Emit(1, "PKG0010", "cannot apply fixes while compilation errors exist");
             return false;
         }
         for (const auto& diag : diagnostics->items()) {
@@ -3542,7 +3253,7 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
             }
         }
     }
-    report.emit(0);
+    report.Emit(0);
     return 0;
 }
 // D70: run the compiler cache check in the project driver (src/noop.hpp).
@@ -3643,7 +3354,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
     const auto argc = static_cast<int>(invocation.arguments.size());
     const auto* argv = invocation.arguments.data();
     const crux::progress::Session progress_session; // every exit clears the progress line
-    Report report;
+    ProjectReport report;
     report.command = invocation.Command();
     report.json = invocation.WantsJson();
     const bool is_lint_command = report.command == "lint";
@@ -3756,7 +3467,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 throw cp::Error("PKG0001", "new requires one destination and cannot use --locked");
             }
             cp::create(fs::absolute(options.positional[0]).lexically_normal(), options.library);
-            report.emit(0);
+            report.Emit(0);
             return 0;
         }
         if (report.command == "login") {
@@ -3791,7 +3502,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             if (!report.json && !report.quiet) {
                 std::cout << "Logged in to " << cfg.canonical_url << " as " << who << "\n";
             }
-            report.emit(0);
+            report.Emit(0);
             return 0;
         }
         if (report.command == "logout") {
@@ -3806,7 +3517,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 std::cout << (removed ? "Removed credentials for " : "Not logged in to ")
                           << cfg.canonical_url << "\n";
             }
-            report.emit(0);
+            report.Emit(0);
             return 0;
         }
         if (report.command == "publish") {
@@ -3834,7 +3545,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 }
             }
             report.publish_summary = std::move(summary);
-            report.emit(0);
+            report.Emit(0);
             return 0;
         }
         if (report.command == "yank") {
@@ -3856,7 +3567,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 std::cout << (options.registry.yank_undo ? "Unyanked " : "Yanked ") << pkg_name
                           << "@" << ver << " on " << cfg.canonical_url << "\n";
             }
-            report.emit(0);
+            report.Emit(0);
             return 0;
         }
         if (report.command == "owner") {
@@ -3924,7 +3635,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                               << " on " << pkg_name << "\n";
                 }
             }
-            report.emit(0);
+            report.Emit(0);
             return 0;
         }
         if (is_upgrade_command) {
@@ -3974,7 +3685,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 }
             }
             report.upgrade_result = std::move(res);
-            report.emit(0);
+            report.Emit(0);
             return 0;
         }
         if (report.command == "add") {
@@ -4027,7 +3738,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                                    report.locked, report.offline, logical_root);
             }
             report.graph = cp::resolve(root, report.locked, true, report.offline, logical_root);
-            report.emit(0);
+            report.Emit(0);
             return 0;
         }
         if (report.command == "update") {
@@ -4046,7 +3757,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     std::cerr << "warning: " << w << '\n';
                 }
             }
-            report.emit(0);
+            report.Emit(0);
             return 0;
         }
         if (report.command == "clean") {
@@ -4142,7 +3853,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 options.build.release ? 2 : 0, options.build.release ? "none" : "full",
                 report.offline ? cp::GitFetch::offline : cp::GitFetch::allowed, false);
             cp::record_c_source_lock(root, cs_fetch.lock_rows, report.locked);
-            report.emit(0);
+            report.Emit(0);
             return 0;
         }
         for (const auto& [id, package] : report.graph->packages) {
@@ -4162,7 +3873,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             !options.build.copy_to.empty() ? fs::absolute(options.build.copy_to).lexically_normal()
                                            : entry_build_pkg.copy_to_path;
         if (report.command == "plan") {
-            report.emit(0);
+            report.Emit(0);
             return 0;
         }
         // VG G3a (PK.2): prepare active [c-source.*] entries across the package graph.
@@ -4247,7 +3958,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                                      report.locked, interop_build.lock_names);
         }
         if (options.vendor) {
-            report.emit(0);
+            report.Emit(0);
             return 0;
         }
         cp::attach_c_imports(*report.graph, combined_synthetic_imports,
@@ -4325,7 +4036,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         struct CompileResult {
             std::optional<crux::ProcessOutput> compiler;
             std::optional<crux::ProcessOutput> program;
-            std::vector<Phase> phases;
+            std::vector<ProjectPhase> phases;
             std::vector<std::string> copied_artifacts;
             int exit_code = 0;
         };
@@ -5180,7 +4891,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     std::cerr << line_msg << "\n";
                 }
             }
-            report.emit(1, "PKG0010",
+            report.Emit(1, "PKG0010",
                         std::to_string(findings.size()) + " convention violation(s): " + first_msg);
             return true;
         };
@@ -5236,7 +4947,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             if (run_conventions(graph, code)) {
                 return code;
             }
-            report.emit(code);
+            report.Emit(code);
             return code;
         }
         auto collect_tests_cx = [&]() -> std::vector<fs::path> {
@@ -5654,7 +5365,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     }
                     if (res.exit_code != 0) {
                         if (options.test.fail_fast) {
-                            report.emit(res.exit_code, "PKG0010",
+                            report.Emit(res.exit_code, "PKG0010",
                                         "test failed: " + files[idx].filename().string());
                             return res.exit_code;
                         }
@@ -5693,7 +5404,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                                 (i ? ", " : " ") + files[failures[i].first].filename().string();
                         }
                     }
-                    report.emit(code, "PKG0010", message);
+                    report.Emit(code, "PKG0010", message);
                     return code;
                 }
             } else if (programs_filtered && !report.json) {
@@ -5701,10 +5412,10 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                           << " filtered out\n";
             }
             if (unit_failed) {
-                report.emit(1, "PKG0010", std::to_string(unit_failed) + " test(s) failed");
+                report.Emit(1, "PKG0010", std::to_string(unit_failed) + " test(s) failed");
                 return 1;
             }
-            report.emit(0);
+            report.Emit(0);
             return 0;
         }
         if (report.command == "bench") {
@@ -5824,7 +5535,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         if (run_conventions(*report.graph, code)) {
             return code;
         }
-        report.emit(code, check_fail_diag, check_fail_msg);
+        report.Emit(code, check_fail_diag, check_fail_msg);
         return code;
     } catch (const cp::Error& error) {
         if (!report.json && !report.style) {
@@ -5846,13 +5557,13 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             report.color = crux::resolve_color(color, false);
             report.style = crux::resolve_diagnostic_style(style, color, false);
         }
-        report.emit(1, error.code, error.what());
+        report.Emit(1, error.code, error.what());
         return 1;
     } catch (const std::exception& error) {
-        report.emit(1, "PKG0002", error.what());
+        report.Emit(1, "PKG0002", error.what());
         return 1;
     } catch (...) {
-        report.emit(1, "PKG0002", "unexpected project-tool failure");
+        report.Emit(1, "PKG0002", "unexpected project-tool failure");
         return 1;
     }
 }
