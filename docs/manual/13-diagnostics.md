@@ -499,7 +499,7 @@ a syntax error with a note naming `struct T impl I`.
 2. **Columns count Unicode scalar characters; byte ranges count UTF-8 bytes.**
    Human formats display 1-based character columns (`é` is 1 column), which matches editor cursor positions. Machine edits in `fixes[]`, however, carry `start_byte` / `end_byte` and `original_sha256` over the raw UTF-8 bytes. Never apply `fixes[]` using character offsets on non-ASCII source files.
 3. **Doc-check warnings escalate to errors under `--std-root`.**
-   Outside `std`, `--doc-check` reports missing doc comments (`W0700`) and unknown doc tags as non-fatal warnings, while broken `@param` (`E0702`), `@fails` (`E0704`), and `{@link}` (`E0705`) references are always errors. Inside `--std-root`, missing docs (`E0700`) and unknown tags (`E0707`) become hard errors, whereas a detached `///` block (`W0701`) stays a warning everywhere.
+   Outside `std`, `--doc-check` reports missing doc comments (`W0700`) and unknown doc tags as non-fatal warnings, while broken `@param` (`E0702`), `@fails` (`E0704`), and `{@link}` (`E0705`) references are always errors. Inside `--std-root`, missing docs (`E0700`) and unknown tags (`E0707`) become hard errors, whereas a detached or duplicate `///` block (`W0701`) stays a warning everywhere.
 4. **Never blindly accept `"requires_review"` edits.**
    Unlike mechanical cleanups (such as prefixing an unused local with `_` or removing a redundant `from` clause), `1.2` fixes for `E0205` (`take(move x)`), `E0301` (`try` vs `discard`), and `E0830` / `E0601` (`unsafe { ... }`) alter ownership, error propagation, or safety invariants. Check the safety contract before applying them.
 5. **Opt-in checks are not run by bare `agni check FILE.agni`.**
@@ -709,7 +709,7 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `W0968` | lint `unnecessary_clone`. Query a standard string directly instead of cloning it to read its length | [2](02-toolchain.md) |
 | `W0700` | doc check: `pub` item without a `///` doc comment | 13 |
 | `E0700` | doc check: `W0700` in a `std` module (an error there) | 13 |
-| `W0701` | doc check: `///` block not directly above an item (blank line, `import`, after code) | 13 |
+| `W0701` | doc check: detached `///` block or a second block on an already documented field | 13 |
 | `E0702` | doc check: `@param` names no parameter, or repeats one | 13 |
 | `W0703` | doc check: `@returns` on a function that returns nothing | 13 |
 | `E0704` | doc check: `@fails` names no `fails` case, repeats one, or the function has no `fails` | 13 |

@@ -23,8 +23,9 @@ BLOCKING = {"missing_public_documentation", "missing_unsafe_justification",
             "unexplained_empty_error_arm"}
 TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\\n])*\x27', re.S)
 DECL = re.compile(
-    r"(?m)^[ \t]*(?:(?P<pub>pub)\s+|pub\(pkg\)\s+)?(?:(?:unsafe|async|inline|const(?=\s+fn\b))\s+)*"
-    r"(?P<kind>fn|struct|interface|enum|const|type|global)\s+"
+    r"(?m)^[ \t]*(?:(?P<pub>pub)\s+|pub\(pkg\)\s+)?"
+    r"(?:(?:unsafe|async|inline|linear|ref|c|(?:extern|export)\s+C|const(?=\s+fn\b))\s+)*"
+    r"(?P<kind>fn|struct|interface|enum|union|const|type|global|static|distinct)\s+"
     r"(?P<name>[A-Za-z_]\w*(?:(?:::|\.)\w+)*)")
 SAFETY = re.compile(
     r"///\s*SAFETY\((?:M[1-7]|owner|immutable|sync|handle|confined|carried|ffi|init|pun|raw-rw|parts|alloc)\):\s*\S")
@@ -32,7 +33,7 @@ INTEGER = r"(?:[iu](?:8|16|32|64|128|size))"
 BRANCH = re.compile(r"\b(?:if|match|while|for|loop|catch)\b|[{}]|&&|\|\|")
 NAMES = {
     "fn": r"[a-z][a-z0-9_]*", "global": r"[a-z][a-z0-9_]*",
-    "const": r"[A-Z][A-Z0-9_]*",
+    "const": r"[A-Z][A-Z0-9_]*", "static": r"[A-Z][A-Z0-9_]*",
 }
 TYPE_NAME = r"[A-Z][A-Za-z0-9]*"
 
@@ -85,12 +86,18 @@ def mask(match):
     return re.sub(r"[^\n]", " ", match[0])
 
 
-def preceding(lines, index):
-    start = index
-    while start:
-        line = lines[start - 1].lstrip()
-        if not line.startswith(("//", "@")):
+def preceding(lines, index, attributes):
+    # An annotation may span several lines. Only the comments before it
+    # document the declaration, never comments inside the annotation value.
+    while index:
+        if index - 1 in attributes:
+            index = attributes[index - 1]
+        elif lines[index - 1].lstrip().startswith("@"):
+            index -= 1
+        else:
             break
+    start = index
+    while start and lines[start - 1].lstrip().startswith("//"):
         start -= 1
     return lines[start:index]
 
@@ -144,6 +151,12 @@ def inspect_file(name, text, findings, bodies, stats):
         elif stack:
             close[stack.pop()] = brace.start()
     blocks = sorted(top)
+    attributes = {}
+    for start in blocks:
+        if start in close:
+            first = number(start) - 1
+            if lines[first].lstrip().startswith("@"):
+                attributes[number(close[start]) - 1] = first
     decls = list(DECL.finditer(code))
     owners = {}
     families = defaultdict(list)
@@ -181,7 +194,7 @@ def inspect_file(name, text, findings, bodies, stats):
             note("unnecessary_public_visibility", "review the public boundary of this internal operation")
         if d["pub"]:
             stats["public_declarations"] += 1
-            doc = preceding(lines, line - 1)
+            doc = preceding(lines, line - 1, attributes)
             if not any(re.match(r"^\s*///\s*\S", row) for row in doc):
                 note("missing_public_documentation", "document the owning declaration")
             if not re.fullmatch(NAMES.get(kind, TYPE_NAME), short):
@@ -249,7 +262,7 @@ def inspect_file(name, text, findings, bodies, stats):
         end, owner = owners[starts[n-1]] if n else (-1, "")
         if match.start() > end:
             owner = "<module>"
-        remarks = preceding(lines, line - 1)
+        remarks = preceding(lines, line - 1, attributes)
         if match[0].startswith("err"):
             arm = text[match.start():match.end()]
             if not remarks and "//" not in lines[line-1] and "/*" not in arm and "//" not in arm:

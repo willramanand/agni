@@ -1140,27 +1140,6 @@ fn new_async_lease(
     return AsyncPooledConn.new_with_hook(move conn, cookie_ptr, pool_release_async_conn);
 }
 
-async fn async_ping_conn(c: &mut AsyncConnection): bool {
-    match await c.query_rows_args("SELECT 1") {
-        ok(_) => {
-            return !c.is_broken();
-        },
-        err(_) => {
-            return false;
-        },
-    }
-}
-
-async fn check_idle_async_conn(mut_c: &mut AsyncConnection, test_on_acquire: bool): bool {
-    if (mut_c.is_broken()) {
-        return false;
-    }
-    if (test_on_acquire) {
-        return await async_ping_conn(mut_c);
-    }
-    return true;
-}
-
 @task::no_share
 async fn pool_acquire_async_impl(
     inner: AtomicShared<PoolInner>,

@@ -910,17 +910,6 @@ pub fn Cx.with_reactor_scope_spawner(
     };
 }
 
-fn Cx.with_timer(waker: &Waker, timer: &mut BlockTimer): Cx {
-    return Cx {
-        current: waker,
-        hook: null,
-        timer: move timer,
-        spawner: null,
-        scope: Scope.none(),
-        shielded_active: false
-    };
-}
-
 fn Cx.with_timer_scope(waker: &Waker, timer: &mut BlockTimer, scope: Scope): Cx {
     return Cx {
         current: waker,

@@ -1402,7 +1402,6 @@ pub(pkg) fn set_permissions(handle: usize, mode: u32) fails i32 {
 
 const FILE_BEGIN: u32 = 0;
 const FILE_CURRENT: u32 = 1;
-const FILE_END: u32 = 2;
 const FSCTL_GET_REPARSE_POINT: u32 = 589992;
 const IO_REPARSE_TAG_SYMLINK: u32 = 2684354572;
 const IO_REPARSE_TAG_MOUNT_POINT: u32 = 2684354563;

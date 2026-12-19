@@ -146,22 +146,6 @@ async fn unit_result_to_bool<O: task::Operation + Transfer>(op: O): bool {
     return true;
 }
 
-fn scheme_is_ci(url: StringView, scheme: StringView): bool {
-    let ub = url.bytes();
-    let sb = scheme.bytes();
-    if (ub.len() < sb.len() + 3) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < sb.len()) {
-        if (ub[i].to_ascii_lowercase() != sb[i].to_ascii_lowercase()) {
-            return false;
-        }
-        i += 1;
-    }
-    return ub[sb.len()] == b':' && ub[sb.len() + 1] == b'/' && ub[sb.len() + 2] == b'/';
-}
-
 // ---------------------------------------------------------------------------------------------
 // Concrete non-ref task::Operation wrappers over AtomicShared<AsyncConnBox>
 // ---------------------------------------------------------------------------------------------
@@ -790,29 +774,6 @@ async fn unit_begin_async(
 ) fails SqlError {
     let owned = TxOptions { isolation: opts.isolation, read_only: opts.read_only };
     return await unit_begin_owned_async(move conn, owned);
-}
-
-async fn unit_commit_async(conn: AtomicShared<AsyncConnBox>) fails SqlError {
-    try await ensure_ready_async(conn.clone());
-    {
-        let bx = conn.get();
-        if (!bx.try_acquire()) {
-            return err(conn_err_busy());
-        }
-        var g = bx.inner.lock();
-        let st = g.get_mut();
-        match st.wire.driver().start_commit() {
-            ok() => {},
-            err(e) => {
-                bx.release();
-                return err(e);
-            },
-        }
-    }
-    if let e = await (ConnUnitOp { conn: move conn, done: false }) {
-        return err(e);
-    }
-    return ok();
 }
 
 async fn unit_rollback_async(conn: AtomicShared<AsyncConnBox>) fails SqlError {
@@ -2073,13 +2034,6 @@ pub fn AsyncStatement.close(self: &mut Self) {
     }
 }
 
-fn AsyncStatement.check_open(self: &Self) fails SqlError {
-    if (self.closed || self.stmt_id == 0) {
-        return err(SqlError.with_detail(.invalid_argument, 0, "AsyncStatement is closed"));
-    }
-    return ok();
-}
-
 @task::no_share
 async fn stmt_query_rows_owned(
     conn: AtomicShared<AsyncConnBox>,
@@ -3131,34 +3085,6 @@ pub fn AsyncTx.mark_failed(self: &mut Self) {
     tg.get_mut().had_error = true;
 }
 
-fn AsyncTx.conn_if_active(self: &Self): AtomicShared<AsyncConnBox> fails SqlError {
-    let tg = self.tx.get().lock();
-    let st = tg.get();
-    if (!st.active) {
-        return err(
-            SqlError.with_detail(.invalid_argument, 0, "AsyncTx is no longer active")
-        );
-    }
-    return ok(st.conn.clone());
-}
-
-fn AsyncTx.set_failed(self: &Self) {
-    var tg = self.tx.get().lock();
-    tg.get_mut().had_error = true;
-}
-
-fn AsyncTx.record_err<R>(self: &Self, res: Result<R, SqlError>): R fails SqlError {
-    match move res {
-        ok(v) => {
-            return ok(v);
-        },
-        err(e) => {
-            self.set_failed();
-            return err(e);
-        },
-    }
-}
-
 fn tx_state_peek_conn(
     tx: &AtomicShared<Mutex<AsyncTxState>>
 ): AtomicShared<AsyncConnBox> fails SqlError {
@@ -4101,8 +4027,6 @@ pub fn AsyncPooledConn.release(self: &mut Self): AsyncOp<bool> {
 async fn reset_conn_box_bool(conn: AtomicShared<AsyncConnBox>): bool {
     return await reset_conn_box_async(move conn);
 }
-
-async fn async_noop() {}
 
 /// Mutable borrow of the underlying `AsyncConnection`.
 pub fn AsyncPooledConn.conn(self: &mut Self): &mut AsyncConnection {

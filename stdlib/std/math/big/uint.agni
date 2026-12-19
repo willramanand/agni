@@ -212,25 +212,6 @@ pub(pkg) fn sub_limbs(a: Slice<u64>, b: Slice<u64>): ArrayList<u64> fails BigInt
     return ok(out);
 }
 
-/// Subtracts `b` from `a` in place (`a >= b`, `a.len() >= b.len()`).
-fn sub_limbs_in_place(a: SliceMut<u64>, b: Slice<u64>) {
-    var borrow: u128 = 0;
-    var i: usize = 0;
-    while (i < a.len()) {
-        let av = a[i] as u128;
-        let bv: u128 = if (i < b.len()) { b[i] as u128 } else { 0 };
-        let rhs = bv + borrow;
-        if (av >= rhs) {
-            a[i] = (av - rhs) as u64;
-            borrow = 0;
-        } else {
-            a[i] = ((LIMB_BASE_U128 + av) - rhs) as u64;
-            borrow = 1;
-        }
-        i += 1;
-    }
-}
-
 /// Adds `b` into `a` starting at `offset` (`a` must have sufficient length).
 fn add_at_in_place(a: SliceMut<u64>, offset: usize, b: Slice<u64>) {
     var carry: u128 = 0;

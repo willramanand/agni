@@ -2555,17 +2555,6 @@ pub fn SqlBatch.push_query_args(
     return ok();
 }
 
-fn mark_batch_op_aborted(out: &mut ArrayList<BatchResult>, err: SqlError) {
-    var k: usize = 0;
-    while (k < out.len()) {
-        out[k] = BatchResult.failed {
-            err: SqlError.with_detail(.batch_aborted, 0, "rolled back with batch"),
-        };
-        k += 1;
-    }
-    out.push(BatchResult.failed { err: move err });
-}
-
 /// Executes all queued statements atomically in order and clears the queue.
 /// Outside a transaction, statements run in an implicit transaction; inside an open `Tx` or
 /// `Savepoint`, they run in an internal savepoint so a batch failure preserves prior transaction

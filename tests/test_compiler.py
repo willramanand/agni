@@ -7013,6 +7013,28 @@ fn main():i32{
                                 "/// L.\n    @target::os(\"linux\") fn f() {}\nfn main() {}")
         data = self.envelope(self.invoke("check", targeted, "--format", "json", "--doc-check"))
         self.assertEqual(data["diagnostics"], [])
+        # The comment precedes the entire field, including annotations and visibility.
+        annotated = self.fixture("""module sample;
+@meta::annotation("field")
+struct Mark { pub count: i32 = 1; }
+/// The current selection.
+pub struct Cursor {
+    /// Offset in bytes.
+    @sample::Mark { count: 2 }
+    pub offset: i32;
+    @sample::Mark { count: 1 }
+    /// Width in bytes.
+    pub width: i32;
+    /// Index for other package modules.
+    pub(pkg) index: i32;
+}
+fn main() {}
+""")
+        data = self.envelope(self.invoke("check", annotated, "--format", "json", "--doc-check"))
+        self.assertEqual(data["diagnostics"], [])
+        duplicate = self.fixture(annotated.read_text().replace("    pub offset:", "    /// Second.\n    pub offset:"))
+        data = self.envelope(self.invoke("check", duplicate, "--format", "json", "--doc-check"))
+        self.assertEqual([d["code"] for d in data["diagnostics"]], ["W0701"])
         # W0701 false positive (was: every `///` on an interface / requirement / associated type).
         interface = self.fixture("module m;\n/// Equality.\npub interface Eq<Rhs = Self> {\n"
                                  "    /// The test.\n    fn eq(self: &Self, other: &Rhs): bool;\n}\n"

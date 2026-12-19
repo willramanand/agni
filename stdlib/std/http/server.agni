@@ -108,8 +108,6 @@ const HANDOFF_THRESHOLD_US: u64 = 2000;
 const WATCHDOG_POLL_MS: u64 = 1;
 const MAX_HANDOFF_SPARES: usize = 16;
 const H2_TX_FLUSH_CAP: usize = 262144;
-const H2_MAX_TX_PENDING_BYTES: usize = 1048576;
-const H2_STREAM_WINDOW_CONSUME: usize = 32768;
 const WS_CLOSE_GRACE_MS: u64 = 2000;
 /// Default per-connection outbound WebSocket send buffer cap (1 MiB).
 pub const DEFAULT_WS_MAX_SEND_BUFFER_BYTES: usize = 1048576;

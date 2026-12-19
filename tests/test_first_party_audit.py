@@ -31,6 +31,35 @@ pub(pkg) fn narrow() {}
 """
         self.assertEqual(scan(source), [])
 
+    def test_docs_belong_above_multiline_attributes(self):
+        source = """
+/// Accept an attachment for the requested task.
+@ctrl::Post {
+    path: "/{id}/attachment"
+}
+@auth::RequireRole {
+    roles: "writer"
+}
+@audit::Log
+pub fn Controller.upload() {}
+"""
+        self.assertEqual(scan(source), [])
+        for other in (source.replace("/// Accept", "// Accept"),
+                      source.replace("@ctrl::Post", "\n@ctrl::Post"),
+                      source.replace("@ctrl::Post", "fn previous() {}\n@ctrl::Post")):
+            self.assertEqual([r.owner for r in scan(other)], ["fn Controller.upload"])
+        nested = source.replace("/// Accept", "// Accept").replace('    path:', '    /// Route\n    path:')
+        self.assertEqual([r.owner for r in scan(nested)], ["fn Controller.upload"])
+
+    def test_public_type_modifiers_and_abi(self):
+        for item in ("linear ref struct View {}", "c struct Buffer {}", "ref enum Value {}",
+                     "c union Storage {}", "distinct Offset: i64;", "static COUNT: i32 = 0;",
+                     "extern C unsafe fn read();", "export C fn write() {}"):
+            with self.subTest(item=item):
+                source = "pub " + item
+                self.assertEqual([r.rule for r in scan(source)], ["missing_public_documentation"])
+                self.assertEqual(scan("/// Boundary.\n" + source), [])
+
     def test_forward_declaration_is_not_a_definition(self):
         data = b"fn external();\nfn caller(data: [u8; 4]) { unsafe { external(); } }"
         stats, rows = audit.inspect({"stdlib/lib.agni": data})

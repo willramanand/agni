@@ -685,9 +685,11 @@ directory. Check the selected directory before running `agni clean`.
 - **Duplicate or malformed `test` names fail at compile time (`E0880`).** Empty test names, control
   characters in a test name, malformed `panics` codes, or two `test` blocks with the same name in one
   module are rejected with `E0880`.
-- **Doc comment mistakes are checked when `--doc-check` is enabled (`E0700`–`E0711`).** Detached `///`
-  blocks (`W0701`), `@param` mismatches (`W0702`), `@fails` mismatches (`W0704`/`W0706`), or unknown tags
-  (`W0707`) show up as warnings in normal packages and hard errors (`E07xx`) in `std` modules.
+- **Doc comment mistakes are checked when `--doc-check` is enabled (`E0700`–`E0711`).** Place a field’s
+  `///` block above its first annotation or immediately above the field including its visibility.
+  A second block on that field or an unattached block raises `W0701`. Missing public docs and
+  unknown tags are warnings in packages and errors in `std`. Invalid `@param` or `@fails` references
+  are errors everywhere. Missing failure coverage raises `W0706`.
 - **Check the diagnostic code.** Invalid compiler options can produce `E0005`. Invalid formatter configuration produces `FMT0001`. Unknown sanitizer combinations or
   unsupported targets for a sanitizer fail with `E0816`.
 - **`--tag` skips `tests/*.agni` integration programs.** Standalone files under `tests/` have no `@test::tag`

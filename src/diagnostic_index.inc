@@ -183,7 +183,7 @@ DIAGNOSTIC(W0967, "lint `allocation_in_loop`. Review repeated standard collectio
 DIAGNOSTIC(W0968, "lint `unnecessary_clone`. Query a standard string directly instead of cloning it to read its length", "2")
 DIAGNOSTIC(W0700, "doc check: `pub` item without a `///` doc comment", "13")
 DIAGNOSTIC(E0700, "doc check: `W0700` in a `std` module (an error there)", "13")
-DIAGNOSTIC(W0701, "doc check: `///` block not directly above an item (blank line, `import`, after code)", "13")
+DIAGNOSTIC(W0701, "doc check: detached `///` block or a second block on an already documented field", "13")
 DIAGNOSTIC(E0702, "doc check: `@param` names no parameter, or repeats one", "13")
 DIAGNOSTIC(W0703, "doc check: `@returns` on a function that returns nothing", "13")
 DIAGNOSTIC(E0704, "doc check: `@fails` names no `fails` case, repeats one, or the function has no `fails`", "13")

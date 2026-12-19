@@ -65,13 +65,13 @@ Compiler implementation code follows the repository's C++ formatting, clang-tidy
 
 ## Reproducing the inventory
 
-Run these commands from the compiler checkout. Use a package revision that precedes the change and stage new source paths so the Git inventory can see them.
+Run these commands from the compiler checkout. Stage new source paths so the Git inventory can see them.
 
 ```sh
 python3 -IB scripts/audit_first_party.py --scope stdlib --enforce --json /tmp/quality-stdlib.json
-python3 -IB scripts/audit_first_party.py --root ../agni-packages --scope packages --base "$BASE" --json /tmp/quality-packages.json
+python3 -IB scripts/audit_first_party.py --root ../agni-packages --scope packages --enforce --json /tmp/quality-packages.json
 ```
 
-The first command rejects every missing public declaration comment, missing safety justification and unexplained empty error arm found by the source scanner. Package CI rejects new gaps by file, declaration, rule and occurrence count. A line movement alone does not add a gap. The report includes all historical findings. Omit the enforcement options for an inventory, or use `--revision` to inspect a committed tree.
+Both commands reject every missing public declaration comment, missing safety justification and unexplained empty error arm found by the source scanner. Omit `--enforce` for an inventory. Use `--revision` to inspect a committed tree or `--base` to compare findings by file, declaration, rule and occurrence count.
 
 The source scanner covers top-level declarations and recognizes adjacent documentation and safety tags. It cannot establish that a reason is sufficient or that an API is reachable. The compiler checks typed error payloads, casts and private references in the active graph. Review the two reports together. The complexity estimate weights decisions by brace depth and counts short-circuit operators. The duplicate report compares substantial bodies while retaining literal values. A shared body with different ownership or scheduling obligations needs a separate review.

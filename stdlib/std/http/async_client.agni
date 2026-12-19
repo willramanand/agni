@@ -184,25 +184,6 @@ fn ClientWire.clear_write_watch(self: &mut Self) {
     }
 }
 
-fn ClientWire.is_clean_idle(self: &mut Self): bool {
-    var empty_tls = true;
-    match self {
-        .tls { s } => {
-            if ((*s).has_buffered_input()) {
-                empty_tls = false;
-            }
-        },
-        _ => {},
-    }
-    if (!empty_tls) {
-        return false;
-    }
-    return match self {
-        .tcp { s } => async_tcp_is_clean_idle(s),
-        .tls { s } => async_tcp_is_clean_idle_const((*s).get_ref()),
-    };
-}
-
 fn noop_wake(_data: usize) {}
 fn noop_clone(data: usize): usize {
     return data;

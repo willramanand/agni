@@ -39,7 +39,6 @@ import std::sys::vendor::nghttp2;
 import std::time::duration::Duration;
 
 const READ_CHUNK_BYTES: usize = 8192;
-const EMPTY_SENTINEL: u8 = 0;
 const H2_CLIENT_WINDOW: u32 = 1048576;
 const H2_CLIENT_CONN_WINDOW: i32 = 2097152;
 const MAX_POOL_CONNS: usize = 64;
