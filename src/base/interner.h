@@ -1,4 +1,5 @@
-#pragma once
+#ifndef AGNI_SRC_BASE_INTERNER_H_
+#define AGNI_SRC_BASE_INTERNER_H_
 
 #include <array>
 #include <atomic>
@@ -266,3 +267,5 @@ struct std::hash<crux::InternedString> {
     return std::hash<crux::SymbolId>{}(s.id());
   }
 };
+
+#endif  // AGNI_SRC_BASE_INTERNER_H_
