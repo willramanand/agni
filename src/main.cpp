@@ -956,8 +956,10 @@ static int run_compiler(int argc, char** argv) {
         if (!veyl_selector.empty() || !veyl_out.empty()) {
             if (command != "check" || veyl_selector.empty() || veyl_out.empty() ||
                 module_root.empty() || !source_plan_path.empty() || !test_modules_path.empty()) {
-                source.fail("E0005", "use check FILE --module-root DIR --veyl-export SELECTOR "
-                                     "--veyl-out DIR for a standalone model export", {0, 0});
+                source.fail("E0005",
+                            "use check FILE --module-root DIR --veyl-export SELECTOR "
+                            "--veyl-out DIR for a standalone model export",
+                            {0, 0});
             }
             // An export must validate the selector and reproduce every artifact on each check.
             no_incremental = true;
@@ -2919,8 +2921,9 @@ static int run_compiler(int argc, char** argv) {
                         (!timings_path.empty() && same_path(path, timings_path)) ||
                         (!emit_deps_path.empty() && same_path(path, emit_deps_path)) ||
                         (!layout_path.empty() && same_path(path, layout_path))) {
-                        source.fail("E0005", "Veyl export conflicts with another file: " +
-                                                path.string(), {0, 0});
+                        source.fail("E0005",
+                                    "Veyl export conflicts with another file: " + path.string(),
+                                    {0, 0});
                     }
                 }
                 fs::create_directories(veyl_out);

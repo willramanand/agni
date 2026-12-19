@@ -1127,7 +1127,8 @@ Package package_at(const fs::path& root, const fs::path& workspace,
         }
         for (const auto& [key, value] : *table) {
             if ((key.str() != "project" && key.str() != "module" && key.str() != "assets" &&
-                 key.str() != "models") || !value.is_string()) {
+                 key.str() != "models") ||
+                !value.is_string()) {
                 fail("PKG0001", "[veyl] accepts project, module, assets and models strings only");
             }
         }

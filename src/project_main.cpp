@@ -5064,9 +5064,8 @@ int run_project(int argc, char** argv) {
                     fs::create_directories(destination.parent_path());
                 }
             }
-            const bool copy_product = executable_command && !checking && !fuzz &&
-                                      !is_unit_tests && !is_bench_build && !skip_run &&
-                                      !effective_copy_to.empty();
+            const bool copy_product = executable_command && !checking && !fuzz && !is_unit_tests &&
+                                      !is_bench_build && !skip_run && !effective_copy_to.empty();
             const auto ui_copy_to = copy_product ? effective_copy_to : fs::path{};
             if (ui && !checking) {
                 if (copy_product) {
