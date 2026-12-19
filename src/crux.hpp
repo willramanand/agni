@@ -1,5 +1,5 @@
 #pragma once
-#include "arena.hpp"
+#include "model/arena.h"
 #include "base/cancellation.h"
 #include "base/digest.h"
 #include "base/interner.h"

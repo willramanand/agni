@@ -1,4 +1,4 @@
-#include "arena.hpp"
+#include "model/arena.h"
 
 #include "async_checks.hpp"
 #include "crux.hpp"

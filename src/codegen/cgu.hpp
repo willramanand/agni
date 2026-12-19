@@ -4,7 +4,7 @@
 // Lowering (src/lowering) reads these records; partition() lives with the driver's codegen.
 #pragma once
 
-#include "arena.hpp"
+#include "model/arena.h"
 
 #include <cstddef>
 #include <cstdint>

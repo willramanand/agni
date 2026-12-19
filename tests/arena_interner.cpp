@@ -1,4 +1,4 @@
-#include "arena.hpp"
+#include "model/arena.h"
 #include "base/interner.h"
 #include "borrow_cfg.hpp"
 #include "crux.hpp"

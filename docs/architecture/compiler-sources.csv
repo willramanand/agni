@@ -5,8 +5,8 @@ src/annotations.cpp,src/annotations.cpp,syntax,src/syntax/annotations.cc,6,all,c
 src/annotations.hpp,src/annotations.hpp,syntax,src/syntax/annotations.h,6,all,,relocate or retain
 src/arch_intrinsics.cpp,src/arch_intrinsics.cpp,target,src/target/arch_intrinsics.cc,3,all,crux_frontend,relocate or retain
 src/arch_intrinsics.hpp,src/arch_intrinsics.hpp,target,src/target/arch_intrinsics.h,3,all,,relocate or retain
-src/arena.cpp,src/arena.cpp,model,src/model/arena.cc,3,all,crux-type-tests crux_frontend,relocate or retain
-src/arena.hpp,src/arena.hpp,model,src/model/arena.h,3,all,,relocate or retain
+src/arena.cpp,src/model/arena.cc,model,src/model/arena.cc,3,all,crux-type-tests crux_frontend,relocate or retain
+src/arena.hpp,src/model/arena.h,model,src/model/arena.h,3,all,,relocate or retain
 src/associated_projection.hpp,src/associated_projection.hpp,sema,src/sema/associated_projection.h,6,all,,relocate or retain
 src/ast_codec.cpp,src/ast_codec.cpp,cache/snapshot,src/cache/snapshot/syntax_codec.cc,7,all,crux-ast-codec-tests crux_frontend,split by responsibility
 src/ast_codec.hpp,src/ast_codec.hpp,cache/snapshot,src/cache/snapshot/syntax_codec.h,7,all,,split by responsibility
