@@ -458,11 +458,22 @@ Both members inherit the unsafe-block restriction. A direct self-call warns in `
 
 For a generated binding, declare exact machine-produced paths with a top-level `generated = ["src/vendor/api.agni"]` before the first table. Package formatting and strict build formatting preserve those files. Lint checks still apply. Verify generation and hashes independently. Naming a file explicitly with `agni fmt FILE` is a request to format that file. Keep the existing `agni-fmt.toml` for formatter settings. A strict build reports a conflicting nested formatter when the workspace selects one.
 
-Use a standalone comment immediately above the relevant declaration or statement for an intentional exception.
+Use a standalone comment immediately above the relevant declaration or statement for an intentional exception. This example assumes `"recursion.direct" = "error"` in the rules table.
 
 ```agni
-// agni:allow(recursion.direct) - Parser depth is limited by the caller.
-return parse_child(depth - 1);
+module main;
+
+fn countdown(n: i32): i32 {
+    if (n <= 0) {
+        return 0;
+    }
+    // agni:allow(recursion.direct) - The only caller starts at four and each call subtracts one.
+    return countdown(n - 1);
+}
+
+fn main(): i32 {
+    return countdown(4);
+}
 ```
 
 A reason is required for an error. This comment documents a decision and proves no bound. W0942 reports invalid, unknown, forbidden or unused exceptions. Migrate intentional prose by reviewing the actual finding, selecting one rule, and recording a real reason. Avoid converting a broad marker into a blanket exemption. Formatting never grants an exception.
