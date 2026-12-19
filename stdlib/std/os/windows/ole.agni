@@ -47,6 +47,7 @@ type VoidPtrPtr = void**;
 
 /// Joins this thread to the multithreaded apartment (`CoInitializeEx(COINIT_MULTITHREADED)`);
 /// `S_FALSE` (already joined) succeeds too. Keep the `Apartment` alive while using COM.
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn initialize(): Apartment fails HResult {
     var hr: i32 = 0;
     /// SAFETY(ffi): Initializes COM apartment with `CoInitializeEx(null, COINIT_MULTITHREADED)`.
@@ -69,6 +70,7 @@ drop fn Apartment(self: &mut Apartment) {
 /// Creates an in-process object of class `clsid` and asks it for interface `U`
 /// (`CoCreateInstance(CLSCTX_INPROC_SERVER)`); needs `initialize` on this thread. Fails with the
 /// HRESULT (`REGDB_E_CLASSNOTREG`, `E_NOINTERFACE`, `CO_E_NOTINITIALIZED`, ...).
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn create_instance<U: Interface>(clsid: &Guid): Com<U> fails HResult {
     let iid = U.iid();
     var out: void*? = null;

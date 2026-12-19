@@ -44,6 +44,7 @@ pub fn CStr.bytes(self: Self): Slice<u8> {
 /// `Slice.from_raw_parts(anchor, ..)`. The caller ensures the first `max_len` bytes (or those up to
 /// the NUL) are readable and stay unchanged while the view lives.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::cstr_bounded;
 /// import std::ffi::CStr;
 /// c struct Layer {
@@ -63,6 +64,7 @@ pub fn CStr.bytes(self: Self): Slice<u8> {
 ///     }
 ///     return 1;
 /// }
+/// ```
 pub unsafe fn CStr.from_ptr_bounded<ref A>(
     anchor: &A,
     ptr: const c_char*,

@@ -451,6 +451,7 @@ unsafe fn load_candidate<Api>(staged_dll: &Path): (Loaded<Api>, ReloadInfo) fail
 /// host's own owner-only `.agni/hot/<pid>-<nonce>/` directory next to it (so rebuilds are never
 /// blocked by Windows file locking and no other host's mapped image is overwritten), binding
 /// host runtime hooks, and loading the `Api` symbol table.
+/// @fails Reports an invalid library path or a loader error.
 pub unsafe fn Reloadable.open<ref P: PathLike>(dll: P): Self fails DylibError {
     let view = dll.as_path_view();
     let src = path_copy(view);
@@ -593,6 +594,7 @@ unsafe fn Reloadable.stage_next(
 
 /// Polls for a newly published `.reload` stamp and swaps to the new guest if API and state
 /// layouts match (refusing state layout changes without migration).
+/// @fails Reports a load or compatibility failure for the proposed generation.
 pub unsafe fn Reloadable.poll(self: &mut Self): ReloadOutcome? fails DylibError {
     /// SAFETY(ffi): Caller ensures no incompatible live state borrows across hot-reload candidate swap.
     unsafe {
@@ -626,6 +628,7 @@ pub unsafe fn Reloadable.poll(self: &mut Self): ReloadOutcome? fails DylibError 
 
 /// Polls for a newly published `.reload` stamp; if `state_layout` differs, invokes
 /// `migrate(old_fns, new_fns, old_info, new_info, ctx)` and commits the swap only when it returns `true`.
+/// @fails Reports a load or compatibility failure for the proposed generation.
 pub unsafe fn Reloadable.poll_migrating(
     self: &mut Self,
     ctx: u8*,

@@ -237,6 +237,7 @@ fn load_bare(bytes: Slice<u8>): Library fails DylibError {
 /// Loads the shared library at `path`: an absolute path, or a bare name searched in the system
 /// directories only (module doc). Unsafe: the library's initializers run now, with no check of what
 /// they do.
+/// @fails Reports an invalid library path or a loader error.
 pub unsafe fn Library.open<ref P: PathLike>(path: P): Library fails DylibError {
     return open_view(path.as_path_view());
 }
@@ -261,6 +262,7 @@ fn open_view(path: PathView): Library fails DylibError {
 /// dynamic MSVC runtime fails without the VC++ redistributable (`missing` names this DLL);
 /// prefer the static CRT (MSVC `/MT`) or ship its dependencies
 /// in the same directory.
+/// @fails Reports an invalid library path or a loader error.
 pub unsafe fn Library.open_beside_exe<ref T: Text>(name: T): Library fails DylibError {
     /// SAFETY(ffi): Caller upholds `open_beside_exe_view` dynamic library loading contract.
     unsafe {
@@ -295,6 +297,7 @@ unsafe fn open_beside_exe_view(name: StringView): Library fails DylibError {
 
 /// The symbol `name` of this library, typed `F`: an `extern C fn(..)` pointer type or a raw
 /// pointer (E0872 otherwise). Unsafe: nothing checks that the symbol has type `F`.
+/// @fails Reports an invalid symbol name or a missing export.
 @runtime::lang_item("foreign_symbol")
 pub unsafe fn Library.symbol<F>(self: &Library, name: StringView): Symbol<F> fails DylibError {
     let bytes = name.bytes();
@@ -325,6 +328,7 @@ pub unsafe fn Library.symbol<F>(self: &Library, name: StringView): Symbol<F> fai
 /// returns `expected`; a missing symbol is `missing`. A plugin host refuses a stale or newer
 /// library this way instead of misreading its records. Unsafe: nothing checks that `symbol`
 /// really has that type, and the function runs now.
+/// @fails Reports a missing handshake export or an incompatible ABI version.
 pub unsafe fn Library.require_abi(
     self: &Library,
     symbol: StringView,
@@ -367,6 +371,7 @@ pub struct Loaded<T> {
 /// field's symbol is its name or its `@link::name("sym")`. A missing optional field is null; a
 /// missing required one fails with `missing` naming the symbol. Unsafe: nothing checks that a
 /// symbol has its field's type.
+/// @fails Reports the required symbol that could not be resolved.
 @runtime::lang_item("foreign_table")
 pub unsafe fn Library.load_table<T>(self: Library): Loaded<T> fails DylibError {
     var slot = memory_core::Uninit<T>.new();
@@ -410,6 +415,7 @@ pub fn Loaded.fns(self: &Self): &T {
 /// as a NUL-terminated C string and returns its address or null. Unsafe: nothing checks the
 /// types, and keeping whatever owns the addresses (instance, device, context) alive while the
 /// table is used is the caller's obligation.
+/// @fails Reports the required symbol that could not be resolved.
 @runtime::lang_item("resolve_table")
 pub unsafe fn resolve_table<T>(
     lookup: &mut FnMut(const c_char*): void*?

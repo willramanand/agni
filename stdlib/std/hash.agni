@@ -336,13 +336,6 @@ pub fn char.hash(self: &char, state: &mut SipHash13) {
     state.write_u32((*self) as u32);
 }
 
-/// IEEE 802.3 CRC-32 checksum (`crc32` and incremental `Crc32` hasher).
-///
-/// Polynomial `0x04C11DB7` (reflected `0xEDB88320`), initial state `0xFFFFFFFF`, final XOR
-/// `0xFFFFFFFF` (matches RFC 1952 gzip, PKWARE ZIP, and PNG).
-///
-/// Layer: core.
-
 const T0: u32[256] = [
     0x00000000,
     0x77073096,
@@ -2416,6 +2409,8 @@ const T7: u32[256] = [
 ];
 
 /// Incremental IEEE 802.3 CRC-32 hasher (`update` bytes, then `finish` without resetting).
+/// Polynomial `0x04C11DB7` (reflected `0xEDB88320`), initial state `0xFFFFFFFF`, final XOR
+/// `0xFFFFFFFF` (matches RFC 1952 gzip, PKWARE ZIP, and PNG).
 pub struct Crc32 impl Eq, Copy, Plain {
     state: u32;
 }

@@ -14,6 +14,7 @@ import std::io::error::IoError;
 pub interface Read {
     /// Reads up to `buf.len()` bytes into the front of `buf` and returns how many; 0 means end
     /// of input (or an empty `buf`).
+    /// @fails Propagates input errors from the underlying stream or operating system.
     fn read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError;
 }
 
@@ -21,18 +22,21 @@ pub interface Read {
 /// when all bytes must be written.
 pub interface Write {
     /// Writes a prefix of `bytes` and returns its length (0 only for an empty `bytes`).
+    /// @fails Propagates output errors after any prefix already accepted by the writer.
     fn write(self: &mut Self, bytes: Slice<u8>): usize fails IoError;
 }
 
 /// A buffered sink that can flush pending bytes to its backing destination.
 pub interface Flush {
     /// Flushes all buffered bytes, failing if the underlying write fails.
+    /// @fails Propagates the underlying output error. Earlier writes may already be visible.
     fn flush(self: &mut Self) fails IoError;
 }
 
 /// A buffered byte source supporting zero-copy buffer inspection and consumption.
 pub interface BufRead {
     /// Returns the buffered bytes, filling from the underlying source if empty (0 bytes = EOF).
+    /// @fails Propagates input errors from the underlying stream or operating system.
     fn fill_buf(self: &mut Self): Slice<u8> fails IoError;
     /// Marks `amt` buffered bytes as read (clamped to the currently buffered byte count).
     fn consume(self: &mut Self, amt: usize);
@@ -51,6 +55,7 @@ pub enum SeekFrom impl Copy {
 /// A stream with a byte cursor that can move and report its position.
 pub interface Seek {
     /// Moves the stream cursor to `pos` and returns the new byte offset from the start.
+    /// @fails Reports a position outside the supported range or an underlying seek error.
     fn seek(self: &mut Self, pos: SeekFrom): u64 fails IoError;
 }
 
@@ -84,6 +89,7 @@ pub fn SliceReader.is_empty(self: &Self): bool {
 }
 
 /// Implements `std::io::BufRead` without allocating by returning the unread slice tail.
+/// @fails Reading from a borrowed slice cannot fail. An empty slice indicates end of input.
 pub fn SliceReader.fill_buf(self: &mut Self): Slice<u8> fails IoError {
     return ok(self.remaining());
 }
@@ -102,6 +108,7 @@ pub fn SliceReader.consume(self: &mut Self, amt: usize) {
 }
 
 /// Implements `std::io::Read` by copying from the slice without allocating.
+/// @fails Reading from a borrowed slice cannot fail. An empty slice indicates end of input.
 pub fn SliceReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
     if (self.pos >= self.bytes.len() || buf.len() == 0) {
         return ok(0);
@@ -143,6 +150,7 @@ fn checked_seek_from_base(base: u64, offset: i64): usize fails IoError {
 
 /// Implements `std::io::Seek`, allowing seeking to or past the end and failing `invalid_input`
 /// on negative positions or `usize` overflow.
+/// @fails Reports a position outside the supported range or an underlying seek error.
 pub fn SliceReader.Seek.seek(self: &mut Self, pos: SeekFrom): u64 fails IoError {
     var next: usize = 0;
     match (pos) {
@@ -189,6 +197,7 @@ pub fn WriteRef.new(inner: &mut Write): Self {
 }
 
 /// Forwards `bytes` to the wrapped writer.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn WriteRef.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     /// SAFETY(raw-rw): `WriteRef` loan (`from inner`) guarantees `self.data`/`self.table` remain live `&mut Write`.
     unsafe {
@@ -213,6 +222,7 @@ pub fn ReadRef.new(inner: &mut Read): Self {
 }
 
 /// Forwards `buf` to the wrapped reader.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn ReadRef.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
     /// SAFETY(raw-rw): `ReadRef` loan (`from inner`) guarantees `self.data`/`self.table` remain live `&mut Read`.
     unsafe {
@@ -225,6 +235,7 @@ fmt::Buffer impl Write;
 
 /// Appends `bytes` whole into the fixed buffer, or fails `storage_full` without writing partial
 /// bytes.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn fmt::Buffer.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     match self.write_bytes(bytes) {
         ok() => {
@@ -239,6 +250,7 @@ pub fn fmt::Buffer.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails I
 /// Writes all of `bytes`, looping over short writes and retrying `ErrorKind.interrupted`. A sink
 /// that accepts nothing fails `write_zero`; on any failure an unknown prefix of `bytes` may
 /// already be written.
+/// @fails Reports a stalled write or an output error. A prefix may already have been written.
 pub fn write_all<linear ref W: Write>(w: &mut W, bytes: Slice<u8>) fails IoError {
     var done: usize = 0;
     while (done < bytes.len()) {
@@ -268,6 +280,7 @@ pub fn write_all<linear ref W: Write>(w: &mut W, bytes: Slice<u8>) fails IoError
 
 /// Fills `buf` completely from `r`, looping over short reads and retrying `ErrorKind.interrupted`.
 /// Fails `unexpected_eof` if end of input is reached before `buf` is filled.
+/// @fails Reports premature end of input or propagates a read error after any bytes already copied.
 pub fn read_exact<ref R: Read>(r: &mut R, buf: SliceMut<u8>) fails IoError {
     var done: usize = 0;
     while (done < buf.len()) {
@@ -297,6 +310,7 @@ pub fn read_exact<ref R: Read>(r: &mut R, buf: SliceMut<u8>) fails IoError {
 
 /// Copies all remaining bytes from `r` into `w` until end of input, retrying `interrupted` reads
 /// and handling partial writes via `write_all`. Returns total bytes copied.
+/// @fails Propagates read or write errors. The destination may already contain a prefix.
 pub fn copy(r: &mut Read, w: &mut Write): u64 fails IoError {
     var wr = WriteRef.new(move w);
     var chunk: u8[8192] = [0; 8192];
@@ -326,6 +340,7 @@ pub fn copy(r: &mut Read, w: &mut Write): u64 fails IoError {
 }
 
 /// Writes all of `text` to any `Write` (accepts `StringView`, `&String`, or string literals).
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn write_str<ref T: Text>(w: &mut Write, text: T) fails IoError {
     var wr = WriteRef.new(move w);
     return write_all(&mut wr, text.view().bytes());

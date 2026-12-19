@@ -59,6 +59,8 @@ fn Failing.take_turn(self: &Self): bool {
 }
 
 /// `inner.alloc`, unless this is the chosen request.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout Reserved for layout errors. Callers supply a checked layout here.
 pub fn Failing.alloc(self: &Self, layout: Layout): u8* fails AllocError {
     if (self.take_turn()) {
         return err(AllocError.out_of_memory);
@@ -75,6 +77,8 @@ pub unsafe fn Failing.free(self: &Self, block: u8*, layout: Layout) {
 }
 
 /// `inner.realloc`, unless this is the chosen request (then `block` stays live).
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub unsafe fn Failing.realloc(
     self: &Self,
     block: u8*,
@@ -156,6 +160,8 @@ fn Counting.shrink(self: &Self, size: usize) {
 }
 
 /// `inner.alloc`; a success adds one live block of `layout.size()` bytes.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout Reserved for layout errors. Callers supply a checked layout here.
 pub fn Counting.alloc(self: &Self, layout: Layout): u8* fails AllocError {
     let block = try self.wrapped.alloc(layout);
     self.blocks.fetch_add_wrapping_explicit(1, .relaxed);
@@ -176,6 +182,8 @@ pub unsafe fn Counting.free(self: &Self, block: u8*, layout: Layout) {
 }
 
 /// `inner.realloc`; a success moves the block's bytes from `old.size()` to `new_size`.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub unsafe fn Counting.realloc(
     self: &Self,
     block: u8*,

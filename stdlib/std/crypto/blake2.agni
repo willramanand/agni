@@ -51,6 +51,7 @@ pub struct Blake2b256 impl Write, Copy, Plain {
 }
 
 /// Feeds `bytes` into the BLAKE2b-256 state (`std::io::Write`).
+/// @fails This in-memory writer consumes the entire input without performing fallible I/O.
 pub fn Blake2b256.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());

@@ -5,6 +5,7 @@
 module std::xml::typed;
 
 import std::collection::array_list::ArrayList;
+import std::serial::field_mask::FieldMask;
 import std::collection::array_list as collection_array_list;
 import std::io::buffered::ByteWriter;
 import std::io::stream::SliceReader;
@@ -161,57 +162,6 @@ fn is_xmlns_attr(name: StringView): bool {
     return name == "xmlns" || name.starts_with("xmlns:");
 }
 
-struct FieldMask {
-    inline_words: u64[4];
-    extra: ArrayList<u64>;
-    inline_only: bool;
-}
-
-fn FieldMask.new(field_count: usize): Self fails Error {
-    if (field_count <= 256) {
-        return ok(
-            FieldMask {
-                inline_words: [0; 4],
-                extra: ArrayList<u64>.new(),
-                inline_only: true
-            }
-        );
-    }
-    let words = (field_count + 63) / 64;
-    var extra = ArrayList<u64>.new();
-    match extra.try_resize_zeroed(words) {
-        ok() => {
-            return ok(
-                FieldMask { inline_words: [0; 4], extra: move extra, inline_only: false }
-            );
-        },
-        err(_) => {
-            return err(Error.from_kind(.out_of_memory));
-        },
-    }
-}
-
-fn FieldMask.get(self: &Self, idx: usize): bool {
-    let word = idx / 64;
-    let bit = (idx % 64) as u64;
-    let mask = (1 as u64) << bit;
-    if (self.inline_only) {
-        return (self.inline_words[word] & mask) != 0;
-    }
-    return (self.extra[word] & mask) != 0;
-}
-
-fn FieldMask.set(self: &mut Self, idx: usize) {
-    let word = idx / 64;
-    let bit = (idx % 64) as u64;
-    let mask = (1 as u64) << bit;
-    if (self.inline_only) {
-        self.inline_words[word] = self.inline_words[word] | mask;
-        return;
-    }
-    self.extra[word] = self.extra[word] | mask;
-}
-
 /// Typed XML decoder. Structs implementing `Decode` without custom methods derive a
 /// `const for` element decoder honoring `@serial::{Rename, Skip, Default, DenyUnknown}` and
 /// `@xml::{Root, Rename, Attribute, Text, Wrapper}`.
@@ -237,23 +187,30 @@ pub interface Decode {
     }
 
     /// Returns the default value used for `@serial::Skip`, `@serial::Default`, optional, or omitted repeated fields.
+    /// @fails Propagates a missing or invalid default from the target type.
     fn default_xml(r: &Reader<SliceReader>): Self fails Error {
         return err(r.err_here(.missing_field));
     }
 
     /// Decodes a scalar or attribute text representation into `Self`.
+    /// @fails Reports malformed XML or a value incompatible with the requested element or scalar
+    /// type.
     fn decode_xml_text(text: StringView): Self fails Error {
         discard text;
         return err(Error.from_kind(.type_mismatch));
     }
 
     /// Appends one decoded child element to a repeated `ArrayList<E>` slot.
+    /// @fails Reports malformed XML or a value incompatible with the requested element or scalar
+    /// type.
     fn decode_xml_append_item(self: &mut Self, r: &mut Reader<SliceReader>) fails Error {
         discard move r;
         return err(Error.from_kind(.type_mismatch));
     }
 
     /// Decodes `Self` starting immediately after `start_element` has been consumed from `r`.
+    /// @fails Reports malformed XML or a value incompatible with the requested element or scalar
+    /// type.
     fn decode_xml_element(r: &mut Reader<SliceReader>): Self fails Error {
         static_assert(
             !meta::has_hidden<Self>(),
@@ -295,7 +252,12 @@ pub interface Decode {
         const for (_f in meta::fields<Self>()) {
             field_count += 1;
         }
-        var seen = try FieldMask.new(field_count);
+        var seen = match FieldMask.new(field_count) {
+            ok(mask) => move mask,
+            err(_) => {
+                return err(Error.from_kind(.out_of_memory));
+            },
+        };
         var slot = memory::Uninit<Self>.new();
         var failed: Error? = null;
 
@@ -733,12 +695,14 @@ pub interface Encode {
     }
 
     /// Appends the XML lexical form of a scalar value into `out`.
+    /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
     fn encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
         discard move out;
         return err(Error.from_kind(.type_mismatch));
     }
 
     /// Writes scalar character data inside an open element.
+    /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
     fn encode_xml_text(self: &Self, w: &mut Writer<WriteRef>) fails Error {
         var buf = ArrayList<u8>.new();
         try self.encode_xml_scalar(&mut buf);
@@ -753,6 +717,7 @@ pub interface Encode {
     }
 
     /// Writes `self` as an XML element named `elem_name`.
+    /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
     fn encode_xml_element(
         self: &Self,
         w: &mut Writer<WriteRef>,
@@ -931,11 +896,13 @@ pub fn bool.is_decode_scalar_xml(): bool {
     return true;
 }
 /// Returns `false`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn bool.default_xml(r: &Reader<SliceReader>): bool fails Error {
     discard r;
     return ok(false);
 }
 /// Parses `"true"`/`"1"` or `"false"`/`"0"`.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn bool.decode_xml_text(text: StringView): bool fails Error {
     let t = trim_xml_ws(text);
     if (t == "true" || t == "1") {
@@ -947,6 +914,7 @@ pub fn bool.decode_xml_text(text: StringView): bool fails Error {
     return err(Error.from_kind(.type_mismatch));
 }
 /// Decodes a `bool` element.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn bool.decode_xml_element(r: &mut Reader<SliceReader>): bool fails Error {
     return decode_scalar_element<bool>(r);
 }
@@ -955,10 +923,12 @@ pub fn bool.is_encode_scalar_xml(self: &Self): bool {
     return true;
 }
 /// Formats `self` as `"true"` or `"false"`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn bool.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_bytes(out, if (*self) { "true".bytes() } else { "false".bytes() });
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn bool.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -977,11 +947,13 @@ pub fn i8.is_numeric_xml(): bool {
     return true;
 }
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn i8.default_xml(r: &Reader<SliceReader>): i8 fails Error {
     discard r;
     return ok(0);
 }
 /// Parses an `i8` decimal integer.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn i8.decode_xml_text(text: StringView): i8 fails Error {
     match trim_xml_ws(text).parse<i8>() {
         ok(v) => {
@@ -993,6 +965,7 @@ pub fn i8.decode_xml_text(text: StringView): i8 fails Error {
     }
 }
 /// Decodes an `i8` element.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn i8.decode_xml_element(r: &mut Reader<SliceReader>): i8 fails Error {
     return decode_scalar_element<i8>(r);
 }
@@ -1001,10 +974,12 @@ pub fn i8.is_encode_scalar_xml(self: &Self): bool {
     return true;
 }
 /// Formats `self` as decimal text.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn i8.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_signed_i64(out, (*self));
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn i8.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -1023,11 +998,13 @@ pub fn i16.is_numeric_xml(): bool {
     return true;
 }
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn i16.default_xml(r: &Reader<SliceReader>): i16 fails Error {
     discard r;
     return ok(0);
 }
 /// Parses an `i16` decimal integer.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn i16.decode_xml_text(text: StringView): i16 fails Error {
     match trim_xml_ws(text).parse<i16>() {
         ok(v) => {
@@ -1039,6 +1016,7 @@ pub fn i16.decode_xml_text(text: StringView): i16 fails Error {
     }
 }
 /// Decodes an `i16` element.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn i16.decode_xml_element(r: &mut Reader<SliceReader>): i16 fails Error {
     return decode_scalar_element<i16>(r);
 }
@@ -1047,10 +1025,12 @@ pub fn i16.is_encode_scalar_xml(self: &Self): bool {
     return true;
 }
 /// Formats `self` as decimal text.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn i16.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_signed_i64(out, (*self));
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn i16.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -1069,11 +1049,13 @@ pub fn i32.is_numeric_xml(): bool {
     return true;
 }
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn i32.default_xml(r: &Reader<SliceReader>): i32 fails Error {
     discard r;
     return ok(0);
 }
 /// Parses an `i32` decimal integer.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn i32.decode_xml_text(text: StringView): i32 fails Error {
     match trim_xml_ws(text).parse<i32>() {
         ok(v) => {
@@ -1085,6 +1067,7 @@ pub fn i32.decode_xml_text(text: StringView): i32 fails Error {
     }
 }
 /// Decodes an `i32` element.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn i32.decode_xml_element(r: &mut Reader<SliceReader>): i32 fails Error {
     return decode_scalar_element<i32>(r);
 }
@@ -1093,10 +1076,12 @@ pub fn i32.is_encode_scalar_xml(self: &Self): bool {
     return true;
 }
 /// Formats `self` as decimal text.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn i32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_signed_i64(out, (*self));
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn i32.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -1115,11 +1100,13 @@ pub fn i64.is_numeric_xml(): bool {
     return true;
 }
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn i64.default_xml(r: &Reader<SliceReader>): i64 fails Error {
     discard r;
     return ok(0);
 }
 /// Parses an `i64` decimal integer.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn i64.decode_xml_text(text: StringView): i64 fails Error {
     match trim_xml_ws(text).parse<i64>() {
         ok(v) => {
@@ -1131,6 +1118,7 @@ pub fn i64.decode_xml_text(text: StringView): i64 fails Error {
     }
 }
 /// Decodes an `i64` element.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn i64.decode_xml_element(r: &mut Reader<SliceReader>): i64 fails Error {
     return decode_scalar_element<i64>(r);
 }
@@ -1139,10 +1127,12 @@ pub fn i64.is_encode_scalar_xml(self: &Self): bool {
     return true;
 }
 /// Formats `self` as decimal text.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn i64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_signed_i64(out, *self);
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn i64.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -1161,11 +1151,13 @@ pub fn isize.is_numeric_xml(): bool {
     return true;
 }
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn isize.default_xml(r: &Reader<SliceReader>): isize fails Error {
     discard r;
     return ok(0);
 }
 /// Parses an `isize` decimal integer.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn isize.decode_xml_text(text: StringView): isize fails Error {
     match trim_xml_ws(text).parse<isize>() {
         ok(v) => {
@@ -1177,6 +1169,7 @@ pub fn isize.decode_xml_text(text: StringView): isize fails Error {
     }
 }
 /// Decodes an `isize` element.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn isize.decode_xml_element(r: &mut Reader<SliceReader>): isize fails Error {
     return decode_scalar_element<isize>(r);
 }
@@ -1185,10 +1178,12 @@ pub fn isize.is_encode_scalar_xml(self: &Self): bool {
     return true;
 }
 /// Formats `self` as decimal text.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn isize.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_signed_i64(out, (*self) as i64);
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn isize.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -1207,11 +1202,13 @@ pub fn u8.is_numeric_xml(): bool {
     return true;
 }
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn u8.default_xml(r: &Reader<SliceReader>): u8 fails Error {
     discard r;
     return ok(0);
 }
 /// Parses a `u8` decimal integer.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn u8.decode_xml_text(text: StringView): u8 fails Error {
     match trim_xml_ws(text).parse<u8>() {
         ok(v) => {
@@ -1223,6 +1220,7 @@ pub fn u8.decode_xml_text(text: StringView): u8 fails Error {
     }
 }
 /// Decodes a `u8` element.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn u8.decode_xml_element(r: &mut Reader<SliceReader>): u8 fails Error {
     return decode_scalar_element<u8>(r);
 }
@@ -1231,10 +1229,12 @@ pub fn u8.is_encode_scalar_xml(self: &Self): bool {
     return true;
 }
 /// Formats `self` as decimal text.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn u8.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_unsigned_u64(out, (*self));
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn u8.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -1253,11 +1253,13 @@ pub fn u16.is_numeric_xml(): bool {
     return true;
 }
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn u16.default_xml(r: &Reader<SliceReader>): u16 fails Error {
     discard r;
     return ok(0);
 }
 /// Parses a `u16` decimal integer.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn u16.decode_xml_text(text: StringView): u16 fails Error {
     match trim_xml_ws(text).parse<u16>() {
         ok(v) => {
@@ -1269,6 +1271,7 @@ pub fn u16.decode_xml_text(text: StringView): u16 fails Error {
     }
 }
 /// Decodes a `u16` element.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn u16.decode_xml_element(r: &mut Reader<SliceReader>): u16 fails Error {
     return decode_scalar_element<u16>(r);
 }
@@ -1277,10 +1280,12 @@ pub fn u16.is_encode_scalar_xml(self: &Self): bool {
     return true;
 }
 /// Formats `self` as decimal text.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn u16.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_unsigned_u64(out, (*self));
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn u16.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -1299,11 +1304,13 @@ pub fn u32.is_numeric_xml(): bool {
     return true;
 }
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn u32.default_xml(r: &Reader<SliceReader>): u32 fails Error {
     discard r;
     return ok(0);
 }
 /// Parses a `u32` decimal integer.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn u32.decode_xml_text(text: StringView): u32 fails Error {
     match trim_xml_ws(text).parse<u32>() {
         ok(v) => {
@@ -1315,6 +1322,7 @@ pub fn u32.decode_xml_text(text: StringView): u32 fails Error {
     }
 }
 /// Decodes a `u32` element.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn u32.decode_xml_element(r: &mut Reader<SliceReader>): u32 fails Error {
     return decode_scalar_element<u32>(r);
 }
@@ -1323,10 +1331,12 @@ pub fn u32.is_encode_scalar_xml(self: &Self): bool {
     return true;
 }
 /// Formats `self` as decimal text.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn u32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_unsigned_u64(out, (*self));
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn u32.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -1345,11 +1355,13 @@ pub fn u64.is_numeric_xml(): bool {
     return true;
 }
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn u64.default_xml(r: &Reader<SliceReader>): u64 fails Error {
     discard r;
     return ok(0);
 }
 /// Parses a `u64` decimal integer.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn u64.decode_xml_text(text: StringView): u64 fails Error {
     match trim_xml_ws(text).parse<u64>() {
         ok(v) => {
@@ -1361,6 +1373,7 @@ pub fn u64.decode_xml_text(text: StringView): u64 fails Error {
     }
 }
 /// Decodes a `u64` element.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn u64.decode_xml_element(r: &mut Reader<SliceReader>): u64 fails Error {
     return decode_scalar_element<u64>(r);
 }
@@ -1369,10 +1382,12 @@ pub fn u64.is_encode_scalar_xml(self: &Self): bool {
     return true;
 }
 /// Formats `self` as decimal text.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn u64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_unsigned_u64(out, *self);
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn u64.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -1391,11 +1406,13 @@ pub fn usize.is_numeric_xml(): bool {
     return true;
 }
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn usize.default_xml(r: &Reader<SliceReader>): usize fails Error {
     discard r;
     return ok(0);
 }
 /// Parses a `usize` decimal integer.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn usize.decode_xml_text(text: StringView): usize fails Error {
     match trim_xml_ws(text).parse<usize>() {
         ok(v) => {
@@ -1407,6 +1424,7 @@ pub fn usize.decode_xml_text(text: StringView): usize fails Error {
     }
 }
 /// Decodes a `usize` element.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn usize.decode_xml_element(r: &mut Reader<SliceReader>): usize fails Error {
     return decode_scalar_element<usize>(r);
 }
@@ -1415,10 +1433,12 @@ pub fn usize.is_encode_scalar_xml(self: &Self): bool {
     return true;
 }
 /// Formats `self` as decimal text.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn usize.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_unsigned_u64(out, (*self) as u64);
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn usize.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -1437,11 +1457,13 @@ pub fn f32.is_numeric_xml(): bool {
     return true;
 }
 /// Returns `0.0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn f32.default_xml(r: &Reader<SliceReader>): f32 fails Error {
     discard r;
     return ok(0.0);
 }
 /// Parses an `f32` decimal floating-point number (including `INF`, `+INF`, `-INF`, `NaN`).
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn f32.decode_xml_text(text: StringView): f32 fails Error {
     let t = trim_xml_ws(text);
     if (t == "INF" || t == "+INF") {
@@ -1463,6 +1485,7 @@ pub fn f32.decode_xml_text(text: StringView): f32 fails Error {
     }
 }
 /// Decodes an `f32` element.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn f32.decode_xml_element(r: &mut Reader<SliceReader>): f32 fails Error {
     return decode_scalar_element<f32>(r);
 }
@@ -1471,6 +1494,7 @@ pub fn f32.is_encode_scalar_xml(self: &Self): bool {
     return true;
 }
 /// Formats `self` as decimal text (or `INF`, `-INF`, `NaN`).
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn f32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     let bits = memory::bitcast<u32>(*self);
     if ((bits & 0x7F800000) == 0x7F800000) {
@@ -1487,6 +1511,7 @@ pub fn f32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_bytes(out, (&buf)[0..n]);
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn f32.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -1505,11 +1530,13 @@ pub fn f64.is_numeric_xml(): bool {
     return true;
 }
 /// Returns `0.0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn f64.default_xml(r: &Reader<SliceReader>): f64 fails Error {
     discard r;
     return ok(0.0);
 }
 /// Parses an `f64` decimal floating-point number (including `INF`, `+INF`, `-INF`, `NaN`).
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn f64.decode_xml_text(text: StringView): f64 fails Error {
     let t = trim_xml_ws(text);
     if (t == "INF" || t == "+INF") {
@@ -1531,6 +1558,7 @@ pub fn f64.decode_xml_text(text: StringView): f64 fails Error {
     }
 }
 /// Decodes an `f64` element.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn f64.decode_xml_element(r: &mut Reader<SliceReader>): f64 fails Error {
     return decode_scalar_element<f64>(r);
 }
@@ -1539,6 +1567,7 @@ pub fn f64.is_encode_scalar_xml(self: &Self): bool {
     return true;
 }
 /// Formats `self` as decimal text (or `INF`, `-INF`, `NaN`).
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn f64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     let bits = memory::bitcast<u64>(*self);
     if ((bits & 0x7FF0000000000000) == 0x7FF0000000000000) {
@@ -1555,6 +1584,7 @@ pub fn f64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_bytes(out, (&buf)[0..n]);
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn f64.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -1569,11 +1599,13 @@ pub fn std::string::String.is_decode_scalar_xml(): bool {
     return true;
 }
 /// Returns an empty `String`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn std::string::String.default_xml(r: &Reader<SliceReader>): String fails Error {
     discard r;
     return ok(String.new());
 }
 /// Copies `text` into an owned `String`.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn std::string::String.decode_xml_text(text: StringView): String fails Error {
     match String.try_from(text) {
         ok(s) => {
@@ -1585,6 +1617,7 @@ pub fn std::string::String.decode_xml_text(text: StringView): String fails Error
     }
 }
 /// Decodes an element's text into an owned `String`.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn std::string::String.decode_xml_element(
     r: &mut Reader<SliceReader>
 ): String fails Error {
@@ -1595,6 +1628,7 @@ pub fn std::string::String.is_encode_scalar_xml(self: &Self): bool {
     return true;
 }
 /// Appends `self`'s UTF-8 bytes into `out`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn std::string::String.encode_xml_scalar(
     self: &Self,
     out: &mut ArrayList<u8>
@@ -1602,6 +1636,7 @@ pub fn std::string::String.encode_xml_scalar(
     return push_bytes(out, self.view().bytes());
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn std::string::String.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -1624,16 +1659,19 @@ pub fn Option<T: Decode>.is_numeric_xml(): bool {
     return T.is_numeric_xml();
 }
 /// Returns `null`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn Option<T: Decode>.default_xml(r: &Reader<SliceReader>): Self fails Error {
     discard r;
     return ok(null);
 }
 /// Decodes `text` as `T` wrapped in `Option`.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn Option<T: Decode>.decode_xml_text(text: StringView): Self fails Error {
     let val = try T.decode_xml_text(text);
     return ok(val);
 }
 /// Decodes an element as `T` wrapped in `Option`.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn Option<T: Decode>.decode_xml_element(r: &mut Reader<SliceReader>): Self fails Error {
     let val = try T.decode_xml_element(r);
     return ok(val);
@@ -1655,6 +1693,7 @@ pub fn Option<T: Encode>.is_encode_scalar_xml(self: &Self): bool {
     return false;
 }
 /// Encodes the inner value if present; fails `.type_mismatch` on `null`.
+/// @fails An absent value cannot be represented by a scalar XML value.
 pub fn Option<T: Encode>.encode_xml_scalar(
     self: &Self,
     out: &mut ArrayList<u8>
@@ -1665,6 +1704,7 @@ pub fn Option<T: Encode>.encode_xml_scalar(
     return err(Error.from_kind(.type_mismatch));
 }
 /// Encodes the inner value if present, or writes nothing for `null`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn Option<T: Encode>.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -1682,6 +1722,7 @@ pub fn collection_array_list::ArrayList<T: Decode>.is_repeated_xml(): bool {
     return true;
 }
 /// Returns an empty `ArrayList<T>`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn collection_array_list::ArrayList<T: Decode>.default_xml(
     r: &Reader<SliceReader>
 ): Self fails Error {
@@ -1689,6 +1730,7 @@ pub fn collection_array_list::ArrayList<T: Decode>.default_xml(
     return ok(ArrayList<T>.new());
 }
 /// Decodes one repeated child element and appends it to `self`.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_append_item(
     self: &mut Self,
     r: &mut Reader<SliceReader>
@@ -1705,6 +1747,7 @@ pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_append_item(
     }
 }
 /// Rejects single-element decoding on a repeated `ArrayList<T>`.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_element(
     r: &mut Reader<SliceReader>
 ): Self fails Error {
@@ -1714,6 +1757,7 @@ pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_element(
 
 collection_array_list::ArrayList<T: Encode> impl Encode;
 /// Encodes each element of `self` as a repeated `<elem_name>` element.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn collection_array_list::ArrayList<T: Encode>.encode_xml_element(
     self: &Self,
     w: &mut Writer<WriteRef>,
@@ -1730,6 +1774,7 @@ pub fn collection_array_list::ArrayList<T: Encode>.encode_xml_element(
 /// Serializes an enum value using `meta::variants<E>()`: unit variants become text content `<elem>variant</elem>`,
 /// and payload variants become `<elem><variant>...</variant></elem>`, honoring `@serial::{Rename, Skip}` and
 /// `@xml::{Rename, Attribute, Text, Wrapper}`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn encode_enum<E: meta::Enum>(
     value: &E,
     w: &mut Writer<WriteRef>,
@@ -1831,11 +1876,13 @@ fn expected_root_name<ref T>(): StringView {
 }
 
 /// Decodes `T` from an active streaming `Reader<SliceReader>` already positioned on its `start_element`.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn decode_element<T: Decode>(r: &mut Reader<SliceReader>): T fails Error {
     return T.decode_xml_element(r);
 }
 
 /// Parses UTF-8 XML `bytes` with `options` and decodes the root element into `T`, validating root name.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails Error {
     try err_mod::validate_options(options);
     if (bytes.len() > options.limits.max_input_bytes) {
@@ -1868,17 +1915,20 @@ pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails Err
 }
 
 /// Parses XML text `src` with `options` and decodes the root element into `T`.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn decode_with<T: Decode>(src: StringView, options: &Options): T fails Error {
     return decode_bytes<T>(src.bytes(), options);
 }
 
 /// Parses XML text `src` with `Options.default()` and decodes the root element into `T`.
+/// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub fn decode<T: Decode>(src: StringView): T fails Error {
     let opts = Options.default();
     return decode_bytes<T>(src.bytes(), &opts);
 }
 
 /// Serializes `value` directly into `out` under its root element name (`@xml::Root` or type identifier).
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn encode_to<T: Encode, ref W: Write>(out: &mut W, value: &T) fails Error {
     var w = Writer<WriteRef>.new(WriteRef.new(move out));
     let rname = expected_root_name<T>();
@@ -1887,6 +1937,7 @@ pub fn encode_to<T: Encode, ref W: Write>(out: &mut W, value: &T) fails Error {
 }
 
 /// Serializes `value` into an owned XML `String`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn encode<T: Encode>(value: &T): String fails Error {
     var sink = ByteWriter.new();
     try encode_to(&mut sink, value);

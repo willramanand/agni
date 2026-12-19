@@ -10,6 +10,7 @@
 module std::math::decimal;
 
 import std::collection::array_list::ArrayList;
+import std::fmt::digits::push_padded_u64;
 import std::fmt;
 import std::hash::Hash;
 import std::hash::SipHash13;
@@ -128,29 +129,6 @@ pub struct Decimal impl ops::Eq, ops::Order, Hash, fmt::Describe, Parse {
 }
 
 type Decimal.Error = DecimalError;
-
-fn push_padded_u64(out: &mut ArrayList<u8>, v: u64, width: usize) {
-    var digits: u8[20] = [0; 20];
-    var n: usize = 0;
-    var x = v;
-    while (true) {
-        digits[n] = b'0' + ((x % 10) as u8);
-        n += 1;
-        x /= 10;
-        if (x == 0) {
-            break;
-        }
-    }
-    var pad = n;
-    while (pad < width) {
-        out.push(b'0');
-        pad += 1;
-    }
-    while (n > 0) {
-        n -= 1;
-        out.push(digits[n]);
-    }
-}
 
 fn from_digit_parts(
     negative: bool,
@@ -271,6 +249,8 @@ pub fn Decimal.one(): Decimal {
 /// @fails invalid_syntax if `text` is not valid decimal syntax.
 /// @fails exponent_out_of_range if the exponent magnitude exceeds `MAX_SCALE`.
 /// @fails overflow if the expanded scale exceeds supported bounds.
+/// @fails division_by_zero,invalid_scale These cases belong to other operations on the shared error
+/// type.
 pub fn Decimal.parse(text: StringView): Decimal fails DecimalError {
     let b = text.bytes();
     if (b.len() == 0) {
@@ -399,6 +379,8 @@ pub fn Decimal.parse(text: StringView): Decimal fails DecimalError {
 /// @fails invalid_syntax if `text` is not valid decimal syntax.
 /// @fails exponent_out_of_range if the exponent magnitude exceeds `MAX_SCALE`.
 /// @fails overflow if the expanded scale exceeds supported bounds.
+/// @fails division_by_zero,invalid_scale These cases belong to other operations on the shared error
+/// type.
 pub fn Decimal.parse_str(text: StringView): Decimal fails DecimalError {
     return Decimal.parse(text);
 }
@@ -438,6 +420,9 @@ pub fn Decimal.from_u128(v: u128): Decimal {
 
 /// Constructs a `Decimal` representing `mantissa * 10^(-scale)`.
 /// @fails invalid_scale if `scale > MAX_SCALE`.
+/// @fails overflow The coefficient or result cannot be represented at the required scale.
+/// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
+/// operations on the shared error type.
 pub fn Decimal.from_parts(mantissa: i128, scale: usize): Decimal fails DecimalError {
     if (scale > MAX_SCALE) {
         return err(DecimalError.invalid_scale);
@@ -453,6 +438,9 @@ pub fn Decimal.from_parts(mantissa: i128, scale: usize): Decimal fails DecimalEr
 
 /// Constructs a `Decimal` from `(negative, mantissa, scale)` representing `(-1)^negative * mantissa * 10^(-scale)`.
 /// @fails invalid_scale if `scale > MAX_SCALE`.
+/// @fails overflow The coefficient or result cannot be represented at the required scale.
+/// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
+/// operations on the shared error type.
 pub fn Decimal.from_unsigned_parts(
     negative: bool,
     mantissa: u128,
@@ -490,6 +478,7 @@ pub fn Decimal.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes the canonical decimal text to `out`.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn Decimal.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoError {
     return write_all(out, self.text.view().bytes());
 }
@@ -693,6 +682,9 @@ pub fn Decimal.hash(self: &Self, state: &mut SipHash13) {
 /// Converts this decimal to an exact `i64`.
 /// @fails invalid_syntax if it has a non-zero fractional part.
 /// @fails overflow if outside `[i64::MIN, i64::MAX]`.
+/// @fails invalid_scale The requested scale is outside the supported range.
+/// @fails empty,exponent_out_of_range,division_by_zero These cases belong to other operations on the
+/// shared error type.
 pub fn Decimal.to_i64(self: &Self): i64 fails DecimalError {
     let v = try self.to_i128();
     let min_i64: i64 = -9223372036854775807 - 1;
@@ -706,6 +698,9 @@ pub fn Decimal.to_i64(self: &Self): i64 fails DecimalError {
 /// Converts this decimal to an exact `i128`.
 /// @fails invalid_syntax if it has a non-zero fractional part.
 /// @fails overflow if outside `[i128::MIN, i128::MAX]`.
+/// @fails invalid_scale The requested scale is outside the supported range.
+/// @fails empty,exponent_out_of_range,division_by_zero These cases belong to other operations on the
+/// shared error type.
 pub fn Decimal.to_i128(self: &Self): i128 fails DecimalError {
     let (neg, ip, fp) = split_canonical(self);
     for (var k: usize = 0; k < fp.len(); k += 1) {
@@ -1181,6 +1176,9 @@ fn should_increment(
 
 /// Exact addition (`self + other`), preserving `max(self.scale(), other.scale())`.
 /// @fails overflow if the result exceeds `MAX_SCALE`.
+/// @fails invalid_scale The requested scale is outside the supported range.
+/// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
+/// operations on the shared error type.
 pub fn Decimal.add(self: &Self, other: &Self): Decimal fails DecimalError {
     let (a_neg, a_int, a_frac) = split_canonical(self);
     let (b_neg, b_int, b_frac) = split_canonical(other);
@@ -1217,6 +1215,9 @@ pub fn Decimal.add(self: &Self, other: &Self): Decimal fails DecimalError {
 
 /// Exact subtraction (`self - other`), preserving `max(self.scale(), other.scale())`.
 /// @fails overflow if the result exceeds `MAX_SCALE`.
+/// @fails invalid_scale The requested scale is outside the supported range.
+/// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
+/// operations on the shared error type.
 pub fn Decimal.sub(self: &Self, other: &Self): Decimal fails DecimalError {
     let neg_other = other.neg();
     return self.add(&neg_other);
@@ -1224,6 +1225,9 @@ pub fn Decimal.sub(self: &Self, other: &Self): Decimal fails DecimalError {
 
 /// Exact multiplication (`self * other`), with result scale `self.scale() + other.scale()`.
 /// @fails overflow if the resulting scale exceeds `MAX_SCALE`.
+/// @fails invalid_scale The requested scale is outside the supported range.
+/// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
+/// operations on the shared error type.
 pub fn Decimal.mul(self: &Self, other: &Self): Decimal fails DecimalError {
     let (a_neg, a_int, a_frac) = split_canonical(self);
     let (b_neg, b_int, b_frac) = split_canonical(other);
@@ -1350,6 +1354,9 @@ fn div_core(
 /// fractional digits; otherwise rounds `.half_even` at that scale.
 /// @fails division_by_zero if `other == 0`.
 /// @fails overflow if scale exceeds `MAX_SCALE`.
+/// @fails invalid_scale The requested scale is outside the supported range.
+/// @fails empty,invalid_syntax,exponent_out_of_range These cases belong to other operations on the
+/// shared error type.
 pub fn Decimal.div(self: &Self, other: &Self): Decimal fails DecimalError {
     let sa = self.scale();
     let sb = other.scale();
@@ -1373,6 +1380,8 @@ pub fn Decimal.div(self: &Self, other: &Self): Decimal fails DecimalError {
 /// @fails division_by_zero if `other == 0`.
 /// @fails invalid_scale if `scale > MAX_SCALE`.
 /// @fails overflow if an intermediate shift exceeds `MAX_SCALE * 2`.
+/// @fails empty,invalid_syntax,exponent_out_of_range These cases belong to other operations on the
+/// shared error type.
 pub fn Decimal.div_with(
     self: &Self,
     other: &Self,
@@ -1385,6 +1394,10 @@ pub fn Decimal.div_with(
 /// Exact truncated remainder (`self % other`): `self - (self / other).trunc() * other`,
 /// preserving `max(self.scale(), other.scale())`.
 /// @fails division_by_zero if `other == 0`.
+/// @fails invalid_scale The requested scale is outside the supported range.
+/// @fails overflow The coefficient or result cannot be represented at the required scale.
+/// @fails empty,invalid_syntax,exponent_out_of_range These cases belong to other operations on the
+/// shared error type.
 pub fn Decimal.rem(self: &Self, other: &Self): Decimal fails DecimalError {
     if (other.is_zero()) {
         return err(DecimalError.division_by_zero);
@@ -1489,6 +1502,9 @@ fn round_digits_to_scale(
 /// Rounds `self` to at most `scale` fractional digits using `mode` (values whose current scale is
 /// already `<= scale` are returned unchanged).
 /// @fails invalid_scale if `scale > MAX_SCALE`.
+/// @fails overflow The coefficient or result cannot be represented at the required scale.
+/// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
+/// operations on the shared error type.
 pub fn Decimal.round(
     self: &Self,
     scale: usize,
@@ -1504,6 +1520,9 @@ pub fn Decimal.round(
 /// Rescales `self` to exactly `scale` fractional digits (padding trailing zeros when growing, or
 /// rounding with `mode` when shrinking).
 /// @fails invalid_scale if `scale > MAX_SCALE`.
+/// @fails overflow The coefficient or result cannot be represented at the required scale.
+/// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
+/// operations on the shared error type.
 pub fn Decimal.rescale(
     self: &Self,
     scale: usize,

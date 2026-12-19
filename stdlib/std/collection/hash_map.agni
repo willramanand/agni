@@ -212,11 +212,15 @@ fn limit(room: usize): usize {
 }
 
 /// The control-byte block layout for `room` slots (aligned for whole-group `u64` loads).
+/// @fails invalid_layout The requested size or alignment cannot form a valid layout.
+/// @fails out_of_memory Computing the layout does not request backing storage.
 fn ctrl_layout(room: usize): Layout fails AllocError {
     return Layout.from_size_align(room, GROUP);
 }
 
 /// The slot block layout for `room` slots; past `isize::MAX` bytes is `invalid_layout`.
+/// @fails invalid_layout The requested size or alignment cannot form a valid layout.
+/// @fails out_of_memory Computing the layout does not request backing storage.
 fn slot_layout<K, V>(room: usize): Layout fails AllocError {
     let size = memory_core::size_of<KeyValue<K, V>>();
     if (size != 0 && room > MAX / size) {
@@ -283,6 +287,8 @@ pub unsafe fn Map.clear_without_drop(self: &mut Self) {
 
 /// Consumes `self` and builds an immutable `FrozenMap<K, V>`, returning `AllocError` if allocation
 /// fails (leaving all entries owned and dropped safely on error).
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Map.try_freeze(self: Self): FrozenMap<K, V> fails AllocError {
     var m = move self;
     if (m.count == 0) {
@@ -361,6 +367,8 @@ pub fn Map.freeze(self: Self): FrozenMap<K, V> {
 }
 
 /// An empty map backed by `allocator` pre-sized for at least `cap` entries without rebuilding.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Map.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
     var m = Map<K, V>.using(move allocator);
     try m.try_reserve(cap);
@@ -375,6 +383,8 @@ pub fn Map.with_capacity_in(cap: usize, allocator: AllocRef): Self {
 }
 
 /// An empty map on the global heap pre-sized for at least `cap` entries without rebuilding.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Map.try_with_capacity(cap: usize): Self fails AllocError {
     return Map<K, V>.try_with_capacity_in(cap, AllocRef.heap());
 }
@@ -542,6 +552,8 @@ fn Map.place(self: &mut Self, i: usize, h: u64, entry: KeyValue<K, V>) {
 
 /// Rebuilds the table into fresh blocks of `room` slots (a power of two >= 8 whose 7/8 holds
 /// `count`), dropping every tombstone. On failure the map is unchanged.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 fn Map.rebuild(self: &mut Self, room: usize) fails AllocError {
     // Both layouts first: a layout error must not leave the control block allocated.
     let ctrl_lay = try ctrl_layout(room);
@@ -626,6 +638,8 @@ fn Map.free_blocks(self: &mut Self) {
 
 /// Makes room for at least `additional` more entries without another rebuild. On failure the
 /// map is unchanged.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Map.try_reserve(self: &mut Self, additional: usize) fails AllocError {
     if (additional > MAX - self.count) {
         return err(AllocError.invalid_layout);
@@ -888,12 +902,16 @@ pub interface FromStrKey {
 
 std::string::String impl FromStrKey;
 /// Allocates an owned `String` from borrowed `key` (`FromStrKey`).
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn std::string::String.from_str_key(key: StringView): std::string::String fails AllocError {
     return std::string::String.try_from(key);
 }
 
 /// Fallible `get_or_insert_str`: probes once with `key` (zero allocation on hit) and inserts
 /// `(K.from_str_key(key), value)` on miss; returns `AllocError` if allocation fails.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Map<
     K: Text + FromStrKey,
     V
@@ -912,6 +930,8 @@ pub fn Map<
 }
 
 /// Fallible `get_or_insert_str_with`: allocates the key and evaluates `make()` only on a miss.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Map<
     K: Text + FromStrKey,
     V
@@ -1070,6 +1090,8 @@ pub fn MapValues.next(self: &mut Self): &V? from self.inner.slots {
 
 /// Moves (`key`, `value`) into a free slot on hash `h`'s run (`key` absent), growing first when
 /// the table is at its load limit; returns the slot.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 fn Map.try_add(self: &mut Self, h: u64, key: K, value: V): usize fails AllocError {
     if (self.count + self.tombs >= limit(self.room)) {
         try self.try_reserve(1);
@@ -1109,6 +1131,8 @@ fn Entry.stored(self: &mut Self): &mut V {
 
 /// Inserts the owned key with `value` when vacant; the entry is occupied afterwards. Grows the
 /// table before taking the key out of `wanted`, so a failure leaves the entry vacant with its key.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 fn Entry.try_fill(self: &mut Self, value: V) fails AllocError {
     if (self.occupied) {
         return ok();
@@ -1137,6 +1161,8 @@ pub fn Entry.or_insert(self: &mut Self, value: V): &mut V {
 
 /// `or_insert`, returning the `AllocError` instead; on failure the map is unchanged, the entry
 /// stays vacant and `value` is dropped.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Entry.try_or_insert(self: &mut Self, value: V): &mut V fails AllocError {
     try self.try_fill(move value);
     return ok(self.stored());
@@ -1299,6 +1325,8 @@ pub fn Map.extend(self: &mut Self, other: Map<K, V>) {
 
 /// `extend`, returning the `AllocError` instead. Room for every entry of `other` is reserved
 /// first, so on failure the map is unchanged (and `other` is dropped).
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Map.try_extend(self: &mut Self, other: Map<K, V>) fails AllocError {
     var from = move other;
     try self.try_reserve(from.count);

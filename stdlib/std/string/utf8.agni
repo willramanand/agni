@@ -274,6 +274,7 @@ pub fn scalar_count(bytes: Slice<u8>): usize? {
 ///
 /// The view carries `bytes`' loans: bind it or return it with their lifetime.
 ///
+/// @fails Rejects bytes that do not form valid UTF-8.
 /// @example run expect-exit=0
 /// ```agni
 /// module demo;

@@ -313,6 +313,7 @@ fn make_tr_flush_op(tr: &mut AsyncTransport): TransportFlushOp {
 }
 
 /// Reads asynchronously into `buf` (`0` = EOF).
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub async fn AsyncTransport.read(
     self: &mut Self,
     buf: SliceMut<u8>
@@ -321,6 +322,7 @@ pub async fn AsyncTransport.read(
 }
 
 /// Writes all of `bytes` and flushes asynchronously.
+/// @fails Reports a stalled write or an output error. A prefix may already have been written.
 pub async fn AsyncTransport.write_all(
     self: &mut Self,
     bytes: Slice<u8>
@@ -917,6 +919,7 @@ pub fn make_read_chunk_op(tr: &mut AsyncTransport): AsyncReadChunkOp {
 }
 
 /// Reads at least one chunk from `tr` into `recv` (`0` = EOF).
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub async fn recv_feed_async(
     tr: &mut AsyncTransport,
     recv: &mut RecvBuf

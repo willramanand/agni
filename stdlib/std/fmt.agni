@@ -115,6 +115,7 @@ pub fn Buffer.as_bytes(self: &Self): Slice<u8> {
 }
 
 /// Appends `bytes` whole, or fails and writes nothing.
+/// @fails full The formatted bytes do not fit in the remaining destination space.
 pub fn Buffer.write_bytes(self: &mut Self, bytes: Slice<u8>) fails FormatOverflow {
     if (bytes.len() > self.bytes.len() - self.used) {
         return err(FormatOverflow.full);
@@ -139,6 +140,7 @@ pub fn Buffer.fmt_begin(self: &mut Self): bool {
 
 /// Ends one `try_write` after its `steps` (one per segment / hole, all already run): on
 /// overflow the buffer goes back to where the call started.
+/// @fails full The formatted bytes do not fit in the remaining destination space.
 pub fn Buffer.fmt_finish(self: &mut Self, _steps: Slice<bool>) fails FormatOverflow {
     return self.settle();
 }
@@ -389,6 +391,7 @@ fn Buffer.padded(self: &mut Self, text: Slice<u8>, zeros: u64, align: i64) {
 /// Appends `value` as its shortest round-trip text (the `{v}` hole): `0.1` -> `"0.1"`,
 /// `42.0` -> `"42.0"`, `1e21` -> `"1e21"`, `-0.0` -> `"-0.0"`, `NaN`, `Infinity`,
 /// `-Infinity`. Whole or nothing, like `write`.
+/// @fails full The formatted bytes do not fit in the remaining destination space.
 pub fn Buffer.write_f64(self: &mut Self, value: f64) fails FormatOverflow {
     self.fmt_begin();
     self.fmt_float(value, 64, 0, 0, 0);
@@ -396,6 +399,7 @@ pub fn Buffer.write_f64(self: &mut Self, value: f64) fails FormatOverflow {
 }
 
 /// `write_f64` with the fewest digits that parse back to the same `f32`: `0.1f32` -> `"0.1"`.
+/// @fails full The formatted bytes do not fit in the remaining destination space.
 pub fn Buffer.write_f32(self: &mut Self, value: f32) fails FormatOverflow {
     self.fmt_begin();
     self.fmt_float(value as f64, 32, 0, 0, 0);
@@ -405,6 +409,7 @@ pub fn Buffer.write_f32(self: &mut Self, value: f32) fails FormatOverflow {
 /// Appends `value` with exactly `digits` fraction digits (the `{v:F3}` hole), rounded half to even
 /// on the exact binary value: `2.675` at 2 -> `"2.67"` (its exact value is 2.67499..), `0.125` at 2
 /// -> `"0.12"`, `-0.001` at 2 -> `"-0.00"`. Whole or nothing, like `write`.
+/// @fails full The formatted bytes do not fit in the remaining destination space.
 pub fn Buffer.write_f64_fixed(
     self: &mut Self,
     value: f64,
@@ -416,6 +421,7 @@ pub fn Buffer.write_f64_fixed(
 }
 
 /// `write_f64_fixed` on the exact value of an `f32` (`0.1f32` at 9 -> `"0.100000001"`).
+/// @fails full The formatted bytes do not fit in the remaining destination space.
 pub fn Buffer.write_f32_fixed(
     self: &mut Self,
     value: f32,
@@ -632,6 +638,7 @@ pub fn Formatter.fmt_begin(self: &mut Self): bool {
 }
 
 /// Completes one `try_write($"...")` formatting sequence on `self`.
+/// @fails full The formatted bytes do not fit in the remaining destination space.
 pub fn Formatter.fmt_finish(self: &mut Self, steps: Slice<bool>) fails FormatOverflow {
     for (step in steps) {
         if (!(*step)) {
@@ -753,6 +760,7 @@ pub fn Formatter.fmt_float(
 }
 
 /// Writes `value` using `Display` into `self` atomically (rolls back on overflow).
+/// @fails full The formatted bytes do not fit in the remaining destination space.
 pub fn Buffer.try_display<ref T: Display>(self: &mut Self, value: &T) fails FormatOverflow {
     self.fmt_begin();
     var ok_fmt = false;

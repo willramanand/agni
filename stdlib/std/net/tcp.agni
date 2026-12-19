@@ -2487,6 +2487,7 @@ pub fn TcpReadable.poll(
 
 /// Accepts an incoming TCP connection in non-blocking mode (`FIONBIO` / `O_NONBLOCK`),
 /// without arming `WSAEventSelect` on the accepted socket.
+/// @fails Propagates an error accepting or configuring the incoming socket.
 pub(pkg) fn TcpListener.accept_nonblocking(
     self: &Self
 ): (TcpStream, SocketAddr) fails io_error::IoError {
@@ -2579,6 +2580,7 @@ drop fn PendingConnect(self: &mut PendingConnect) {
 }
 
 /// Starts a non-blocking TCP connection attempt to `addr`.
+/// @fails Reports an unusable socket state or an error from the underlying transport.
 pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io_error::IoError {
     let is_v6 = addr.ip.is_v6();
     var sa = memory_core::c_zeroed<SockAddrRaw>();
@@ -2688,6 +2690,7 @@ pub(pkg) fn PendingConnect.is_connected(self: &Self): bool {
 }
 
 /// Non-blockingly checks whether the in-progress connect has finished (either succeeded or failed).
+/// @fails Reports an unusable socket state or an error from the underlying transport.
 pub(pkg) fn PendingConnect.poll_ready(self: &mut Self): bool fails io_error::IoError {
     if (self.connected) {
         return ok(true);
@@ -2756,6 +2759,7 @@ fn PendingConnect.poll_connect_ms(
 }
 
 /// Converts a completed `PendingConnect` into a non-blocking `TcpStream`.
+/// @fails Reports an unusable socket state or an error from the underlying transport.
 pub(pkg) fn PendingConnect.into_stream(self: &mut Self): TcpStream fails io_error::IoError {
     @target::os("windows") {
         if (self.sock == WIN_INVALID_SOCKET) {

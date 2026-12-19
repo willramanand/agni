@@ -54,6 +54,7 @@ pub fn WsServerConfig.new(): Self {
 }
 
 /// Appends a supported WebSocket subprotocol token.
+/// @fails Rejects an invalid or conflicting WebSocket handshake field.
 pub fn WsServerConfig.with_subprotocol(self: Self, proto: StringView): Self fails WsError {
     if (!is_rfc_token(proto)) {
         return err(
@@ -66,6 +67,7 @@ pub fn WsServerConfig.with_subprotocol(self: Self, proto: StringView): Self fail
 }
 
 /// Replaces supported WebSocket subprotocols after validating every RFC 9110 token.
+/// @fails Rejects an invalid or conflicting WebSocket handshake field.
 pub fn WsServerConfig.with_subprotocols(
     self: Self,
     protos: Slice<StringView>
@@ -87,6 +89,7 @@ pub fn WsServerConfig.with_subprotocols(
 }
 
 /// Restricts accepted upgrades to requests carrying a matching `Origin` header.
+/// @fails Rejects an invalid or conflicting WebSocket handshake field.
 pub fn WsServerConfig.with_allowed_origin(self: Self, origin: StringView): Self fails WsError {
     if (origin.byte_len() == 0 || !validate_ws_header_value(origin)) {
         return err(WsError.with_detail(.invalid_header, "invalid allowed Origin value"));
@@ -97,6 +100,7 @@ pub fn WsServerConfig.with_allowed_origin(self: Self, origin: StringView): Self 
 }
 
 /// Appends a validated custom header to include on accepted upgrade responses.
+/// @fails Rejects an invalid or conflicting WebSocket handshake field.
 pub fn WsServerConfig.with_header(
     self: Self,
     name: StringView,
@@ -157,6 +161,7 @@ pub fn is_upgrade_request(req: &Request): bool {
 /// Validates a WebSocket upgrade request and builds the protocol-switching `Response`
 /// (`101 Switching Protocols` on HTTP/1.1 or `200` on HTTP/2 Extended `CONNECT`) that runs
 /// `handler(&mut WebSocket, &Context)` on the upgraded stream.
+/// @fails Reports transport setup errors or a rejected WebSocket handshake.
 pub fn upgrade<F: FnMut(&mut WebSocket, &Context): void + Share + Transfer>(
     req: &Request,
     config: WsServerConfig,

@@ -52,6 +52,11 @@ def main(argv: list[str]) -> int:
     if result.returncode != 0:
         print(f"agni doc failed (exit {result.returncode}):\n{result.stderr}")
         return 1
+    warnings = [line for line in result.stderr.splitlines() if ": warning W07" in line]
+    if warnings:
+        print("Unresolved documentation warnings in std")
+        print("\n".join(warnings))
+        return 1
     document = json.loads(full.read_text(encoding="utf-8"))
     std = [m for m in document["modules"] if m["path"] == "std" or m["path"].startswith("std::")]
     # This run compiles and executes examples on the host. Require the complete

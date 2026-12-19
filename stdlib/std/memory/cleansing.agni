@@ -101,6 +101,8 @@ unsafe fn cleanse_ptr(block: u8*, len: usize) {
 }
 
 /// Forwards `alloc` to the wrapped allocator.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout Reserved for layout errors. Callers supply a checked layout here.
 pub fn Cleansing.alloc(self: &Self, layout: Layout): u8* fails AllocError {
     return self.wrapped.alloc(layout);
 }
@@ -120,6 +122,8 @@ pub unsafe fn Cleansing.free(self: &Self, block: u8*, layout: Layout) {
 /// wipes all `old.size()` bytes of `block`, and frees `block` through `A.free`.
 ///
 /// On layout error or `A.alloc` failure, `block` remains live and untouched.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub unsafe fn Cleansing.realloc(
     self: &Self,
     block: u8*,

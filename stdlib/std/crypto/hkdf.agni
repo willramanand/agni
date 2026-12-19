@@ -45,6 +45,11 @@ fn evp_md(alg: Algorithm): (const sys::EVP_MD*)? {
 
 /// Computes HKDF-Extract (`PRK = HMAC-Hash(salt, ikm)`), writing `algorithm.digest_len()` bytes
 /// into `out` and returning that length. Fails `CryptoError.invalid_length` if `out` is too small.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn extract(
     algorithm: Algorithm,
     salt: Slice<u8>,
@@ -76,6 +81,11 @@ pub fn extract(
 
 /// Computes HKDF-Expand from pseudorandom key `prk` and context `info`, filling `out`.
 /// Fails `CryptoError.invalid_length` if `out.len() > 255 * algorithm.digest_len()` or extraction fails.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn expand(
     algorithm: Algorithm,
     prk: Slice<u8>,
@@ -109,6 +119,11 @@ pub fn expand(
 
 /// Computes full RFC 5869 HKDF (Extract + Expand) into `out`.
 /// Fails `CryptoError.invalid_length` if `out.len() > 255 * algorithm.digest_len()`.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn derive(
     algorithm: Algorithm,
     salt: Slice<u8>,

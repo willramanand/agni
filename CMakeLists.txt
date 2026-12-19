@@ -1745,6 +1745,7 @@ if(BUILD_TESTING)
   foreach(shard RANGE 2)
   add_test(NAME conformance-smoke-${shard} CONFIGURATIONS Fast COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-smoke-work-${shard}"
     CompilerTests.test_scalar_programs CompilerTests.test_negative_cases CompilerTests.test_doc_checks CompilerTests.test_doc_json CompilerTests.test_runtime_checks
+    CompilerTests.test_grouped_failure_contracts CompilerTests.test_doc_interface_signatures CompilerTests.test_std_decoder_mask_and_decimal_writer
     CompilerTests.test_local_module_execution CompilerTests.test_cache_invalidation
     CompilerTests.test_aggregate_copy_semantics CompilerTests.test_aggregate_branch_values
     CompilerTests.test_aggregate_ir_gate CompilerTests.test_aggregate_scratch_reuse

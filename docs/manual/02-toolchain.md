@@ -690,6 +690,11 @@ directory. Check the selected directory before running `agni clean`.
   A second block on that field or an unattached block raises `W0701`. Missing public docs and
   unknown tags are warnings in packages and errors in `std`. Invalid `@param` or `@fails` references
   are errors everywhere. Missing failure coverage raises `W0706`.
+  Group enum cases that share a contract with `/// @fails closed,cancelled Stops before delivery.`
+  Use commas without spaces between case names. Give each group a shared explanation, including
+  any caller-visible partial effects. A separate case can have its own `@fails` line.
+  Unknown or repeated cases are errors. New cases still require documentation.
+  For a non-enum error type, use one `@fails` line describing the failure.
 - **Check the diagnostic code.** Invalid compiler options can produce `E0005`. Invalid formatter configuration produces `FMT0001`. Unknown sanitizer combinations or
   unsupported targets for a sanitizer fail with `E0816`.
 - **`--tag` skips `tests/*.agni` integration programs.** Standalone files under `tests/` have no `@test::tag`

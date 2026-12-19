@@ -39,6 +39,10 @@ pub fn BigLimits.eq(self: &Self, other: &Self): bool {
 }
 
 /// Validates that no limit field is zero.
+/// @fails invalid_config Both the bit limit and the input byte limit must be positive.
+/// @fails empty,invalid_digit,invalid_radix,division_by_zero Not returned here.
+/// @fails negative_exponent,negative_value,overflow,limit_exceeded Not returned here.
+/// @fails out_of_memory,io_error Not returned here.
 pub(pkg) fn BigLimits.validate(self: &Self) fails BigIntError {
     if (self.max_bits == 0 || self.max_input_bytes == 0) {
         return err(BigIntError.invalid_config);

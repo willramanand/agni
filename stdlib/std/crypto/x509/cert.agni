@@ -68,6 +68,15 @@ pub fn Certificate.clone(self: &Self): Certificate {
 ///
 /// Rejects empty inputs (`invalid_der`), inputs exceeding `DEFAULT_MAX_DER_BYTES`
 /// (`limit_exceeded`), and inputs with trailing bytes after the ASN.1 `SEQUENCE` (`invalid_der`).
+/// @fails invalid_der The DER representation could not be read or written.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn Certificate.from_der(der: Slice<u8>): Certificate fails X509Error {
     if (der.len() == 0) {
         return err(X509Error.invalid_der);
@@ -103,6 +112,15 @@ fn is_cert_pem_label(label: StringView): bool {
 }
 
 /// Parses the first `CERTIFICATE` PEM block in `pem_text` (reusing `std::encoding::pem`).
+/// @fails invalid_pem The PEM representation could not be read or written.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn Certificate.from_pem<ref T: Text>(pem_text: T): Certificate fails X509Error {
     let view = pem_text.view();
     if (view.byte_len() == 0) {
@@ -137,6 +155,15 @@ pub fn Certificate.from_pem<ref T: Text>(pem_text: T): Certificate fails X509Err
 }
 
 /// Parses all `CERTIFICATE` PEM blocks from `pem_text` (up to `DEFAULT_MAX_BUNDLE_CERTS`).
+/// @fails invalid_pem The PEM representation could not be read or written.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn Certificate.from_pem_bundle<ref T: Text>(
     pem_text: T
 ): ArrayList<Certificate> fails X509Error {
@@ -186,6 +213,15 @@ pub fn Certificate.from_pem_bundle<ref T: Text>(
 }
 
 /// Serializes the certificate as ASN.1 DER bytes.
+/// @fails invalid_der The DER representation could not be read or written.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn Certificate.to_der(self: &Self): ArrayList<u8> fails X509Error {
     /// SAFETY(ffi): `self.raw` is a live `X509*`; `i2d_X509` allocates `raw_ptr` of `n` bytes which is copied and freed via `OPENSSL_free`.
     unsafe {
@@ -223,6 +259,15 @@ pub fn Certificate.to_der(self: &Self): ArrayList<u8> fails X509Error {
 }
 
 /// Serializes the certificate as an RFC 7468 `"CERTIFICATE"` PEM string.
+/// @fails invalid_pem The PEM representation could not be read or written.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn Certificate.to_pem(self: &Self): String fails X509Error {
     let der = try self.to_der();
     match pem::encode("CERTIFICATE", der.as_slice()) {
@@ -236,6 +281,14 @@ pub fn Certificate.to_pem(self: &Self): String fails X509Error {
 }
 
 /// Returns the certificate's Subject Common Name (`CN`), or `null` if absent.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn Certificate.subject_cn(self: &Self): String? fails X509Error {
     /// SAFETY(ffi): `self.raw` is a live `X509*`; `X509_get_subject_name` returns an interior `X509_NAME*` borrowed for this call.
     unsafe {
@@ -248,6 +301,14 @@ pub fn Certificate.subject_cn(self: &Self): String? fails X509Error {
 }
 
 /// Returns the certificate's Issuer Common Name (`CN`), or `null` if absent.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn Certificate.issuer_cn(self: &Self): String? fails X509Error {
     /// SAFETY(ffi): `self.raw` is a live `X509*`; `X509_get_issuer_name` returns an interior `X509_NAME*` borrowed for this call.
     unsafe {
@@ -260,6 +321,14 @@ pub fn Certificate.issuer_cn(self: &Self): String? fails X509Error {
 }
 
 /// Returns the big-endian certificate serial number bytes.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn Certificate.serial_bytes(self: &Self): ArrayList<u8> fails X509Error {
     /// SAFETY(ffi): `X509_get0_serialNumber` returns a borrowed `ASN1_INTEGER*` whose `ASN1_STRING_get0_data` buffer has `ASN1_STRING_length` bytes.
     unsafe {
@@ -294,6 +363,14 @@ pub fn Certificate.serial_bytes(self: &Self): ArrayList<u8> fails X509Error {
 }
 
 /// Returns the certificate's `notBefore` validity start as a UTC `SystemTime`.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn Certificate.not_before(self: &Self): SystemTime fails X509Error {
     /// SAFETY(ffi): `X509_get0_notBefore` returns a borrowed `ASN1_TIME*` converted into stack `secs` via `ASN1_TIME_to_posix`.
     unsafe {
@@ -311,6 +388,14 @@ pub fn Certificate.not_before(self: &Self): SystemTime fails X509Error {
 }
 
 /// Returns the certificate's `notAfter` validity end as a UTC `SystemTime`.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn Certificate.not_after(self: &Self): SystemTime fails X509Error {
     /// SAFETY(ffi): `X509_get0_notAfter` returns a borrowed `ASN1_TIME*` converted into stack `secs` via `ASN1_TIME_to_posix`.
     unsafe {
@@ -328,6 +413,14 @@ pub fn Certificate.not_after(self: &Self): SystemTime fails X509Error {
 }
 
 /// Returns all DNS names in the Subject Alternative Name (`SAN`) extension.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn Certificate.san_dns_names(self: &Self): ArrayList<String> fails X509Error {
     var out = ArrayList<String>.new();
     var dummy_ips = ArrayList<IpAddr>.new();
@@ -357,6 +450,14 @@ pub fn Certificate.san_dns_names(self: &Self): ArrayList<String> fails X509Error
 }
 
 /// Returns all IPv4 and IPv6 addresses in the Subject Alternative Name (`SAN`) extension.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn Certificate.san_ip_addrs(self: &Self): ArrayList<IpAddr> fails X509Error {
     var dummy_dns = ArrayList<String>.new();
     var out = ArrayList<IpAddr>.new();
@@ -398,6 +499,14 @@ pub fn Certificate.is_ca(self: &Self): bool {
 }
 
 /// Returns the SHA-256 fingerprint of the certificate's DER encoding.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn Certificate.fingerprint_sha256(self: &Self): u8[32] fails X509Error {
     var digest: u8[32] = [0; 32];
     /// SAFETY(ffi): `digest` has 32 writable bytes matching `EVP_sha256()` output in `X509_digest`.

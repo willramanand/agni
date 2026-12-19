@@ -23,9 +23,9 @@ import std::sync::arc::AtomicWeak;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
 
-/// Re-exported waker handle from `std::task::waker`.
+// Re-exported waker handle from `std::task::waker`.
 pub import std::task::waker::Waker;
-/// Re-exported waker vtable type from `std::task::waker`.
+// Re-exported waker vtable type from `std::task::waker`.
 pub import std::task::waker::WakerVtable;
 
 /// One poll's outcome.
@@ -422,6 +422,7 @@ pub fn Scope.is_done(self: &Self): bool {
 }
 
 /// Fails with `io::ErrorKind.cancelled` or `.timed_out` when done; returns `ok()` while active.
+/// @fails Reports cancellation or expiry of the active deadline.
 pub fn Scope.check(self: &Self): void fails io_error::IoError {
     if let r = self.reason() {
         return err(r.to_io_error());
@@ -937,6 +938,7 @@ pub fn Cx.is_cancelled(self: &Cx): bool {
 }
 
 /// Fails with `io::ErrorKind.cancelled` / `.timed_out` when `self.scope` is done; `ok()` otherwise.
+/// @fails Reports cancellation or expiry of the active deadline.
 pub fn Cx.check(self: &Cx): void fails io_error::IoError {
     return self.scope.check();
 }
@@ -995,6 +997,7 @@ pub(pkg) fn Cx.spawn_link(
 /// Registers `source` with the polling executor's reactor, to wake `cx.waker()` once it is
 /// signalled: the registration (dropping it deregisters), or null when the executor has no
 /// reactor (the leaf then waits in place or reports that it cannot).
+/// @fails Reports failure to register the requested wakeup with the active reactor.
 pub fn Cx.register(
     self: &mut Cx,
     source: &wait::WaitHandle
@@ -1009,6 +1012,7 @@ pub fn Cx.register(
 /// Registers raw OS socket `socket` (Windows `SOCKET` / POSIX fd) with the polling executor's
 /// reactor for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`), to wake `cx.waker()` once
 /// ready: the registration (dropping it deregisters), or null when the executor has no reactor.
+/// @fails Reports failure to register the requested wakeup with the active reactor.
 pub fn Cx.register_socket(
     self: &mut Cx,
     socket: usize,
@@ -1026,6 +1030,7 @@ pub fn Cx.register_socket(
 }
 
 /// Registers a one-shot wake at the absolute monotonic deadline. Returns null without a reactor or timer hook.
+/// @fails Reports failure to register the requested wakeup with the active reactor.
 pub fn Cx.register_timer(self: &mut Cx, at: Instant): Registration? fails io_error::IoError {
     if let reactor = &mut self.hook {
         let registration = try reactor.register_timer(at, self.current.clone());
@@ -1052,6 +1057,7 @@ pub(pkg) fn Cx.reactor_waker(self: &mut Cx): Waker? {
 pub interface Reactor {
     /// Watches `source` until it is signalled, then wakes `waker` (once; a leaf still pending
     /// registers again). The registration deregisters when dropped.
+    /// @fails Reports failure to register the requested wakeup with the active reactor.
     fn register(
         self: &mut Self,
         source: &wait::WaitHandle,
@@ -1059,6 +1065,7 @@ pub interface Reactor {
     ): Registration fails io_error::IoError;
     /// Watches raw socket `socket` for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`) until
     /// ready, then wakes `waker` (once). The registration deregisters when dropped.
+    /// @fails Reports failure to register the requested wakeup with the active reactor.
     fn register_socket(
         self: &mut Self,
         socket: usize,
@@ -1066,6 +1073,7 @@ pub interface Reactor {
         waker: Waker
     ): Registration fails io_error::IoError;
     /// Wakes once at or after `at`. Dropping the registration cancels a pending wake.
+    /// @fails Reports failure to register the requested wakeup with the active reactor.
     fn register_timer(
         self: &mut Self,
         at: Instant,

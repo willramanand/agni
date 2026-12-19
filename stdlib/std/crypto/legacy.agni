@@ -66,6 +66,7 @@ drop fn Md5(self: &mut Md5) {
 }
 
 /// Feeds `bytes` into the MD5 state (`std::io::Write`).
+/// @fails This in-memory writer consumes the entire input without performing fallible I/O.
 pub fn Md5.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());
@@ -139,6 +140,7 @@ pub struct Sha1 impl Write, Copy, Plain {
 }
 
 /// Feeds `bytes` into the SHA-1 state (`std::io::Write`).
+/// @fails This in-memory writer consumes the entire input without performing fallible I/O.
 pub fn Sha1.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());
@@ -337,6 +339,7 @@ drop fn Md4(self: &mut Md4) {
 }
 
 /// Feeds `bytes` into the MD4 state (`std::io::Write`).
+/// @fails This in-memory writer consumes the entire input without performing fallible I/O.
 pub fn Md4.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());

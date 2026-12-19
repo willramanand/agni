@@ -9,6 +9,8 @@ import std::context::CancelSource;
 import std::context::Context;
 import std::http::client::AttemptProgress;
 import std::http::client::ClientConfig;
+import std::http::client::build_effective_tls_config;
+import std::http::client::tls_err_to_http;
 import std::http::client::ClientRequest;
 import std::http::client::ClientResponse;
 import std::http::client::ParsedUrl;
@@ -48,28 +50,6 @@ fn io_err_to_http(e: io_error::IoError): HttpError {
         .timed_out => HttpError.with_detail(.timeout, "HTTP socket operation timed out"),
         _ => HttpError.from_io(e),
     };
-}
-
-fn tls_err_to_http(e: tls::TlsError): HttpError {
-    if let ik = e.io_kind {
-        match ik {
-            .cancelled => {
-                return HttpError.of(.cancelled);
-            },
-            .timed_out => {
-                return HttpError.with_detail(.timeout, "TLS operation timed out");
-            },
-            _ => {},
-        }
-    }
-    let is_io = match e.kind {
-        .io => true,
-        _ => false,
-    };
-    if (is_io) {
-        return HttpError.with_detail(.io, e.description());
-    }
-    return HttpError.with_detail(.protocol, e.description());
 }
 
 fn check_deadline_and_scope(dl: Instant?, sc: &task::Scope): void fails HttpError {
@@ -438,9 +418,7 @@ fn serialize_h1_request(
         (*parsed).path_and_query.view(),
         (*parsed).authority.view(),
         &(*req).headers,
-        body_len,
-        false,
-        keep_alive
+        h1_core::HeadOptions { content_len: body_len, keep_alive: keep_alive, .. }
     );
     if (!(*req).body.is_empty()) {
         wire.bytes.extend_from_slice((*req).body.as_slice());
@@ -1013,37 +991,6 @@ pub struct AsyncClient {
     config: ClientConfig;
     tls_ctx: tls::ClientContext;
     pool: Mutex<AsyncConnPool>;
-}
-
-fn build_effective_tls_config(
-    cfg: &ClientConfig,
-    tls_cfg: tls::ClientConfig
-): tls::ClientConfig fails tls::TlsError {
-    var eff = move tls_cfg;
-    if (eff.alpn.is_empty()) {
-        if ((*cfg).allow_http2) {
-            let alpns: StringView[2] = ["h2", "http/1.1"];
-            return (move eff).with_alpn(&alpns[..]);
-        } else {
-            let alpns: StringView[1] = ["http/1.1"];
-            return (move eff).with_alpn(&alpns[..]);
-        }
-    }
-    if (!(*cfg).allow_http2) {
-        var i: usize = 0;
-        while (i < eff.alpn.len()) {
-            if (eff.alpn[i].view() == "h2") {
-                eff.alpn.remove(i);
-            } else {
-                i += 1;
-            }
-        }
-        if (eff.alpn.is_empty()) {
-            let alpns: StringView[1] = ["http/1.1"];
-            return (move eff).with_alpn(&alpns[..]);
-        }
-    }
-    return ok(eff);
 }
 
 /// Creates an `AsyncClient` using `ClientConfig.default()` and system root certificates.

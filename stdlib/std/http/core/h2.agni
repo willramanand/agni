@@ -7,6 +7,7 @@
 /// Layer: os.
 module std::http::core::h2;
 
+import std::http::types::h2_string_from_c_slice;
 import std::collection::array_list::ArrayList;
 import std::collection::deque::Deque;
 import std::http::types::Headers;
@@ -206,26 +207,6 @@ fn state_from_user(user_data: void*?): CoreState*? {
     return null;
 }
 
-unsafe fn string_from_ptr(ptr: (const u8*)?, len: usize): String? {
-    var out = ArrayList<u8>.with_capacity(len);
-    if (len > 0) {
-        if let p = ptr {
-            /// SAFETY(raw-rw): callback `nghttp2` passes valid `(ptr, len)` slice for duration of call.
-            unsafe {
-                var i: usize = 0;
-                while (i < len) {
-                    out.push(*p.add(i));
-                    i += 1;
-                }
-            }
-        }
-    }
-    return match String.from_utf8(move out) {
-        ok(s) => s,
-        err(_) => null,
-    };
-}
-
 fn parse_status_u16(sv: StringView): u16? {
     let b = sv.bytes();
     if (b.len() != 3) {
@@ -326,7 +307,7 @@ extern C fn core_on_header(
                     s.err_detail = String.from("HTTP/2 headers exceed limits");
                     return 0;
                 }
-                let nm = if let ok_n = string_from_ptr(
+                let nm = if let ok_n = h2_string_from_c_slice(
                     name,
                     nlen
                 ) {
@@ -336,7 +317,7 @@ extern C fn core_on_header(
                     s.err_detail = String.from("invalid UTF-8 header name");
                     return 0;
                 };
-                let vl = if let ok_v = string_from_ptr(
+                let vl = if let ok_v = h2_string_from_c_slice(
                     value,
                     vlen
                 ) {
@@ -819,11 +800,13 @@ fn init_session(role: H2Role, cfg: H2Config): H2SessionCore fails HttpError {
 }
 
 /// Creates a server-side sans-IO `H2SessionCore`.
+/// @fails Propagates HTTP framing, stream state or transport errors.
 pub fn H2SessionCore.server(cfg: H2Config): Self fails HttpError {
     return init_session(.server, cfg);
 }
 
 /// Creates a client-side sans-IO `H2SessionCore`.
+/// @fails Propagates HTTP framing, stream state or transport errors.
 pub fn H2SessionCore.client(cfg: H2Config): Self fails HttpError {
     return init_session(.client, cfg);
 }
@@ -858,6 +841,7 @@ pub fn H2SessionCore.feed(self: &mut Self, bytes: Slice<u8>): usize fails HttpEr
 
 /// Coalesces queued outbound HTTP/2 frames into `dst` up to `max_bytes` (0 = unlimited).
 /// Returns total bytes appended to `dst`.
+/// @fails Propagates HTTP framing, stream state or transport errors.
 pub fn H2SessionCore.drain_tx(
     self: &mut Self,
     dst: &mut ArrayList<u8>,
@@ -1059,6 +1043,7 @@ fn attach_stream_tx(
 
 /// Submits an HTTP/2 response on `stream_id`. When `end_stream == false`, subsequent body or
 /// RFC 8441 WebSocket bytes flow via `write_stream_data(stream_id, ...)`.
+/// @fails Propagates HTTP framing, stream state or transport errors.
 pub fn H2SessionCore.submit_response(
     self: &mut Self,
     stream_id: i32,
@@ -1116,6 +1101,7 @@ pub fn H2SessionCore.submit_response(
 }
 
 /// Appends outbound DATA bytes onto shard-local stream `stream_id` and resumes deferred sending.
+/// @fails Propagates HTTP framing, stream state or transport errors.
 pub fn H2SessionCore.write_stream_data(
     self: &mut Self,
     stream_id: i32,
@@ -1157,6 +1143,7 @@ pub fn H2SessionCore.write_stream_data(
 }
 
 /// Submits a client request on the HTTP/2 session and returns the allocated `stream_id`.
+/// @fails Propagates HTTP framing, stream state or transport errors.
 pub fn H2SessionCore.submit_request(
     self: &mut Self,
     method: StringView,
@@ -1223,6 +1210,7 @@ pub fn H2SessionCore.submit_request(
 }
 
 /// Queues an HTTP/2 `GOAWAY` frame for graceful connection drain.
+/// @fails Propagates HTTP framing, stream state or transport errors.
 pub fn H2SessionCore.submit_goaway(
     self: &mut Self,
     last_stream_id: i32,
@@ -1247,6 +1235,7 @@ pub fn H2SessionCore.submit_goaway(
 }
 
 /// Queues an HTTP/2 `RST_STREAM` frame for stream `stream_id`.
+/// @fails Propagates HTTP framing, stream state or transport errors.
 pub fn H2SessionCore.submit_rst_stream(
     self: &mut Self,
     stream_id: i32,

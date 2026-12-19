@@ -31,6 +31,7 @@ pub import std::http::message::UpgradeCallback;
 pub import std::http::message::Request;
 pub import std::http::message::Response;
 pub import std::http::message::ResponseBody;
+pub import std::http::message::ResponseWriteOptions;
 pub import std::http::multipart::MultipartLimits;
 pub import std::http::multipart::MultipartPart;
 pub import std::http::multipart::MultipartReader;

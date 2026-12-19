@@ -761,6 +761,7 @@ fn win_configure_socket(
 }
 
 /// Binds a non-blocking UDP socket to `addr` configured according to `options`.
+/// @fails Reports an invalid or unavailable address or a socket setup failure.
 @target::os("windows")
 pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_error::IoError {
     if (options.recv_buf_bytes > 2147483647 || options.send_buf_bytes > 2147483647) {
@@ -892,6 +893,7 @@ fn posix_configure_socket(fd: c_int, is_v6: bool, options: UdpOptions): SockCap 
 }
 
 /// Binds a non-blocking UDP socket to `addr` configured according to `options`.
+/// @fails Reports an invalid or unavailable address or a socket setup failure.
 @target::family("posix")
 pub fn UdpSocket.bind(addr: SocketAddr, options: UdpOptions): Self fails io_error::IoError {
     if (options.recv_buf_bytes > 2147483647 || options.send_buf_bytes > 2147483647) {
@@ -941,6 +943,7 @@ pub fn UdpSocket.raw_socket(self: &Self): usize {
 }
 
 /// Returns the local bound `SocketAddr` (resolves ephemeral port `0` after bind).
+/// @fails Reports an unusable socket state or an error from the underlying transport.
 pub fn UdpSocket.local_addr(self: &Self): SocketAddr fails io_error::IoError {
     var sa = memory_core::c_zeroed<SockAddrRaw>();
     @target::os("windows") {
@@ -970,6 +973,7 @@ pub fn UdpSocket.local_addr(self: &Self): SocketAddr fails io_error::IoError {
 }
 
 /// Sends `payload` as a single UDP datagram to `target` without special ECN marking.
+/// @fails Reports socket or destination errors. Check progress before resending a batch.
 pub fn UdpSocket.send_to(
     self: &Self,
     payload: Slice<u8>,
@@ -979,6 +983,7 @@ pub fn UdpSocket.send_to(
 }
 
 /// Sends `payload` as a single UDP datagram to `target` marked with `ecn`.
+/// @fails Reports socket or destination errors. Check progress before resending a batch.
 pub fn UdpSocket.send_to_ecn(
     self: &Self,
     payload: Slice<u8>,
@@ -1376,6 +1381,7 @@ fn posix_send_batch_impl(self: &UdpSocket, batch: &Batch): usize fails io_error:
 
 /// Sends a batch of UDP segments using GSO/USO when supported, falling back to a segmented loop
 /// when the kernel or adapter refuses the offload cmsg. Returns total payload bytes accepted.
+/// @fails Reports socket or destination errors. Check progress before resending a batch.
 pub fn UdpSocket.send_batch(self: &Self, batch: &Batch): usize fails io_error::IoError {
     @target::os("windows") {
         return win_send_batch_impl(self, batch);
@@ -1625,6 +1631,7 @@ fn posix_recv_from_impl(
 /// peer `SocketAddr`, received ECN bits, and coalesced segment size (`0` if unsegmented).
 /// Truncated payload or control data consumes the datagram and reports message_too_long.
 /// The next call receives the following datagram.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn UdpSocket.recv_from(
     self: &Self,
     buf: SliceMut<u8>

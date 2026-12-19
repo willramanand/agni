@@ -63,6 +63,12 @@ Group imports, public domain types and constants, constructors, operations and c
 
 Compiler implementation code follows the repository's C++ formatting, clang-tidy and diagnostic registry checks. Keep checked-language analyses in the compiler. Keep comparisons across files and large inventories outside the interactive build path.
 
+## HTTP writer migration
+
+Pass a `std::http::core::h1::HeadOptions` value after the headers in `encode_request_head` and `encode_response_head`. Name `content_len`, `chunked` and `keep_alive` at the call site. The defaults are no declared length, no chunk framing and no connection reuse. Preserve the distinction between `null` and an explicit zero length.
+
+Pass `std::http::message::ResponseWriteOptions { keep_alive: reuse, is_head: head }` after the writer in `Response.write_to`. Both fields default to `false`. The HEAD path must leave the body untouched.
+
 ## Reproducing the inventory
 
 Run these commands from the compiler checkout. Stage new source paths so the Git inventory can see them.

@@ -172,6 +172,7 @@ pub fn unbounded<T: Transfer>(): Channel<T> {
 }
 
 /// Attempts to enqueue `value` without suspending; wakes the receiver once if waiting.
+/// @fails Returns the value if the receiver is closed or the queue has no space.
 pub fn Sender.try_send(self: &Self, value: T) fails ChannelTrySendError<T> {
     var wake_recv: Waker? = null;
     {
@@ -230,6 +231,8 @@ drop fn Sender(self: &mut Sender<T>) {
 }
 
 /// Attempts to dequeue the oldest message without suspending.
+/// @fails empty No value is ready, but a sender remains connected.
+/// @fails disconnected The channel is drained and no sender remains.
 pub fn Receiver.try_recv(self: &Self): T fails ChannelTryRecvError {
     var wake_send: Waker? = null;
     var out: T? = null;

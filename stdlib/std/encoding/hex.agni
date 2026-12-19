@@ -202,6 +202,7 @@ pub fn encode_upper(src: Slice<u8>): String {
 /// Encodes `src` as lowercase hexadecimal bytes into `dst`, returning bytes written (`src.len() * 2`).
 ///
 /// @fails buffer_too_small if `dst.len() < src.len() * 2` or doubling the input length overflows.
+/// @fails odd_length,invalid_byte Encoding cannot reject malformed input text.
 pub fn encode_to(src: Slice<u8>, dst: SliceMut<u8>): usize fails HexError {
     return encode_to_with(src, move dst, HEX_LOWER.bytes());
 }
@@ -209,6 +210,7 @@ pub fn encode_to(src: Slice<u8>, dst: SliceMut<u8>): usize fails HexError {
 /// Encodes `src` as uppercase hexadecimal bytes into `dst`, returning bytes written (`src.len() * 2`).
 ///
 /// @fails buffer_too_small if `dst.len() < src.len() * 2` or doubling the input length overflows.
+/// @fails odd_length,invalid_byte Encoding cannot reject malformed input text.
 pub fn encode_upper_to(src: Slice<u8>, dst: SliceMut<u8>): usize fails HexError {
     return encode_to_with(src, move dst, HEX_UPPER.bytes());
 }
@@ -217,6 +219,7 @@ pub fn encode_upper_to(src: Slice<u8>, dst: SliceMut<u8>): usize fails HexError 
 ///
 /// @fails odd_length if the input ends halfway through a byte.
 /// @fails invalid_byte if a character is not hexadecimal.
+/// @fails buffer_too_small The owned result does not use a caller-sized destination.
 pub fn decode<ref T: Text>(src: T): ArrayList<u8> fails HexError {
     return decode_view(src.view());
 }

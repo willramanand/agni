@@ -48,6 +48,8 @@ fn io_err_from_tls(e: tls::TlsError): io_error::IoError {
 
 /// Asynchronous TLS stream wrapping an underlying async byte stream `S: AsyncRead + AsyncWrite`
 /// and a sans-IO `tls::TlsSession`.
+/// Invariant: `sess` (`TlsSession`), output buffers, and shutdown error state are `Transfer`;
+/// transferring `AsyncTlsStream<S>` across threads is sound whenever `S` itself is `Transfer`.
 pub struct AsyncTlsStream<S: AsyncRead + AsyncWrite> impl AsyncRead, AsyncWrite {
     inner: S;
     sess: tls::TlsSession;
@@ -58,9 +60,6 @@ pub struct AsyncTlsStream<S: AsyncRead + AsyncWrite> impl AsyncRead, AsyncWrite 
     close_notify_done: bool;
     close_notify_err: tls::TlsError?;
 }
-
-/// Invariant: `sess` (`TlsSession`), output buffers, and shutdown error state are `Transfer`;
-/// transferring `AsyncTlsStream<S>` across threads is sound whenever `S` itself is `Transfer`.
 
 /// Wraps `stream` and `session` without running the handshake yet (call `handshake()` to drive it).
 pub fn AsyncTlsStream.unstarted(stream: S, session: tls::TlsSession): Self {

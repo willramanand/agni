@@ -4,6 +4,7 @@
 module std::toml::value;
 
 import std::collection::array_list::ArrayList;
+import std::fmt::digits::push_padded_u64;
 import std::toml::error::Error;
 import std::toml::error::ErrorKind;
 import std::hash;
@@ -49,29 +50,6 @@ pub fn days_in_month(year: i32, month: u8): u8 {
         return 30;
     }
     return 31;
-}
-
-fn push_padded_u64(out: &mut ArrayList<u8>, v: u64, width: usize) {
-    var digits: u8[20] = [0; 20];
-    var n: usize = 0;
-    var x = v;
-    while (true) {
-        digits[n] = b'0' + ((x % 10) as u8);
-        n += 1;
-        x /= 10;
-        if (x == 0) {
-            break;
-        }
-    }
-    var pad = n;
-    while (pad < width) {
-        out.push(b'0');
-        pad += 1;
-    }
-    while (n > 0) {
-        n -= 1;
-        out.push(digits[n]);
-    }
 }
 
 fn parse_fixed_digits(bytes: Slice<u8>, pos: &mut usize, count: usize): u32? {

@@ -37,6 +37,7 @@ fn pipe_count(result: Result<usize, i32>): usize fails io_error::IoError {
 
 /// Writes up to `bytes.len()` bytes and returns the count accepted by the pipe.
 /// A closed input pipe fails with `broken_pipe`. The caller retains the bytes.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn ChildStdin.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::IoError {
     if (!self.open) {
         return err(io_error::IoError { kind: .broken_pipe, code: 0 });
@@ -77,6 +78,7 @@ pub(pkg) fn child_stdout_new(handle: usize): ChildStdout {
 }
 
 /// Reads from the child's standard output into `buf`. A closed pipe returns zero.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn ChildStdout.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError {
     if (!self.open) {
         return ok(0);
@@ -103,6 +105,7 @@ pub(pkg) fn child_stderr_new(handle: usize): ChildStderr {
 }
 
 /// Reads from the child's standard error into `buf`. A closed pipe returns zero.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn ChildStderr.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError {
     if (!self.open) {
         return ok(0);

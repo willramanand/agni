@@ -121,6 +121,10 @@ pub fn BigInt.from_u128(v: u128): BigInt {
 }
 
 /// Returns an independent copy of `self`, failing with `out_of_memory` on OOM.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails limit_exceeded,empty,invalid_digit,invalid_radix Not returned here.
+/// @fails division_by_zero,negative_exponent,negative_value,overflow Not returned here.
+/// @fails invalid_config,io_error Not returned here.
 pub fn BigInt.try_clone(self: &Self): BigInt fails BigIntError {
     let m = try self.mag.try_clone();
     return ok(normalize(self.sign_val, move m));
@@ -172,6 +176,11 @@ pub fn BigInt.into_magnitude(self: Self): BigUint {
 }
 
 /// Converts `self` to `BigUint`, failing with `negative_value` if `self < 0`.
+/// @fails negative_value A negative integer has no unsigned representation.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix,division_by_zero Not returned here.
+/// @fails negative_exponent,overflow,limit_exceeded,invalid_config Not returned here.
+/// @fails io_error Not returned here.
 pub fn BigInt.to_biguint(self: &Self): BigUint fails BigIntError {
     if (self.sign_val == .negative) {
         return err(BigIntError.negative_value);
@@ -180,6 +189,11 @@ pub fn BigInt.to_biguint(self: &Self): BigUint fails BigIntError {
 }
 
 /// Converts `self` to `u64`, failing with `negative_value` if `< 0` or `overflow` if `> u64::MAX`.
+/// @fails negative_value The source is negative and the destination is unsigned.
+/// @fails overflow The value does not fit in `u64`.
+/// @fails empty,invalid_digit,invalid_radix,division_by_zero Not returned here.
+/// @fails negative_exponent,limit_exceeded,out_of_memory,invalid_config Not returned here.
+/// @fails io_error Not returned here.
 pub fn BigInt.to_u64(self: &Self): u64 fails BigIntError {
     if (self.sign_val == .negative) {
         return err(BigIntError.negative_value);
@@ -188,6 +202,11 @@ pub fn BigInt.to_u64(self: &Self): u64 fails BigIntError {
 }
 
 /// Converts `self` to `u128`, failing with `negative_value` if `< 0` or `overflow` if `> u128::MAX`.
+/// @fails negative_value The source is negative and the destination is unsigned.
+/// @fails overflow The value does not fit in `u128`.
+/// @fails empty,invalid_digit,invalid_radix,division_by_zero Not returned here.
+/// @fails negative_exponent,limit_exceeded,out_of_memory,invalid_config Not returned here.
+/// @fails io_error Not returned here.
 pub fn BigInt.to_u128(self: &Self): u128 fails BigIntError {
     if (self.sign_val == .negative) {
         return err(BigIntError.negative_value);
@@ -196,6 +215,10 @@ pub fn BigInt.to_u128(self: &Self): u128 fails BigIntError {
 }
 
 /// Converts `self` to `i64`, failing with `overflow` if outside `[i64::MIN, i64::MAX]`.
+/// @fails overflow The value does not fit in `i64`.
+/// @fails empty,invalid_digit,invalid_radix,division_by_zero Not returned here.
+/// @fails negative_exponent,negative_value,limit_exceeded,out_of_memory Not returned here.
+/// @fails invalid_config,io_error Not returned here.
 pub fn BigInt.to_i64(self: &Self): i64 fails BigIntError {
     if (self.sign_val == .zero) {
         return ok(0);
@@ -220,6 +243,10 @@ pub fn BigInt.to_i64(self: &Self): i64 fails BigIntError {
 }
 
 /// Converts `self` to `i128`, failing with `overflow` if outside `[i128::MIN, i128::MAX]`.
+/// @fails overflow The value does not fit in `i128`.
+/// @fails empty,invalid_digit,invalid_radix,division_by_zero Not returned here.
+/// @fails negative_exponent,negative_value,limit_exceeded,out_of_memory Not returned here.
+/// @fails invalid_config,io_error Not returned here.
 pub fn BigInt.to_i128(self: &Self): i128 fails BigIntError {
     if (self.sign_val == .zero) {
         return ok(0);
@@ -335,6 +362,15 @@ fn decode_neg_twos_bytes(
 
 /// Decodes a signed big-endian two's-complement byte slice under `limits` (empty slice -> `0`).
 /// Fails with `BigIntError`: `invalid_config`, `limit_exceeded`, or `out_of_memory`.
+/// @fails invalid_config A caller-supplied resource limit is zero.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow Reserved for conversions to a narrower representation.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.from_be_bytes_with_limits(
     bytes: Slice<u8>,
     limits: BigLimits
@@ -354,12 +390,30 @@ pub fn BigInt.from_be_bytes_with_limits(
 }
 
 /// Decodes a signed big-endian two's-complement byte slice under default `BigLimits`.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
+/// bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.from_be_bytes(bytes: Slice<u8>): BigInt fails BigIntError {
     return BigInt.from_be_bytes_with_limits(bytes, BigLimits.defaults());
 }
 
 /// Decodes a signed little-endian two's-complement byte slice under `limits` (empty slice -> `0`).
 /// Fails with `BigIntError`: `invalid_config`, `limit_exceeded`, or `out_of_memory`.
+/// @fails invalid_config A caller-supplied resource limit is zero.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow Reserved for conversions to a narrower representation.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.from_le_bytes_with_limits(
     bytes: Slice<u8>,
     limits: BigLimits
@@ -379,6 +433,15 @@ pub fn BigInt.from_le_bytes_with_limits(
 }
 
 /// Decodes a signed little-endian two's-complement byte slice under default `BigLimits`.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
+/// bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.from_le_bytes(bytes: Slice<u8>): BigInt fails BigIntError {
     return BigInt.from_le_bytes_with_limits(bytes, BigLimits.defaults());
 }
@@ -491,6 +554,14 @@ pub fn BigInt.bit(self: &Self, index: usize): bool {
 }
 
 /// Two's-complement bitwise NOT `~self == -(self + 1)`.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_bitnot(self: &Self): BigInt fails BigIntError {
     let one = BigInt.one();
     let plus_one = try self.try_add(&one);
@@ -511,6 +582,14 @@ pub fn BigInt.bitnot(self: Self): BigInt {
 }
 
 /// Returns `(twos_complement_limbs, sign_extension_word)` (`0` or `U64_MAX`).
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 fn twos_limbs(v: &BigInt): (ArrayList<u64>, u64) fails BigIntError {
     if (v.sign_val != .negative) {
         let limbs = try v.mag.try_clone();
@@ -577,6 +656,15 @@ fn bitwise_op_bigint_with_limits(
 
 /// Bitwise AND `self & rhs` in infinite two's complement under `limits`.
 /// Fails with `BigIntError`: `invalid_config`, `limit_exceeded`, or `out_of_memory`.
+/// @fails invalid_config A caller-supplied resource limit is zero.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow Reserved for conversions to a narrower representation.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_bitand_with_limits(
     self: &Self,
     rhs: &Self,
@@ -586,12 +674,30 @@ pub fn BigInt.try_bitand_with_limits(
 }
 
 /// Bitwise AND `self & rhs` in infinite two's complement under default `BigLimits`.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
+/// bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_bitand(self: &Self, rhs: &Self): BigInt fails BigIntError {
     return self.try_bitand_with_limits(rhs, BigLimits.defaults());
 }
 
 /// Bitwise OR `self | rhs` in infinite two's complement under `limits`.
 /// Fails with `BigIntError`: `invalid_config`, `limit_exceeded`, or `out_of_memory`.
+/// @fails invalid_config A caller-supplied resource limit is zero.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow Reserved for conversions to a narrower representation.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_bitor_with_limits(
     self: &Self,
     rhs: &Self,
@@ -601,12 +707,30 @@ pub fn BigInt.try_bitor_with_limits(
 }
 
 /// Bitwise OR `self | rhs` in infinite two's complement under default `BigLimits`.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
+/// bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_bitor(self: &Self, rhs: &Self): BigInt fails BigIntError {
     return self.try_bitor_with_limits(rhs, BigLimits.defaults());
 }
 
 /// Bitwise XOR `self ^ rhs` in infinite two's complement under `limits`.
 /// Fails with `BigIntError`: `invalid_config`, `limit_exceeded`, or `out_of_memory`.
+/// @fails invalid_config A caller-supplied resource limit is zero.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow Reserved for conversions to a narrower representation.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_bitxor_with_limits(
     self: &Self,
     rhs: &Self,
@@ -616,12 +740,30 @@ pub fn BigInt.try_bitxor_with_limits(
 }
 
 /// Bitwise XOR `self ^ rhs` in infinite two's complement under default `BigLimits`.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
+/// bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_bitxor(self: &Self, rhs: &Self): BigInt fails BigIntError {
     return self.try_bitxor_with_limits(rhs, BigLimits.defaults());
 }
 
 /// Left shift `self << bits` under `limits`.
 /// Fails with `BigIntError`: `invalid_config`, `limit_exceeded`, or `out_of_memory`.
+/// @fails invalid_config A caller-supplied resource limit is zero.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow Reserved for conversions to a narrower representation.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_shl_with_limits(
     self: &Self,
     bits: usize,
@@ -632,12 +774,29 @@ pub fn BigInt.try_shl_with_limits(
 }
 
 /// Left shift `self << bits` under default `BigLimits`.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
+/// bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_shl(self: &Self, bits: usize): BigInt fails BigIntError {
     return self.try_shl_with_limits(bits, BigLimits.defaults());
 }
 
 /// Arithmetic right shift `self >> bits` (`floor(self / 2^bits)`).
 /// Fails with `BigIntError`: `out_of_memory`.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_shr(self: &Self, bits: usize): BigInt fails BigIntError {
     if (self.sign_val != .negative) {
         let shifted = try self.mag.try_shr(bits);
@@ -728,6 +887,14 @@ pub fn BigInt.abs(self: &Self): BigInt {
 
 /// Borrowing negation `-self` (zero stays zero).
 /// Fails with `BigIntError`: `out_of_memory`.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_neg(self: &Self): BigInt fails BigIntError {
     let m = try self.mag.try_clone();
     return ok(normalize(self.sign_val.neg(), move m));
@@ -773,6 +940,15 @@ fn add_signed_with_limits(
 
 /// Borrowing addition `self + rhs` under `limits`.
 /// Fails with `BigIntError`: `invalid_config`, `limit_exceeded`, or `out_of_memory`.
+/// @fails invalid_config A caller-supplied resource limit is zero.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow Reserved for conversions to a narrower representation.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_add_with_limits(
     self: &Self,
     rhs: &Self,
@@ -782,11 +958,29 @@ pub fn BigInt.try_add_with_limits(
 }
 
 /// Borrowing addition `self + rhs` under default `BigLimits`.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
+/// bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_add(self: &Self, rhs: &Self): BigInt fails BigIntError {
     return self.try_add_with_limits(rhs, BigLimits.defaults());
 }
 
 /// Borrowing subtraction `self - rhs` under `limits`.
+/// @fails invalid_config A caller-supplied resource limit is zero.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow Reserved for conversions to a narrower representation.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_sub_with_limits(
     self: &Self,
     rhs: &Self,
@@ -796,11 +990,28 @@ pub fn BigInt.try_sub_with_limits(
 }
 
 /// Borrowing subtraction `self - rhs` under default `BigLimits`.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_sub(self: &Self, rhs: &Self): BigInt fails BigIntError {
     return self.try_sub_with_limits(rhs, BigLimits.defaults());
 }
 
 /// Borrowing multiplication `self * rhs` under `limits`.
+/// @fails invalid_config A caller-supplied resource limit is zero.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow Reserved for conversions to a narrower representation.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_mul_with_limits(
     self: &Self,
     rhs: &Self,
@@ -812,6 +1023,15 @@ pub fn BigInt.try_mul_with_limits(
 }
 
 /// Borrowing multiplication `self * rhs` under default `BigLimits`.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
+/// bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_mul(self: &Self, rhs: &Self): BigInt fails BigIntError {
     return self.try_mul_with_limits(rhs, BigLimits.defaults());
 }
@@ -820,6 +1040,15 @@ pub fn BigInt.try_mul(self: &Self, rhs: &Self): BigInt fails BigIntError {
 /// `self == q * rhs + r`, `sign(q) = sign(self) * sign(rhs)`, `sign(r) = sign(self)`, `0 <= |r| < |rhs|`.
 /// Matches Agni `i64`/`i128` `/` and `%`.
 /// Fails with `BigIntError`: `division_by_zero` or `out_of_memory`.
+/// @fails division_by_zero The divisor is zero.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent Arithmetic checks the sign of operands and requires a
+/// nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.div_rem(self: &Self, rhs: &Self): (BigInt, BigInt) fails BigIntError {
     if (rhs.is_zero()) {
         return err(BigIntError.division_by_zero);
@@ -830,12 +1059,30 @@ pub fn BigInt.div_rem(self: &Self, rhs: &Self): (BigInt, BigInt) fails BigIntErr
 }
 
 /// Borrowing truncated quotient `self / rhs`.
+/// @fails division_by_zero The divisor is zero.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent Arithmetic checks the sign of operands and requires a
+/// nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_div(self: &Self, rhs: &Self): BigInt fails BigIntError {
     let (q, _r) = try self.div_rem(rhs);
     return ok(q);
 }
 
 /// Borrowing truncated remainder `self % rhs`.
+/// @fails division_by_zero The divisor is zero.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent Arithmetic checks the sign of operands and requires a
+/// nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_rem(self: &Self, rhs: &Self): BigInt fails BigIntError {
     let (_q, r) = try self.div_rem(rhs);
     return ok(r);
@@ -844,6 +1091,15 @@ pub fn BigInt.try_rem(self: &Self, rhs: &Self): BigInt fails BigIntError {
 /// Euclidean division `(quotient, remainder)` with non-negative remainder:
 /// `self == q * rhs + r` and `0 <= r < |rhs|`.
 /// Fails with `BigIntError`: `division_by_zero`, `limit_exceeded`, or `out_of_memory`.
+/// @fails division_by_zero The divisor is zero.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent Arithmetic checks the sign of operands and requires a
+/// nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.div_rem_euclid(self: &Self, rhs: &Self): (BigInt, BigInt) fails BigIntError {
     let (q, r) = try self.div_rem(rhs);
     if (!r.is_negative()) {
@@ -861,12 +1117,30 @@ pub fn BigInt.div_rem_euclid(self: &Self, rhs: &Self): (BigInt, BigInt) fails Bi
 }
 
 /// Euclidean quotient `self.div_euclid(rhs)`.
+/// @fails division_by_zero The divisor is zero.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent Arithmetic checks the sign of operands and requires a
+/// nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.div_euclid(self: &Self, rhs: &Self): BigInt fails BigIntError {
     let (q, _r) = try self.div_rem_euclid(rhs);
     return ok(q);
 }
 
 /// Euclidean non-negative remainder `0 <= r < |rhs|`.
+/// @fails division_by_zero The divisor is zero.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent Arithmetic checks the sign of operands and requires a
+/// nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.rem_euclid(self: &Self, rhs: &Self): BigInt fails BigIntError {
     let (_q, r) = try self.div_rem_euclid(rhs);
     return ok(r);
@@ -941,6 +1215,15 @@ pub fn BigInt.rem(self: Self, rhs: BigInt): BigInt {
 
 /// Computes `self ^ exp` under `limits`.
 /// Fails with `BigIntError`: `invalid_config`, `limit_exceeded`, or `out_of_memory`.
+/// @fails invalid_config A caller-supplied resource limit is zero.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow Reserved for conversions to a narrower representation.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_pow_with_limits(
     self: &Self,
     exp: u64,
@@ -956,6 +1239,15 @@ pub fn BigInt.try_pow_with_limits(
 }
 
 /// Computes `self ^ exp` under default `BigLimits`.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
+/// bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_pow(self: &Self, exp: u64): BigInt fails BigIntError {
     return self.try_pow_with_limits(exp, BigLimits.defaults());
 }
@@ -976,6 +1268,15 @@ pub fn BigInt.pow(self: &Self, exp: u64): BigInt {
 /// Computes `(self ^ exp) mod modulus` returning the canonical non-negative residue in `0..modulus`.
 /// Fails with `BigIntError`: `negative_exponent` if `exp < 0`, `division_by_zero` if `modulus == 0`,
 /// `negative_value` if `modulus < 0`, `limit_exceeded`, or `out_of_memory`.
+/// @fails division_by_zero The modulus is zero.
+/// @fails negative_exponent The exponent is negative.
+/// @fails negative_value The modulus is negative.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.mod_pow(self: &Self, exp: &Self, modulus: &Self): BigInt fails BigIntError {
     if (exp.is_negative()) {
         return err(BigIntError.negative_exponent);
@@ -992,12 +1293,28 @@ pub fn BigInt.mod_pow(self: &Self, exp: &Self, modulus: &Self): BigInt fails Big
 }
 
 /// Greatest common divisor `gcd(|self|, |other|)` (always non-negative; `gcd(0, 0) == 0`).
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.gcd(self: &Self, other: &Self): BigInt fails BigIntError {
     let g = try self.mag.gcd(&other.mag);
     return ok(BigInt.from_biguint(move g));
 }
 
 /// Least common multiple `lcm(|self|, |other|)` (always non-negative; `0` if either operand is `0`).
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.lcm(self: &Self, other: &Self): BigInt fails BigIntError {
     let l = try self.mag.lcm(&other.mag);
     return ok(BigInt.from_biguint(move l));
@@ -1007,6 +1324,17 @@ pub fn BigInt.lcm(self: &Self, other: &Self): BigInt fails BigIntError {
 
 /// Parses a signed integer in `radix` (`2..=36`) under `limits` (supports optional `+`/`-`).
 /// Fails with `BigIntError`: `empty`, `invalid_radix`, `invalid_digit`, `invalid_config`, `limit_exceeded`, or `out_of_memory`.
+/// @fails empty,invalid_digit The text lacks digits or contains a digit outside the accepted
+/// alphabet.
+/// @fails invalid_radix The requested base is outside the supported range.
+/// @fails negative_value A negative value cannot be represented by the unsigned operation.
+/// @fails invalid_config The requested resource bounds are invalid.
+/// @fails limit_exceeded,out_of_memory Working storage or the result exceeds the available limb
+/// budget or allocation capacity.
+/// @fails division_by_zero,negative_exponent Domain errors apply when the underlying operation
+/// rejects a divisor, exponent or sign.
+/// @fails overflow Size and storage failures are part of the shared integer error type.
+/// @fails io_error These require a rejected configuration or a failing output writer.
 pub fn BigInt.parse_radix_with_limits<ref T: Text>(
     text: T,
     radix: u32,
@@ -1036,12 +1364,33 @@ pub fn BigInt.parse_radix_with_limits<ref T: Text>(
 }
 
 /// Parses a signed integer in `radix` (`2..=36`) under default `BigLimits`.
+/// @fails empty,invalid_digit The text lacks digits or contains a digit outside the accepted
+/// alphabet.
+/// @fails invalid_radix The requested base is outside the supported range.
+/// @fails negative_value A negative value cannot be represented by the unsigned operation.
+/// @fails limit_exceeded,out_of_memory Working storage or the result exceeds the available limb
+/// budget or allocation capacity.
+/// @fails division_by_zero,negative_exponent Domain errors apply when the underlying operation
+/// rejects a divisor, exponent or sign.
+/// @fails overflow Size and storage failures are part of the shared integer error type.
+/// @fails invalid_config,io_error These require a rejected configuration or a failing output writer.
 pub fn BigInt.parse_radix<ref T: Text>(text: T, radix: u32): BigInt fails BigIntError {
     return BigInt.parse_radix_with_limits(move text, radix, BigLimits.defaults());
 }
 
 /// Parses a signed integer under `limits`, supporting optional `+`/`-` and `0x`/`0b`/`0o` prefixes.
 /// Fails with `BigIntError`: `empty`, `invalid_digit`, `invalid_config`, `limit_exceeded`, or `out_of_memory`.
+/// @fails empty,invalid_digit The text lacks digits or contains a digit outside the accepted
+/// alphabet.
+/// @fails invalid_radix The requested base is outside the supported range.
+/// @fails negative_value A negative value cannot be represented by the unsigned operation.
+/// @fails invalid_config The requested resource bounds are invalid.
+/// @fails limit_exceeded,out_of_memory Working storage or the result exceeds the available limb
+/// budget or allocation capacity.
+/// @fails division_by_zero,negative_exponent Domain errors apply when the underlying operation
+/// rejects a divisor, exponent or sign.
+/// @fails overflow Size and storage failures are part of the shared integer error type.
+/// @fails io_error These require a rejected configuration or a failing output writer.
 pub fn BigInt.parse_with_limits<ref T: Text>(
     text: T,
     limits: BigLimits
@@ -1081,17 +1430,45 @@ pub fn BigInt.parse_with_limits<ref T: Text>(
 }
 
 /// Parses a signed integer under default `BigLimits` (optional `+`/`-` and `0x`/`0b`/`0o` prefixes).
+/// @fails empty,invalid_digit The text lacks digits or contains a digit outside the accepted
+/// alphabet.
+/// @fails invalid_radix The requested base is outside the supported range.
+/// @fails negative_value A negative value cannot be represented by the unsigned operation.
+/// @fails limit_exceeded,out_of_memory Working storage or the result exceeds the available limb
+/// budget or allocation capacity.
+/// @fails division_by_zero,negative_exponent Domain errors apply when the underlying operation
+/// rejects a divisor, exponent or sign.
+/// @fails overflow Size and storage failures are part of the shared integer error type.
+/// @fails invalid_config,io_error These require a rejected configuration or a failing output writer.
 pub fn BigInt.parse<ref T: Text>(text: T): BigInt fails BigIntError {
     return BigInt.parse_with_limits(move text, BigLimits.defaults());
 }
 
 /// `string::Parse` implementation (`"-12345".parse<BigInt>()`).
+/// @fails empty The input contains no digits.
+/// @fails invalid_digit A digit or separator is invalid for the selected base.
+/// @fails limit_exceeded Input, intermediate storage or the result exceeds the configured bounds.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails invalid_radix An explicitly chosen base must be in range.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
+/// bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.parse_str(text: StringView): BigInt fails BigIntError {
     return BigInt.parse(text);
 }
 
 /// Formats `self` in `radix` (`2..=36`, leading `-` when negative).
 /// Fails with `BigIntError`: `invalid_radix` or `out_of_memory`.
+/// @fails invalid_radix The radix is outside the supported range.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit Text conversions require digits valid for the selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
+/// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.to_radix_string(self: &Self, radix: u32): String fails BigIntError {
     let digits = try format_radix_digits(self.mag.limbs(), radix);
     if (self.sign_val != .negative) {
@@ -1139,6 +1516,14 @@ pub fn BigInt.to_string(self: &Self): String {
 
 /// Streams `self` in `radix` (`2..=36`, leading `-` when negative) to `w`.
 /// Fails with `BigIntError`: `invalid_radix`, `out_of_memory`, or `io_error`.
+/// @fails invalid_radix The radix is outside the supported range.
+/// @fails io_error The writer rejected output and may have accepted a prefix.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit Text conversions require digits valid for the selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
 pub fn BigInt.write_radix_to(self: &Self, w: &mut Write, radix: u32) fails BigIntError {
     let digits = try format_radix_digits(self.mag.limbs(), radix);
     var wr = WriteRef.new(move w);
@@ -1162,6 +1547,14 @@ pub fn BigInt.write_radix_to(self: &Self, w: &mut Write, radix: u32) fails BigIn
 
 /// Streams `self` in decimal to `w`.
 /// Fails with `BigIntError`: `out_of_memory` or `io_error`.
+/// @fails io_error The writer rejected output and may have accepted a prefix.
+/// @fails out_of_memory The allocator could not supply working storage or the result buffer.
+/// @fails empty,invalid_digit,invalid_radix Text conversions require digits valid for the
+/// selected radix.
+/// @fails negative_value,negative_exponent,division_by_zero Arithmetic checks the sign of
+/// operands and requires a nonzero divisor.
+/// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
+/// result, an exceeded bound and invalid limits.
 pub fn BigInt.write_to(self: &Self, w: &mut Write) fails BigIntError {
     return self.write_radix_to(move w, 10);
 }

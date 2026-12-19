@@ -95,6 +95,7 @@ fn dangling<T: Owned>(): Slot<T>* {
 
 /// `Layout.array<Slot<T>>(count)`, rejecting byte-size overflow.
 /// @fails invalid_layout when `count * size_of<Slot<T>>()` overflows `usize::MAX`.
+/// @fails out_of_memory Computing the layout does not request backing storage.
 fn block_layout<T: Owned>(count: usize): Layout fails AllocError {
     let elem = memory_core::size_of<Slot<T>>();
     let max_u: usize = 18446744073709551615;

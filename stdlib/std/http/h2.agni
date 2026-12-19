@@ -8,7 +8,9 @@
 /// Layer: os.
 module std::http::h2;
 
+import std::http::types::h2_string_from_c_slice;
 import std::atomic::Atomic;
+import std::fmt::digits::push_padded_u64;
 import std::collection::array_list::ArrayList;
 import std::context::CancelSource;
 import std::context::Context;
@@ -413,26 +415,6 @@ fn emit_h2_event<E: Fn(&ServerEvent): void>(
 ) {
     let ev = ServerEvent.of(kind, remote_addr, detail, status_code);
     (*on_event)(&ev);
-}
-
-unsafe fn string_from_c_slice(ptr: (const u8*)?, len: usize): String? {
-    var out = ArrayList<u8>.with_capacity(len);
-    if (len > 0) {
-        if let p = ptr {
-            /// SAFETY(raw-rw): caller `nghttp2` callback passes valid `(ptr, len)` byte slice for the duration of the callback.
-            unsafe {
-                var i: usize = 0;
-                while (i < len) {
-                    out.push(*p.add(i));
-                    i += 1;
-                }
-            }
-        }
-    }
-    return match String.from_utf8(move out) {
-        ok(s) => s,
-        err(_) => null, // fallback: error mapped to sentinel return status
-    };
 }
 
 fn ascii_lower_string(s: StringView): String {
@@ -864,8 +846,8 @@ extern C fn h2_on_header(
                     fail_stream(st, 431, "HTTP/2 request header fields exceed limits");
                     return 0;
                 }
-                let name_opt = string_from_c_slice(name, nlen);
-                let val_opt = string_from_c_slice(value, vlen);
+                let name_opt = h2_string_from_c_slice(name, nlen);
+                let val_opt = h2_string_from_c_slice(value, vlen);
                 if (name_opt == null || val_opt == null) {
                     fail_stream(st, 400, "Invalid UTF-8 in HTTP/2 header");
                     return 0;
@@ -1361,28 +1343,9 @@ fn status_code_string(code: u16): String {
     return String.from_utf8_lossy(buf.as_slice());
 }
 
-fn push_u64_ascii(dst: &mut ArrayList<u8>, value: u64) {
-    var digits: u8[24] = [0; 24];
-    var count: usize = 0;
-    var v = value;
-    if (v == 0) {
-        dst.push(48);
-        return;
-    }
-    while (v > 0) {
-        digits[count] = 48 + ((v % 10) as u8);
-        v = v / 10;
-        count += 1;
-    }
-    while (count > 0) {
-        count -= 1;
-        dst.push(digits[count]);
-    }
-}
-
 fn u64_to_string(v: u64): String {
     var buf = ArrayList<u8>.new();
-    push_u64_ascii(&mut buf, v);
+    push_padded_u64(&mut buf, v, 0);
     return String.from_utf8_lossy(buf.as_slice());
 }
 

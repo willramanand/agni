@@ -88,6 +88,8 @@ pub fn OrderedSet.insert(self: &mut Self, value: T): bool {
 }
 
 /// Inserts `value` into the set; returns `true` if newly inserted or `AllocError` on failure.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn OrderedSet.try_insert(self: &mut Self, value: T): bool fails AllocError {
     return ok(try self.map.try_insert(move value, 0) == null);
 }
@@ -141,6 +143,8 @@ pub fn OrderedSet.extend(self: &mut Self, other: OrderedSet<T>) {
 }
 
 /// Moves every element of `other` into `self`, returning `AllocError` if allocation fails.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn OrderedSet.try_extend(self: &mut Self, other: OrderedSet<T>) fails AllocError {
     let o = move other;
     try self.map.try_extend(move o.map);

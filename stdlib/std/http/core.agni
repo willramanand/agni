@@ -9,6 +9,7 @@ pub import std::http::core::h1::H1ResponseHead;
 pub import std::http::core::h1::H1ServerCore;
 pub import std::http::core::h1::encode_chunk_end;
 pub import std::http::core::h1::encode_chunk_frame;
+pub import std::http::core::h1::HeadOptions;
 pub import std::http::core::h1::encode_request_head;
 pub import std::http::core::h1::encode_response_head;
 pub import std::http::core::h2::H2ClosedEvent;

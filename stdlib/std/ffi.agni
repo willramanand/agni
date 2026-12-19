@@ -69,6 +69,7 @@ pub fn OsString.is_empty(self: &Self): bool {
 
 /// The text, or the first invalid sequence when the bytes are not well-formed UTF-8 (a
 /// Windows unpaired surrogate is one).
+/// @fails Rejects bytes that do not form valid UTF-8.
 pub fn OsString.to_str(self: &Self): StringView fails Utf8Error {
     let bytes = self.bytes.as_slice();
     if let error = utf8::first_error(bytes) {
@@ -96,6 +97,7 @@ pub fn OsStr.len(self: &Self): usize {
 }
 
 /// The text, or the first invalid sequence (see `OsString.to_str`).
+/// @fails Rejects bytes that do not form valid UTF-8.
 pub fn OsStr.to_str(self: &Self): StringView fails Utf8Error {
     if let error = utf8::first_error(self.bytes) {
         return err(error);
@@ -155,6 +157,8 @@ pub struct CString {
 
 /// A copy of `text` plus a NUL in memory from `allocator`; `interior_nul` when `text` holds a NUL,
 /// `alloc_failed` when the allocator fails. `text` is any `Text`.
+/// @fails interior_nul A NUL inside the source would terminate the string early.
+/// @fails alloc_failed The allocator could not provide the terminated buffer.
 pub fn CString.try_from_in<ref T: Text>(text: T, allocator: AllocRef): Self fails CStringError {
     return c_string_try_from_in_view(text.view(), move allocator);
 }
@@ -183,6 +187,7 @@ fn nul_terminated(list: &mut ArrayList<u8>, bytes: Slice<u8>) fails AllocError {
 
 /// A copy of `text` plus a NUL on the global heap, or where the first NUL in `text` sits; stops the
 /// program when the allocator fails. `text` is any `Text`.
+/// @fails Rejects an interior NUL before constructing the terminated string.
 pub fn CString.from<ref T: Text>(text: T): Self fails NulError {
     return c_string_from_view(text.view());
 }
@@ -232,6 +237,8 @@ pub struct WString {
 
 /// `text` as UTF-16 plus a NUL in memory from `allocator`; `interior_nul` when `text` holds a NUL,
 /// `alloc_failed` when the allocator fails. `text` is any `Text`.
+/// @fails interior_nul A NUL inside the source would terminate the string early.
+/// @fails alloc_failed The allocator could not provide the terminated buffer.
 pub fn WString.try_from_in<ref T: Text>(text: T, allocator: AllocRef): Self fails CStringError {
     return w_string_try_from_in_view(text.view(), move allocator);
 }
@@ -251,6 +258,7 @@ fn w_string_try_from_in_view(
 
 /// `text` as UTF-16 plus a NUL on the global heap, or where the first NUL in `text` sits; stops the
 /// program when the allocator fails. `text` is any `Text`.
+/// @fails Rejects an interior NUL before constructing the terminated string.
 pub fn WString.from<ref T: Text>(text: T): Self fails NulError {
     return w_string_from_view(text.view());
 }
@@ -295,11 +303,13 @@ pub fn WString.as_wstr(self: &Self): WStr {
 
 /// The text copied into an owned `CString` (`CString.from`): where the first NUL sits when the
 /// text holds one; stops the program when the allocator fails.
+/// @fails Rejects an interior NUL before constructing the terminated string.
 pub fn StringView.to_cstring(self: Self): CString fails NulError {
     return CString.from(self);
 }
 
 /// The text as an owned UTF-16 `WString` (`WString.from`).
+/// @fails Rejects an interior NUL before constructing the terminated string.
 pub fn StringView.to_wstring(self: Self): WString fails NulError {
     return WString.from(self);
 }

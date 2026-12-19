@@ -54,6 +54,8 @@ pub fn Set.using(allocator: AllocRef): Self {
 }
 
 /// An empty set backed by `allocator` pre-sized for at least `cap` elements without rebuilding.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Set.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
     var s = Set<T>.using(move allocator);
     try s.try_reserve(cap);
@@ -68,6 +70,8 @@ pub fn Set.with_capacity_in(cap: usize, allocator: AllocRef): Self {
 }
 
 /// An empty set on the global heap pre-sized for at least `cap` elements without rebuilding.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Set.try_with_capacity(cap: usize): Self fails AllocError {
     return Set<T>.try_with_capacity_in(cap, AllocRef.heap());
 }
@@ -125,6 +129,8 @@ pub fn Set.insert(self: &mut Self, value: T): bool {
 
 /// `insert`, returning the `AllocError` instead; on failure the set is unchanged and `value`
 /// is dropped.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Set.try_insert(self: &mut Self, value: T): bool fails AllocError {
     // One probe: the entry remembers the slot (or the hash for a vacant insert).
     var entry = self.map.entry(move value);
@@ -171,6 +177,8 @@ pub fn Set<T: Text>.remove_str<ref Q: Text>(self: &mut Self, value: Q): bool {
 
 /// Makes room for at least `additional` more values without another rebuild. On failure the
 /// set is unchanged.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Set.try_reserve(self: &mut Self, additional: usize) fails AllocError {
     return self.map.try_reserve(additional);
 }
@@ -200,6 +208,8 @@ pub fn Set.extend(self: &mut Self, other: Set<T>) {
 
 /// `extend`, returning the `AllocError` instead; on failure the set is unchanged (and `other`
 /// is dropped).
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Set.try_extend(self: &mut Self, other: Set<T>) fails AllocError {
     let o = move other;
     try self.map.try_extend(move o.map);
@@ -311,6 +321,8 @@ pub fn Set<T: ops::Clone>.difference_set(self: &Self, other: &Self): Set<T> {
 
 /// Consumes `self` and builds an immutable `FrozenSet<T>`, returning `AllocError` if allocation
 /// fails (leaving all elements owned and dropped safely on error).
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Set.try_freeze(self: Self): FrozenSet<T> fails AllocError {
     var s = move self;
     if (s.len() == 0) {

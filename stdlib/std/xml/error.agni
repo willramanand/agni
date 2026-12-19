@@ -301,6 +301,7 @@ pub(pkg) fn make_io_err(io: IoError, line: u64, column: u64, offset: usize): Err
 }
 
 /// Validates that all `Options` limits are positive.
+/// @fails Rejects incompatible XML settings before processing any records.
 pub(pkg) fn validate_options(opt: &Options) fails Error {
     if (!opt.limits.is_valid() || opt.max_attributes == 0 || opt.max_name_bytes == 0) {
         return err(Error.from_kind(.invalid_config));

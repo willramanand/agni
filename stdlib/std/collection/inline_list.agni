@@ -92,6 +92,7 @@ pub fn InlineList.push(self: &mut Self, value: T) {
 }
 
 /// Appends `value` if room remains, else drops `value` and returns `Full`.
+/// @fails Returns Full and drops the supplied element if no capacity remains.
 pub fn InlineList<T, const N: usize>.try_push(self: &mut Self, value: T) fails Full {
     if (self.length >= N) {
         return err(Full {});
@@ -173,6 +174,7 @@ pub fn InlineList.insert(self: &mut Self, index: usize, value: T) {
 }
 
 /// Inserts `value` at `index`; drops `value` and returns `Full` if already full. Panics if `index > len()`.
+/// @fails Returns Full and drops the supplied element if no capacity remains.
 pub fn InlineList<
     T,
     const N: usize

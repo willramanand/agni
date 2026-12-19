@@ -46,18 +46,21 @@ pub interface SqlExecutor {
     /// Returns the active backend SQL dialect (`sqlite`, `mssql`, `postgres`, or `mysql`).
     fn dialect(self: &Self): Dialect;
     /// Executes a SQL string view with bound parameters and returns affected row count.
+    /// @fails Propagates driver and parameter errors from the database operation.
     fn exec(
         self: &mut Self,
         sql: StringView,
         params: Slice<SqlParam>
     ): u64 fails SqlError;
     /// Executes a SQL string view with bound parameters and returns raw `Row` values.
+    /// @fails Propagates driver and parameter errors from the database operation.
     fn query_rows(
         self: &mut Self,
         sql: StringView,
         params: Slice<SqlParam>
     ): ArrayList<Row> fails SqlError;
     /// Compiles `sql` into a reusable `Statement` borrowing `self`.
+    /// @fails Propagates driver and parameter errors from the database operation.
     fn prepare(self: &mut Self, sql: StringView): Statement fails SqlError;
 }
 
@@ -182,6 +185,7 @@ pub fn Connection.query_rows_args(
 }
 
 /// Owned `SqlParam`s of `args` (backends without in-place binding).
+/// @fails Propagates driver and parameter errors from the database operation.
 fn args_to_params(args: Slice<&SqlEncode>): ArrayList<SqlParam> fails SqlError {
     var out = ArrayList<SqlParam>.with_capacity(args.len());
     var i: usize = 0;
@@ -213,6 +217,7 @@ pub fn Connection.exec_stmt(self: &mut Self, stmt: &SqlStatement): u64 fails Sql
 }
 
 /// 0 rows -> `null`, 1 row -> `T`, more -> `multiple_rows` (ODBC path of `query_one`).
+/// @fails Reports an unexpected result shape or a cell conversion error.
 fn one_from_rows<T: meta::Record>(rows: &mut ArrayList<Row>): T? fails SqlError {
     if (rows.is_empty()) {
         return ok(null);
@@ -225,6 +230,7 @@ fn one_from_rows<T: meta::Record>(rows: &mut ArrayList<Row>): T? fails SqlError 
 }
 
 /// Exactly one row with one column decoded as `T` (ODBC path of `scalar`).
+/// @fails Reports an unexpected result shape or a cell conversion error.
 fn scalar_from_rows<T: SqlDecode>(rows: &ArrayList<Row>): T fails SqlError {
     if (rows.is_empty()) {
         return err(SqlError.of(.not_found));
@@ -236,6 +242,7 @@ fn scalar_from_rows<T: SqlDecode>(rows: &ArrayList<Row>): T fails SqlError {
 }
 
 /// 0 or 1 row with one nullable column (ODBC path of `scalar_opt`).
+/// @fails Reports an unexpected result shape or a cell conversion error.
 fn scalar_opt_from_rows<T: SqlDecode>(rows: &ArrayList<Row>): T? fails SqlError {
     if (rows.is_empty()) {
         return ok(null);
@@ -425,6 +432,7 @@ pub fn Connection.scalar_opt<T: SqlDecode>(
 }
 
 /// Decodes column 0 of every row as `T`.
+/// @fails Reports an unexpected result shape or a cell conversion error.
 fn column_from_rows<T: SqlDecode>(rows: &ArrayList<Row>): ArrayList<T> fails SqlError {
     var out = ArrayList<T>.with_capacity(rows.len());
     var i: usize = 0;
@@ -1476,6 +1484,7 @@ fn InsertBatch.push_row<T: meta::Record>(self: &mut Self, value: &T) fails SqlEr
 }
 
 /// Runs `values` as chunked multi-row `INSERT`s on `conn`.
+/// @fails Propagates driver and parameter errors from the database operation.
 fn insert_many_on<T: meta::Record>(
     conn: &mut Connection,
     values: Slice<T>,

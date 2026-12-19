@@ -4,6 +4,7 @@
 module std::time::civil;
 
 import std::collection::array_list::ArrayList;
+import std::fmt::digits::push_padded_u64;
 import std::fmt;
 import std::hash;
 import std::io::error as io_error;
@@ -202,30 +203,6 @@ pub(pkg) fn weekday_from_days(days: i64): Weekday {
     };
 }
 
-/// Appends decimal `v` zero-padded to at least `width` digits.
-pub(pkg) fn push_padded_u64(out: &mut ArrayList<u8>, v: u64, width: usize) {
-    var digits: u8[20] = [0; 20];
-    var n: usize = 0;
-    var x = v;
-    while (true) {
-        digits[n] = b'0' + ((x % 10) as u8); // bounded: single decimal digit 0..=9
-        n += 1;
-        x /= 10;
-        if (x == 0) {
-            break;
-        }
-    }
-    var pad = n;
-    while (pad < width) {
-        out.push(b'0');
-        pad += 1;
-    }
-    while (n > 0) {
-        n -= 1;
-        out.push(digits[n]);
-    }
-}
-
 /// Appends ISO-8601 year (4+ digits, `-` prefix when negative).
 pub(pkg) fn push_iso_year(out: &mut ArrayList<u8>, year: i32) {
     let y64 = year as i64;
@@ -257,6 +234,7 @@ pub(pkg) fn parse_fixed_digits(bytes: Slice<u8>, pos: &mut usize, count: usize):
 }
 
 /// Parses a 2-digit field followed by `sep` (if `sep != 0`).
+/// @fails invalid_format,out_of_range The required fields are missing, malformed or out of range.
 pub(pkg) fn parse_u8_field(
     bytes: Slice<u8>,
     pos: &mut usize,
@@ -285,6 +263,7 @@ pub(pkg) struct ParsedYmd impl Copy {
 }
 
 /// Parses `YYYY-MM-DD` digits at `*pos`.
+/// @fails invalid_format,out_of_range The required fields are missing, malformed or out of range.
 pub(pkg) fn parse_ymd_fields(
     bytes: Slice<u8>,
     pos: &mut usize
@@ -317,6 +296,7 @@ pub(pkg) struct ParsedHms impl Copy {
 }
 
 /// Parses `HH:MM:SS[.frac]` digits at `*pos`.
+/// @fails invalid_format,out_of_range The required fields are missing, malformed or out of range.
 pub(pkg) fn parse_hms_fields(
     bytes: Slice<u8>,
     pos: &mut usize
@@ -470,6 +450,7 @@ pub fn UtcOffset.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes the canonical representation to an `io::Write` sink.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn UtcOffset.write_to<ref W: io_stream::Write>(
     self: &Self,
     out: &mut W
@@ -583,6 +564,7 @@ pub fn UtcOffset.parse(text: StringView): UtcOffset fails TimeParseError {
 }
 
 /// `string::Parse` implementation for `UtcOffset`.
+/// @fails invalid_format,out_of_range The required fields are missing, malformed or out of range.
 pub fn UtcOffset.parse_str(text: StringView): UtcOffset fails TimeParseError {
     return UtcOffset.parse(text);
 }
@@ -767,6 +749,7 @@ pub fn Date.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes ISO-8601 `YYYY-MM-DD` to an `io::Write` sink.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn Date.write_to<ref W: io_stream::Write>(
     self: &Self,
     out: &mut W
@@ -796,6 +779,7 @@ pub fn Date.parse_iso(text: StringView): Date fails TimeParseError {
 }
 
 /// `string::Parse` implementation for `Date`.
+/// @fails invalid_format,out_of_range The required fields are missing, malformed or out of range.
 pub fn Date.parse_str(text: StringView): Date fails TimeParseError {
     return Date.parse_iso(text);
 }
@@ -956,6 +940,7 @@ pub fn TimeOfDay.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes ISO-8601 `HH:MM:SS[.f]` to an `io::Write` sink.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn TimeOfDay.write_to<ref W: io_stream::Write>(
     self: &Self,
     out: &mut W
@@ -982,6 +967,7 @@ pub fn TimeOfDay.parse(text: StringView): TimeOfDay fails TimeParseError {
 }
 
 /// `string::Parse` implementation for `TimeOfDay`.
+/// @fails invalid_format,out_of_range The required fields are missing, malformed or out of range.
 pub fn TimeOfDay.parse_str(text: StringView): TimeOfDay fails TimeParseError {
     return TimeOfDay.parse(text);
 }
@@ -1250,6 +1236,7 @@ pub fn LocalDateTime.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes ISO-8601 `YYYY-MM-DDTHH:MM:SS[.f]` to an `io::Write` sink.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn LocalDateTime.write_to<ref W: io_stream::Write>(
     self: &Self,
     out: &mut W
@@ -1294,6 +1281,7 @@ pub fn LocalDateTime.parse_iso(text: StringView): LocalDateTime fails TimeParseE
 }
 
 /// `string::Parse` implementation for `LocalDateTime`.
+/// @fails invalid_format,out_of_range The required fields are missing, malformed or out of range.
 pub fn LocalDateTime.parse_str(text: StringView): LocalDateTime fails TimeParseError {
     return LocalDateTime.parse_iso(text);
 }

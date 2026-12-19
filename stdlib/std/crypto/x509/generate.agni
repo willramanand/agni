@@ -257,6 +257,13 @@ fn add_standard_extensions(
 /// Generates a fresh key pair and self-signed X.509v3 certificate according to `params`.
 ///
 /// Cleanses and frees all temporary key handles and private-key buffers before returning.
+/// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509Error {
     let cn_view = params.common_name.view();
     if (!xsys::validate_cn(cn_view)) {
@@ -353,6 +360,13 @@ pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509
 
 /// Convenience one-call helper generating a self-signed ECDSA P-256 leaf certificate for `host`
 /// (automatically placing `host` in `ip_addrs` if it parses as an `IpAddr`, otherwise in `dns_names`).
+/// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn generate_dev_cert<ref T: Text>(
     host: T,
     valid_for: Duration
@@ -376,6 +390,13 @@ pub fn generate_dev_cert<ref T: Text>(
 
 /// Issues an X.509v3 certificate from `csr` signed by `issuer_cert` and its matching PKCS#8
 /// `issuer_key_pem`. Verifies the CSR proof-of-possession signature and issuer key match first.
+/// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn sign_csr<ref T: Text>(
     csr: &Csr,
     issuer_cert: &Certificate,

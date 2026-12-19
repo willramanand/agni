@@ -119,6 +119,7 @@ fn message_text(code: i32, out: &mut ArrayList<u8>) {
 fn message_text(code: i32, out: &mut ArrayList<u8>) {}
 
 /// `Ok(())`-style check: fails with the code when it is negative.
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn check(code: i32): i32 fails HResult {
     if (code < 0) {
         return err(HResult.from_repr(code));
@@ -128,6 +129,7 @@ pub fn check(code: i32): i32 fails HResult {
 
 /// Fails with the code when it is negative; drops success codes (generated wrappers of
 /// methods returning `HRESULT`).
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn require(code: i32) fails HResult {
     if (code < 0) {
         return err(HResult.from_repr(code));
@@ -137,6 +139,7 @@ pub fn require(code: i32) fails HResult {
 
 /// A `status` method's result: the success code itself (`S_FALSE`, `DXGI_STATUS_OCCLUDED`) as the
 /// value, a negative code as the failure.
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn status(code: i32): HResult fails HResult {
     if (code < 0) {
         return err(HResult.from_repr(code));
@@ -292,6 +295,7 @@ pub fn Com.clone(self: &Self): Self {
 
 /// The same object through interface `U` (QueryInterface with `U`'s IID): fails with the
 /// HRESULT (`E_NOINTERFACE`) when the object does not implement it; nothing leaks either way.
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn Com.cast<U: Interface>(self: &Self): Com<U> fails HResult {
     let iid = U.iid();
     var out: void*? = null;
@@ -312,6 +316,7 @@ pub fn Com.cast<U: Interface>(self: &Self): Com<U> fails HResult {
 /// generated `_COM_Outptr_` wrapper) wrote to `out`: fails with `hr` when it is negative, with
 /// `E_POINTER` when the call succeeded but wrote null.
 /// Unsafe: on success `out` must be a `T` interface pointer carrying one reference.
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub unsafe fn Com.adopt_out(hr: i32, out: void*?): Com<T> fails HResult {
     if (hr < 0) {
         return err(HResult.from_repr(hr));
@@ -327,6 +332,7 @@ pub unsafe fn Com.adopt_out(hr: i32, out: void*?): Com<T> fails HResult {
 
 /// Adopts the reference a typed out-parameter call wrote to `out` (as `adopt_out`).
 /// Unsafe: on success `out` must be a `T` pointer carrying one reference.
+/// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub unsafe fn Com.adopt_ptr(hr: i32, out: T*?): Com<T> fails HResult {
     if (hr < 0) {
         return err(HResult.from_repr(hr));

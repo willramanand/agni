@@ -5,6 +5,7 @@
 module std::toml::typed;
 
 import std::collection::array_list::ArrayList;
+import std::serial::field_mask::FieldMask;
 import std::collection::array_list;
 import std::collection::hash_map;
 import std::collection::ordered_map;
@@ -51,57 +52,6 @@ type BytePtr = u8*;
 type FieldPtr<T> = T*;
 const F64_EXP_MASK: u64 = 0x7FF0000000000000;
 
-struct FieldMask {
-    inline_words: u64[4];
-    extra: ArrayList<u64>;
-    inline_only: bool;
-}
-
-fn FieldMask.new(field_count: usize): Self fails Error {
-    if (field_count <= 256) {
-        return ok(
-            FieldMask {
-                inline_words: [0; 4],
-                extra: ArrayList<u64>.new(),
-                inline_only: true,
-            }
-        );
-    }
-    let words = (field_count + 63) / 64;
-    var extra = ArrayList<u64>.new();
-    match extra.try_resize_zeroed(words) {
-        ok() => {
-            return ok(
-                FieldMask { inline_words: [0; 4], extra: move extra, inline_only: false }
-            );
-        },
-        err(_) => {
-            return err(Error.from_kind(.out_of_memory));
-        },
-    }
-}
-
-fn FieldMask.get(self: &Self, idx: usize): bool {
-    let word = idx / 64;
-    let bit = (idx % 64) as u64;
-    let mask = (1 as u64) << bit;
-    if (self.inline_only) {
-        return (self.inline_words[word] & mask) != 0;
-    }
-    return (self.extra[word] & mask) != 0;
-}
-
-fn FieldMask.set(self: &mut Self, idx: usize) {
-    let word = idx / 64;
-    let bit = (idx % 64) as u64;
-    let mask = (1 as u64) << bit;
-    if (self.inline_only) {
-        self.inline_words[word] = self.inline_words[word] | mask;
-        return;
-    }
-    self.extra[word] = self.extra[word] | mask;
-}
-
 fn decode_signed_range(val: &Value, min_v: i64, max_v: i64): i64 fails Error {
     if let iv = val.as_i64() {
         if (iv < min_v || iv > max_v) {
@@ -135,11 +85,13 @@ pub interface Decode {
     }
 
     /// Returns the default value used for `@serial::Skip`, `@serial::Default`, or optional fields.
+    /// @fails Propagates a missing or invalid default from the target type.
     fn default_toml(): Self fails Error {
         return err(Error.from_kind(.missing_field));
     }
 
     /// Decodes `Self` from a TOML `Value`.
+    /// @fails Propagates TOML decoding errors, including type mismatches and out-of-range values.
     fn decode_toml(val: &Value): Self fails Error {
         static_assert(
             !meta::has_hidden<Self>(),
@@ -181,7 +133,12 @@ pub interface Decode {
             const for (_f in meta::fields<Self>()) {
                 field_count += 1;
             }
-            var seen = try FieldMask.new(field_count);
+            var seen = match FieldMask.new(field_count) {
+                ok(mask) => move mask,
+                err(_) => {
+                    return err(Error.from_kind(.out_of_memory));
+                },
+            };
             var slot = memory::Uninit<Self>.new();
             var failed: Error? = null;
 
@@ -316,6 +273,7 @@ pub interface Encode {
     }
 
     /// Encodes `self` into a TOML `Value`.
+    /// @fails Reports values that cannot be encoded as TOML or a failure producing the output.
     fn encode_toml(self: &Self): Value fails Error {
         static_assert(
             !meta::has_hidden<Self>(),
@@ -355,6 +313,7 @@ pub interface Encode {
     }
 
     /// Writes `self` in TOML document/table format directly to `out`.
+    /// @fails Rejects invalid TOML writer state or propagates a failure writing the next fragment.
     fn write_toml(self: &Self, out: &mut WriteRef) fails Error {
         let val = try self.encode_toml();
         if let tbl = val.as_table() {
@@ -368,6 +327,7 @@ pub interface Encode {
 
 bool impl Decode, Encode;
 /// Returns `false`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn bool.default_toml(): bool fails Error {
     return ok(false);
 }
@@ -387,6 +347,7 @@ pub fn bool.encode_toml(self: &Self): Value fails Error {
 
 i8 impl Decode, Encode;
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn i8.default_toml(): i8 fails Error {
     return ok(0);
 }
@@ -404,6 +365,7 @@ pub fn i8.encode_toml(self: &Self): Value fails Error {
 
 i16 impl Decode, Encode;
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn i16.default_toml(): i16 fails Error {
     return ok(0);
 }
@@ -421,6 +383,7 @@ pub fn i16.encode_toml(self: &Self): Value fails Error {
 
 i32 impl Decode, Encode;
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn i32.default_toml(): i32 fails Error {
     return ok(0);
 }
@@ -438,6 +401,7 @@ pub fn i32.encode_toml(self: &Self): Value fails Error {
 
 i64 impl Decode, Encode;
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn i64.default_toml(): i64 fails Error {
     return ok(0);
 }
@@ -457,6 +421,7 @@ pub fn i64.encode_toml(self: &Self): Value fails Error {
 
 isize impl Decode, Encode;
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn isize.default_toml(): isize fails Error {
     return ok(0);
 }
@@ -474,6 +439,7 @@ pub fn isize.encode_toml(self: &Self): Value fails Error {
 
 u8 impl Decode, Encode;
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn u8.default_toml(): u8 fails Error {
     return ok(0);
 }
@@ -491,6 +457,7 @@ pub fn u8.encode_toml(self: &Self): Value fails Error {
 
 u16 impl Decode, Encode;
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn u16.default_toml(): u16 fails Error {
     return ok(0);
 }
@@ -508,6 +475,7 @@ pub fn u16.encode_toml(self: &Self): Value fails Error {
 
 u32 impl Decode, Encode;
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn u32.default_toml(): u32 fails Error {
     return ok(0);
 }
@@ -525,6 +493,7 @@ pub fn u32.encode_toml(self: &Self): Value fails Error {
 
 u64 impl Decode, Encode;
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn u64.default_toml(): u64 fails Error {
     return ok(0);
 }
@@ -544,6 +513,7 @@ pub fn u64.encode_toml(self: &Self): Value fails Error {
 
 usize impl Decode, Encode;
 /// Returns `0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn usize.default_toml(): usize fails Error {
     return ok(0);
 }
@@ -564,6 +534,7 @@ pub fn usize.encode_toml(self: &Self): Value fails Error {
 
 f32 impl Decode, Encode;
 /// Returns `0.0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn f32.default_toml(): f32 fails Error {
     return ok(0.0);
 }
@@ -588,6 +559,7 @@ pub fn f32.encode_toml(self: &Self): Value fails Error {
 
 f64 impl Decode, Encode;
 /// Returns `0.0`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn f64.default_toml(): f64 fails Error {
     return ok(0.0);
 }
@@ -607,6 +579,7 @@ pub fn f64.encode_toml(self: &Self): Value fails Error {
 
 std::string::String impl Decode, Encode;
 /// Returns an empty `String`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn std::string::String.default_toml(): String fails Error {
     return ok(String.new());
 }
@@ -780,6 +753,7 @@ pub fn value::Value.write_toml(self: &Self, out: &mut WriteRef) fails Error {
 
 value::Table impl Decode, Encode;
 /// Returns an empty `Table`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn value::Table.default_toml(): Table fails Error {
     return ok(Table.new());
 }
@@ -804,6 +778,7 @@ pub fn value::Table.write_toml(self: &Self, out: &mut WriteRef) fails Error {
 
 document::Document impl Decode, Encode;
 /// Returns an empty `Document`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn document::Document.default_toml(): Document fails Error {
     return ok(Document.new());
 }
@@ -832,6 +807,7 @@ pub fn Option<T: Decode>.is_optional_toml(): bool {
     return true;
 }
 /// Returns `null`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn Option<T: Decode>.default_toml(): Self fails Error {
     return ok(null);
 }
@@ -861,6 +837,7 @@ pub fn Option<T: Encode>.encode_toml(self: &Self): Value fails Error {
 
 array_list::ArrayList<T: Decode> impl Decode;
 /// Returns an empty `ArrayList<T>`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn array_list::ArrayList<T: Decode>.default_toml(): Self fails Error {
     return ok(ArrayList<T>.new());
 }
@@ -924,6 +901,7 @@ pub fn std::string::String.as_toml_key(self: &Self): StringView {
 
 hash_map::Map<K: hash::Hash + ops::Eq + TomlKey, V: Decode> impl Decode;
 /// Returns an empty `Map<K, V>`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn hash_map::Map<
     K: hash::Hash + ops::Eq + TomlKey,
     V: Decode
@@ -990,6 +968,7 @@ pub fn hash_map::Map<
 
 ordered_map::OrderedMap<K: ops::Eq + ops::Order + TomlKey, V: Decode> impl Decode;
 /// Returns an empty `OrderedMap<K, V>`.
+/// @fails This built-in default is constructed without reading input and always succeeds.
 pub fn ordered_map::OrderedMap<
     K: ops::Eq + ops::Order + TomlKey,
     V: Decode
@@ -1058,6 +1037,7 @@ pub fn ordered_map::OrderedMap<
 
 /// Serializes an enum value into a TOML `Value` using `meta::variants<E>()`: unit variants become strings,
 /// and payload variants become single-key tables `{ variant = { ... } }`, honoring `@serial::{Rename, Skip}` and `@toml::Rename`.
+/// @fails Reports values that cannot be encoded as TOML or a failure producing the output.
 pub fn encode_enum<E: meta::Enum>(value: &E): Value fails Error {
     static_assert(
         !serial::unsupported_enum<E>(SERIAL),

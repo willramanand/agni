@@ -139,12 +139,14 @@ pub struct SignalListener {
 
 /// Installs the process-wide signal listener. Fails if not running in an executable or if another
 /// `SignalListener` is already active.
+/// @fails Reports a listener setup error or a failure waiting for the next signal.
 pub fn SignalListener.listen(): Self fails io_error::IoError {
     return listen_mask(BIT_INTERRUPT | BIT_TERMINATE | BIT_HANGUP);
 }
 
 /// The listener for the signals in `mask` (BIT_* above, not 0 on POSIX); the others keep their
 /// disposition. Windows has no hangup.
+/// @fails Reports a listener setup error or a failure waiting for the next signal.
 @runtime::hook("executable")
 fn listen_mask(mask: u64): SignalListener fails io_error::IoError {
     /// SAFETY(ffi): Queries runtime `crux_rt_is_executable` flag with no arguments.
@@ -277,6 +279,7 @@ pub fn SignalListener.next_nonblocking(self: &mut Self): Signal? {
 }
 
 /// Waits up to `timeout` for the next signal (`null` on timeout).
+/// @fails Reports a listener setup error or a failure waiting for the next signal.
 pub fn SignalListener.next_timeout(
     self: &mut Self,
     timeout: Duration
@@ -299,6 +302,7 @@ pub fn SignalListener.next_timeout(
 }
 
 /// Blocks until the next signal arrives.
+/// @fails Reports a listener setup error or a failure waiting for the next signal.
 pub fn SignalListener.wait(self: &mut Self): Signal fails io_error::IoError {
     while (true) {
         if let sig = self.next_nonblocking() {

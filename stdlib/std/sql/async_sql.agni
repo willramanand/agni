@@ -893,6 +893,7 @@ pub fn AsyncConnection.in_transaction(self: &Self): bool {
 }
 
 /// Sets the per-operation / cursor fetch-step timeout (`null` disables timeout).
+/// @fails Reports invalid timeout settings or a driver that cannot apply them.
 pub fn AsyncConnection.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError {
     var g = self.conn.get().inner.lock();
     let st = g.get_mut();
@@ -1976,6 +1977,7 @@ async fn finish_tx_run<
 
 /// Runs `body(tx)` inside a transaction, committing if no SQL error occurred and `mark_failed()`
 /// was not called, or rolling back otherwise.
+/// @fails Propagates transaction setup, callback or commit errors.
 pub async fn AsyncConnection.transaction<
     O: task::Operation + Transfer,
     F: FnOnce(AsyncTx): O
@@ -1985,6 +1987,7 @@ pub async fn AsyncConnection.transaction<
 }
 
 /// `transaction` with explicit `TxOptions`.
+/// @fails Propagates transaction setup, callback or commit errors.
 pub async fn AsyncConnection.transaction_with<
     O: task::Operation + Transfer,
     F: FnOnce(AsyncTx): O
@@ -2956,6 +2959,7 @@ fn check_row_ref_gen(st: &AsyncConnState, cursor_gen: u64, row_gen: u64) fails S
 }
 
 /// Returns the column name at 0-based `index`.
+/// @fails Reports a cursor, row-access or driver error while handling the result.
 pub fn AsyncRowRef.col_name(self: &Self, index: usize): String fails SqlError {
     let g = self.conn.get().inner.lock();
     let st = g.get();
@@ -2968,6 +2972,7 @@ pub fn AsyncRowRef.col_name(self: &Self, index: usize): String fails SqlError {
 }
 
 /// True when column `index` is SQL `NULL`.
+/// @fails Reports a cursor, row-access or driver error while handling the result.
 pub fn AsyncRowRef.is_null(self: &Self, index: usize): bool fails SqlError {
     let g = self.conn.get().inner.lock();
     let st = g.get();
@@ -2981,6 +2986,7 @@ pub fn AsyncRowRef.is_null(self: &Self, index: usize): bool fails SqlError {
 }
 
 /// Decodes column `index` directly into `T` without intermediate `Row` allocation.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 pub fn AsyncRowRef.get<T: SqlDecode + Transfer>(self: &Self, index: usize): T fails SqlError {
     let g = self.conn.get().inner.lock();
     let st = g.get();
@@ -2994,6 +3000,7 @@ pub fn AsyncRowRef.get<T: SqlDecode + Transfer>(self: &Self, index: usize): T fa
 }
 
 /// Materializes all columns into an owned `Row`.
+/// @fails Reports a cursor, row-access or driver error while handling the result.
 pub fn AsyncRowRef.to_row(self: &Self): Row fails SqlError {
     let g = self.conn.get().inner.lock();
     let st = g.get();
@@ -3003,6 +3010,7 @@ pub fn AsyncRowRef.to_row(self: &Self): Row fails SqlError {
 }
 
 /// Decodes the full row directly into `T`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 pub fn AsyncRowRef.decode<T: meta::Record + Transfer>(self: &Self): T fails SqlError {
     let g = self.conn.get().inner.lock();
     let st = g.get();
@@ -3198,6 +3206,7 @@ pub fn AsyncTx.close(self: &mut Self): AsyncOp<bool> {
 }
 
 /// Finalizes a transaction from `res`: commits on `ok`, rolls back on `err`.
+/// @fails Reports the original transaction failure or a failure finalizing the transaction.
 pub async fn AsyncTx.finish<R>(
     self: &mut Self,
     res: Result<R, SqlError>

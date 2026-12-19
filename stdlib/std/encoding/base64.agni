@@ -321,11 +321,15 @@ pub fn encode_nopad_to(out: &mut String, src: Slice<u8>) {
 }
 
 /// Decodes `src` using strict padded standard Base64 (RFC 4648 section 4).
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical The encoded text has invalid
+/// length, characters or trailing bits.
 pub fn decode(src: StringView): ArrayList<u8> fails Base64Error {
     return decode_with(src, false, true);
 }
 
 /// Decodes `src` using strict unpadded standard Base64 (RFC 4648 section 4).
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical The encoded text has invalid
+/// length, characters or trailing bits.
 pub fn decode_nopad(src: StringView): ArrayList<u8> fails Base64Error {
     return decode_with(src, false, false);
 }
@@ -351,11 +355,15 @@ pub fn encode_url_nopad_to(out: &mut String, src: Slice<u8>) {
 }
 
 /// Decodes `src` using strict padded Base64URL (RFC 4648 section 5).
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical The encoded text has invalid
+/// length, characters or trailing bits.
 pub fn decode_url(src: StringView): ArrayList<u8> fails Base64Error {
     return decode_with(src, true, true);
 }
 
 /// Decodes `src` using strict unpadded Base64URL (RFC 4648 section 5).
+/// @fails invalid_length,invalid_byte,invalid_padding,non_canonical The encoded text has invalid
+/// length, characters or trailing bits.
 pub fn decode_url_nopad(src: StringView): ArrayList<u8> fails Base64Error {
     return decode_with(src, true, false);
 }

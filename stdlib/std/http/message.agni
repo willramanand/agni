@@ -5,6 +5,7 @@
 module std::http::message;
 
 import std::atomic as atomic;
+import std::fmt::digits::push_padded_u64;
 import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
 import std::context::Context;
@@ -46,25 +47,6 @@ const STREAM_CHUNK_BYTES: usize = 65536;
 
 fn append_bytes(dst: &mut ArrayList<u8>, src: Slice<u8>) {
     dst.extend_from_slice(src);
-}
-
-fn push_u64_dec(dst: &mut ArrayList<u8>, value: u64) {
-    var digits: u8[24] = [0; 24];
-    var count: usize = 0;
-    var v = value;
-    if (v == 0) {
-        dst.push(48);
-        return;
-    }
-    while (v > 0) {
-        digits[count] = 48 + ((v % 10) as u8);
-        v = v / 10;
-        count += 1;
-    }
-    while (count > 0) {
-        count -= 1;
-        dst.push(digits[count]);
-    }
 }
 
 fn push_usize_hex(dst: &mut ArrayList<u8>, value: usize) {
@@ -368,18 +350,23 @@ pub type ChunkProducer = own FnMut(&mut ArrayList<u8>): ChunkPoll;
 /// (`101 Switching Protocols` on HTTP/1.1 or `200 OK` on HTTP/2 Extended `CONNECT`).
 pub interface UpgradeStream {
     /// Reads up to `buf.len()` bytes (`0` at peer EOF).
+    /// @fails Propagates input errors from the underlying stream or operating system.
     fn read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize fails IoError;
     /// Writes up to `bytes.len()` bytes.
+    /// @fails Propagates output errors after any prefix already accepted by the writer.
     fn write_upgraded(self: &mut Self, bytes: Slice<u8>): usize fails IoError;
     /// Flushes any buffered outbound transport frames.
+    /// @fails Propagates a failure of the upgraded connection.
     fn flush_upgraded(self: &mut Self) fails IoError;
     /// Binds `ctx` for bounded cancellation on blocking socket/stream waits.
+    /// @fails Propagates a failure of the upgraded connection.
     fn set_upgrade_context(self: &mut Self, ctx: &Context) fails IoError;
     /// Detaches any previously bound `&Context`.
     fn clear_upgrade_context(self: &mut Self);
     /// Returns `true` when pre-buffered or TLS-decrypted bytes are immediately readable.
     fn has_buffered_input(self: &Self): bool;
     /// Half-closes the outbound write direction when supported by the transport.
+    /// @fails Propagates a failure of the upgraded connection.
     fn close_write(self: &mut Self) fails IoError;
 }
 
@@ -530,12 +517,14 @@ pub fn Response.json_raw(code: u16, json_text: StringView): Self {
 }
 
 /// Encodes `value` using `std::json::typed::encode` into an `application/json` response.
+/// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
 pub fn Response.json<T: Encode>(code: u16, value: &T): Self fails json_error::Error {
     let encoded = try encode<T>(value);
     return ok(Response.json_raw(code, encoded.view()));
 }
 
 /// Creates a `201 Created` JSON response with a safe `Location` header.
+/// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
 pub fn Response.created_json<T: Encode>(
     location: StringView,
     value: &T
@@ -886,6 +875,14 @@ pub(pkg) fn http_date_now_string(): String {
 // Pause between polls of a `.pending` producer on the blocking HTTP/1.1 writer.
 const H1_PENDING_POLL_MS: u64 = 1;
 
+/// Controls connection reuse and body transmission when writing an HTTP/1.1 response.
+pub struct ResponseWriteOptions impl Copy {
+    /// Advertise connection reuse unless the response switches protocols.
+    pub keep_alive: bool = false;
+    /// Send headers only for a HEAD request, without advancing a file or polling a producer.
+    pub is_head: bool = false;
+}
+
 /// Writes an HTTP/1.1 response to `w`. `keep_alive` selects the Connection header unless the
 /// response upgrades the connection. Set `is_head` for a HEAD request to send only headers,
 /// without advancing the file or polling the stream producer.
@@ -896,12 +893,11 @@ const H1_PENDING_POLL_MS: u64 = 1;
 pub fn Response.write_to<ref W: io_stream::Write>(
     self: &mut Self,
     w: &mut W,
-    keep_alive: bool,
-    is_head: bool
+    options: ResponseWriteOptions
 ) fails IoError {
     var head = ArrayList<u8>.new();
     append_bytes(&mut head, "HTTP/1.1 ".bytes());
-    push_u64_dec(&mut head, self.status.code);
+    push_padded_u64(&mut head, self.status.code, 0);
     head.push(32);
     append_bytes(&mut head, self.status.reason().bytes());
     append_bytes(&mut head, "\r\n".bytes());
@@ -957,32 +953,32 @@ pub fn Response.write_to<ref W: io_stream::Write>(
     if (!no_body_status) {
         if (is_stream) {
             append_bytes(&mut head, "Transfer-Encoding: chunked\r\n".bytes());
-        } else if (is_head && is_empty_body) {
+        } else if (options.is_head && is_empty_body) {
             if let ecl = explicit_clen {
                 append_bytes(&mut head, "Content-Length: ".bytes());
                 append_bytes(&mut head, ecl.bytes());
                 append_bytes(&mut head, "\r\n".bytes());
             } else {
                 append_bytes(&mut head, "Content-Length: ".bytes());
-                push_u64_dec(&mut head, clen);
+                push_padded_u64(&mut head, clen, 0);
                 append_bytes(&mut head, "\r\n".bytes());
             }
         } else {
             append_bytes(&mut head, "Content-Length: ".bytes());
-            push_u64_dec(&mut head, clen);
+            push_padded_u64(&mut head, clen, 0);
             append_bytes(&mut head, "\r\n".bytes());
         }
     }
     if (allow_conn_hdr) {
         append_bytes(&mut head, "\r\n".bytes());
-    } else if (keep_alive) {
+    } else if (options.keep_alive) {
         append_bytes(&mut head, "Connection: keep-alive\r\n\r\n".bytes());
     } else {
         append_bytes(&mut head, "Connection: close\r\n\r\n".bytes());
     }
 
     try io_stream::write_all(w, head.as_slice());
-    if (is_head || no_body_status) {
+    if (options.is_head || no_body_status) {
         return ok();
     }
     match &mut self.body {
@@ -1042,28 +1038,9 @@ pub fn Response.write_to<ref W: io_stream::Write>(
     }
 }
 
-fn alt_svc_push_u64_dec(dst: &mut ArrayList<u8>, val: u64) {
-    var v = val;
-    if (v == 0) {
-        dst.push(48);
-        return;
-    }
-    var digits: u8[20] = [0; 20];
-    var count: usize = 0;
-    while (v > 0) {
-        digits[count] = (48 + (v % 10)) as u8;
-        v /= 10;
-        count += 1;
-    }
-    while (count > 0) {
-        count -= 1;
-        dst.push(digits[count]);
-    }
-}
-
 fn alt_svc_u64_to_string(v: u64): String {
     var buf = ArrayList<u8>.new();
-    alt_svc_push_u64_dec(&mut buf, v);
+    push_padded_u64(&mut buf, v, 0);
     return String.from_utf8_lossy(buf.as_slice());
 }
 

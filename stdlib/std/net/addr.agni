@@ -151,6 +151,8 @@ fn parse_v4_slice(raw: Slice<u8>): Ipv4Addr fails AddrParseError {
 }
 
 /// Parses a strict dotted-decimal IPv4 address (`a.b.c.d`, no leading zeros or whitespace).
+/// @fails invalid_ip,invalid_port,invalid_socket_addr The input does not match the requested IP
+/// address, port or socket address form.
 pub fn Ipv4Addr.parse<ref T: Text>(text: T): Self fails AddrParseError {
     return parse_v4_slice(text.view().bytes());
 }
@@ -199,6 +201,7 @@ pub fn Ipv4Addr.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes the formatted IPv4 address to `out`.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn Ipv4Addr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoError {
     var buf: u8[16] = [0; 16];
     let n = self.format_buf(&mut buf);
@@ -424,6 +427,8 @@ fn parse_v6_half(
 }
 
 /// Parses an IPv6 address per RFC 4291 section 2.2.
+/// @fails invalid_ip,invalid_port,invalid_socket_addr The input does not match the requested IP
+/// address, port or socket address form.
 pub fn Ipv6Addr.parse<ref T: Text>(text: T): Self fails AddrParseError {
     return ipv6_parse_view(text.view());
 }
@@ -598,6 +603,7 @@ pub fn Ipv6Addr.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes the canonical RFC 5952 IPv6 address to `out`.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn Ipv6Addr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoError {
     var buf: u8[46] = [0; 46];
     let n = self.format_buf(&mut buf);
@@ -618,6 +624,8 @@ pub enum IpAddr impl Eq, Hash, Copy {
 }
 
 /// Parses an IPv4 or IPv6 address literal.
+/// @fails invalid_ip,invalid_port,invalid_socket_addr The input does not match the requested IP
+/// address, port or socket address form.
 pub fn IpAddr.parse<ref T: Text>(text: T): Self fails AddrParseError {
     let view = text.view();
     match Ipv4Addr.parse(view) {
@@ -710,6 +718,7 @@ pub fn IpAddr.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes the formatted IP address to `out`.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn IpAddr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoError {
     return match *self {
         .v4 { addr } => addr.write_to(out),
@@ -780,6 +789,8 @@ fn parse_port_slice(raw: Slice<u8>): u16 fails AddrParseError {
 }
 
 /// Parses `a.b.c.d:port` or `[ipv6]:port`. Rejects bare hosts, missing ports, and zone IDs.
+/// @fails invalid_ip,invalid_port,invalid_socket_addr The input does not match the requested IP
+/// address, port or socket address form.
 pub fn SocketAddr.parse<ref T: Text>(text: T): Self fails AddrParseError {
     return socket_parse_view(text.view());
 }
@@ -914,6 +925,7 @@ pub fn SocketAddr.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes the formatted socket address to `out`.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn SocketAddr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoError {
     var buf: u8[64] = [0; 64];
     let n = self.format_buf(&mut buf);

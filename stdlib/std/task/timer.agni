@@ -8,13 +8,13 @@ import std::time::duration::Duration;
 import std::time::instant::Instant;
 
 /// A one-shot timer armed on the first poll. Dropping it cancels its registration.
+/// Completion returns null when the timer fires or the OS error that interrupted the wait.
 pub struct Sleep impl task::Operation {
     span: Duration;
     deadline: Instant?;
     registration: task::Registration?;
 }
 
-/// Finishes with null once the timer fired, or with the OS error that stopped it.
 type Sleep.Output = io_error::IoError?;
 
 /// An operation that finishes `span` after its first poll.

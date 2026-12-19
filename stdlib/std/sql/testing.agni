@@ -746,6 +746,7 @@ fn FakeDriver.log(self: &mut Self, line: StringView) {
 }
 
 /// Logs `verb <sql><binds>` and finds the script for statement `id`.
+/// @fails Propagates driver and parameter errors from the database operation.
 fn FakeDriver.request(
     self: &mut Self,
     verb: StringView,

@@ -19,10 +19,13 @@ import std::sql::wire::boxed::RawParts;
 /// A byte stream a driver reads and writes through `Transport.stream`.
 pub interface WireStream {
     /// Reads at most `buf.len()` bytes; 0 = end of stream.
+    /// @fails Propagates input errors from the underlying stream or operating system.
     fn read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError;
     /// Writes a prefix of `bytes`; returns its length.
+    /// @fails Propagates output errors after any prefix already accepted by the writer.
     fn write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::IoError;
     /// Flushes any buffered outgoing bytes (no-op by default).
+    /// @fails Propagates the underlying output error. Earlier writes may already be visible.
     fn flush(self: &mut Self) fails io_error::IoError {
         return ok();
     }
@@ -131,6 +134,7 @@ pub fn Transport.of_unix(stream: UnixStream): Transport {
 }
 
 /// Reads at most `buf.len()` bytes; 0 = end of stream.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn Transport.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError {
     match self {
         .tcp { s } => {
@@ -159,6 +163,7 @@ pub fn Transport.write_some(
 }
 
 /// Flushes any buffered outgoing bytes.
+/// @fails Propagates the underlying output error. Earlier writes may already be visible.
 pub fn Transport.flush(self: &mut Self) fails io_error::IoError {
     match self {
         .tcp { s: _ } => {

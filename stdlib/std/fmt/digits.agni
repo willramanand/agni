@@ -1,0 +1,27 @@
+/// Decimal output shared by protocol writers and value formatters.
+module std::fmt::digits;
+
+import std::collection::array_list::ArrayList;
+
+/// Append the decimal digits of `value` and enough leading zeros to reach `width`.
+/// Width is a minimum. Even zero occupies one digit, and larger numbers are never truncated.
+pub(pkg) fn push_padded_u64(out: &mut ArrayList<u8>, value: u64, width: usize) {
+    var digits: u8[20] = [0; 20];
+    var start: usize = 20;
+    var rest = value;
+    while (true) {
+        start -= 1;
+        digits[start] = b'0' + ((rest % 10) as u8);
+        rest /= 10;
+        if (rest == 0) {
+            break;
+        }
+    }
+    let count = 20 - start;
+    if (width > count) {
+        for (i in count..width) {
+            out.push(b'0');
+        }
+    }
+    out.extend_from_slice(digits[start..20]);
+}

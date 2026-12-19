@@ -224,6 +224,7 @@ fn sorted_order(list: &ArrayList<PollEntry>): ArrayList<usize> {
 }
 
 /// Opens a native filesystem watcher rooted at `root`.
+/// @fails Reports errors opening or enumerating the watched path.
 pub fn Watcher.new<ref P: PathLike>(
     root: P,
     options: WatchOptions
@@ -409,6 +410,7 @@ fn watcher_arm_win(w: &mut Watcher) fails io_error::IoError {
 }
 
 /// Opens a stat-scanning polling watcher for filesystems without kernel events (e.g., drvfs/NFS).
+/// @fails Reports errors opening or enumerating the watched path.
 pub fn Watcher.polling<ref P: PathLike>(
     root: P,
     interval: Duration
@@ -674,6 +676,7 @@ fn watcher_drain_posix(w: &mut Watcher) fails io_error::IoError {
 }
 
 /// Returns the next filesystem event, waiting at most `timeout` (`null` waits indefinitely).
+/// @fails Reports errors opening or enumerating the watched path.
 pub fn Watcher.next(
     self: &mut Self,
     timeout: Duration?

@@ -82,6 +82,7 @@ pub fn Option.filter<F: FnOnce(&T): bool>(self: Self, predicate: F): T? {
 
 /// `ok(value)` when `self` holds one, else `err(error)`. `error` is moved in and dropped when
 /// unused. `let v = try find(id).ok_or(LoadError.missing);` (manual 09 shows the FFI case).
+/// @fails Returns the supplied error when the option is empty.
 pub fn Option.ok_or<E>(self: Self, error: E): T fails E {
     if let value = move self {
         return ok(value);
@@ -90,6 +91,7 @@ pub fn Option.ok_or<E>(self: Self, error: E): T fails E {
 }
 
 /// `ok(value)` when `self` holds one, else `err(f())` (`f` runs only when `self` is `null`).
+/// @fails Runs the error factory only for an empty option and returns its result.
 pub fn Option.ok_or_else<E, F: FnOnce(): E>(self: Self, f: F): T fails E {
     if let value = move self {
         return ok(value);

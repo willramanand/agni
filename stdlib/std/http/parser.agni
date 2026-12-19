@@ -556,6 +556,7 @@ pub(pkg) fn HttpReader.fixed_body_len(self: &Self): u64? {
 }
 
 /// Reads once from `stream` into the buffer (a non-blocking stream surfaces `would_block`).
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub(pkg) fn HttpReader.read_more<ref S: io_stream::Read>(
     self: &mut Self,
     stream: &mut S
@@ -634,6 +635,7 @@ pub(pkg) fn HttpReader.reset_head(self: &mut Self, limits: ServerLimits) {
 
 /// Feeds any currently buffered wire bytes into `llhttp` for request-head parsing; returns `true`
 /// once headers are complete (ready for `finish_parsed_head`).
+/// @fails Propagates HTTP framing, stream state or transport errors.
 fn HttpReader.pump_head_buffered(self: &mut Self): bool fails HttpError {
     while (!self.state.headers_complete && self.buf_pos < self.buf.len()) {
         let start = self.buf_pos;
@@ -749,6 +751,7 @@ fn HttpReader.finish_parsed_head(
 }
 
 /// Sans-IO request-head step over previously fed bytes; returns `null` when more bytes are needed.
+/// @fails Propagates HTTP framing, stream state or transport errors.
 pub(pkg) fn HttpReader.poll_head(
     self: &mut Self,
     limits: ServerLimits,
@@ -770,6 +773,7 @@ pub(pkg) fn HttpReader.finish_eof(self: &mut Self): HttpError? {
 }
 
 /// Sans-IO body decode step into `out`, returning `(bytes_copied, is_body_eof)`.
+/// @fails Propagates HTTP framing, stream state or transport errors.
 pub(pkg) fn HttpReader.poll_body_chunk(
     self: &mut Self,
     out: SliceMut<u8>,

@@ -8,6 +8,7 @@
 module std::http::core::h1;
 
 import std::collection::array_list::ArrayList;
+import std::fmt::digits::push_padded_u64;
 import std::http::parser::HttpReader;
 import std::http::parser::ParsedHead;
 import std::http::types::Headers;
@@ -26,25 +27,6 @@ import std::sys::vendor::llhttp;
 
 const EMPTY_BYTE: u8 = 0;
 const MAX_INFO_STATUSES: usize = 8;
-
-fn push_u64_dec(dst: &mut ArrayList<u8>, value: u64) {
-    var digits: u8[24] = [0; 24];
-    var count: usize = 0;
-    var v = value;
-    if (v == 0) {
-        dst.push(48);
-        return;
-    }
-    while (v > 0) {
-        digits[count] = 48 + ((v % 10) as u8);
-        v = v / 10;
-        count += 1;
-    }
-    while (count > 0) {
-        count -= 1;
-        dst.push(digits[count]);
-    }
-}
 
 fn push_usize_hex(dst: &mut ArrayList<u8>, value: usize) {
     var digits: u8[20] = [0; 20];
@@ -68,11 +50,22 @@ fn push_usize_hex(dst: &mut ArrayList<u8>, value: usize) {
 }
 
 /// Validates HTTP header name and value before wire serialization.
+/// @fails Rejects a header name or value that is invalid on the wire.
 fn validate_wire_header(name: StringView, value: StringView) fails HttpError {
     if (!is_valid_header_name(name) || !is_valid_header_value(value)) {
         return err(HttpError.with_detail(.invalid_header, "invalid HTTP/1.1 wire header"));
     }
     return ok();
+}
+
+/// Framing and persistence for a single HTTP/1.1 head.
+pub struct HeadOptions impl Copy {
+    /// Value for Content-Length. Leave absent when the length is unknown.
+    pub content_len: usize? = null;
+    /// Use chunked transfer encoding instead of the supplied length.
+    pub chunked: bool = false;
+    /// Request a persistent connection instead of closing after this message.
+    pub keep_alive: bool = false;
 }
 
 /// Encodes an HTTP/1.1 response status line and headers into `dst`.
@@ -86,12 +79,10 @@ pub fn encode_response_head(
     dst: &mut ArrayList<u8>,
     status: Status,
     headers: &Headers,
-    content_len: usize?,
-    chunked: bool,
-    keep_alive: bool
+    options: HeadOptions
 ) fails HttpError {
     dst.extend_from_slice("HTTP/1.1 ".bytes());
-    push_u64_dec(dst, status.code);
+    push_padded_u64(dst, status.code, 0);
     dst.push(32);
     dst.extend_from_slice(status.reason().bytes());
     dst.extend_from_slice("\r\n".bytes());
@@ -127,16 +118,16 @@ pub fn encode_response_head(
     }
 
     if (!no_body_status) {
-        if (chunked) {
+        if (options.chunked) {
             dst.extend_from_slice("Transfer-Encoding: chunked\r\n".bytes());
-        } else if let cl = content_len {
+        } else if let cl = options.content_len {
             dst.extend_from_slice("Content-Length: ".bytes());
-            push_u64_dec(dst, cl as u64);
+            push_padded_u64(dst, cl as u64, 0);
             dst.extend_from_slice("\r\n".bytes());
         }
     }
     if (!is_upgrade && !saw_connection) {
-        if (keep_alive) {
+        if (options.keep_alive) {
             dst.extend_from_slice("Connection: keep-alive\r\n".bytes());
         } else {
             dst.extend_from_slice("Connection: close\r\n".bytes());
@@ -188,9 +179,7 @@ pub fn encode_request_head(
     target: StringView,
     host: StringView,
     headers: &Headers,
-    content_len: usize?,
-    chunked: bool,
-    keep_alive: bool
+    options: HeadOptions
 ) fails HttpError {
     if (host.byte_len() == 0 || !is_valid_token_ascii_bytes(host)) {
         return err(HttpError.with_detail(.invalid_header, "invalid Host header"));
@@ -225,14 +214,14 @@ pub fn encode_request_head(
         i += 1;
     }
 
-    if (chunked) {
+    if (options.chunked) {
         dst.extend_from_slice("Transfer-Encoding: chunked\r\n".bytes());
-    } else if let cl = content_len {
+    } else if let cl = options.content_len {
         dst.extend_from_slice("Content-Length: ".bytes());
-        push_u64_dec(dst, cl as u64);
+        push_padded_u64(dst, cl as u64, 0);
         dst.extend_from_slice("\r\n".bytes());
     }
-    if (keep_alive) {
+    if (options.keep_alive) {
         dst.extend_from_slice("Connection: keep-alive\r\n\r\n".bytes());
     } else {
         dst.extend_from_slice("Connection: close\r\n\r\n".bytes());

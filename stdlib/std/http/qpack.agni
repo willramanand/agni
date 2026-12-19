@@ -5150,6 +5150,8 @@ pub fn huffman_encode(src: Slice<u8>): ArrayList<u8> {
 ///
 /// @fails huffman on invalid EOS padding or a malformed bit sequence.
 /// @fails limit_exceeded if the decoded length exceeds `max_out`.
+/// @fails truncated,decompression_failed,dynamic_table_unsupported,invalid_utf8 The encoded data
+/// cannot be decoded as a valid QPACK string.
 pub fn huffman_decode(src: Slice<u8>, max_out: usize): ArrayList<u8> fails QpackErrorKind {
     var out = ArrayList<u8>.new();
     var est = src.len() + (src.len() >> 1);

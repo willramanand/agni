@@ -36,6 +36,14 @@ drop fn TrustStore(self: &mut TrustStore) {
 }
 
 /// Creates an empty `TrustStore` with strict chain verification flags enabled.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn TrustStore.new(): TrustStore fails X509Error {
     /// SAFETY(ffi): `X509_STORE_new` allocation is null-checked before `X509_STORE_set_flags` and wrapped in `TrustStore`.
     unsafe {
@@ -55,6 +63,14 @@ pub fn TrustStore.new(): TrustStore fails X509Error {
 }
 
 /// Adds a trusted root (or pinned) certificate to `self`.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn TrustStore.add_cert(self: &mut Self, cert: &Certificate) fails X509Error {
     /// SAFETY(ffi): `&mut self` grants exclusive mutation access to `self.store` and `cert.as_raw()` is a live `X509*` for `X509_STORE_add_cert`.
     unsafe {
@@ -79,6 +95,15 @@ pub fn TrustStore.add_cert(self: &mut Self, cert: &Certificate) fails X509Error 
 
 /// Parses all `CERTIFICATE` PEM blocks from `pem_text` and adds them to `self`.
 /// Returns the number of certificates parsed and added.
+/// @fails invalid_pem The PEM representation could not be read or written.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn TrustStore.add_pem_bundle<ref T: Text>(
     self: &mut Self,
     pem_text: T
@@ -97,6 +122,14 @@ pub fn TrustStore.add_pem_bundle<ref T: Text>(
 }
 
 /// Loads the operating system's trusted root certificates into a new `TrustStore`.
+/// @fails io,untrusted_root The platform trust store could not provide usable roots.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,bad_signature,verification_failed These outcomes
+/// describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 pub fn TrustStore.system(): TrustStore fails X509Error {
     var store = try TrustStore.new();
     if let s = store.store {
@@ -335,6 +368,14 @@ fn run_store_ctx_verify(
 /// validity timestamps (`notBefore`..=`notAfter`), and optional SAN hostname/IP matching.
 /// Untrusted self-signed certificates fail with `X509Error.untrusted_root` unless
 /// `options.allow_self_signed` is `true` (in which case signature, expiry, and SAN checks still run).
+/// @fails verification_failed,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature
+/// The certificate or chain does not satisfy the requested verification checks.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub fn verify_chain(
     leaf: &Certificate,
     intermediates: Slice<Certificate>,

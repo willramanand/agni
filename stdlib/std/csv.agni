@@ -4,6 +4,7 @@
 module std::csv;
 
 import std::collection::array_list::ArrayList;
+import std::serial::field_mask::FieldMask;
 import std::collection::array_list as collection_array_list;
 import std::fmt;
 import std::io::buffered::ByteWriter;
@@ -350,6 +351,7 @@ pub fn Record.get(self: &Self, idx: usize): StringView? {
 }
 
 /// Appends a field `text` to the record, failing `.out_of_memory` if allocation fails.
+/// @fails Reports allocation failure while copying the owned field data.
 pub fn Record.try_push_field<ref T: Text>(self: &mut Self, text: T) fails Error {
     let view = text.view();
     match self.buf.try_extend_from_slice(view.bytes()) {
@@ -376,6 +378,7 @@ pub fn Record.push_field<ref T: Text>(self: &mut Self, text: T) {
 }
 
 /// Returns a deep copy of this record.
+/// @fails Reports allocation failure while copying the owned field data.
 pub fn Record.try_clone(self: &Self): Self fails Error {
     var copy = Record.new();
     match copy.buf.try_extend_from_slice(self.buf.as_slice()) {
@@ -475,6 +478,7 @@ pub fn Reader.new(inner: R): Self {
 }
 
 /// Creates a streaming CSV `Reader` with validated `options`.
+/// @fails Rejects incompatible CSV settings before processing any records.
 pub fn Reader.with_options(inner: R, options: Options): Self fails Error {
     try validate_config(&options);
     var r = Reader<R>.new(move inner);
@@ -493,6 +497,7 @@ pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader> {
 }
 
 /// Creates a CSV `Reader` borrowing `src` with validated `options`.
+/// @fails Reports invalid CSV input, incompatible settings or exceeded parser limits.
 pub fn Reader.from_str_with(
     src: StringView,
     options: Options
@@ -501,6 +506,7 @@ pub fn Reader.from_str_with(
 }
 
 /// Creates a CSV `Reader` borrowing `bytes` with validated `options`.
+/// @fails Reports invalid CSV input, incompatible settings or exceeded parser limits.
 pub fn Reader.from_bytes_with(
     bytes: Slice<u8>,
     options: Options
@@ -1094,6 +1100,7 @@ fn Reader.ensure_headers(self: &mut Self) fails Error {
 }
 
 /// Returns the header `Record` (reading row 1 if not yet read), or `null` when `has_headers` is `false` or the stream is empty.
+/// @fails Reports malformed or incomplete CSV input or an underlying read error.
 pub fn Reader.headers(self: &mut Self): (&Record)? fails Error {
     if (!self.config.has_headers) {
         return ok(null);
@@ -1106,12 +1113,14 @@ pub fn Reader.headers(self: &mut Self): (&Record)? fails Error {
 }
 
 /// Reads the next data record into `out`, reusing `out`'s buffers; returns `false` at EOF.
+/// @fails Reports malformed or incomplete CSV input or an underlying read error.
 pub fn Reader.read_record(self: &mut Self, out: &mut Record): bool fails Error {
     try self.ensure_headers();
     return self.read_record_raw(out);
 }
 
 /// Reads and allocates the next data `Record`, or returns `null` at EOF.
+/// @fails Reports malformed or incomplete CSV input or an underlying read error.
 pub fn Reader.next(self: &mut Self): Record? fails Error {
     var rec = Record.new();
     if (try self.read_record(&mut rec)) {
@@ -1167,6 +1176,7 @@ pub fn Document.Eq.eq(self: &Self, other: &Self): bool {
 }
 
 /// Parses CSV UTF-8 `bytes` into a `Document` using `options`, splitting headers when `options.has_headers` is `true`.
+/// @fails Reports invalid CSV input, incompatible settings or exceeded parser limits.
 pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
     try validate_config(options);
     if (bytes.len() > options.limits.max_input_bytes) {
@@ -1199,12 +1209,14 @@ pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
 }
 
 /// Parses CSV `src` into a `Document` using `Options.default()` (`has_headers = true`).
+/// @fails Reports invalid CSV input, incompatible settings or exceeded parser limits.
 pub fn parse(src: StringView): Document fails Error {
     let opts = Options.default();
     return parse_bytes(src.bytes(), &opts);
 }
 
 /// Parses CSV `src` into a `Document` using `options`.
+/// @fails Reports invalid CSV input, incompatible settings or exceeded parser limits.
 pub fn parse_with(src: StringView, options: &Options): Document fails Error {
     return parse_bytes(src.bytes(), options);
 }
@@ -1236,6 +1248,7 @@ pub fn Writer.new(inner: W): Self {
 }
 
 /// Creates a streaming CSV `Writer` with validated `config`.
+/// @fails Rejects incompatible CSV settings before processing any records.
 pub fn Writer.with_options(inner: W, config: Options): Self fails Error {
     try validate_config(&config);
     var w = Writer<W>.new(move inner);
@@ -1249,6 +1262,7 @@ pub fn writer_to(out: &mut Write): Writer<WriteRef> {
 }
 
 /// Creates a streaming CSV `Writer` borrowing `out` with validated `config`.
+/// @fails Rejects incompatible CSV settings before processing any records.
 pub fn writer_to_with(out: &mut Write, config: Options): Writer<WriteRef> fails Error {
     return Writer<WriteRef>.with_options(WriteRef.new(move out), config);
 }
@@ -1314,6 +1328,7 @@ fn Writer.append_bytes(self: &mut Self, bytes: Slice<u8>) fails Error {
 }
 
 /// Appends a single field `text` to the pending record, quoting if required by RFC 4180.
+/// @fails Rejects invalid CSV writer state or propagates a failure writing the next fragment.
 pub fn Writer.write_field_view(self: &mut Self, text: StringView) fails Error {
     let bytes = text.bytes();
     if (bytes.len() > self.config.limits.max_string_bytes) {
@@ -1383,11 +1398,13 @@ pub fn Writer.write_field_view(self: &mut Self, text: StringView) fails Error {
 }
 
 /// Appends a single field `text` (any `Text`) to the pending record.
+/// @fails Rejects invalid CSV writer state or propagates a failure writing the next fragment.
 pub fn Writer.write_field<ref T: Text>(self: &mut Self, text: T) fails Error {
     return self.write_field_view(text.view());
 }
 
 /// Terminates the pending record with CRLF or LF and flushes the full row to the underlying sink.
+/// @fails Rejects invalid CSV writer state or propagates a failure writing the next fragment.
 pub fn Writer.end_record(self: &mut Self) fails Error {
     let rec_idx = self.record_num + 1;
     if (!self.has_expected_fields) {
@@ -1423,6 +1440,7 @@ pub fn Writer.end_record(self: &mut Self) fails Error {
 }
 
 /// Writes an entire record from a slice of `StringView` fields.
+/// @fails Rejects invalid CSV writer state or propagates a failure writing the next fragment.
 pub fn Writer.write_record(self: &mut Self, fields: Slice<StringView>) fails Error {
     if (self.row_fields != 0) {
         return err(
@@ -1444,6 +1462,7 @@ pub fn Writer.write_record(self: &mut Self, fields: Slice<StringView>) fails Err
 }
 
 /// Writes an entire `Record`.
+/// @fails Rejects invalid CSV writer state or propagates a failure writing the next fragment.
 pub fn Writer.write_record_of(self: &mut Self, rec: &Record) fails Error {
     if (self.row_fields != 0) {
         return err(
@@ -1465,6 +1484,7 @@ pub fn Writer.write_record_of(self: &mut Self, rec: &Record) fails Error {
 }
 
 /// Verifies no partial unterminated record remains buffered.
+/// @fails Rejects incomplete CSV output or propagates an error finishing the underlying writer.
 pub fn Writer.finish(self: &Self) fails Error {
     if (self.row_fields != 0) {
         return err(
@@ -1481,12 +1501,14 @@ pub fn Writer.finish(self: &Self) fails Error {
 }
 
 /// Serializes `records` into an owned CSV `String` using `Options.default()`.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn to_string(records: Slice<Record>): String fails Error {
     let cfg = Options.default();
     return to_string_with(records, &cfg);
 }
 
 /// Writes `records` as RFC 4180 CSV into `out` using `Options.default()`.
+/// @fails Rejects invalid CSV writer state or propagates a failure writing the next fragment.
 pub fn write_records_to<ref W: Write>(records: Slice<Record>, out: &mut W) fails Error {
     let cfg = Options.default();
     var w = try Writer<WriteRef>.with_options(WriteRef.new(move out), cfg);
@@ -1500,6 +1522,7 @@ pub fn write_records_to<ref W: Write>(records: Slice<Record>, out: &mut W) fails
 }
 
 /// Writes `doc` (`headers` if present followed by `records`) into `out`.
+/// @fails Rejects invalid CSV writer state or propagates a failure writing the next fragment.
 pub fn write_document<ref W: Write>(out: &mut W, doc: &Document) fails Error {
     var cfg = Options.default();
     if (doc.headers == null) {
@@ -1518,6 +1541,7 @@ pub fn write_document<ref W: Write>(out: &mut W, doc: &Document) fails Error {
 }
 
 /// Serializes `doc` into an owned RFC 4180 CSV `String`.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn Document.to_string(self: &Self): String fails Error {
     var sink = ByteWriter.new();
     {
@@ -1535,6 +1559,7 @@ pub fn Document.to_string(self: &Self): String fails Error {
 }
 
 /// Serializes `records` into an owned CSV `String` using `config`.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn to_string_with(records: Slice<Record>, config: &Options): String fails Error {
     var sink = ByteWriter.new();
     {
@@ -1576,57 +1601,6 @@ const SERIAL: serial::Support = serial::Support {
 type BytePtr = u8*;
 type FieldPtr<T> = T*;
 
-struct FieldMask {
-    inline_words: u64[4];
-    extra: ArrayList<u64>;
-    inline_only: bool;
-}
-
-fn FieldMask.new(field_count: usize): Self fails Error {
-    if (field_count <= 256) {
-        return ok(
-            FieldMask {
-                inline_words: [0; 4],
-                extra: ArrayList<u64>.new(),
-                inline_only: true,
-            }
-        );
-    }
-    let words = (field_count + 63) / 64;
-    var extra = ArrayList<u64>.new();
-    match extra.try_resize_zeroed(words) {
-        ok() => {
-            return ok(
-                FieldMask { inline_words: [0; 4], extra: move extra, inline_only: false }
-            );
-        },
-        err(_) => {
-            return err(Error.from_kind(.out_of_memory));
-        },
-    }
-}
-
-fn FieldMask.get(self: &Self, idx: usize): bool {
-    let word = idx / 64;
-    let bit = (idx % 64) as u64;
-    let mask = (1 as u64) << bit;
-    if (self.inline_only) {
-        return (self.inline_words[word] & mask) != 0;
-    }
-    return (self.extra[word] & mask) != 0;
-}
-
-fn FieldMask.set(self: &mut Self, idx: usize) {
-    let word = idx / 64;
-    let bit = (idx % 64) as u64;
-    let mask = (1 as u64) << bit;
-    if (self.inline_only) {
-        self.inline_words[word] = self.inline_words[word] | mask;
-        return;
-    }
-    self.extra[word] = self.extra[word] | mask;
-}
-
 /// Precomputed mapping from struct field indices to CSV column indices.
 pub struct ColumnMap {
     field_cols: ArrayList<i64>;
@@ -1649,12 +1623,14 @@ pub interface DecodeField {
     fn default_csv(): Self;
 
     /// Parses a single CSV cell `StringView` into `Self`.
+    /// @fails Rejects missing or mismatched columns and propagates field conversion errors.
     fn decode_csv_field(cell: StringView): Self fails Error;
 }
 
 /// Encodes a field type (`bool`, integers, floats, `String`, `Option<T>`) into a byte buffer for a CSV cell.
 pub interface EncodeField {
     /// Appends the CSV cell representation of `self` to `out`.
+    /// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
     fn encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error;
 }
 
@@ -1663,6 +1639,7 @@ pub interface EncodeField {
 /// `@serial::{Rename, Skip, Default, DenyUnknown}` plus `@csv::Column`.
 pub interface Decode {
     /// Builds a `ColumnMap` from an optional header `Record` (or positional mapping when `null`).
+    /// @fails Rejects missing or mismatched columns and propagates field conversion errors.
     fn build_csv_column_map(header: (&Record)?): ColumnMap fails Error {
         static_assert(
             !meta::has_hidden<Self>(),
@@ -1775,6 +1752,7 @@ pub interface Decode {
     }
 
     /// Decodes one CSV `Record` using `map` into `Self` (default `max_number_bytes` = 4096).
+    /// @fails Rejects missing or mismatched columns and propagates field conversion errors.
     fn decode_csv_row(
         rec: &Record,
         map: &ColumnMap,
@@ -1785,6 +1763,7 @@ pub interface Decode {
     }
 
     /// Decodes one CSV `Record` using `map` into `Self` enforcing `max_number_bytes`.
+    /// @fails Rejects missing or mismatched columns and propagates field conversion errors.
     fn decode_csv_row_with(
         rec: &Record,
         map: &ColumnMap,
@@ -1820,7 +1799,12 @@ pub interface Decode {
         const for (_f in meta::fields<Self>()) {
             field_count += 1;
         }
-        var seen = try FieldMask.new(field_count);
+        var seen = match FieldMask.new(field_count) {
+            ok(mask) => move mask,
+            err(_) => {
+                return err(Error.from_kind(.out_of_memory));
+            },
+        };
         var slot = memory::Uninit<Self>.new();
         var failed: Error? = null;
 
@@ -1940,6 +1924,7 @@ pub interface Decode {
 /// `const for` encoder honoring `@serial::{Rename, Skip}` and `@csv::Column`.
 pub interface Encode {
     /// Populates `out` with the header column names for `Self`.
+    /// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
     fn csv_headers(out: &mut Record) fails Error {
         static_assert(
             !meta::has_hidden<Self>(),
@@ -1966,6 +1951,7 @@ pub interface Encode {
     }
 
     /// Populates `out` with the encoded cell strings of `self`.
+    /// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
     fn csv_encode_row(self: &Self, out: &mut Record) fails Error {
         static_assert(
             !meta::has_hidden<Self>(),
@@ -2067,6 +2053,7 @@ pub fn bool.default_csv(): bool {
     return false;
 }
 /// Parses `"true"` or `"false"`.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn bool.decode_csv_field(cell: StringView): bool fails Error {
     if (cell == "true") {
         return ok(true);
@@ -2077,6 +2064,7 @@ pub fn bool.decode_csv_field(cell: StringView): bool fails Error {
     return err(Error.from_kind(.type_mismatch));
 }
 /// Writes `"true"` or `"false"`.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn bool.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     let bytes = if (*self) { "true".bytes() } else { "false".bytes() };
     match out.try_extend_from_slice(bytes) {
@@ -2099,6 +2087,7 @@ pub fn i8.is_numeric_csv(): bool {
     return true;
 }
 /// Parses an `i8` decimal integer.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn i8.decode_csv_field(cell: StringView): i8 fails Error {
     match cell.parse<i8>() {
         ok(v) => {
@@ -2110,6 +2099,7 @@ pub fn i8.decode_csv_field(cell: StringView): i8 fails Error {
     }
 }
 /// Formats an `i8` as decimal text.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn i8.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_signed_i64(out, (*self));
 }
@@ -2124,6 +2114,7 @@ pub fn i16.is_numeric_csv(): bool {
     return true;
 }
 /// Parses an `i16` decimal integer.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn i16.decode_csv_field(cell: StringView): i16 fails Error {
     match cell.parse<i16>() {
         ok(v) => {
@@ -2135,6 +2126,7 @@ pub fn i16.decode_csv_field(cell: StringView): i16 fails Error {
     }
 }
 /// Formats an `i16` as decimal text.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn i16.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_signed_i64(out, (*self));
 }
@@ -2149,6 +2141,7 @@ pub fn i32.is_numeric_csv(): bool {
     return true;
 }
 /// Parses an `i32` decimal integer.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn i32.decode_csv_field(cell: StringView): i32 fails Error {
     match cell.parse<i32>() {
         ok(v) => {
@@ -2160,6 +2153,7 @@ pub fn i32.decode_csv_field(cell: StringView): i32 fails Error {
     }
 }
 /// Formats an `i32` as decimal text.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn i32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_signed_i64(out, (*self));
 }
@@ -2174,6 +2168,7 @@ pub fn i64.is_numeric_csv(): bool {
     return true;
 }
 /// Parses an `i64` decimal integer.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn i64.decode_csv_field(cell: StringView): i64 fails Error {
     match cell.parse<i64>() {
         ok(v) => {
@@ -2185,6 +2180,7 @@ pub fn i64.decode_csv_field(cell: StringView): i64 fails Error {
     }
 }
 /// Formats an `i64` as decimal text.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn i64.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_signed_i64(out, *self);
 }
@@ -2199,6 +2195,7 @@ pub fn isize.is_numeric_csv(): bool {
     return true;
 }
 /// Parses an `isize` decimal integer.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn isize.decode_csv_field(cell: StringView): isize fails Error {
     match cell.parse<isize>() {
         ok(v) => {
@@ -2210,6 +2207,7 @@ pub fn isize.decode_csv_field(cell: StringView): isize fails Error {
     }
 }
 /// Formats an `isize` as decimal text.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn isize.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_signed_i64(out, (*self) as i64);
 }
@@ -2224,6 +2222,7 @@ pub fn u8.is_numeric_csv(): bool {
     return true;
 }
 /// Parses a `u8` decimal integer.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn u8.decode_csv_field(cell: StringView): u8 fails Error {
     match cell.parse<u8>() {
         ok(v) => {
@@ -2235,6 +2234,7 @@ pub fn u8.decode_csv_field(cell: StringView): u8 fails Error {
     }
 }
 /// Formats a `u8` as decimal text.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn u8.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_unsigned_u64(out, (*self));
 }
@@ -2249,6 +2249,7 @@ pub fn u16.is_numeric_csv(): bool {
     return true;
 }
 /// Parses a `u16` decimal integer.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn u16.decode_csv_field(cell: StringView): u16 fails Error {
     match cell.parse<u16>() {
         ok(v) => {
@@ -2260,6 +2261,7 @@ pub fn u16.decode_csv_field(cell: StringView): u16 fails Error {
     }
 }
 /// Formats a `u16` as decimal text.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn u16.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_unsigned_u64(out, (*self));
 }
@@ -2274,6 +2276,7 @@ pub fn u32.is_numeric_csv(): bool {
     return true;
 }
 /// Parses a `u32` decimal integer.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn u32.decode_csv_field(cell: StringView): u32 fails Error {
     match cell.parse<u32>() {
         ok(v) => {
@@ -2285,6 +2288,7 @@ pub fn u32.decode_csv_field(cell: StringView): u32 fails Error {
     }
 }
 /// Formats a `u32` as decimal text.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn u32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_unsigned_u64(out, (*self));
 }
@@ -2299,6 +2303,7 @@ pub fn u64.is_numeric_csv(): bool {
     return true;
 }
 /// Parses a `u64` decimal integer.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn u64.decode_csv_field(cell: StringView): u64 fails Error {
     match cell.parse<u64>() {
         ok(v) => {
@@ -2310,6 +2315,7 @@ pub fn u64.decode_csv_field(cell: StringView): u64 fails Error {
     }
 }
 /// Formats a `u64` as decimal text.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn u64.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_unsigned_u64(out, *self);
 }
@@ -2324,6 +2330,7 @@ pub fn usize.is_numeric_csv(): bool {
     return true;
 }
 /// Parses a `usize` decimal integer.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn usize.decode_csv_field(cell: StringView): usize fails Error {
     match cell.parse<usize>() {
         ok(v) => {
@@ -2335,6 +2342,7 @@ pub fn usize.decode_csv_field(cell: StringView): usize fails Error {
     }
 }
 /// Formats a `usize` as decimal text.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn usize.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_unsigned_u64(out, (*self) as u64);
 }
@@ -2349,6 +2357,7 @@ pub fn f32.is_numeric_csv(): bool {
     return true;
 }
 /// Parses an `f32` decimal floating-point number.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn f32.decode_csv_field(cell: StringView): f32 fails Error {
     match cell.parse<f32>() {
         ok(v) => {
@@ -2360,6 +2369,7 @@ pub fn f32.decode_csv_field(cell: StringView): f32 fails Error {
     }
 }
 /// Formats a finite `f32` in shortest round-trip notation; fails `.non_finite_float` on NaN/Inf.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn f32.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     let bits = memory::bitcast<u32>(*self);
     if ((bits & 0x7F800000) == 0x7F800000) {
@@ -2387,6 +2397,7 @@ pub fn f64.is_numeric_csv(): bool {
     return true;
 }
 /// Parses an `f64` decimal floating-point number.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn f64.decode_csv_field(cell: StringView): f64 fails Error {
     match cell.parse<f64>() {
         ok(v) => {
@@ -2398,6 +2409,7 @@ pub fn f64.decode_csv_field(cell: StringView): f64 fails Error {
     }
 }
 /// Formats a finite `f64` in shortest round-trip notation; fails `.non_finite_float` on NaN/Inf.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn f64.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
     let bits = memory::bitcast<u64>(*self);
     if ((bits & 0x7FF0000000000000) == 0x7FF0000000000000) {
@@ -2421,6 +2433,7 @@ pub fn std::string::String.default_csv(): String {
     return String.new();
 }
 /// Clones a CSV cell into an owned `String`.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn std::string::String.decode_csv_field(cell: StringView): String fails Error {
     match String.try_from(cell) {
         ok(s) => {
@@ -2432,6 +2445,7 @@ pub fn std::string::String.decode_csv_field(cell: StringView): String fails Erro
     }
 }
 /// Appends the UTF-8 bytes of `self` to `out`.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn std::string::String.encode_csv_field(
     self: &Self,
     out: &mut ArrayList<u8>
@@ -2460,6 +2474,7 @@ pub fn Option<T: DecodeField>.default_csv(): Self {
     return null;
 }
 /// Decodes an empty cell `""` as `null`, otherwise delegates to `T.decode_csv_field`.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn Option<T: DecodeField>.decode_csv_field(cell: StringView): Self fails Error {
     if (cell.is_empty()) {
         return ok(null);
@@ -2470,6 +2485,7 @@ pub fn Option<T: DecodeField>.decode_csv_field(cell: StringView): Self fails Err
 
 Option<T: EncodeField> impl EncodeField;
 /// Encodes `null` as an empty cell `""`, otherwise delegates to `T.encode_csv_field`.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn Option<T: EncodeField>.encode_csv_field(
     self: &Self,
     out: &mut ArrayList<u8>
@@ -2493,6 +2509,7 @@ fn Reader.build_map_for<T: Decode>(self: &mut Self): ColumnMap? fails Error {
 }
 
 /// Decodes the next CSV row as a typed struct `T`, or returns `null` at EOF.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn Reader.decode_row<T: Decode>(self: &mut Self): T? fails Error {
     let map_opt = try self.build_map_for<T>();
     if let map = move map_opt {
@@ -2514,6 +2531,7 @@ pub fn Reader.decode_row<T: Decode>(self: &mut Self): T? fails Error {
 }
 
 /// Decodes all remaining CSV rows into an `ArrayList<T>`.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn Reader.decode_all<T: Decode>(self: &mut Self): ArrayList<T> fails Error {
     var out = ArrayList<T>.new();
     let map_opt = try self.build_map_for<T>();
@@ -2548,6 +2566,7 @@ pub fn Reader.decode_all<T: Decode>(self: &mut Self): ArrayList<T> fails Error {
 }
 
 /// Writes the header row for typed struct `T` (honoring `@serial::{Rename, Skip}` and `@csv::Column`).
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn Writer.encode_headers<T: Encode>(self: &mut Self) fails Error {
     var rec = Record.new();
     try T.csv_headers(&mut rec);
@@ -2555,6 +2574,7 @@ pub fn Writer.encode_headers<T: Encode>(self: &mut Self) fails Error {
 }
 
 /// Encodes a single typed struct `row` as a CSV record.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn Writer.encode_row<T: Encode>(self: &mut Self, row: &T) fails Error {
     var rec = Record.new();
     try row.csv_encode_row(&mut rec);
@@ -2562,6 +2582,7 @@ pub fn Writer.encode_row<T: Encode>(self: &mut Self, row: &T) fails Error {
 }
 
 /// Decodes all CSV rows from UTF-8 `bytes` as `ArrayList<T>` using `options`.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn decode_bytes<T: Decode>(
     bytes: Slice<u8>,
     options: &Options
@@ -2575,17 +2596,20 @@ pub fn decode_bytes<T: Decode>(
 }
 
 /// Decodes all CSV rows from `src` as `ArrayList<T>` using `Options.default()` (header-mapped RFC 4180).
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn decode<T: Decode>(src: StringView): ArrayList<T> fails Error {
     let cfg = Options.default();
     return decode_with<T>(src, &cfg);
 }
 
 /// Decodes all CSV rows from `src` as `ArrayList<T>` using `options`.
+/// @fails Rejects missing or mismatched columns and propagates field conversion errors.
 pub fn decode_with<T: Decode>(src: StringView, options: &Options): ArrayList<T> fails Error {
     return decode_bytes<T>(src.bytes(), options);
 }
 
 /// Encodes `rows` into `w`, emitting the header row first when `w`'s `Options.has_headers` is `true`.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn encode_to<T: Encode, ref W: Write>(
     w: &mut Writer<W>,
     rows: Slice<T>
@@ -2605,12 +2629,14 @@ pub fn encode_to<T: Encode, ref W: Write>(
 }
 
 /// Encodes `rows` into an owned RFC 4180 CSV `String` with headers.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn encode<T: Encode>(rows: Slice<T>): String fails Error {
     let cfg = Options.default();
     return encode_with(rows, &cfg);
 }
 
 /// Encodes `rows` into an owned CSV `String` using `config`.
+/// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
 pub fn encode_with<T: Encode>(rows: Slice<T>, config: &Options): String fails Error {
     var sink = ByteWriter.new();
     {

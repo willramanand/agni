@@ -152,6 +152,8 @@ unsafe fn AllocRef.erased(self: &Self, at: const usize*): RawParts {
 }
 
 /// `Heap.alloc`, or the shared allocator's `alloc`.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout Reserved for layout errors. Callers supply a checked layout here.
 pub fn AllocRef.alloc(self: &Self, layout: Layout): u8* fails AllocError {
     if (self.is_heap()) {
         let heap = Heap {};
@@ -179,6 +181,8 @@ pub unsafe fn AllocRef.free(self: &Self, block: u8*, layout: Layout) {
 }
 
 /// `Heap.realloc`, or the shared allocator's `realloc`.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub unsafe fn AllocRef.realloc(
     self: &Self,
     block: u8*,

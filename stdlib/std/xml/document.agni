@@ -289,6 +289,7 @@ pub fn Element.first_element(self: Self, name: StringView): Element? from self.d
 }
 
 /// Concatenates direct `.text` and `.cdata` child content of this `Element` into an owned `String`.
+/// @fails Reports allocation or UTF-8 conversion errors while collecting text into the owned string.
 pub fn Element.text(self: Self): String fails Error {
     var out = ArrayList<u8>.new();
     var cur = self.doc.nodes[self.idx].first_child;
@@ -375,6 +376,7 @@ pub fn Node.elements(self: Self, name: StringView): Elements from self, name {
 }
 
 /// Concatenated text content (`as_text` for text/CDATA nodes, or `Element.text` for element nodes).
+/// @fails Reports allocation or UTF-8 conversion errors while collecting text into the owned string.
 pub fn Node.text(self: Self): String fails Error {
     let nd = self.doc.nodes[self.idx];
     if (nd.kind == .element) {
@@ -438,6 +440,7 @@ fn link_child(
 
 /// Parses UTF-8 XML 1.0 `bytes` into an owned `Document` using `options`.
 /// Node count is bounded by `options.limits.max_items`.
+/// @fails Reports invalid XML input, incompatible settings or exceeded parser limits.
 pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
     try err_mod::validate_options(options);
     if (bytes.len() > options.limits.max_input_bytes) {
@@ -675,12 +678,14 @@ pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
 }
 
 /// Parses XML 1.0 `src` into an owned `Document` using `Options.default()`.
+/// @fails Reports invalid XML input, incompatible settings or exceeded parser limits.
 pub fn parse<ref T: Text>(src: T): Document fails Error {
     let opts = Options.default();
     return parse_bytes(src.view().bytes(), &opts);
 }
 
 /// Parses XML 1.0 `src` into an owned `Document` using `options`.
+/// @fails Reports invalid XML input, incompatible settings or exceeded parser limits.
 pub fn parse_with<ref T: Text>(src: T, options: &Options): Document fails Error {
     return parse_bytes(src.view().bytes(), options);
 }
@@ -710,6 +715,7 @@ fn write_dom_elem<ref W: Write>(w: &mut Writer<W>, el: Element) fails Error {
 }
 
 /// Serializes `doc` directly into `out`.
+/// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn write_document<ref W: Write>(out: &mut W, doc: &Document) fails Error {
     var w = Writer<WriteRef>.new(WriteRef.new(move out));
     try write_dom_elem(&mut w, doc.root());
@@ -717,6 +723,7 @@ pub fn write_document<ref W: Write>(out: &mut W, doc: &Document) fails Error {
 }
 
 /// Serializes this `Document` into an owned XML `String`.
+/// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn Document.to_string(self: &Self): String fails Error {
     var sink = ByteWriter.new();
     try write_document(&mut sink, self);

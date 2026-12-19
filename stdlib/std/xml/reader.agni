@@ -113,6 +113,7 @@ pub fn Reader.new(inner: R): Self {
 }
 
 /// Creates a streaming XML `Reader` over `inner` with validated `options`.
+/// @fails Rejects incompatible XML settings before processing any records.
 pub fn Reader.with_options(inner: R, options: Options): Self fails Error {
     try err_mod::validate_options(&options);
     var r = Reader<R>.new(move inner);
@@ -131,6 +132,7 @@ pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader> {
 }
 
 /// Creates an XML `Reader` borrowing `src` with validated `options`.
+/// @fails Reports invalid XML input, incompatible settings or exceeded parser limits.
 pub fn Reader.from_str_with(
     src: StringView,
     options: Options
@@ -139,6 +141,7 @@ pub fn Reader.from_str_with(
 }
 
 /// Creates an XML `Reader` borrowing `bytes` with validated `options`.
+/// @fails Reports invalid XML input, incompatible settings or exceeded parser limits.
 pub fn Reader.from_bytes_with(
     bytes: Slice<u8>,
     options: Options
@@ -1719,6 +1722,7 @@ fn Reader.next_event_inner(self: &mut Self): EventKind fails Error {
 ///
 /// Inspect payload via `name()`, `text()`, `attr_count()`, `attr_name()`, `attr_value()`, `attr()`,
 /// `decl_version()`, `decl_encoding()`, `decl_standalone()`. Errors are sticky.
+/// @fails Reports malformed or incomplete XML input or an underlying read error.
 pub fn Reader.next_event(self: &mut Self): EventKind fails Error {
     if let f = &self.failed {
         return err(*f);
@@ -1758,6 +1762,7 @@ fn clone_tok_string(
 }
 
 /// Advances to the next XML event and returns an owned `Event` (`Event.eof` at end of document).
+/// @fails Reports malformed or incomplete XML input or an underlying read error.
 pub fn Reader.next(self: &mut Self): Event fails Error {
     let kind = try self.next_event();
     let tok = self.tok_buf.as_slice();
@@ -2011,6 +2016,7 @@ pub fn Reader.note_item(self: &mut Self) fails Error {
 }
 
 /// Skips events until the matching `end_element` of the just-entered `start_element`.
+/// @fails Reports malformed or incomplete XML input or an underlying read error.
 pub fn Reader.skip_element(self: &mut Self) fails Error {
     var depth: usize = 1;
     while (depth > 0) {
@@ -2029,6 +2035,7 @@ pub fn Reader.skip_element(self: &mut Self) fails Error {
 /// Concatenates text and CDATA content inside the just-entered element until its matching
 /// `end_element`, ignoring comments/PIs, failing `type_mismatch` on a nested element and
 /// `string_too_long` if concatenated bytes exceed `Options.limits.max_string_bytes`.
+/// @fails Reports malformed or incomplete XML input or an underlying read error.
 pub fn Reader.read_element_text(self: &mut Self): String fails Error {
     let max_len = self.options.limits.max_string_bytes;
     var out = ArrayList<u8>.new();

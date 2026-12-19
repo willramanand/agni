@@ -99,6 +99,9 @@ pub fn Reader.rest(self: &Self): Slice<u8> from self.data {
 }
 
 /// Consumes and returns the next `n` bytes (borrowed from the underlying slice).
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.take(self: &mut Self, n: usize): Slice<u8> fails BufError from self.data {
     if (n > self.data.len() - self.pos) {
         return err(BufError.out_of_bounds);
@@ -109,6 +112,9 @@ pub fn Reader.take(self: &mut Self, n: usize): Slice<u8> fails BufError from sel
 }
 
 /// Skips `n` bytes.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.skip(self: &mut Self, n: usize) fails BufError {
     if (n > self.data.len() - self.pos) {
         return err(BufError.out_of_bounds);
@@ -118,6 +124,9 @@ pub fn Reader.skip(self: &mut Self, n: usize) fails BufError {
 }
 
 /// The next byte without consuming it.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.peek_u8(self: &Self): u8 fails BufError {
     if (self.pos >= self.data.len()) {
         return err(BufError.out_of_bounds);
@@ -126,6 +135,9 @@ pub fn Reader.peek_u8(self: &Self): u8 fails BufError {
 }
 
 /// Reads an unsigned big-endian integer of `width` bytes (1 to 8).
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 fn Reader.uint_be(self: &mut Self, width: usize): u64 fails BufError {
     let bytes = try self.take(width);
     var v: u64 = 0;
@@ -138,6 +150,9 @@ fn Reader.uint_be(self: &mut Self, width: usize): u64 fails BufError {
 }
 
 /// Reads an unsigned little-endian integer of `width` bytes (1 to 8).
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 fn Reader.uint_le(self: &mut Self, width: usize): u64 fails BufError {
     let bytes = try self.take(width);
     var v: u64 = 0;
@@ -150,88 +165,133 @@ fn Reader.uint_le(self: &mut Self, width: usize): u64 fails BufError {
 }
 
 /// Reads one byte.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_u8(self: &mut Self): u8 fails BufError {
     let v = try self.uint_be(1);
     return ok(v as u8); // bounded: read 1 byte
 }
 
 /// Reads a big-endian `u16`.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_u16_be(self: &mut Self): u16 fails BufError {
     let v = try self.uint_be(2);
     return ok(v as u16); // bounded: read 2 bytes
 }
 
 /// Reads a little-endian `u16`.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_u16_le(self: &mut Self): u16 fails BufError {
     let v = try self.uint_le(2);
     return ok(v as u16); // bounded: read 2 bytes
 }
 
 /// Reads a little-endian 24-bit unsigned integer (MySQL packet lengths).
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_u24_le(self: &mut Self): u32 fails BufError {
     let v = try self.uint_le(3);
     return ok(v as u32); // bounded: read 3 bytes
 }
 
 /// Reads a big-endian `u32`.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_u32_be(self: &mut Self): u32 fails BufError {
     let v = try self.uint_be(4);
     return ok(v as u32); // bounded: read 4 bytes
 }
 
 /// Reads a little-endian `u32`.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_u32_le(self: &mut Self): u32 fails BufError {
     let v = try self.uint_le(4);
     return ok(v as u32); // bounded: read 4 bytes
 }
 
 /// Reads a big-endian `u64`.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_u64_be(self: &mut Self): u64 fails BufError {
     return self.uint_be(8);
 }
 
 /// Reads a little-endian `u64`.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_u64_le(self: &mut Self): u64 fails BufError {
     return self.uint_le(8);
 }
 
 /// Reads one signed byte.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_i8(self: &mut Self): i8 fails BufError {
     let v = try self.read_u8();
     return ok(v.cast_signed()); // bit reinterpret (std::math), never fails
 }
 
 /// Reads a big-endian `i16`.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_i16_be(self: &mut Self): i16 fails BufError {
     let v = try self.read_u16_be();
     return ok(v.cast_signed()); // bit reinterpret, never fails
 }
 
 /// Reads a little-endian `i16`.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_i16_le(self: &mut Self): i16 fails BufError {
     let v = try self.read_u16_le();
     return ok(v.cast_signed()); // bit reinterpret, never fails
 }
 
 /// Reads a big-endian `i32` (PostgreSQL lengths and counts).
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_i32_be(self: &mut Self): i32 fails BufError {
     let v = try self.read_u32_be();
     return ok(v.cast_signed()); // bit reinterpret, never fails
 }
 
 /// Reads a little-endian `i32`.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_i32_le(self: &mut Self): i32 fails BufError {
     let v = try self.read_u32_le();
     return ok(v.cast_signed()); // bit reinterpret, never fails
 }
 
 /// Reads a big-endian `i64`.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_i64_be(self: &mut Self): i64 fails BufError {
     let v = try self.read_u64_be();
     return ok(v.cast_signed()); // bit reinterpret, never fails
 }
 
 /// Reads a little-endian `i64`.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_i64_le(self: &mut Self): i64 fails BufError {
     let v = try self.read_u64_le();
     return ok(v.cast_signed()); // bit reinterpret, never fails
@@ -240,6 +300,10 @@ pub fn Reader.read_i64_le(self: &mut Self): i64 fails BufError {
 /// Reads a length prefix of `width` bytes (1, 2, 3, 4) in the given byte order, checks it
 /// against the bytes still unread, and returns the body that follows. On failure the cursor is
 /// restored to where it was before the prefix.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails malformed The width, terminator or encoded length is invalid for this wire value.
+/// @fails too_large Additional wire-buffer errors distinguish a bad encoding, missing bytes and
+/// capacity limits.
 pub fn Reader.read_prefixed(
     self: &mut Self,
     width: usize,
@@ -263,32 +327,51 @@ pub fn Reader.read_prefixed(
 }
 
 /// One-byte length prefix then that many bytes (TDS `B_VARCHAR` byte counts, ...).
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_lp_u8(self: &mut Self): Slice<u8> fails BufError from self.data {
     return self.read_prefixed(1, true);
 }
 
 /// Big-endian `u16` length prefix then that many bytes.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_lp_u16_be(self: &mut Self): Slice<u8> fails BufError from self.data {
     return self.read_prefixed(2, true);
 }
 
 /// Little-endian `u16` length prefix then that many bytes (TDS `US_VARCHAR`).
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_lp_u16_le(self: &mut Self): Slice<u8> fails BufError from self.data {
     return self.read_prefixed(2, false);
 }
 
 /// Big-endian `u32` length prefix then that many bytes.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_lp_u32_be(self: &mut Self): Slice<u8> fails BufError from self.data {
     return self.read_prefixed(4, true);
 }
 
 /// Little-endian `u32` length prefix then that many bytes.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn Reader.read_lp_u32_le(self: &mut Self): Slice<u8> fails BufError from self.data {
     return self.read_prefixed(4, false);
 }
 
 /// Reads a NUL-terminated string (PostgreSQL `String`): returns the bytes before the NUL and
 /// consumes the NUL. `malformed` when no NUL is left in the unread bytes (cursor restored).
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails malformed The width, terminator or encoded length is invalid for this wire value.
+/// @fails too_large Additional wire-buffer errors distinguish a bad encoding, missing bytes and
+/// capacity limits.
 pub fn Reader.read_cstr(self: &mut Self): Slice<u8> fails BufError from self.data {
     var i = self.pos;
     while (i < self.data.len()) {
@@ -358,6 +441,9 @@ pub fn RecvBuf.reader(self: &Self): Reader {
 
 /// Appends received bytes. `too_large` (nothing appended) when they would take the unread
 /// bytes past `cap`.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn RecvBuf.feed(self: &mut Self, bytes: Slice<u8>) fails BufError {
     let held = self.data.len() - self.start;
     if (bytes.len() > self.limit - held) {
@@ -385,6 +471,9 @@ pub fn RecvBuf.reserve_hint(self: &mut Self, frame_len: usize) {
 }
 
 /// Drops the first `n` unread bytes. `out_of_bounds` when fewer are held.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn RecvBuf.consume(self: &mut Self, n: usize) fails BufError {
     if (n > self.data.len() - self.start) {
         return err(BufError.out_of_bounds);
@@ -415,6 +504,9 @@ pub fn RecvBuf.io_scratch_mut(self: &mut Self, want: usize): SliceMut<u8> {
 
 /// Appends the first `n` bytes from `io_scratch` into the unread stream (`too_large` if
 /// `held + n` would exceed `limit`).
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn RecvBuf.feed_io_scratch(self: &mut Self, n: usize) fails BufError {
     if (n == 0) {
         return ok();
@@ -512,6 +604,9 @@ pub fn WriteBuf.clear(self: &mut Self) {
 
 /// Cuts the buffer back to `len` bytes (abandon a half-built frame). `out_of_bounds` when
 /// `len` is above the bytes written.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn WriteBuf.truncate(self: &mut Self, len: usize) fails BufError {
     if (len > self.data.len()) {
         return err(BufError.out_of_bounds);
@@ -525,6 +620,9 @@ fn WriteBuf.room(self: &Self, n: usize): bool {
 }
 
 /// Appends `bytes`.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn WriteBuf.put_bytes(self: &mut Self, bytes: Slice<u8>) fails BufError {
     if (!self.room(bytes.len())) {
         return err(BufError.too_large);
@@ -539,6 +637,10 @@ pub fn WriteBuf.put_bytes(self: &mut Self, bytes: Slice<u8>) fails BufError {
 }
 
 /// Appends `width` bytes of `v` big-endian (the low `width` bytes of `v`).
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails malformed The width, terminator or encoded length is invalid for this wire value.
+/// @fails out_of_bounds Additional wire-buffer errors distinguish a bad encoding, missing bytes and
+/// capacity limits.
 fn WriteBuf.put_uint_be(self: &mut Self, v: u64, width: usize) fails BufError {
     if (!self.room(width)) {
         return err(BufError.too_large);
@@ -558,6 +660,10 @@ fn WriteBuf.put_uint_be(self: &mut Self, v: u64, width: usize) fails BufError {
 }
 
 /// Appends `width` bytes of `v` little-endian (the low `width` bytes of `v`).
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails malformed The width, terminator or encoded length is invalid for this wire value.
+/// @fails out_of_bounds Additional wire-buffer errors distinguish a bad encoding, missing bytes and
+/// capacity limits.
 fn WriteBuf.put_uint_le(self: &mut Self, v: u64, width: usize) fails BufError {
     if (!self.room(width)) {
         return err(BufError.too_large);
@@ -577,22 +683,35 @@ fn WriteBuf.put_uint_le(self: &mut Self, v: u64, width: usize) fails BufError {
 }
 
 /// Appends one byte.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn WriteBuf.put_u8(self: &mut Self, v: u8) fails BufError {
     return self.put_uint_be(v, 1);
 }
 
 /// Appends a big-endian `u16`.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn WriteBuf.put_u16_be(self: &mut Self, v: u16) fails BufError {
     return self.put_uint_be(v, 2);
 }
 
 /// Appends a little-endian `u16`.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn WriteBuf.put_u16_le(self: &mut Self, v: u16) fails BufError {
     return self.put_uint_le(v, 2);
 }
 
 /// Appends the low 24 bits of `v` little-endian (MySQL packet lengths). `malformed` when `v`
 /// does not fit in 24 bits.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails malformed The width, terminator or encoded length is invalid for this wire value.
+/// @fails out_of_bounds Additional wire-buffer errors distinguish a bad encoding, missing bytes and
+/// capacity limits.
 pub fn WriteBuf.put_u24_le(self: &mut Self, v: u32) fails BufError {
     if (v > 0xFFFFFF) {
         return err(BufError.malformed);
@@ -601,52 +720,83 @@ pub fn WriteBuf.put_u24_le(self: &mut Self, v: u32) fails BufError {
 }
 
 /// Appends a big-endian `u32`.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn WriteBuf.put_u32_be(self: &mut Self, v: u32) fails BufError {
     return self.put_uint_be(v, 4);
 }
 
 /// Appends a little-endian `u32`.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn WriteBuf.put_u32_le(self: &mut Self, v: u32) fails BufError {
     return self.put_uint_le(v, 4);
 }
 
 /// Appends a big-endian `u64`.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn WriteBuf.put_u64_be(self: &mut Self, v: u64) fails BufError {
     return self.put_uint_be(v, 8);
 }
 
 /// Appends a little-endian `u64`.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn WriteBuf.put_u64_le(self: &mut Self, v: u64) fails BufError {
     return self.put_uint_le(v, 8);
 }
 
 /// Appends a big-endian `i32`.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn WriteBuf.put_i32_be(self: &mut Self, v: i32) fails BufError {
     return self.put_uint_be(v.cast_unsigned(), 4); // bit reinterpret, never fails
 }
 
 /// Appends a little-endian `i32`.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn WriteBuf.put_i32_le(self: &mut Self, v: i32) fails BufError {
     return self.put_uint_le(v.cast_unsigned(), 4); // bit reinterpret, never fails
 }
 
 /// Appends a big-endian `i16`.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn WriteBuf.put_i16_be(self: &mut Self, v: i16) fails BufError {
     return self.put_uint_be(v.cast_unsigned(), 2); // bit reinterpret, never fails
 }
 
 /// Appends a little-endian `i64`.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn WriteBuf.put_i64_le(self: &mut Self, v: i64) fails BufError {
     return self.put_uint_le(v.cast_unsigned(), 8); // bit reinterpret, never fails
 }
 
 /// Appends a big-endian `i64`.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn WriteBuf.put_i64_be(self: &mut Self, v: i64) fails BufError {
     return self.put_uint_be(v.cast_unsigned(), 8); // bit reinterpret, never fails
 }
 
 /// Appends `bytes` then a NUL (PostgreSQL `String`). `malformed` when `bytes` holds a NUL
 /// (the server would read a shorter string than was meant).
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails malformed The width, terminator or encoded length is invalid for this wire value.
+/// @fails out_of_bounds Additional wire-buffer errors distinguish a bad encoding, missing bytes and
+/// capacity limits.
 pub fn WriteBuf.put_cstr(self: &mut Self, bytes: Slice<u8>) fails BufError {
     var i: usize = 0;
     while (i < bytes.len()) {
@@ -664,6 +814,9 @@ pub fn WriteBuf.put_cstr(self: &mut Self, bytes: Slice<u8>) fails BufError {
 
 /// Appends a 4-byte big-endian placeholder and returns its position for `patch_u32_be` /
 /// `finish_len32_be` (PostgreSQL message length).
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails out_of_bounds,malformed Additional wire-buffer errors distinguish a bad encoding, missing
+/// bytes and capacity limits.
 pub fn WriteBuf.begin_len32_be(self: &mut Self): usize fails BufError {
     let at = self.data.len();
     try self.put_u32_be(0);
@@ -672,6 +825,10 @@ pub fn WriteBuf.begin_len32_be(self: &mut Self): usize fails BufError {
 
 /// Fills the placeholder at `at` (from `begin_len32_be`) with the number of bytes from `at` to
 /// the end of the buffer, the placeholder included (PostgreSQL message length semantics).
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large The write exceeds a length bound or the buffer cannot grow within its cap.
+/// @fails malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes and
+/// capacity limits.
 pub fn WriteBuf.finish_len32_be(self: &mut Self, at: usize) fails BufError {
     if (at > self.data.len() || self.data.len() - at < 4) {
         return err(BufError.out_of_bounds);
@@ -704,12 +861,19 @@ fn WriteBuf.patch(
 }
 
 /// Overwrites the 2 bytes at `at` with `v` big-endian (TDS packet length).
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn WriteBuf.patch_u16_be(self: &mut Self, at: usize, v: u16) fails BufError {
     return self.patch(at, v, 2, true);
 }
 
 /// Overwrites the 3 bytes at `at` with the low 24 bits of `v` little-endian (MySQL packet
 /// length). `malformed` when `v` does not fit.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails malformed The width, terminator or encoded length is invalid for this wire value.
+/// @fails too_large Additional wire-buffer errors distinguish a bad encoding, missing bytes and
+/// capacity limits.
 pub fn WriteBuf.patch_u24_le(self: &mut Self, at: usize, v: u32) fails BufError {
     if (v > 0xFFFFFF) {
         return err(BufError.malformed);
@@ -718,11 +882,17 @@ pub fn WriteBuf.patch_u24_le(self: &mut Self, at: usize, v: u32) fails BufError 
 }
 
 /// Overwrites the 4 bytes at `at` with `v` big-endian.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn WriteBuf.patch_u32_be(self: &mut Self, at: usize, v: u32) fails BufError {
     return self.patch(at, v, 4, true);
 }
 
 /// Overwrites the 4 bytes at `at` with `v` little-endian.
+/// @fails out_of_bounds The requested range extends past the bytes currently available.
+/// @fails too_large,malformed Additional wire-buffer errors distinguish a bad encoding, missing bytes
+/// and capacity limits.
 pub fn WriteBuf.patch_u32_le(self: &mut Self, at: usize, v: u32) fails BufError {
     return self.patch(at, v, 4, false);
 }

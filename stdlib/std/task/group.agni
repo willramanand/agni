@@ -511,6 +511,7 @@ fn register_group_waiter(c: &GroupCore, w: task::Waker) {
 }
 
 /// Attempts to place `op` in a free slot synchronously without waiting; fails with `op` if full.
+/// @fails Returns ownership of the operation when no slot is available.
 pub fn Group.try_spawn(self: &mut Self, op: O): void fails O from op {
     let (free_idx, child_scope, buf) = claim_free_slot(self.core.get());
     if let idx = free_idx {
@@ -558,7 +559,7 @@ fn pop_completed_slot<ref O: task::Operation>(c: &GroupCore): O.Output? {
             if (had) {
                 let val = (*sp).out.assume_init();
                 let _guard2 = c.acquire_lock();
-                /// SAFETY(sync): `c.lock` is held while returning `idx` to `free`.
+                // `c.lock` is held while returning `idx` to `free`.
                 var anchor2: u8 = 0;
                 let view2 = SliceMut.from_raw_parts_mut(
                     &mut anchor2,
@@ -569,7 +570,7 @@ fn pop_completed_slot<ref O: task::Operation>(c: &GroupCore): O.Output? {
                 return val;
             }
             let _guard3 = c.acquire_lock();
-            /// SAFETY(sync): `c.lock` is held while returning `idx` to `free`.
+            // `c.lock` is held while returning `idx` to `free`.
             var anchor3: u8 = 0;
             let view3 = SliceMut.from_raw_parts_mut(&mut anchor3, c.inner.get_ptr(), 1);
             view3[0].free.push(idx);
@@ -900,6 +901,7 @@ drop fn Group(self: &mut Group<O>) {
 
 /// Awaits all `Result<T, E>` erased children in `g`; cancels and drains all remaining children
 /// immediately upon the first `err(e)`, propagating that first error.
+/// @fails Propagates an error returned by a child operation.
 @task::local
 pub async fn join_results<T, E>(
     var g: Group<ErasedOp<Result<T, E>>>

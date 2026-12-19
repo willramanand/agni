@@ -132,6 +132,11 @@ drop fn RsaPublicKey(self: &mut RsaPublicKey) {
 /// Fails `CryptoError.params_out_of_range` for empty or oversized PEM (`MAX_PEM_BYTES`),
 /// `CryptoError.malformed` when the PEM or its ASN.1 does not parse (AWS-LC also rejects a modulus
 /// over `MAX_MODULUS_BITS` here), and `CryptoError.unsupported` for a non-RSA key.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn RsaPublicKey.from_pem(pem: Slice<u8>): Self fails CryptoError {
     if (pem.len() == 0 || pem.len() > MAX_PEM_BYTES) {
         return err(CryptoError.params_out_of_range);
@@ -171,6 +176,11 @@ pub fn RsaPublicKey.from_pem(pem: Slice<u8>): Self fails CryptoError {
 /// `n` or `e`, `n` outside `1024..=MAX_MODULUS_BITS`, even `n`, `e < 3`, even `e`, `e` wider than
 /// 8 bytes after stripping leading zeros, or `e >= n`. Fails `CryptoError.malformed` if AWS-LC key
 /// construction fails.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn RsaPublicKey.from_components(
     n_be: Slice<u8>,
     e_be: Slice<u8>
@@ -254,6 +264,11 @@ pub fn RsaPublicKey.from_components(
 /// Fails `CryptoError.params_out_of_range` for empty or oversized DER (`MAX_PEM_BYTES`) or a modulus
 /// outside `1024..=MAX_MODULUS_BITS`, `CryptoError.malformed` when the DER does not parse as an X.509
 /// certificate, and `CryptoError.unsupported` for a non-RSA subject public key.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn RsaPublicKey.from_x509_der(der: Slice<u8>): Self fails CryptoError {
     if (der.len() == 0 || der.len() > MAX_PEM_BYTES) {
         return err(CryptoError.params_out_of_range);
@@ -323,6 +338,12 @@ pub fn RsaPublicKey.max_message_len(self: &Self, hash: OaepHash): usize {
 ///
 /// Fails `CryptoError.invalid_length` when `msg.len() > max_message_len(hash)` or the modulus is too
 /// small for `hash` (`k < 2 * hLen + 2`), and `CryptoError.unsupported` when AWS-LC refuses the parameters. Never panics on caller input.
+/// @fails entropy The randomness provider could not supply the required bytes.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed These cases belong to other operations on the shared
+/// error type.
 pub fn RsaPublicKey.encrypt_oaep(
     self: &Self,
     hash: OaepHash,
@@ -384,6 +405,11 @@ pub fn RsaPublicKey.encrypt_oaep(
 /// Returns `ok(true)` if valid, `ok(false)` if `sig.len()` does not match `self.modulus_len()` or
 /// verification fails, and `err(CryptoError.unsupported)` if AWS-LC rejects the verification context or
 /// parameters.
+/// @fails authentication_failed,bad_signature The supplied authentication data fails verification.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails entropy These cases belong to other operations on the shared error type.
 pub fn RsaPublicKey.verify_pkcs1v15(
     self: &Self,
     hash: RsaSigHash,

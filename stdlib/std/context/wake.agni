@@ -19,13 +19,12 @@ import std::sync::once::Once;
 
 /// The OS wake object. `reader` = the descriptor / socket a waiter polls for readable; `writer` =
 /// the end the cancel writes (Linux: the same eventfd).
+/// Invariant: both handles are set once by `Wake.new` and only read until drop; the OS calls on
+/// them (send / write / recv / close) are thread-safe.
 pub(pkg) struct Wake {
     reader: usize;
     writer: usize;
 }
-
-/// Invariant: both handles are set once by `Wake.new` and only read until drop; the OS calls on
-/// them (send / write / recv / close) are thread-safe.
 
 /// A new, unsignalled wake object.
 ///

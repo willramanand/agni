@@ -32,6 +32,8 @@ pub fn BinaryHeap.using(allocator: AllocRef): Self {
 }
 
 /// An empty max-heap backed by `allocator` pre-sized for `cap` elements.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BinaryHeap.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
     let data = try ArrayList<T>.try_with_capacity_in(cap, move allocator);
     return ok(BinaryHeap<T> { data: move data });
@@ -43,6 +45,8 @@ pub fn BinaryHeap.with_capacity_in(cap: usize, allocator: AllocRef): Self {
 }
 
 /// An empty max-heap on the global heap pre-sized for `cap` elements.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BinaryHeap.try_with_capacity(cap: usize): Self fails AllocError {
     let data = try ArrayList<T>.try_with_capacity(cap);
     return ok(BinaryHeap<T> { data: move data });
@@ -99,6 +103,8 @@ pub fn BinaryHeap.peek(self: &Self): &T? {
 }
 
 /// Reserves capacity for at least `additional` more elements.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BinaryHeap.try_reserve(self: &mut Self, additional: usize) fails AllocError {
     return self.data.try_reserve(additional);
 }
@@ -166,6 +172,8 @@ fn BinaryHeap.sift_down_range(self: &mut Self, var pos: usize, end: usize) {
 }
 
 /// Pushes `value` onto the heap; on failure the heap is unchanged and `value` is dropped.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BinaryHeap.try_push(self: &mut Self, value: T) fails AllocError {
     let pos = self.data.len();
     try self.data.try_push(move value);

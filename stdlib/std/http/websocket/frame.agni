@@ -86,6 +86,7 @@ pub struct FrameHeader impl Copy {
 /// Fails immediately on reserved bits, invalid opcodes, role-masking violations,
 /// fragmented/oversized control frames, non-minimal 16/64-bit length encodings, or
 /// frames exceeding `max_frame_bytes`.
+/// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub fn decode_frame_header(
     buf: Slice<u8>,
     role: Role,

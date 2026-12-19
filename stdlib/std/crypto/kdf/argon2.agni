@@ -88,6 +88,11 @@ pub fn Params.default_caps(): Self {
 }
 
 /// Validates RFC 9106 / libargon2 invariants (`t >= 1`, `1 <= p <= 0xFFFFFF`, `m >= 8 * p`).
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn Params.validate(self: &Self) fails CryptoError {
     if (self.t_cost == 0 || self.p == 0 || self.p > MAX_LANES) {
         return err(CryptoError.params_out_of_range);
@@ -234,6 +239,11 @@ fn argon2_impl(
 
 /// Derives `out.len()` bytes using RFC 9106 Argon2 (`d`, `i`, or `id`) with optional `secret`
 /// key `K` and associated `data` `X`.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn argon2(
     variant: Argon2,
     password: Slice<u8>,
@@ -248,6 +258,11 @@ pub fn argon2(
 
 /// Like `argon2`, routing libargon2's working-memory allocations through `allocator` (serialized
 /// across custom-allocator callers because libargon2 callbacks carry no context pointer).
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn argon2_using(
     variant: Argon2,
     password: Slice<u8>,

@@ -49,6 +49,8 @@ pub fn Bstr.empty(): Bstr {
 /// A copy of `units` (embedded NULs kept). Fails with `invalid_layout` past `MAX_UNITS` (the
 /// byte-count prefix is a `u32`), `out_of_memory` when `SysAllocStringLen` returns null. An
 /// empty `units` gives a null `Bstr`.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Bstr.from_units(units: Slice<u16>): Bstr fails AllocError {
     let n = units.len();
     if (n == 0) {
@@ -69,6 +71,8 @@ pub fn Bstr.from_units(units: Slice<u16>): Bstr fails AllocError {
 }
 
 /// `text` converted to UTF-16 (a WTF-8 / lone-surrogate-free UTF-8 `StringView` round-trips).
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn Bstr.from_str(text: StringView): Bstr fails AllocError {
     var wide = ArrayList<u16>.new();
     try utf16::from_wtf8(text.bytes(), &mut wide);
@@ -130,6 +134,7 @@ pub fn Bstr.units(self: &Self): Slice<u16> {
 }
 
 /// The units as well-formed UTF-16, or the first unpaired surrogate.
+/// @fails Rejects unpaired surrogates in the input.
 pub fn Bstr.view(self: &Self): Utf16View fails Utf16Error {
     return utf16::view(self.units());
 }

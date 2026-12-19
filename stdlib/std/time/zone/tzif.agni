@@ -495,6 +495,13 @@ fn parse_uint_max(bytes: Slice<u8>, pos: &mut usize, max_digits: usize): u32? {
 
 /// Parses POSIX `[+|-]hh[:mm[:ss]]` into signed seconds east of UTC (if `invert_sign` is true,
 /// POSIX `EST5` -> `-18000`) or raw signed duration seconds (`invert_sign` false for `/time`).
+/// @fails ambiguous_local_time,nonexistent_local_time A zone transition leaves the local time
+/// ambiguous or missing under the selected policy.
+/// @fails invalid_format,invalid_tzif,limit_exceeded The timestamp or zone data violates the expected
+/// format or its input bounds.
+/// @fails out_of_range The requested date or offset falls outside the representable range.
+/// @fails unknown_zone,io_error These diagnostics cover zone loading and local-time resolution in the
+/// shared time API.
 fn parse_posix_hms(
     bytes: Slice<u8>,
     pos: &mut usize,
@@ -640,6 +647,12 @@ fn parse_posix_rule(bytes: Slice<u8>, pos: &mut usize): PosixRule fails ZonedErr
 /// `"<+0530>-5:30"`).
 /// @fails invalid_tzif if syntax or offset range is invalid.
 /// @fails limit_exceeded if longer than `MAX_POSIX_TZ_LEN`.
+/// @fails ambiguous_local_time,nonexistent_local_time A zone transition leaves the local time
+/// ambiguous or missing under the selected policy.
+/// @fails invalid_format The timestamp or zone data violates the expected format or its input bounds.
+/// @fails out_of_range The requested date or offset falls outside the representable range.
+/// @fails unknown_zone,io_error These diagnostics cover zone loading and local-time resolution in the
+/// shared time API.
 pub(pkg) fn parse_posix_tz(text: StringView): PosixTz fails ZonedError {
     let bytes = text.bytes();
     let len = bytes.len();
@@ -718,6 +731,12 @@ pub(pkg) fn parse_posix_tz(text: StringView): PosixTz fails ZonedError {
 /// Parses a complete TZif v1/v2/v3 byte payload (with optional trailing POSIX TZ footer).
 /// @fails limit_exceeded if payload or header counts exceed caps.
 /// @fails invalid_tzif on malformed, truncated, or inconsistent TZif data.
+/// @fails ambiguous_local_time,nonexistent_local_time A zone transition leaves the local time
+/// ambiguous or missing under the selected policy.
+/// @fails invalid_format The timestamp or zone data violates the expected format or its input bounds.
+/// @fails out_of_range The requested date or offset falls outside the representable range.
+/// @fails unknown_zone,io_error These diagnostics cover zone loading and local-time resolution in the
+/// shared time API.
 pub(pkg) fn parse_tzif(bytes: Slice<u8>): TzifData fails ZonedError {
     if (bytes.len() > MAX_TZIF_BYTES) {
         return err(.limit_exceeded);

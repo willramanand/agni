@@ -43,6 +43,8 @@ fn skip_blanks(units: Slice<u16>, at: usize): usize {
 /// quote toggles quoting, `2n + 1` give `n` and a literal quote; other backslashes are literal;
 /// inside quotes `""` is one literal quote and ends quoting (shell32, not the 2008+ CRT);
 /// `""` alone is an empty argument.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn split(units: Slice<u16>, out: &mut ArrayList<OsString>) fails AllocError {
     let n = units.len();
     if (n == 0) {
@@ -127,6 +129,8 @@ fn push_n(out: &mut ArrayList<u16>, unit: u16, count: usize) fails AllocError {
 /// Encodes `program` and `args` (WTF-8 bytes, inverse of `split`) into a NUL-terminated UTF-16
 /// Windows command line in `out`. Returns `false` if `program` contains `"` or NUL, or any arg
 /// contains NUL.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn join(
     program: Slice<u8>,
     args: Slice<OsString>,

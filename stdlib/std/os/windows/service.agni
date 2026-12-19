@@ -486,7 +486,7 @@ extern C fn service_main_entry(argc: u32, argv: void*?) {
         var code: i32 = 0;
         var cb_opt: ServiceMainCb = null;
         let empty_cb: ServiceMainCb = null;
-        /// SAFETY(carried): `ctx` points to live `ServiceHostContext` across `StartServiceCtrlDispatcherW`; takes `main_cb` once before dispatch returns.
+        // Take main_cb exactly once while ctx is live for the dispatcher call.
         memory::copy_nonoverlapping(&raw (*ctx).main_cb, &raw mut cb_opt, 1);
         memory::copy_nonoverlapping(&raw empty_cb, &raw mut (*ctx).main_cb, 1);
         if let cb = move cb_opt {

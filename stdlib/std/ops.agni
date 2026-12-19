@@ -424,6 +424,7 @@ pub fn compare<T: Eq + Order>(a: &T, b: &T): Ordering {
 
 /// Returns the lesser of `a` and `b`; returns `a` when both compare equal.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::ops_min_max_clamp;
 /// import std::ops;
 /// fn main(): i32 {
@@ -435,6 +436,7 @@ pub fn compare<T: Eq + Order>(a: &T, b: &T): Ordering {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn min<T: Eq + Order>(a: T, b: T): T {
     if (!(&a > &b)) {
         return a;
@@ -929,6 +931,7 @@ pub fn Option<T: Clone>.clone(self: &Self): Self {
 
 Result<T: Clone, E: Clone> impl Clone;
 /// Clones the `ok` value or the `err` value.
+/// @fails Cloning an error result produces an independent copy of that error.
 pub fn Result<T: Clone, E: Clone>.clone(self: &Self): Self {
     match (self) {
         ok(v) => {

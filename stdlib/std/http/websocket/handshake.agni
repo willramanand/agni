@@ -73,6 +73,7 @@ fn parse_port_slice(raw: Slice<u8>): u16 fails WsError {
 
 /// Parses `ws://` and `wss://` URLs, rejecting `#fragment`, `userinfo@`, non-WebSocket schemes,
 /// and malformed hosts/ports (`RFC 6455` §3).
+/// @fails Rejects an invalid WebSocket URL or an unsupported scheme.
 pub fn parse_ws_url(raw_url: StringView): WsUrl fails WsError {
     let bytes = raw_url.bytes();
     var i: usize = 0;
@@ -295,6 +296,7 @@ pub fn is_forbidden_ws_header(name: StringView): bool {
 
 /// Validates a custom handshake header `(name, value)` against RFC 9110 token/field-value rules
 /// and the WebSocket protocol header blocklist.
+/// @fails Rejects an invalid or conflicting WebSocket handshake field.
 pub fn validate_extra_ws_header(name: StringView, value: StringView) fails WsError {
     if (!is_rfc_token(name)) {
         return err(WsError.with_detail(.invalid_header, "invalid WebSocket header name"));
@@ -382,6 +384,7 @@ pub fn header_has_csv_token_icase(
 }
 
 /// Extracts all validated comma-separated subprotocol tokens from `Sec-WebSocket-Protocol` headers.
+/// @fails Rejects an invalid or conflicting WebSocket handshake field.
 pub fn parse_client_subprotocols(headers: &Headers): ArrayList<String> fails WsError {
     var out = ArrayList<String>.new();
     let vals = (*headers).get_all("Sec-WebSocket-Protocol");
@@ -499,6 +502,7 @@ fn check_allowed_origin(req: &Request, allowed_origins: Slice<String>): bool {
 /// request against RFC 6455 §4.2.1 / §4.4 and RFC 8441.
 ///
 /// Rejects unsupported versions with `status_code = 426` (`Upgrade Required`).
+/// @fails Reports transport setup errors or a rejected WebSocket handshake.
 pub fn validate_server_upgrade_request(
     req: &Request,
     supported_subprotocols: Slice<String>,
@@ -669,6 +673,7 @@ fn validate_server_subprotocol_choice(
 }
 
 /// Validates an HTTP/1.1 `101 Switching Protocols` response against RFC 6455 §4.1.
+/// @fails Reports transport setup errors or a rejected WebSocket handshake.
 pub fn validate_client_h1_response(
     status: u16,
     headers: &Headers,
@@ -715,6 +720,7 @@ pub fn validate_client_h1_response(
 }
 
 /// Validates an RFC 8441 HTTP/2 Extended `CONNECT` response (`:status == 200`).
+/// @fails Reports transport setup errors or a rejected WebSocket handshake.
 pub fn validate_client_h2_response(
     status: u16,
     headers: &Headers,

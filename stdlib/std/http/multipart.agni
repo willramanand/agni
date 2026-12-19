@@ -1262,6 +1262,7 @@ pub fn MultipartPart.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails
 }
 
 /// Implements `std::io::Read` for streaming this part's payload into files, hashers, or buffers.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn MultipartPart.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
     match (*self.state).read_part_chunk(buf) {
         ok(n) => {

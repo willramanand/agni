@@ -381,6 +381,7 @@ fn WebSocket.send_protocol_close_error(self: &mut Self, code: u16, reason: Strin
 /// incoming `Ping` frames with matching `Pong` frames.
 ///
 /// Returns `ok(null)` cleanly once a peer `Close` frame is received.
+/// @fails Reports WebSocket protocol, connection state or transport errors.
 pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails WsError {
     if let r = (*ctx).reason() {
         return err(WsError.from_reason(r));
@@ -671,6 +672,7 @@ fn WebSocket.send_checked(
 }
 
 /// Sends a complete WebSocket `Message` (Text or Binary).
+/// @fails Reports WebSocket protocol, connection state or transport errors.
 pub fn WebSocket.write_message(
     self: &mut Self,
     ctx: &Context,
@@ -683,11 +685,13 @@ pub fn WebSocket.write_message(
 }
 
 /// Sends a UTF-8 WebSocket text message.
+/// @fails Reports WebSocket protocol, connection state or transport errors.
 pub fn WebSocket.send_text(self: &mut Self, ctx: &Context, text: StringView) fails WsError {
     return self.send_checked(ctx, .text, text.bytes());
 }
 
 /// Sends a binary WebSocket message.
+/// @fails Reports WebSocket protocol, connection state or transport errors.
 pub fn WebSocket.send_binary(
     self: &mut Self,
     ctx: &Context,
@@ -697,6 +701,7 @@ pub fn WebSocket.send_binary(
 }
 
 /// Sends a WebSocket `Ping` control frame (payload at most 125 bytes).
+/// @fails Reports WebSocket protocol, connection state or transport errors.
 pub fn WebSocket.ping(self: &mut Self, ctx: &Context, payload: Slice<u8>) fails WsError {
     if (payload.len() > MAX_CONTROL_PAYLOAD) {
         return err(WsError.with_detail(.protocol, "Ping payload exceeds 125 bytes"));
@@ -705,6 +710,7 @@ pub fn WebSocket.ping(self: &mut Self, ctx: &Context, payload: Slice<u8>) fails 
 }
 
 /// Sends a WebSocket `Pong` control frame (payload at most 125 bytes).
+/// @fails Reports WebSocket protocol, connection state or transport errors.
 pub fn WebSocket.pong(self: &mut Self, ctx: &Context, payload: Slice<u8>) fails WsError {
     if (payload.len() > MAX_CONTROL_PAYLOAD) {
         return err(WsError.with_detail(.protocol, "Pong payload exceeds 125 bytes"));
@@ -715,6 +721,7 @@ pub fn WebSocket.pong(self: &mut Self, ctx: &Context, payload: Slice<u8>) fails 
 /// Performs a clean RFC 6455 §7.1 Close handshake with `code` and UTF-8 `reason`, then
 /// drains peer frames up to `MAX_CLOSE_DRAIN_BYTES` / `MAX_CLOSE_DRAIN_FRAMES` until the peer's
 /// `Close` reply, EOF, or `ctx` cancellation/deadline.
+/// @fails Reports WebSocket protocol, connection state or transport errors.
 pub fn WebSocket.close(
     self: &mut Self,
     ctx: &Context,
@@ -820,6 +827,7 @@ pub fn WebSocket.close(
 }
 
 /// Sends an empty 0-byte `Close` frame and drains the peer's Close reply (bounded by `ctx`).
+/// @fails Reports WebSocket protocol, connection state or transport errors.
 pub fn WebSocket.close_empty(self: &mut Self, ctx: &Context) fails WsError {
     if let r = (*ctx).reason() {
         return err(WsError.from_reason(r));

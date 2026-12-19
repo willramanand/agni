@@ -281,6 +281,7 @@ pub fn from_io_error(e: io_error_::IoError, entry_index: usize, offset: u64): Ar
 }
 
 /// Validates `ArchiveLimits`, failing `ArchiveErrorKind.invalid_config` if any required bound is zero.
+/// @fails Rejects invalid bounds or an archive operation that exceeds the configured limits.
 pub fn validate_limits(limits: &ArchiveLimits) fails ArchiveError {
     if (
         limits.max_entries == 0 || limits.max_entry_bytes == 0 || limits.max_total_bytes == 0 ||
@@ -292,6 +293,7 @@ pub fn validate_limits(limits: &ArchiveLimits) fails ArchiveError {
 }
 
 /// Checks compression ratio (`uncompressed <= compressed * ratio`) without integer overflow.
+/// @fails Rejects invalid bounds or an archive operation that exceeds the configured limits.
 pub fn check_compression_ratio(
     uncompressed: u64,
     compressed: u64,

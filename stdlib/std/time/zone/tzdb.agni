@@ -201,6 +201,11 @@ fn lookup_windows_iana_id(win_key: Slice<u8>): StringView? {
 }
 
 /// Reads up to `MAX_TZIF_BYTES` from `file`, rejecting directories/non-files and oversized files.
+/// @fails invalid_format,invalid_tzif,limit_exceeded The timestamp or zone data violates the expected
+/// format or its input bounds.
+/// @fails out_of_range The requested date or offset falls outside the representable range.
+/// @fails ambiguous_local_time,nonexistent_local_time,unknown_zone,io_error These diagnostics cover
+/// zone loading and local-time resolution in the shared time API.
 pub(pkg) fn read_bounded_tzif_file(file: &mut fs::File): ArrayList<u8> fails ZonedError {
     let meta = match file.metadata() {
         ok(m) => m,
@@ -338,6 +343,10 @@ fn load_confined_from_dir(root_dir: StringView, id: StringView): LoadedZone? fai
 }
 
 /// Loads `id` strictly from `TZDIR` or `/usr/share/zoneinfo` with symlink confinement.
+/// @fails unknown_zone,io_error Resolving the zone identifier or reading its data failed.
+/// @fails out_of_range The requested date or offset falls outside the representable range.
+/// @fails ambiguous_local_time,nonexistent_local_time,invalid_tzif,invalid_format,limit_exceeded
+/// These diagnostics cover zone loading and local-time resolution in the shared time API.
 pub(pkg) fn load_system_zone(id: StringView): LoadedZone fails ZonedError {
     if (!validate_zone_id(id)) {
         return err(.unknown_zone);
@@ -362,6 +371,10 @@ pub(pkg) fn load_system_zone(id: StringView): LoadedZone fails ZonedError {
 }
 
 /// Loads `id` via `TZDIR` (if set), embedded compact IANA snapshot, or `/usr/share/zoneinfo`.
+/// @fails unknown_zone,io_error Resolving the zone identifier or reading its data failed.
+/// @fails out_of_range The requested date or offset falls outside the representable range.
+/// @fails ambiguous_local_time,nonexistent_local_time,invalid_tzif,invalid_format,limit_exceeded
+/// These diagnostics cover zone loading and local-time resolution in the shared time API.
 pub(pkg) fn load_zone_by_id(id: StringView): LoadedZone fails ZonedError {
     if (id == "UTC" || id == "Z") {
         return ok(

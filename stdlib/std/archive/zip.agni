@@ -267,11 +267,13 @@ pub ref struct ZipReader<ref R: Read + Seek> {
 }
 
 /// Opens a `ZipReader` over seekable stream `inner` using `ArchiveLimits.defaults()`.
+/// @fails Reports invalid archive data, configured limits or a failure reading the archive.
 pub fn ZipReader.new(inner: R): Self fails ArchiveError {
     return ZipReader<R>.with_limits(move inner, ArchiveLimits.defaults());
 }
 
 /// Opens a `ZipReader` over seekable stream `inner` using validated `limits`.
+/// @fails Rejects invalid bounds or an archive operation that exceeds the configured limits.
 pub fn ZipReader.with_limits(inner: R, limits: ArchiveLimits): Self fails ArchiveError {
     try err_mod::validate_limits(&limits);
     var stream = move inner;
@@ -504,11 +506,13 @@ pub fn ZipReader.with_limits(inner: R, limits: ArchiveLimits): Self fails Archiv
 }
 
 /// Opens a `ZipReader` borrowing `bytes` using `ArchiveLimits.defaults()`.
+/// @fails Reports invalid archive data, configured limits or a failure reading the archive.
 pub fn from_bytes(bytes: Slice<u8>): ZipReader<SliceReader> fails ArchiveError {
     return ZipReader<SliceReader>.new(SliceReader.new(bytes));
 }
 
 /// Opens a `ZipReader` borrowing `bytes` using validated `limits`.
+/// @fails Reports invalid archive data, configured limits or a failure reading the archive.
 pub fn from_bytes_with(
     bytes: Slice<u8>,
     limits: ArchiveLimits
@@ -517,11 +521,13 @@ pub fn from_bytes_with(
 }
 
 /// Opens a `ZipReader` borrowing `bytes` using `ArchiveLimits.defaults()`.
+/// @fails Reports invalid archive data, configured limits or a failure reading the archive.
 pub fn ZipReader.from_bytes(bytes: Slice<u8>): ZipReader<SliceReader> fails ArchiveError {
     return ZipReader<SliceReader>.new(SliceReader.new(bytes));
 }
 
 /// Opens a `ZipReader` borrowing `bytes` using validated `limits`.
+/// @fails Reports invalid archive data, configured limits or a failure reading the archive.
 pub fn ZipReader.from_bytes_with(
     bytes: Slice<u8>,
     limits: ArchiveLimits
@@ -571,6 +577,7 @@ pub fn ZipReader.find(self: &Self, name: StringView): usize? {
 }
 
 /// Reads, decompresses, and CRC-32-verifies entry `idx`, enforcing LFH-vs-CD consistency and `ArchiveLimits`.
+/// @fails Reports invalid archive data, configured limits or a failure reading the archive.
 pub fn ZipReader.read_entry(self: &mut Self, idx: usize): ArrayList<u8> fails ArchiveError {
     if (idx >= self.records.len()) {
         return err(err_mod::make_error_at(.invalid_config, idx, 0));
@@ -788,6 +795,7 @@ pub fn ZipReader.read_entry(self: &mut Self, idx: usize): ArrayList<u8> fails Ar
 }
 
 /// Finds and reads the entry named `name` (failing `invalid_path` if not found).
+/// @fails Reports invalid archive data, configured limits or a failure reading the archive.
 pub fn ZipReader.read_by_name(
     self: &mut Self,
     name: StringView
@@ -799,12 +807,14 @@ pub fn ZipReader.read_by_name(
 }
 
 /// Safely extracts all entries into `dest_dir` using `ExtractOptions.defaults()`.
+/// @fails Reports invalid archive paths, policy violations or filesystem errors during extraction.
 pub fn ZipReader.extract_to<ref P: PathLike>(self: &mut Self, dest_dir: P) fails ArchiveError {
     return self.extract_to_with(move dest_dir, ExtractOptions.defaults());
 }
 
 /// Safely extracts all entries into `dest_dir` under `opts`, verifying CRC-32, LFH-vs-CD
 /// consistency, `ArchiveLimits`, zip-slip checks, symlink confinement, and parent directories.
+/// @fails Reports invalid archive paths, policy violations or filesystem errors during extraction.
 pub fn ZipReader.extract_to_with<ref P: PathLike>(
     self: &mut Self,
     dest_dir: P,
@@ -948,6 +958,7 @@ pub fn ZipWriter.new(inner: W): Self {
 }
 
 /// Creates a `ZipWriter` with explicit zlib compression `level` (`-1` or `0..=9`).
+/// @fails Reports invalid archive data, configured limits or a failure reading the archive.
 pub fn ZipWriter.with_compression_level(inner: W, level: i32): Self fails ArchiveError {
     if (level < -1 || level > 9) {
         return err(err_mod::make_error(.invalid_config));
@@ -963,6 +974,7 @@ pub fn writer_to(out: &mut Write): ZipWriter<WriteRef> {
 }
 
 /// Creates a `ZipWriter` borrowing `out` with explicit zlib compression `level` (`-1` or `0..=9`).
+/// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
 pub fn writer_to_with(out: &mut Write, level: i32): ZipWriter<WriteRef> fails ArchiveError {
     return ZipWriter<WriteRef>.with_compression_level(WriteRef.new(move out), level);
 }
@@ -1150,6 +1162,7 @@ fn ZipWriter.add_raw_entry(
 }
 
 /// Writes a regular file entry with default mode `0o644` and `mtime = 0`.
+/// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
 pub fn ZipWriter.add_bytes(
     self: &mut Self,
     name: StringView,
@@ -1160,6 +1173,7 @@ pub fn ZipWriter.add_bytes(
 }
 
 /// Writes a regular file entry with explicit POSIX `mode` and Unix `mtime`.
+/// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
 pub fn ZipWriter.add_file_entry(
     self: &mut Self,
     name: StringView,
@@ -1180,6 +1194,7 @@ pub fn ZipWriter.add_file_entry(
 }
 
 /// Writes a directory entry (appending `/` if missing) with default mode `0o755`.
+/// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
 pub fn ZipWriter.add_dir(self: &mut Self, name: StringView) fails ArchiveError {
     let nb = name.bytes();
     var with_slash = ArrayList<u8>.new();
@@ -1210,6 +1225,7 @@ pub fn ZipWriter.add_dir(self: &mut Self, name: StringView) fails ArchiveError {
 }
 
 /// Writes a symbolic link entry `name` storing `target` as its payload with Unix `S_IFLNK` attributes.
+/// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
 pub fn ZipWriter.add_symlink(
     self: &mut Self,
     name: StringView,
@@ -1230,6 +1246,7 @@ pub fn ZipWriter.add_symlink(
 }
 
 /// Writes the Central Directory and End of Central Directory (EOCD) record. Idempotent if already finished.
+/// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
 pub fn ZipWriter.finish(self: &mut Self) fails ArchiveError {
     if (self.finished) {
         return ok();

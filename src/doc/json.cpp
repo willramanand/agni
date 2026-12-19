@@ -222,7 +222,7 @@ struct Writer {
                     card.panics = ContractLevel::May;
                 }
                 item("method", i.name + "." + requirement.name, i.public_symbol, requirement.span,
-                     requirement.doc, ";", "[]", card);
+                     requirement.doc, "{;", "[]", card);
             }
             for (const auto& type : i.types) {
                 // The signature starts at `[ref] type`, not the name.

@@ -615,6 +615,8 @@ struct InsertOutcome<V> {
 
 /// Inserts or replaces `(key, value)`; sets `old` on replacement and leaves the tree
 /// untouched when `AllocError` is returned.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 fn OrderedMap.try_insert_inner(
     self: &mut Self,
     key: K,
@@ -1238,6 +1240,8 @@ pub fn OrderedMap.extend(self: &mut Self, other: OrderedMap<K, V>) {
 
 /// Moves every entry of `other` into `self`, returning `AllocError` if any insertion fails
 /// (remaining entries in `other` are dropped on error).
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn OrderedMap.try_extend(self: &mut Self, other: OrderedMap<K, V>) fails AllocError {
     var d = move other;
     for (kv in d.drain()) {
@@ -1335,6 +1339,8 @@ pub fn OrderedMapEntry.or_insert(self: &mut Self, default: V): &mut V {
 }
 
 /// Inserts `default` if vacant, returning `AllocError` if allocation fails.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn OrderedMapEntry.try_or_insert(self: &mut Self, default: V): &mut V fails AllocError {
     try self.try_fill(move default);
     return ok(self.stored());

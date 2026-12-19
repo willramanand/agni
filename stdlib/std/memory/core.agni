@@ -234,6 +234,8 @@ pub fn Layout.of<T>(): Layout {
 
 /// A checked layout: `align` must be a power of two and `size` rounded up to `align` must
 /// fit in `isize::MAX` bytes; otherwise `AllocError.invalid_layout`.
+/// @fails invalid_layout The requested size or alignment cannot form a valid layout.
+/// @fails out_of_memory Computing the layout does not request backing storage.
 pub fn Layout.from_size_align(size: usize, align: usize): Layout fails AllocError {
     // Power of two (0 and 2^63 included in the rejects: 2^63 > isize::MAX).
     if (align == 0 || (align & (align - 1)) != 0 || align > MAX_OBJECT_BYTES) {
@@ -248,6 +250,8 @@ pub fn Layout.from_size_align(size: usize, align: usize): Layout fails AllocErro
 
 /// The layout of `count` consecutive `T` (size `count * size_of<T>()`, align of `T`). A
 /// product past `isize::MAX` bytes is `AllocError.invalid_layout`, never a wrapped size.
+/// @fails invalid_layout The requested size or alignment cannot form a valid layout.
+/// @fails out_of_memory Computing the layout does not request backing storage.
 pub fn Layout.array<T>(count: usize): Layout fails AllocError {
     let element = size_of<T>();
     let align = align_of<T>();
@@ -278,6 +282,8 @@ pub fn Layout.align(self: &Self): usize {
 pub unsafe interface Allocator {
     /// A new block of `layout.size()` bytes aligned to `layout.align()`; its contents are
     /// uninitialized. Size 0 still gives a unique block that must be freed.
+    /// @fails out_of_memory The allocator could not supply the requested storage.
+    /// @fails invalid_layout Reserved for layout errors. Callers supply a checked layout here.
     fn alloc(self: &Self, layout: Layout): u8* fails AllocError;
     /// Frees `block`. Unsafe: `block` came from this allocator with exactly `layout` and is
     /// not used afterwards.
@@ -287,6 +293,9 @@ pub unsafe interface Allocator {
     /// a shrink may fail too (callers keep the larger block).
     /// The safety rules for `free` apply. After success use only the returned block.
     /// Each allocator must implement this method.
+    /// @fails out_of_memory The allocator could not supply the requested storage.
+    /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout
+    /// bounds.
     unsafe fn realloc(
         self: &Self,
         block: u8*,
@@ -300,6 +309,8 @@ pub unsafe interface Allocator {
 pub struct Heap impl unsafe Allocator, Copy {}
 
 /// `memory::alloc` on the system heap; null -> `AllocError.out_of_memory`.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout Reserved for layout errors. Callers supply a checked layout here.
 pub fn Heap.alloc(self: &Self, layout: Layout): u8* fails AllocError {
     if let block = alloc(layout.bytes, layout.alignment) {
         return ok(block);
@@ -316,6 +327,8 @@ pub unsafe fn Heap.free(self: &Self, block: u8*, layout: Layout) {
 }
 
 /// `memory::realloc` on the system heap; `new_size` is checked as a `Layout` first.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub unsafe fn Heap.realloc(
     self: &Self,
     block: u8*,
@@ -423,6 +436,8 @@ pub fn region_create<R: Region, ref T: NoDrop>(region: &R, value: T): &mut T {
 }
 
 /// Allocates and moves `value` into `region`, or returns `AllocError`. `T` must satisfy `NoDrop`.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 @runtime::lang_item("region_try_create")
 pub fn region_try_create<
     R: Region,

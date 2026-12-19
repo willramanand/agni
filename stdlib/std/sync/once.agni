@@ -59,6 +59,7 @@ pub fn Once.get_or_init<F: FnOnce(): T>(self: &Self, f: F): &T {
 /// The value when one is made, else null; never blocks or runs anything. What a C callback reads
 /// from a `static` cell another thread filled.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::once_get_set;
 /// import std::sync::Once;
 /// static TABLE: Once<u32> = Once.new();
@@ -66,14 +67,22 @@ pub fn Once.get_or_init<F: FnOnce(): T>(self: &Self, f: F): &T {
 ///     if (TABLE.get() != null) {
 ///         return 1;
 ///     }
-///     if (TABLE.set(7) != null || TABLE.set(8) != 8) {
+///     if (TABLE.set(7) != null) {
 ///         return 2;
+///     }
+///     if let rejected = TABLE.set(8) {
+///         if (rejected != 8) {
+///             return 3;
+///         }
+///     } else {
+///         return 4;
 ///     }
 ///     if let v = TABLE.get() {
 ///         return (*v - 7) as i32;
 ///     }
-///     return 3;
+///     return 5;
 /// }
+/// ```
 pub fn Once.get(self: &Self): (&T)? {
     if (self.state.load_explicit(.acquire) != COMPLETE) {
         return null;
@@ -99,6 +108,7 @@ pub fn Once.get_mut(self: &mut Self): (&mut T)? {
 /// The value: runs `f` to make it when no call has succeeded yet (other callers block
 /// meanwhile). When `f` fails, the cell stays empty so a later call can try again and any
 /// waiting callers wake up to try. Returns `&T` on success or `f`'s error.
+/// @fails Propagates the initializer error and leaves the cell available for another attempt.
 pub fn Once.get_or_try_init<
     E,
     F: FnOnce(): Result<T, E>
@@ -225,6 +235,7 @@ fn Once.initialize<F: FnOnce(): T>(self: &Self, f: F) {
 }
 
 /// The fallible slow path: claim the cell and run `f`, resetting to `INCOMPLETE` on error.
+/// @fails Returns the initializer error without publishing a value.
 fn Once.try_initialize<E, F: FnOnce(): Result<T, E>>(self: &Self, f: F) fails E {
     var held: F? = move f;
     while (true) {

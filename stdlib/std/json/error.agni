@@ -300,6 +300,7 @@ pub(pkg) fn fail_at(bytes: Slice<u8>, kind: ErrorKind, offset: usize): Error {
 }
 
 /// Validates parser resource limits before reading input (`invalid_config` on zero limit).
+/// @fails Rejects incompatible JSON settings before processing any records.
 pub(pkg) fn validate_options(opt: &Options) fails Error {
     if (!opt.limits.is_valid()) {
         return err(Error.from_kind(.invalid_config));

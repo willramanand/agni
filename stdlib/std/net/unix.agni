@@ -133,6 +133,7 @@ pub fn UnixAddr.from_path(path: StringView): Self fails io_error::IoError {
 }
 
 /// Alias for `UnixAddr.from_path`.
+/// @fails Rejects an invalid or overlong local socket address.
 pub fn UnixAddr.new(path: StringView): Self fails io_error::IoError {
     return UnixAddr.from_path(path);
 }
@@ -449,17 +450,20 @@ drop fn UnixListener(self: &mut UnixListener) {
 }
 
 /// Binds a Unix domain stream listener to filesystem `path` with `UnixOptions.default()`.
+/// @fails Reports an invalid or unavailable address or a socket setup failure.
 pub fn UnixListener.bind(path: StringView): Self fails io_error::IoError {
     let addr = try UnixAddr.from_path(path);
     return UnixListener.bind_with(&addr, UnixOptions.default());
 }
 
 /// Binds a Unix domain stream listener to `addr` with `UnixOptions.default()`.
+/// @fails Rejects an invalid or overlong local socket address.
 pub fn UnixListener.bind_addr(addr: &UnixAddr): Self fails io_error::IoError {
     return UnixListener.bind_with(addr, UnixOptions.default());
 }
 
 /// Binds a Unix domain stream listener to `addr` configured with `options`.
+/// @fails Rejects an invalid or overlong local socket address.
 pub fn UnixListener.bind_with(
     addr: &UnixAddr,
     options: UnixOptions
@@ -529,6 +533,7 @@ pub fn UnixListener.bind_with(
 }
 
 /// Accepts an incoming connection and returns `(stream, peer_addr)`.
+/// @fails Rejects an invalid or overlong local socket address.
 pub fn UnixListener.accept(self: &Self): (UnixStream, UnixAddr) fails io_error::IoError {
     @target::os("windows") {
         var sa = memory_core::c_zeroed<WinSockAddrUn>();
@@ -606,6 +611,7 @@ fn posix_local_addr(fd_handle: &wait::WaitHandle): UnixAddr fails io_error::IoEr
 }
 
 /// Returns the local bound `UnixAddr` of this listener.
+/// @fails Rejects an invalid or overlong local socket address.
 pub fn UnixListener.local_addr(self: &Self): UnixAddr fails io_error::IoError {
     @target::os("windows") {
         return win_local_addr(self.sock);
@@ -616,6 +622,7 @@ pub fn UnixListener.local_addr(self: &Self): UnixAddr fails io_error::IoError {
 }
 
 /// Toggles non-blocking mode on this listener.
+/// @fails Reports an invalid setting or a socket option rejected by the OS.
 pub fn UnixListener.set_nonblocking(self: &Self, nonblocking: bool) fails io_error::IoError {
     @target::os("windows") {
         return win_set_nonblocking(self.sock, nonblocking);
@@ -1011,6 +1018,7 @@ pub fn UnixStream.raw_socket(self: &Self): usize {
 }
 
 /// Returns the local bound `UnixAddr` of this stream.
+/// @fails Rejects an invalid or overlong local socket address.
 pub fn UnixStream.local_addr(self: &Self): UnixAddr fails io_error::IoError {
     @target::os("windows") {
         return win_local_addr(self.sock);
@@ -1021,6 +1029,7 @@ pub fn UnixStream.local_addr(self: &Self): UnixAddr fails io_error::IoError {
 }
 
 /// Returns the remote peer's `UnixAddr`.
+/// @fails Rejects an invalid or overlong local socket address.
 pub fn UnixStream.peer_addr(self: &Self): UnixAddr fails io_error::IoError {
     @target::os("windows") {
         var sa = memory_core::c_zeroed<WinSockAddrUn>();
@@ -1177,6 +1186,7 @@ pub fn UnixStream.clear_context(self: &mut Self) {
 }
 
 /// Sets the blocking read timeout (`SO_RCVTIMEO`), or clears it when `null`.
+/// @fails Reports an invalid setting or a socket option rejected by the OS.
 pub fn UnixStream.set_read_timeout(self: &Self, timeout: Duration?) fails io_error::IoError {
     let user_us = duration_to_us(timeout);
     let eff_us = min_timeout_us(user_us, self.ctx.remaining());
@@ -1187,6 +1197,7 @@ pub fn UnixStream.set_read_timeout(self: &Self, timeout: Duration?) fails io_err
 }
 
 /// Sets the blocking write timeout (`SO_SNDTIMEO`), or clears it when `null`.
+/// @fails Reports an invalid setting or a socket option rejected by the OS.
 pub fn UnixStream.set_write_timeout(self: &Self, timeout: Duration?) fails io_error::IoError {
     let user_us = duration_to_us(timeout);
     let eff_us = min_timeout_us(user_us, self.ctx.remaining());
@@ -1197,6 +1208,7 @@ pub fn UnixStream.set_write_timeout(self: &Self, timeout: Duration?) fails io_er
 }
 
 /// Toggles non-blocking mode on this stream.
+/// @fails Reports an invalid setting or a socket option rejected by the OS.
 pub fn UnixStream.set_nonblocking(self: &Self, nonblocking: bool) fails io_error::IoError {
     @target::os("windows") {
         try win_set_nonblocking(self.sock, nonblocking);
@@ -1217,6 +1229,7 @@ pub fn UnixStream.set_nonblocking(self: &Self, nonblocking: bool) fails io_error
 }
 
 /// Shuts down the read, write, or both halves of the connection.
+/// @fails Reports an unusable socket state or an error from the underlying transport.
 pub fn UnixStream.shutdown(self: &Self, how: Shutdown) fails io_error::IoError {
     let how_i = shutdown_id(how);
     @target::os("windows") {
@@ -1241,6 +1254,7 @@ pub fn UnixStream.shutdown(self: &Self, how: Shutdown) fails io_error::IoError {
 }
 
 /// Returns whether a `read` would return immediately without blocking.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn UnixStream.read_ready(self: &Self): bool fails io_error::IoError {
     @target::os("windows") {
         var pfd = WinPollFd { fd: self.sock, events: WIN_POLLRDNORM, revents: 0 };
@@ -1271,6 +1285,7 @@ pub fn UnixStream.read_ready(self: &Self): bool fails io_error::IoError {
 }
 
 /// Reads incoming bytes into `buf`; returns `0` at peer end-of-stream or for an empty buffer.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn UnixStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError {
     try self.ctx.check();
     if (buf.len() == 0) {
@@ -1315,6 +1330,7 @@ pub fn UnixStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error
 }
 
 /// Writes a prefix of `bytes` to the socket and returns how many bytes were accepted.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn UnixStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::IoError {
     try self.ctx.check();
     if (bytes.len() == 0) {
@@ -1359,6 +1375,7 @@ pub fn UnixStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error
 }
 
 /// Flushes buffered outgoing data (no-op for unbuffered kernel Unix sockets).
+/// @fails No buffered data needs flushing here. This implementation always succeeds.
 pub fn UnixStream.flush(self: &mut Self) fails io_error::IoError {
     return ok();
 }

@@ -5,7 +5,10 @@
 /// Layer: os.
 module std::http::client;
 
+import std::http::types::parse_h2_status;
+import std::http::types::h2_string_from_c_slice;
 import std::collection::array_list::ArrayList;
+import std::fmt::digits::push_padded_u64;
 import std::context::Context;
 import std::context::Reason;
 import std::fmt;
@@ -183,6 +186,7 @@ pub fn ClientRequest.body_text(self: Self, text: StringView): Self {
 }
 
 /// Encodes `val` as compact JSON and sets `Content-Type: application/json`.
+/// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
 pub fn ClientRequest.body_json<T: json_typed::Encode>(
     self: Self,
     val: &T
@@ -448,25 +452,6 @@ pub(pkg) fn follow_redirect(
     return ok(true);
 }
 
-fn push_u64_dec(dst: &mut ArrayList<u8>, value: u64) {
-    var digits: u8[24] = [0; 24];
-    var count: usize = 0;
-    var v = value;
-    if (v == 0) {
-        dst.push(48);
-        return;
-    }
-    while (v > 0) {
-        digits[count] = 48 + ((v % 10) as u8);
-        v = v / 10;
-        count += 1;
-    }
-    while (count > 0) {
-        count -= 1;
-        dst.push(digits[count]);
-    }
-}
-
 // ---------- Timeout & error helpers ----------
 
 fn check_http_ctx(ctx: &Context): void fails HttpError {
@@ -501,7 +486,8 @@ fn io_err_to_http(e: io_error::IoError): HttpError {
     };
 }
 
-fn tls_err_to_http(e: tls::TlsError): HttpError {
+/// Map transport failures to the same HTTP error in both clients.
+pub(pkg) fn tls_err_to_http(e: tls::TlsError): HttpError {
     if let ik = e.io_kind {
         match ik {
             .cancelled => {
@@ -971,7 +957,7 @@ fn serialize_h1_request(
         (*req).method == Method.patch;
     if (needs_cl) {
         out.extend_from_slice("Content-Length: ".bytes());
-        push_u64_dec(out, body_len as u64);
+        push_padded_u64(out, body_len as u64, 0);
         out.extend_from_slice("\r\n".bytes());
     }
     if (keep_alive) {
@@ -1239,51 +1225,11 @@ fn h2_state_from_user(user_data: void*?): H2ClientState*? {
     return null;
 }
 
-unsafe fn h2_string_from_c_slice(ptr: (const u8*)?, len: usize): String? {
-    var out = ArrayList<u8>.with_capacity(len);
-    if (len > 0) {
-        if let p = ptr {
-            /// SAFETY(raw-rw): caller `nghttp2` callback passes valid `(ptr, len)` byte slice for the callback duration.
-            unsafe {
-                var i: usize = 0;
-                while (i < len) {
-                    out.push(*p.add(i));
-                    i += 1;
-                }
-            }
-        }
-    }
-    return match String.from_utf8(move out) {
-        ok(s) => s,
-        err(_) => null,
-    };
-}
-
 fn h2_fail_stream(st: &mut H2ClientState, kind: HttpErrorKind, detail: StringView) {
     if (st.err_kind == null) {
         st.err_kind = kind;
         st.err_detail = String.from(detail);
     }
-}
-
-fn parse_h2_status(val: StringView): u16? {
-    let b = val.bytes();
-    if (b.len() != 3) {
-        return null;
-    }
-    var acc: u16 = 0;
-    var i: usize = 0;
-    while (i < 3) {
-        if (b[i] < 48 || b[i] > 57) {
-            return null;
-        }
-        acc = acc * 10 + ((b[i] - 48) as u16);
-        i += 1;
-    }
-    if (acc < 100 || acc > 599) {
-        return null;
-    }
-    return acc;
 }
 
 extern C fn h2_cli_on_begin_headers(
@@ -1864,7 +1810,7 @@ fn H2Conn.send_request(
     var length = String.new();
     if (needs_cl) {
         var cl_buf = ArrayList<u8>.new();
-        push_u64_dec(&mut cl_buf, body_len as u64);
+        push_padded_u64(&mut cl_buf, body_len as u64, 0);
         length = String.from_utf8_lossy(cl_buf.as_slice());
         nva.push(h2_make_nv("content-length", length.view()));
     }
@@ -2123,7 +2069,9 @@ pub struct Client {
     pool: Mutex<ConnPool>;
 }
 
-fn build_effective_tls_config(
+/// Resolve protocol preferences once for either client.
+/// @fails Returns the TLS configuration error if installing the ALPN list fails.
+pub(pkg) fn build_effective_tls_config(
     cfg: &ClientConfig,
     tls_cfg: tls::ClientConfig
 ): tls::ClientConfig fails tls::TlsError {

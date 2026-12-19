@@ -86,24 +86,25 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::ffi::cstr` (13 items, `stdlib/std/ffi/cstr.agni`)
 - `std::flags` (14 items, `stdlib/std/flags.agni`)
 - `std::fmt` (63 items, `stdlib/std/fmt.agni`)
-- `std::fs` (54 items, `stdlib/std/fs.agni`)
+- `std::fs` (53 items, `stdlib/std/fs.agni`)
 - `std::fs::debounce` (6 items, `stdlib/std/fs/debounce.agni`)
+- `std::fs::options` (2 items, `stdlib/std/fs/options.agni`)
 - `std::fs::watch` (13 items, `stdlib/std/fs/watch.agni`)
 - `std::hash` (36 items, `stdlib/std/hash.agni`)
 - `std::hash::crc32` (2 items, `stdlib/std/hash/crc32.agni`)
 - `std::hint` (1 items, `stdlib/std/hint.agni`)
-- `std::http` (55 items, `stdlib/std/http.agni`)
+- `std::http` (56 items, `stdlib/std/http.agni`)
 - `std::http::async_client` (4 items, `stdlib/std/http/async_client.agni`)
 - `std::http::client` (26 items, `stdlib/std/http/client.agni`)
 - `std::http::compress` (3 items, `stdlib/std/http/compress.agni`)
 - `std::http::cookie` (14 items, `stdlib/std/http/cookie.agni`)
-- `std::http::core` (18 items, `stdlib/std/http/core.agni`)
-- `std::http::core::h1` (23 items, `stdlib/std/http/core/h1.agni`)
+- `std::http::core` (19 items, `stdlib/std/http/core.agni`)
+- `std::http::core::h1` (24 items, `stdlib/std/http/core/h1.agni`)
 - `std::http::core::h2` (26 items, `stdlib/std/http/core/h2.agni`)
 - `std::http::core::ws` (16 items, `stdlib/std/http/core/ws.agni`)
 - `std::http::events` (6 items, `stdlib/std/http/events.agni`)
 - `std::http::h2` (4 items, `stdlib/std/http/h2.agni`)
-- `std::http::message` (52 items, `stdlib/std/http/message.agni`)
+- `std::http::message` (53 items, `stdlib/std/http/message.agni`)
 - `std::http::multipart` (17 items, `stdlib/std/http/multipart.agni`)
 - `std::http::parser` (6 items, `stdlib/std/http/parser.agni`)
 - `std::http::qpack` (16 items, `stdlib/std/http/qpack.agni`)
@@ -2591,12 +2592,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Debouncer` | re-export | `pub import std::fs::debounce::Debouncer` |  |
 | `WatchEvent` | re-export | `pub import std::fs::debounce::WatchEvent` |  |
 | `WatchKind` | re-export | `pub import std::fs::debounce::WatchKind` |  |
+| `OpenOptions` | re-export | `pub import std::fs::options::OpenOptions` |  |
 | `WatchNext` | re-export | `pub import std::fs::watch::WatchNext` |  |
 | `WatchOptions` | re-export | `pub import std::fs::watch::WatchOptions` |  |
 | `WatchOutcome` | re-export | `pub import std::fs::watch::WatchOutcome` |  |
 | `Watcher` | re-export | `pub import std::fs::watch::Watcher` |  |
-| `OpenOptions` | struct | `pub struct OpenOptions impl Copy` | How `File.open_with` opens a file (all false from `OpenOptions.new()`). |
-| `OpenOptions.new` | fn | `pub fn OpenOptions.new(): Self` | No access, no creation. |
 | `File` | struct | `pub struct File impl io_stream::Read, io_stream::Write, io_stream::Flush, io_stream::Seek` | An open file. |
 | `File.open` | fn | `pub fn File.open<ref P: PathLike>(path: P): File fails io_error::IoError` | Opens an existing file for reading. |
 | `File.create` | fn | `pub fn File.create<ref P: PathLike>(path: P): File fails io_error::IoError` | Creates a file for writing, or truncates the existing one. |
@@ -2653,6 +2653,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Debouncer.new` | fn | `pub fn Debouncer.new(window: Duration): Self` | Creates a `Debouncer` that holds non-overflow events for `window` before emitting. |
 | `Debouncer.push` | fn | `pub fn Debouncer.push(self: &mut Self, event: WatchEvent, now: Instant)` | Pushes a raw `WatchEvent` recorded at timestamp `now` and folds coalesced transitions. |
 | `Debouncer.ready` | fn | `pub fn Debouncer.ready(self: &mut Self, now: Instant): WatchEvent?` | Pops the earliest event whose dwell time `now - at >= window` (always `now >= at` monotonic). |
+
+## `std::fs::options`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `OpenOptions` | struct | `pub struct OpenOptions impl Copy` | How `File.open_with` opens a file (all false from `OpenOptions.new()`). |
+| `OpenOptions.new` | fn | `pub fn OpenOptions.new(): Self` | No access, no creation. |
 
 ## `std::fs::watch`
 
@@ -2751,6 +2758,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Request` | re-export | `pub import std::http::message::Request` |  |
 | `Response` | re-export | `pub import std::http::message::Response` |  |
 | `ResponseBody` | re-export | `pub import std::http::message::ResponseBody` |  |
+| `ResponseWriteOptions` | re-export | `pub import std::http::message::ResponseWriteOptions` |  |
 | `MultipartLimits` | re-export | `pub import std::http::multipart::MultipartLimits` |  |
 | `MultipartPart` | re-export | `pub import std::http::multipart::MultipartPart` |  |
 | `MultipartReader` | re-export | `pub import std::http::multipart::MultipartReader` |  |
@@ -2862,6 +2870,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `H1ServerCore` | re-export | `pub import std::http::core::h1::H1ServerCore` |  |
 | `encode_chunk_end` | re-export | `pub import std::http::core::h1::encode_chunk_end` |  |
 | `encode_chunk_frame` | re-export | `pub import std::http::core::h1::encode_chunk_frame` |  |
+| `HeadOptions` | re-export | `pub import std::http::core::h1::HeadOptions` |  |
 | `encode_request_head` | re-export | `pub import std::http::core::h1::encode_request_head` |  |
 | `encode_response_head` | re-export | `pub import std::http::core::h1::encode_response_head` |  |
 | `H2ClosedEvent` | re-export | `pub import std::http::core::h2::H2ClosedEvent` |  |
@@ -2880,10 +2889,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `encode_response_head` | fn | `pub fn encode_response_head(dst: &mut ArrayList<u8>, status: Status, headers: &Headers, content_len: usize?, chunked: bool, keep_alive: bool) fails HttpError` | Encodes an HTTP/1.1 response status line and headers into `dst`. |
+| `HeadOptions` | struct | `pub struct HeadOptions impl Copy` | Framing and persistence for a single HTTP/1.1 head. |
+| `encode_response_head` | fn | `pub fn encode_response_head(dst: &mut ArrayList<u8>, status: Status, headers: &Headers, options: HeadOptions) fails HttpError` | Encodes an HTTP/1.1 response status line and headers into `dst`. |
 | `encode_chunk_frame` | fn | `pub fn encode_chunk_frame(dst: &mut ArrayList<u8>, data: Slice<u8>)` | Encodes one non-empty HTTP/1.1 chunked transfer-encoding data frame (`<hex-len>\r\n<data>\r\n`) into `dst`. |
 | `encode_chunk_end` | fn | `pub fn encode_chunk_end(dst: &mut ArrayList<u8>)` | Encodes the terminating HTTP/1.1 zero-length chunk (`0\r\n\r\n`) into `dst`. |
-| `encode_request_head` | fn | `pub fn encode_request_head(dst: &mut ArrayList<u8>, method: Method, target: StringView, host: StringView, headers: &Headers, content_len: usize?, chunked: bool, keep_alive: bool) fails HttpError` | Encodes an HTTP/1.1 request head (`METHOD target HTTP/1.1\r\nHost: ...\r\n...`) into `dst`. |
+| `encode_request_head` | fn | `pub fn encode_request_head(dst: &mut ArrayList<u8>, method: Method, target: StringView, host: StringView, headers: &Headers, options: HeadOptions) fails HttpError` | Encodes an HTTP/1.1 request head (`METHOD target HTTP/1.1\r\nHost: ...\r\n...`) into `dst`. |
 | `H1ServerCore` | struct | `pub struct H1ServerCore` | Sans-IO HTTP/1.1 server parser wrapping `HttpReader` (`llhttp`) with zero socket I/O. |
 | `H1ServerCore.new` | fn | `pub fn H1ServerCore.new(limits: ServerLimits): Self` | Creates a sans-IO `H1ServerCore` enforcing `limits`. |
 | `H1ServerCore.feed` | fn | `pub fn H1ServerCore.feed(self: &mut Self, bytes: Slice<u8>)` | Appends received wire bytes into the server parser buffer without performing I/O. |
@@ -3030,7 +3040,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Response.set_cookie` | fn | `pub fn Response.set_cookie(self: &mut Self, cookie: &SetCookie) fails HttpError` | Appends a validated `Set-Cookie` header to `self`. |
 | `Response.body_bytes` | fn | `pub fn Response.body_bytes(self: &Self): Slice<u8>` | Returns in-memory response body bytes (empty slice for `.empty` or streamed `.file`). |
 | `Response.content_length` | fn | `pub fn Response.content_length(self: &Self): u64` | Returns the content byte length declared by `self.body` (`0` for `.empty`, `.stream`, or `.upgrade`). |
-| `Response.write_to` | fn | `pub fn Response.write_to<ref W: io_stream::Write>(self: &mut Self, w: &mut W, keep_alive: bool, is_head: bool) fails IoError` | Writes an HTTP/1.1 response to `w`. |
+| `ResponseWriteOptions` | struct | `pub struct ResponseWriteOptions impl Copy` | Controls connection reuse and body transmission when writing an HTTP/1.1 response. |
+| `Response.write_to` | fn | `pub fn Response.write_to<ref W: io_stream::Write>(self: &mut Self, w: &mut W, options: ResponseWriteOptions) fails IoError` | Writes an HTTP/1.1 response to `w`. |
 | `alt_svc_value` | fn | `pub fn alt_svc_value(port: u16, max_age: Duration): String` | Formats an HTTP `Alt-Svc` header value advertising HTTP/3 on UDP `port` (e.g. |
 
 ## `std::http::multipart`
@@ -7648,7 +7659,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `ParseFloatError` | re-export | `pub import std::string::float::ParseFloatError` | Why decimal float parsing refused its text (`std::string::float`). |
+| `ParseFloatError` | re-export | `pub import std::string::float::ParseFloatError` |  |
 | `String` | struct | `pub struct String impl Eq, Eq<StringView>, ops::Order, Hash, fmt::Describe, Text, fmt::Handler, ops::Clone` | Owned, growable, always well-formed UTF-8 text. |
 | `String.new` | fn | `pub fn String.new(): Self` | An empty string on the global heap. |
 | `String.using` | fn | `pub fn String.using(allocator: AllocRef): Self` | An empty string whose bytes come from `allocator`. |
@@ -8278,8 +8289,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Waker` | re-export | `pub import std::task::waker::Waker` | Re-exported waker handle from `std::task::waker`. |
-| `WakerVtable` | re-export | `pub import std::task::waker::WakerVtable` | Re-exported waker vtable type from `std::task::waker`. |
+| `Waker` | re-export | `pub import std::task::waker::Waker` |  |
+| `WakerVtable` | re-export | `pub import std::task::waker::WakerVtable` |  |
 | `Poll` | enum | `pub enum Poll<linear T>` | One poll's outcome. |
 | `Poll.is_ready` | fn | `pub fn Poll.is_ready(self: &Poll<T>): bool` | True when the operation finished. |
 | `Park` | interface | `pub interface Park` | Custom parking strategy for `block_on_with` (embedded `WFI`, interrupt park, or tests). |
@@ -8550,38 +8561,38 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `CancelReason` | re-export | `pub import std::task::CancelReason` | Re-exported cancellation reason from `std::task`. |
-| `Scope` | re-export | `pub import std::task::Scope` | Re-exported ambient cancellation scope view from `std::task`. |
-| `CancelScope` | re-export | `pub import std::task::CancelScope` | Re-exported owning structured cancellation scope from `std::task`. |
-| `Canceller` | re-export | `pub import std::task::Canceller` | Re-exported clonable cancel trigger from `std::task`. |
-| `CancelToken` | re-export | `pub import std::task::CancelToken` | Re-exported cancel token alias from `std::task`. |
-| `CancelHook` | re-export | `pub import std::task::CancelHook` | Re-exported cancellation wake hook handle from `std::task`. |
-| `Checkpoint` | re-export | `pub import std::task::Checkpoint` | Re-exported checkpoint operation from `std::task`. |
-| `YieldOnce` | re-export | `pub import std::task::YieldOnce` | Re-exported cooperative yield operation from `std::task`. |
-| `YieldCheck` | re-export | `pub import std::task::YieldCheck` | Re-exported fallible yield operation from `std::task`. |
-| `CurrentScope` | re-export | `pub import std::task::CurrentScope` | Re-exported current-scope reader operation from `std::task`. |
-| `Timeout` | re-export | `pub import std::task::Timeout` | Re-exported timeout wrapper operation from `std::task`. |
-| `CancelScoped` | re-export | `pub import std::task::CancelScoped` | Re-exported cancel-scope wrapper operation from `std::task`. |
-| `Shield` | re-export | `pub import std::task::Shield` | Re-exported shield wrapper operation from `std::task`. |
-| `ShieldFor` | re-export | `pub import std::task::ShieldFor` | Re-exported timed shield wrapper operation from `std::task`. |
-| `checkpoint` | re-export | `pub import std::task::checkpoint` | Re-exported cancellation checkpoint constructor from `std::task`. |
-| `LocalTask` | re-export | `pub import std::task::LocalTask` | Re-exported `LocalTask` local spawn join handle from `std::task`. |
-| `SpawnLocal` | re-export | `pub import std::task::SpawnLocal` | Re-exported `SpawnLocal` local spawn operation from `std::task`. |
-| `spawn_local` | re-export | `pub import std::task::spawn_local` | Re-exported `spawn_local` local spawner constructor from `std::task`. |
-| `yield_now` | re-export | `pub import std::task::yield_now` | Re-exported cooperative yield constructor from `std::task`. |
-| `yield_check` | re-export | `pub import std::task::yield_check` | Re-exported fallible yield constructor from `std::task`. |
-| `current_scope` | re-export | `pub import std::task::current_scope` | Re-exported current-scope operation constructor from `std::task`. |
-| `timeout` | re-export | `pub import std::task::timeout` | Re-exported deadline timeout wrapper constructor from `std::task`. |
-| `cancel_scope` | re-export | `pub import std::task::cancel_scope` | Re-exported child cancel-scope wrapper constructor from `std::task`. |
-| `shield` | re-export | `pub import std::task::shield` | Re-exported cancellation shield wrapper constructor from `std::task`. |
-| `shield_for` | re-export | `pub import std::task::shield_for` | Re-exported timed shield wrapper constructor from `std::task`. |
-| `block_on_ctx` | re-export | `pub import std::task::block_on_ctx` | Re-exported scoped `block_on` runner from `std::task`. |
-| `Group` | re-export | `pub import std::task::group::Group` | Re-exported structured `Group` and `Unobserved` from `std::task::group`. |
-| `Unobserved` | re-export | `pub import std::task::group::Unobserved` | Re-exported `Unobserved` close report from `std::task::group`. |
-| `ErasedOp` | re-export | `pub import std::task::erased::ErasedOp` | Re-exported type-erased operation handle `ErasedOp` from `std::task::erased`. |
-| `OpVtable` | re-export | `pub import std::task::erased::OpVtable` | Re-exported operation vtable type `OpVtable` from `std::task::erased`. |
-| `BoxedOp` | re-export | `pub import std::task::erased::BoxedOp` | Re-exported heap-erased operation alias `BoxedOp` from `std::task::erased`. |
-| `boxed` | re-export | `pub import std::task::erased::boxed` | Re-exported `boxed` constructor from `std::task::erased`. |
+| `CancelReason` | re-export | `pub import std::task::CancelReason` |  |
+| `Scope` | re-export | `pub import std::task::Scope` |  |
+| `CancelScope` | re-export | `pub import std::task::CancelScope` |  |
+| `Canceller` | re-export | `pub import std::task::Canceller` |  |
+| `CancelToken` | re-export | `pub import std::task::CancelToken` |  |
+| `CancelHook` | re-export | `pub import std::task::CancelHook` |  |
+| `Checkpoint` | re-export | `pub import std::task::Checkpoint` |  |
+| `YieldOnce` | re-export | `pub import std::task::YieldOnce` |  |
+| `YieldCheck` | re-export | `pub import std::task::YieldCheck` |  |
+| `CurrentScope` | re-export | `pub import std::task::CurrentScope` |  |
+| `Timeout` | re-export | `pub import std::task::Timeout` |  |
+| `CancelScoped` | re-export | `pub import std::task::CancelScoped` |  |
+| `Shield` | re-export | `pub import std::task::Shield` |  |
+| `ShieldFor` | re-export | `pub import std::task::ShieldFor` |  |
+| `checkpoint` | re-export | `pub import std::task::checkpoint` |  |
+| `LocalTask` | re-export | `pub import std::task::LocalTask` |  |
+| `SpawnLocal` | re-export | `pub import std::task::SpawnLocal` |  |
+| `spawn_local` | re-export | `pub import std::task::spawn_local` |  |
+| `yield_now` | re-export | `pub import std::task::yield_now` |  |
+| `yield_check` | re-export | `pub import std::task::yield_check` |  |
+| `current_scope` | re-export | `pub import std::task::current_scope` |  |
+| `timeout` | re-export | `pub import std::task::timeout` |  |
+| `cancel_scope` | re-export | `pub import std::task::cancel_scope` |  |
+| `shield` | re-export | `pub import std::task::shield` |  |
+| `shield_for` | re-export | `pub import std::task::shield_for` |  |
+| `block_on_ctx` | re-export | `pub import std::task::block_on_ctx` |  |
+| `Group` | re-export | `pub import std::task::group::Group` |  |
+| `Unobserved` | re-export | `pub import std::task::group::Unobserved` |  |
+| `ErasedOp` | re-export | `pub import std::task::erased::ErasedOp` |  |
+| `OpVtable` | re-export | `pub import std::task::erased::OpVtable` |  |
+| `BoxedOp` | re-export | `pub import std::task::erased::BoxedOp` |  |
+| `boxed` | re-export | `pub import std::task::erased::boxed` |  |
 | `from_context` | fn | `pub fn from_context(ctx: &context::Context): task::Scope` | Converts a `&std::context::Context` into a `task::Scope` so async leaves and cancellation combinators observe existing `std::context` cancellations and deadlines without changing `std::context` imp... |
 | `block_on_context` | fn | `pub fn block_on_context<ref O: task::Operation>(ctx: &context::Context, var op: O): O.Output` | Runs `op` to completion via `task::block_on_ctx` under a `Scope` bridged from `std::context::Context`. |
 

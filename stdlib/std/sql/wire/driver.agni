@@ -247,6 +247,7 @@ pub interface WireDriver {
         return false;
     }
     /// Begins a native binary bulk COPY into `quoted_table` for `cols`.
+    /// @fails Reports invalid bulk-copy state or a driver failure during transfer.
     fn bulk_copy_begin(
         self: &mut Self,
         quoted_table: StringView,
@@ -258,12 +259,14 @@ pub interface WireDriver {
         return err(SqlError.of(.unsupported_dialect_feature));
     }
     /// Appends one row's fields (`row_args`) to the active bulk COPY stream.
+    /// @fails Reports invalid bulk-copy state or a driver failure during transfer.
     fn bulk_copy_row(self: &mut Self, row_args: &WireArgs) fails SqlError {
         discard move self;
         discard row_args;
         return err(SqlError.of(.unsupported_dialect_feature));
     }
     /// Completes the active bulk COPY stream and returns the number of inserted rows.
+    /// @fails Reports invalid bulk-copy state or a driver failure during transfer.
     fn bulk_copy_finish(self: &mut Self): u64 fails SqlError {
         discard move self;
         return err(SqlError.of(.unsupported_dialect_feature));
@@ -277,6 +280,7 @@ pub interface WireDriver {
     /// not already in one (or a savepoint when inside an active transaction), executes sequentially,
     /// and rolls back all earlier entries on the first error; PostgreSQL overrides this with
     /// single-pipeline execution.
+    /// @fails Propagates driver and parameter errors from the database operation.
     fn execute_batch(
         self: &mut Self,
         ops: Slice<BatchOp>
@@ -667,6 +671,7 @@ pub fn WireStmt.query_one_as<T: meta::Record>(
 
 /// The single column of the single row (`not_found` on 0 rows, `multiple_rows` on more rows or
 /// columns); `nullable` turns 0 rows and NULL into `null`.
+/// @fails Reports an unexpected result shape or a cell conversion error.
 fn WireStmt.scalar_cell<T: SqlDecode>(
     self: &mut Self,
     args: &WireArgs,
@@ -750,6 +755,7 @@ fn WireRows.reader(self: &Self): &ColReader {
 }
 
 /// Moves to the next row; `false` (and the cursor closed) once exhausted.
+/// @fails Reports a cursor, row-access or driver error while handling the result.
 fn WireRows.advance(self: &mut Self): bool fails SqlError {
     if (!self.open) {
         return ok(false);
@@ -805,6 +811,7 @@ pub fn WireRows.next_ref(self: &mut Self): WireRowRef? fails SqlError {
 }
 
 /// `header` + values of the row `rd` reads.
+/// @fails Reports a cursor, row-access or driver error while handling the result.
 pub fn read_row(header: &RowHeader, rd: &ColReader): Row fails SqlError {
     var row = Row.with_header(header);
     var i: usize = 0;

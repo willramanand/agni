@@ -343,6 +343,7 @@ fn Waiter.consume(self: &Self): bool {
 }
 
 /// Whether an interrupt is pending; consumes it. Never blocks.
+/// @fails This implementation returns success without issuing a fallible I/O request.
 pub fn Waiter.take_interrupt(self: &Self): bool fails io_error::IoError {
     return ok(self.consume());
 }

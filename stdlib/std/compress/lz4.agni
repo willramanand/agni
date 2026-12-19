@@ -154,6 +154,10 @@ pub fn compress_bound(len: usize): usize {
 }
 
 /// Compresses `src` as a single LZ4 block into `dst`, returning the number of bytes written.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails corrupt,output_too_small,checksum_mismatch,io The shared codec error type also
+/// distinguishes unsupported input, output capacity and stream errors.
 pub fn compress(
     src: Slice<u8>,
     dst: SliceMut<u8>,
@@ -203,6 +207,11 @@ pub fn compress(
 }
 
 /// Compresses `src` as a single LZ4 block, appending the output bytes onto `out`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails output_too_small The supplied destination cannot hold the produced bytes.
+/// @fails corrupt,checksum_mismatch,io The shared codec error type also distinguishes unsupported
+/// input, output capacity and stream errors.
 pub fn compress_to(
     src: Slice<u8>,
     out: &mut ArrayList<u8>,
@@ -232,6 +241,10 @@ pub fn compress_to(
 }
 
 /// Decompresses a single raw LZ4 block `src` into `dst`, returning the uncompressed length.
+/// @fails corrupt,checksum_mismatch The encoded stream is invalid or fails its integrity check.
+/// @fails limit_exceeded Decoded output exceeds the configured limit.
+/// @fails output_too_small,unsupported,io The shared codec error type also distinguishes unsupported
+/// input, output capacity and stream errors.
 pub fn decompress(src: Slice<u8>, dst: SliceMut<u8>): usize fails CompressError {
     if (src.len() > (sys::LZ4_MAX_INPUT_SIZE as usize) || dst.len() > 2147483647) {
         return err(CompressError.limit_exceeded);
@@ -283,6 +296,11 @@ drop fn StreamEncoder(self: &mut StreamEncoder) {
 }
 
 /// Creates a new linked-block `StreamEncoder` initialized with an optional `dictionary`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails io The underlying stream reports an I/O failure.
+/// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
+/// unsupported input, output capacity and stream errors.
 pub fn StreamEncoder.new(level: Level, dictionary: Slice<u8>): Self fails CompressError {
     if (dictionary.len() > (sys::LZ4_MAX_INPUT_SIZE as usize)) {
         return err(CompressError.limit_exceeded);
@@ -353,6 +371,10 @@ pub fn StreamEncoder.new(level: Level, dictionary: Slice<u8>): Self fails Compre
 }
 
 /// Compresses the next linked block `src` into `dst`, returning the compressed byte count.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails corrupt,output_too_small,checksum_mismatch,io The shared codec error type also
+/// distinguishes unsupported input, output capacity and stream errors.
 pub fn StreamEncoder.compress(
     self: &mut Self,
     src: Slice<u8>,
@@ -430,6 +452,11 @@ drop fn StreamDecoder(self: &mut StreamDecoder) {
 }
 
 /// Creates a new linked-block `StreamDecoder` initialized with an optional `dictionary`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails io The underlying stream reports an I/O failure.
+/// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
+/// unsupported input, output capacity and stream errors.
 pub fn StreamDecoder.new(dictionary: Slice<u8>): Self fails CompressError {
     if (dictionary.len() > (sys::LZ4_MAX_INPUT_SIZE as usize)) {
         return err(CompressError.limit_exceeded);
@@ -465,6 +492,10 @@ pub fn StreamDecoder.new(dictionary: Slice<u8>): Self fails CompressError {
 }
 
 /// Decompresses the next linked block `src` into `dst`, returning the uncompressed byte count.
+/// @fails corrupt,checksum_mismatch The encoded stream is invalid or fails its integrity check.
+/// @fails limit_exceeded Decoded output exceeds the configured limit.
+/// @fails output_too_small,unsupported,io The shared codec error type also distinguishes unsupported
+/// input, output capacity and stream errors.
 pub fn StreamDecoder.decompress(
     self: &mut Self,
     src: Slice<u8>,
@@ -541,6 +572,11 @@ drop fn DctxGuard(self: &mut DctxGuard) {
 }
 
 /// Compresses `src` into an LZ4 frame, appending the frame onto `out`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails output_too_small The supplied destination cannot hold the produced bytes.
+/// @fails corrupt,checksum_mismatch,io The shared codec error type also distinguishes unsupported
+/// input, output capacity and stream errors.
 pub fn compress_frame_to(
     src: Slice<u8>,
     out: &mut ArrayList<u8>,
@@ -578,6 +614,11 @@ pub fn compress_frame_to(
 
 /// Decompresses an LZ4 frame (or concatenated frames) in `src`, appending output onto `out`
 /// while enforcing `limits.max_output` before allocating.
+/// @fails corrupt,checksum_mismatch The encoded stream is invalid or fails its integrity check.
+/// @fails limit_exceeded Decoded output exceeds the configured limit.
+/// @fails output_too_small The supplied destination cannot hold the produced bytes.
+/// @fails unsupported,io The shared codec error type also distinguishes unsupported input, output
+/// capacity and stream errors.
 pub fn decompress_frame_to(
     src: Slice<u8>,
     out: &mut ArrayList<u8>,
@@ -712,6 +753,11 @@ drop fn FrameWriter(self: &mut Self) {
 }
 
 /// Creates a new `FrameWriter` and writes the LZ4 frame header to `inner`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails io The underlying stream reports an I/O failure.
+/// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
+/// unsupported input, output capacity and stream errors.
 pub fn FrameWriter.new(inner: W, options: FrameOptions): Self fails CompressError {
     var raw_cctx: sys::LZ4F_cctx*? = null;
     var prefs = frame_prefs(&options);
@@ -831,11 +877,17 @@ fn FrameWriter.write_compressed(self: &mut Self, bytes: Slice<u8>): usize fails 
 }
 
 /// Implements `std::io::Write` by compressing and buffering blocks into the underlying writer.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn FrameWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     return self.write_compressed(bytes);
 }
 
 /// Flushes buffered compressed blocks to the underlying writer.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails io The underlying stream reports an I/O failure.
+/// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
+/// unsupported input, output capacity and stream errors.
 pub fn FrameWriter.flush(self: &mut Self) fails CompressError {
     if (self.failed) {
         return err(CompressError.corrupt);
@@ -882,6 +934,11 @@ pub fn FrameWriter.flush(self: &mut Self) fails CompressError {
 }
 
 /// Finalizes the LZ4 frame (writing the endmark and optional content checksum) to the inner sink.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails io The underlying stream reports an I/O failure.
+/// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
+/// unsupported input, output capacity and stream errors.
 pub fn FrameWriter.finish(self: &mut Self) fails CompressError {
     if (self.failed) {
         return err(CompressError.corrupt);
@@ -939,6 +996,11 @@ pub fn FrameWriter.get_mut(self: &mut Self): &mut W {
 }
 
 /// Finalizes the LZ4 frame and returns ownership of the underlying writer `W`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails io The underlying stream reports an I/O failure.
+/// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
+/// unsupported input, output capacity and stream errors.
 pub fn FrameWriter.into_inner(self: Self): W fails CompressError {
     var me = move self;
     try me.finish();
@@ -1084,6 +1146,7 @@ fn FrameReader.refill_header(self: &mut Self): bool fails IoError {
 }
 
 /// Implements `std::io::Read`, mapping corrupt frames or exceeded limits to `ErrorKind.invalid_data`.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn FrameReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
     if (self.init_error) {
         return err(IoError { kind: IoErrorKind.out_of_memory, code: 0 });

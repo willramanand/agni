@@ -34,6 +34,7 @@ pub ref struct SplitAt<T> impl Copy {
 /// Splits `view` into its first element and the rest. Panics (index out of bounds) when `view` is
 /// empty, like indexing: check `view.len() > 0` first. The parts borrow `view`'s elements.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::split_first;
 /// import std::slice;
 /// fn main(): i32 {
@@ -44,6 +45,7 @@ pub ref struct SplitAt<T> impl Copy {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn split_first<T>(view: Slice<T>): SplitFirst<T> {
     let n = view.len();
     return { first: &view[0], rest: view[1..n] };
@@ -53,6 +55,7 @@ pub fn split_first<T>(view: Slice<T>): SplitFirst<T> {
 /// bounds) unless `mid <= view.len()`; `mid == 0` or `mid == view.len()` gives one empty half. The
 /// halves borrow `view`'s elements.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::split_at;
 /// import std::slice;
 /// fn main(): i32 {
@@ -63,6 +66,7 @@ pub fn split_first<T>(view: Slice<T>): SplitFirst<T> {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn split_at<T>(view: Slice<T>, mid: usize): SplitAt<T> {
     let n = view.len();
     return { left: view[0..mid], right: view[mid..n] };
@@ -129,6 +133,7 @@ pub fn copy_within<T: Copy>(view: SliceMut<T>, start: usize, end: usize, dest: u
 
 /// Returns an empty view (length 0, aligned non-null dangling pointer, no allocation).
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::slice_empty;
 /// import std::slice;
 /// fn main(): i32 {
@@ -138,6 +143,7 @@ pub fn copy_within<T: Copy>(view: SliceMut<T>, start: usize, end: usize, dest: u
 ///     }
 ///     return 0;
 /// }
+/// ```
 @runtime::lang_item("slice_empty")
 pub fn empty<ref T>(): Slice<T> {
     /// SAFETY(parts): Zero-length slice with an aligned non-null dangling pointer never dereferences memory.
@@ -150,6 +156,7 @@ pub fn empty<ref T>(): Slice<T> {
 /// True when the view has no elements. A sealed method: `view.is_empty()` once `std::slice` is
 /// loaded.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::slice_is_empty;
 /// import std::slice;
 /// fn main(): i32 {
@@ -160,6 +167,7 @@ pub fn empty<ref T>(): Slice<T> {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn Slice.is_empty(self: Self): bool {
     return self.len() == 0;
 }
@@ -184,6 +192,7 @@ pub fn Slice.last(self: Self): &T? {
 /// True when both views hold equal elements in the same order. A bounded member: only views whose
 /// `T` implements `ops::Eq`.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::slice_eq_method;
 /// import std::slice;
 /// fn main(): i32 {
@@ -192,11 +201,15 @@ pub fn Slice.last(self: Self): &T? {
 ///     if (!s.eq(s) || s.eq(s[0..2]) || !s.contains(&3) || s.contains(&4)) {
 ///         return 1;
 ///     }
-///     if (!s.starts_with(s[0..1]) || !s.ends_with(s[1..3]) || s.find(&2) != 1) {
+///     if (!s.starts_with(s[0..1]) || !s.ends_with(s[1..3])) {
 ///         return 2;
 ///     }
-///     return 0;
+///     if let index = s.find(&2) {
+///         return if (index == 1) { 0 } else { 3 };
+///     }
+///     return 4;
 /// }
+/// ```
 pub fn Slice<T: ops::Eq>.eq(self: Self, other: Slice<T>): bool {
     if (self.len() != other.len()) {
         return false;
@@ -327,6 +340,7 @@ pub fn SliceMut.swap(self: Self, i: usize, j: usize) {
 
 /// Splits `self` into its first element and the rest, both writable at once (panics when empty).
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::split_first_mut;
 /// import std::slice;
 /// fn main(): i32 {
@@ -339,6 +353,7 @@ pub fn SliceMut.swap(self: Self, i: usize, j: usize) {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn SliceMut.split_first_mut(self: Self): SplitFirstMut<T> {
     let n = self.len();
     let head = &raw mut self[0];
@@ -367,6 +382,7 @@ pub fn SliceMut.split_last_mut(self: Self): SplitLastMut<T> {
 
 /// Cuts `self` at `mid` into two disjoint writable halves (`0..mid` and `mid..len`).
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::split_at_mut;
 /// import std::slice;
 /// fn main(): i32 {
@@ -379,6 +395,7 @@ pub fn SliceMut.split_last_mut(self: Self): SplitLastMut<T> {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn SliceMut.split_at_mut(self: Self, mid: usize): SplitAtMut<T> {
     let n = self.len();
     let tail = data_mut<T>(self[mid..n]);
@@ -454,6 +471,7 @@ pub fn SliceMut<T: Copy>.fill(self: Self, value: T) {
 
 /// Reverses the elements in place; any `T`, moved bitwise.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::slice_reverse;
 /// import std::slice;
 /// fn main(): i32 {
@@ -465,6 +483,7 @@ pub fn SliceMut<T: Copy>.fill(self: Self, value: T) {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn SliceMut.reverse(self: Self) {
     let n = self.len();
     var i: usize = 0;
@@ -607,16 +626,20 @@ pub fn Slice.partition_point<F: Fn(&T): bool>(self: Self, pred: F): usize {
 /// Binary-searches a sorted view using comparator `f(&elem)` (returning how `elem` compares to the
 /// target). Returns `Search.found { index }` or `Search.missing { insert_at }`.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::slice_binary_search;
 /// import std::slice;
 /// fn main(): i32 {
 ///     let xs: i32[4] = [10, 20, 30, 40];
 ///     let s: Slice<i32> = &xs;
-///     if (s.binary_search(&30).index() != 2 || s.binary_search(&25).insert_at() != 2) {
-///         return 1;
+///     if let index = s.binary_search(&30).index() {
+///         if (index == 2 && s.binary_search(&25).insert_at() == 2) {
+///             return 0;
+///         }
 ///     }
-///     return 0;
+///     return 1;
 /// }
+/// ```
 pub fn Slice.binary_search_by<F: Fn(&T): ops::Ordering>(self: Self, f: F): Search {
     var lo: usize = 0;
     var hi = self.len();
@@ -983,6 +1006,8 @@ pub fn SliceMut.select_nth_unstable_by<F: Fn(&T, &T): ops::Ordering>(
 
 /// Stable sort using `alloc` for scratch memory (`<= n/2` elements; returns `AllocError` on
 /// failure leaving elements as a valid permutation).
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn SliceMut<T: ops::Eq + ops::Order>.try_sort_in(
     self: Self,
     alloc: &AllocRef
@@ -1000,6 +1025,8 @@ pub fn SliceMut<T: ops::Eq + ops::Order>.sort_in(self: Self, alloc: &AllocRef) {
 }
 
 /// Stable sort on the global heap, returning `AllocError` on scratch allocation failure.
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn SliceMut<T: ops::Eq + ops::Order>.try_sort(self: Self) fails AllocError {
     let heap = AllocRef.heap();
     return try_sort_order_in<T>(move self, &heap);
@@ -1008,6 +1035,7 @@ pub fn SliceMut<T: ops::Eq + ops::Order>.try_sort(self: Self) fails AllocError {
 /// Stable sort on the global heap (zero allocations when `n <= 20` or already ordered, otherwise
 /// `<= n/2` scratch elements). Stops the program on allocation failure.
 /// @example run expect-exit=0
+/// ```agni
 /// module ex::slice_sort;
 /// import std::slice;
 /// fn main(): i32 {
@@ -1018,6 +1046,7 @@ pub fn SliceMut<T: ops::Eq + ops::Order>.try_sort(self: Self) fails AllocError {
 ///     }
 ///     return 0;
 /// }
+/// ```
 pub fn SliceMut<T: ops::Eq + ops::Order>.sort(self: Self) {
     let heap = AllocRef.heap();
     self.sort_in(&heap);
@@ -1025,6 +1054,8 @@ pub fn SliceMut<T: ops::Eq + ops::Order>.sort(self: Self) {
 
 /// Stable sort with comparator `compare` using `alloc` for scratch memory, returning
 /// `AllocError` on failure.
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn SliceMut.try_sort_by_in<F: Fn(&T, &T): ops::Ordering>(
     self: Self,
     alloc: &AllocRef,
@@ -1047,6 +1078,8 @@ pub fn SliceMut.sort_by_in<F: Fn(&T, &T): ops::Ordering>(
 }
 
 /// Stable sort with comparator `compare` on the global heap, returning `AllocError` on failure.
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn SliceMut.try_sort_by<F: Fn(&T, &T): ops::Ordering>(
     self: Self,
     compare: F
@@ -1062,6 +1095,8 @@ pub fn SliceMut.sort_by<F: Fn(&T, &T): ops::Ordering>(self: Self, compare: F) {
 }
 
 /// Stable sort by extracted key `key(&elem)`, returning `AllocError` on scratch failure.
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn SliceMut.try_sort_by_key<
     K: ops::Eq + ops::Order,
     F: Fn(&T): K
@@ -1083,9 +1118,9 @@ pub fn SliceMut.sort_by_key<
     assert(sorted, "slice::sort_by_key: allocation failed");
 }
 
-/// Sorting and selection algorithms backing `std::slice`. Users call them as methods on
-/// `SliceMut<T>` through `std::slice` (`view.sort()`, `view.sort_unstable()`, `view.sort_by(...)`,
-/// `view.select_nth_unstable(...)`).
+// Sorting and selection algorithms backing `std::slice`. Users call them as methods on
+// `SliceMut<T>` through `std::slice` (`view.sort()`, `view.sort_unstable()`, `view.sort_by(...)`,
+// `view.select_nth_unstable(...)`).
 
 type SortBytePtr = u8*;
 type SortElemPtr<T> = T*;
@@ -1440,6 +1475,8 @@ pub fn select_nth_order_unstable<T: ops::Eq + ops::Order>(view: SliceMut<T>, ind
 }
 
 /// Stable merge sort using `T`'s `ops::Order` implementation and `alloc`.
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn try_sort_order_in<T: ops::Eq + ops::Order>(
     view: SliceMut<T>,
     alloc: &AllocRef
@@ -1464,6 +1501,8 @@ pub fn sort_key_unstable<
 }
 
 /// Stable sort by extracted key `key(&elem)` using `alloc`.
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn try_sort_key_in<
     T,
     K: ops::Eq + ops::Order,
@@ -1743,6 +1782,8 @@ unsafe fn next_sorted_run<
 /// Stable adaptive merge sort (natural runs + Timsort-style stack invariants + <= n/2 scratch
 /// buffer from `alloc`, zero allocations for `n <= 20` or already-ordered input). Safe under OOM
 /// (elements kept as a valid permutation) and inconsistent comparators.
+/// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 fn try_sort_by_in_impl<
     T,
     F: Fn(&T, &T): ops::Ordering

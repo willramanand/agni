@@ -311,6 +311,14 @@ pub(pkg) fn is_valid_dns_san(name: StringView): bool {
 }
 
 /// Formats validated DNS and IP SANs into a NUL-terminated OpenSSL `subjectAltName` value string.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub(pkg) fn build_san_cstr_strings(
     dns_names: Slice<String>,
     ip_addrs: Slice<IpAddr>
@@ -354,6 +362,14 @@ pub(pkg) fn build_san_cstr_strings(
 }
 
 /// Extracts the Common Name (`NID_commonName`) UTF-8 string from an `X509_NAME*`.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub(pkg) fn extract_cn_from_name(name: awslc::X509_NAME*?): String? fails X509Error {
     if (name == null) {
         return ok(null);
@@ -414,6 +430,14 @@ pub(pkg) fn extract_cn_from_name(name: awslc::X509_NAME*?): String? fails X509Er
 }
 
 /// Collects DNS names and IP addresses from a decoded `GENERAL_NAMES*` list.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub(pkg) fn collect_sans_from_gens(
     gens: awslc::GENERAL_NAMES*,
     want_dns: bool,
@@ -517,6 +541,14 @@ fn cleanse_mem_bio(b: awslc::BIO*) {
 }
 
 /// Copies a memory BIO's contents into a `String`, optionally scrubbing the BIO buffer with `OPENSSL_cleanse`.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub(pkg) fn export_mem_bio_string(bio: &mut BioGuard, cleanse: bool): String fails X509Error {
     /// SAFETY(ffi): `bio.ptr` is a live memory `BIO*`; `BIO_mem_contents` slice `[ptr..ptr+len)` is copied into `bytes` and optionally cleansed.
     unsafe {
@@ -573,6 +605,13 @@ pub(pkg) fn export_mem_bio_string(bio: &mut BioGuard, cleanse: bool): String fai
 }
 
 /// Generates a fresh ECDSA P-256 key pair wrapped in `PkeyGuard`.
+/// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub(pkg) fn generate_p256_pkey(): PkeyGuard fails X509Error {
     /// SAFETY(ffi): `EC_KEY` and `EVP_PKEY` allocations are checked and freed on failure before transferring ownership to `PkeyGuard`.
     unsafe {
@@ -607,6 +646,13 @@ pub(pkg) fn generate_p256_pkey(): PkeyGuard fails X509Error {
 }
 
 /// Generates a fresh Ed25519 key pair seeded from `std::random::os` and cleanses the seed buffer.
+/// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub(pkg) fn generate_ed25519_pkey(): PkeyGuard fails X509Error {
     var seed: u8[32] = [0; 32];
     os_rand::fill(&mut seed[..]);
@@ -629,6 +675,13 @@ pub(pkg) fn generate_ed25519_pkey(): PkeyGuard fails X509Error {
 }
 
 /// Selects the AWS-LC signing digest for `pkey` (`null` for Ed25519, `EVP_sha256()` for ECDSA/RSA).
+/// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub(pkg) fn signing_md_for_pkey(
     pkey: (const awslc::EVP_PKEY*)?
 ): (const awslc::EVP_MD*)? fails X509Error {
@@ -646,6 +699,15 @@ pub(pkg) fn signing_md_for_pkey(
 }
 
 /// Exports `pkey` as an unencrypted PKCS#8 PEM string, cleansing temporary BIO memory.
+/// @fails invalid_pem The PEM representation could not be read or written.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
 pub(pkg) fn export_pkey_pem(pkey: awslc::EVP_PKEY*): String fails X509Error {
     /// SAFETY(ffi): `BioGuard` owns the memory `BIO*` for `PEM_write_bio_PrivateKey` and cleanses it on error or export.
     unsafe {

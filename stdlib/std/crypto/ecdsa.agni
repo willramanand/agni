@@ -124,6 +124,11 @@ fn validate_p256_pkey(pkey: sys::EVP_PKEY*): P256PublicKey fails CryptoError {
 ///
 /// Fails `CryptoError.invalid_length` if either slice is not `P256_COORD_LEN` (32) bytes, and
 /// `CryptoError.malformed` if `(x, y)` is not a valid non-infinity point on P-256.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn P256PublicKey.from_coordinates(
     x_be: Slice<u8>,
     y_be: Slice<u8>
@@ -203,6 +208,11 @@ pub fn P256PublicKey.from_coordinates(
 ///
 /// Fails `CryptoError.invalid_length` if `bytes.len() != P256_SEC1_UNCOMPRESSED_LEN` (65), and
 /// `CryptoError.malformed` if the prefix byte is not `0x04` or `(x, y)` is not a valid point on P-256.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn P256PublicKey.from_sec1(bytes: Slice<u8>): Self fails CryptoError {
     if (bytes.len() != P256_SEC1_UNCOMPRESSED_LEN) {
         return err(CryptoError.invalid_length);
@@ -218,6 +228,11 @@ pub fn P256PublicKey.from_sec1(bytes: Slice<u8>): Self fails CryptoError {
 /// Fails `CryptoError.params_out_of_range` for empty or oversized PEM (`MAX_PEM_BYTES`),
 /// `CryptoError.malformed` when the PEM or its ASN.1 does not parse or fails curve validation, and
 /// `CryptoError.unsupported` for a non-EC key or an EC curve other than P-256.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn P256PublicKey.from_pem(pem: Slice<u8>): Self fails CryptoError {
     if (pem.len() == 0 || pem.len() > MAX_PEM_BYTES) {
         return err(CryptoError.params_out_of_range);
@@ -249,6 +264,11 @@ pub fn P256PublicKey.from_pem(pem: Slice<u8>): Self fails CryptoError {
 /// `CryptoError.malformed` when the DER does not parse as an X.509 certificate (including trailing
 /// bytes) or fails key validation, and `CryptoError.unsupported` for a non-EC key or an EC curve other
 /// than P-256.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn P256PublicKey.from_x509_der(der: Slice<u8>): Self fails CryptoError {
     if (der.len() == 0 || der.len() > MAX_PEM_BYTES) {
         return err(CryptoError.params_out_of_range);
@@ -358,6 +378,11 @@ fn encode_rs_to_der(r: Slice<u8>, s: Slice<u8>, out: &mut u8[72]): usize? {
 /// Returns `ok(true)` if valid, `ok(false)` if `sig_der` is empty, larger than 128 bytes,
 /// malformed DER, or fails verification, and `err(CryptoError.unsupported)` if AWS-LC rejects the
 /// verification context or digest setup.
+/// @fails authentication_failed,bad_signature The supplied authentication data fails verification.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails entropy These cases belong to other operations on the shared error type.
 pub fn P256PublicKey.verify_asn1_der(
     self: &Self,
     msg: Slice<u8>,
@@ -409,6 +434,11 @@ pub fn P256PublicKey.verify_asn1_der(
 /// Returns `ok(true)` if valid, `ok(false)` if `sig_rs.len() != ES256_SIGNATURE_LEN` (64), if
 /// `r` or `s` is zero or not strictly less than the P-256 curve order, or if verification fails,
 /// and `err(CryptoError.unsupported)` if AWS-LC rejects the verification context.
+/// @fails authentication_failed,bad_signature The supplied authentication data fails verification.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails entropy These cases belong to other operations on the shared error type.
 pub fn P256PublicKey.verify_es256(
     self: &Self,
     msg: Slice<u8>,

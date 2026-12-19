@@ -142,6 +142,7 @@ pub fn Any.downcast<T>(self: Self): T? {
 }
 
 /// Attempts to recover ownership of `T`, returning `self` untouched on type mismatch.
+/// @fails Returns the original container unchanged if its stored type differs from T.
 pub fn Any.try_downcast<T>(self: Self): Result<T, Any> {
     if (self.id != reflect::type_id<T>()) {
         return err(self);
@@ -208,6 +209,7 @@ pub fn TransferAny.downcast<T>(self: Self): T? {
 }
 
 /// Attempts to recover ownership of `T`, returning `self` untouched on type mismatch.
+/// @fails Returns the original container unchanged if its stored type differs from T.
 pub fn TransferAny.try_downcast<T>(self: Self): Result<T, TransferAny> {
     let inner = move self.inner;
     match (move inner).try_downcast<T>() {

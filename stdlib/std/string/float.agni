@@ -692,12 +692,14 @@ fn parse_float_bits(text: StringView, is_f32: bool): u64 fails ParseFloatError {
 }
 
 /// Parses `text` as a decimal `f64` (exact IEEE 754 round-to-nearest-even).
+/// @fails empty,invalid The text does not contain a valid floating-point number.
 pub fn parse_f64(text: StringView): f64 fails ParseFloatError {
     let bits = try parse_float_bits(text, false);
     return ok(memory::bitcast<f64>(bits));
 }
 
 /// Parses `text` as a decimal `f32` (exact IEEE 754 round-to-nearest-even, no double rounding).
+/// @fails empty,invalid The text does not contain a valid floating-point number.
 pub fn parse_f32(text: StringView): f32 fails ParseFloatError {
     let bits = try parse_float_bits(text, true);
     return ok(memory::bitcast<f32>(bits as u32)); // wrap: two's-complement bit or magnitude conversion

@@ -830,6 +830,7 @@ fn join_view(base: &Url, relative: StringView): Url fails UrlError {
 /// @fails invalid_port if the port is nonnumeric or exceeds 65535.
 /// @fails invalid_ipv6 if a bracketed address is malformed.
 /// @fails invalid_utf8 if the resulting URL is not valid UTF-8.
+/// @fails invalid_percent_encoding An escape sequence or the decoded UTF-8 text is invalid.
 pub fn Url.parse<ref T: Text>(input: T): Self fails UrlError {
     return parse_view(input.view(), false);
 }
@@ -841,6 +842,9 @@ pub fn Url.parse<ref T: Text>(input: T): Self fails UrlError {
 /// @fails invalid_port if the port is nonnumeric or exceeds 65535.
 /// @fails invalid_ipv6 if a bracketed address is malformed.
 /// @fails invalid_utf8 if the resulting URL is not valid UTF-8.
+/// @fails invalid_percent_encoding An escape sequence or the decoded UTF-8 text is invalid.
+/// @fails empty,relative_url_without_base The scheme, authority or relative reference is invalid in
+/// the supplied URL context.
 pub fn Url.join<ref T: Text>(self: &Self, relative: T): Self fails UrlError {
     return join_view(self, relative.view());
 }
@@ -1084,6 +1088,9 @@ pub fn percent_encode<ref T: Text>(input: T): String {
 /// Percent-decodes `%XX` escapes in `input` into raw bytes.
 ///
 /// @fails invalid_percent_encoding for truncated or non-hexadecimal `%` escapes.
+/// @fails invalid_utf8 An escape sequence or the decoded UTF-8 text is invalid.
+/// @fails empty,invalid_scheme,invalid_host,invalid_port,invalid_ipv6,relative_url_without_base These
+/// cases belong to other operations on the shared error type.
 pub fn percent_decode<ref T: Text>(input: T): ArrayList<u8> fails UrlError {
     return percent_decode_view(input.view());
 }
@@ -1092,6 +1099,8 @@ pub fn percent_decode<ref T: Text>(input: T): ArrayList<u8> fails UrlError {
 ///
 /// @fails invalid_percent_encoding for truncated or non-hexadecimal `%` escapes.
 /// @fails invalid_utf8 if the decoded bytes are not UTF-8.
+/// @fails empty,invalid_scheme,invalid_host,invalid_port,invalid_ipv6,relative_url_without_base These
+/// cases belong to other operations on the shared error type.
 pub fn percent_decode_str<ref T: Text>(input: T): String fails UrlError {
     let decoded = try percent_decode_view(input.view());
     match String.from_utf8(move decoded) {

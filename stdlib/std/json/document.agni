@@ -783,16 +783,19 @@ fn build_document(
 }
 
 /// Parses UTF-8 JSON bytes into an owned `Document` using `Heap` allocator and `options`.
+/// @fails Reports invalid JSON input, incompatible settings or exceeded parser limits.
 pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
     return Document.using(bytes, options, AllocRef.heap());
 }
 
 /// Parses any `Text` (`StringView`, `&String`) using strict RFC 8259 defaults (`Options.default()`).
+/// @fails Reports invalid JSON input, incompatible settings or exceeded parser limits.
 pub fn parse<ref T: Text>(text: T): Document fails Error {
     return parse_text_view(text.view());
 }
 
 /// Parses any `Text` (`StringView`, `&String`) using custom `options`.
+/// @fails Reports invalid JSON input, incompatible settings or exceeded parser limits.
 pub fn parse_with<ref T: Text>(text: T, options: &Options): Document fails Error {
     return parse_bytes(text.view().bytes(), options);
 }
@@ -804,6 +807,7 @@ fn parse_text_view(view: StringView): Document fails Error {
 
 /// Builds a `Document` taking ownership of `bytes` directly without copying the input buffer,
 /// using `bytes`'s allocator for the parsed node tape.
+/// @fails Reports invalid JSON input, incompatible settings or exceeded parser limits.
 pub fn Document.from_bytes(bytes: ArrayList<u8>, options: &Options): Document fails Error {
     try err_mod::validate_options(options);
     let alloc = bytes.allocator().clone();
@@ -811,6 +815,7 @@ pub fn Document.from_bytes(bytes: ArrayList<u8>, options: &Options): Document fa
 }
 
 /// Builds a `Document` copying `bytes` into an input buffer and node tape backed by `allocator`.
+/// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
 pub fn Document.using(
     bytes: Slice<u8>,
     options: &Options,
@@ -1001,6 +1006,7 @@ fn doc_append_value(out: &mut ArrayList<u8>, val: Value) fails Error {
 }
 
 /// Serializes this `Document` into a compact JSON `String`.
+/// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
 pub fn Document.to_string(self: &Self): String fails Error {
     var out = ArrayList<u8>.new();
     try doc_append_value(&mut out, self.root());

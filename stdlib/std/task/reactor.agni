@@ -161,6 +161,7 @@ extern C fn PostQueuedCompletionStatus(
 extern C fn GetLastError(): u32;
 
 /// A reactor with no registrations.
+/// @fails Reports failure to set up or drive the task reactor.
 pub fn OsReactor.new(): OsReactor fails io_error::IoError {
     var sock_poller = try poll::Poller.new();
     let poll_waker = sock_poller.waker();
@@ -337,6 +338,7 @@ pub fn OsReactor.waker(self: &Self): task::Waker {
 }
 
 /// Watches `source` until it is signalled, then wakes `waker` once (`task::Reactor`).
+/// @fails Reports failure to register the requested wakeup with the active reactor.
 pub fn OsReactor.register(
     self: &mut Self,
     source: &wait::WaitHandle,
@@ -369,6 +371,7 @@ pub fn OsReactor.register(
 
 /// Watches raw OS socket `socket` for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`)
 /// through `std::task::poll::Poller` until ready, then wakes `waker` once (`task::Reactor`).
+/// @fails Reports failure to register the requested wakeup with the active reactor.
 pub fn OsReactor.register_socket(
     self: &mut Self,
     socket: usize,
@@ -447,6 +450,7 @@ pub fn OsReactor.register_socket(
 
 /// Wakes `waker` once when the monotonic clock reaches `at`. Dropping the registration
 /// on any thread cancels the pending wake.
+/// @fails Reports failure to register the requested wakeup with the active reactor.
 pub fn OsReactor.register_timer(
     self: &mut Self,
     at: Instant,
@@ -490,6 +494,7 @@ fn wait_limit(pin: &ReactorPin, timeout: Duration?): Duration? {
 
 /// Sleeps until a source, socket or timer is ready, `wake` is signalled, or `timeout`
 /// runs out (null means no caller limit). Ready timers fire once after the IO poll.
+/// @fails Reports failure to set up or drive the task reactor.
 pub fn OsReactor.wait(self: &mut Self, timeout: Duration?) fails io_error::IoError {
     let pin = self.pin.get();
     let effective = wait_limit(pin, timeout);
@@ -554,6 +559,7 @@ fn block_on_reactor_inner<ref O: task::Operation>(
 
 /// Runs `op` to completion on this thread: polls it with this reactor and root `Scope.none()`,
 /// sleeping in `wait` while pending. `op` is dropped (deregistering what it holds) before returning.
+/// @fails Reports failure to set up or drive the task reactor.
 pub fn OsReactor.block_on<ref O: task::Operation>(
     self: &mut Self,
     var op: O
@@ -563,6 +569,7 @@ pub fn OsReactor.block_on<ref O: task::Operation>(
 
 /// Runs `op` to completion on this thread under ambient cancellation/deadline `scope`, waking
 /// immediately from `wait` when `scope` is cancelled or its deadline expires.
+/// @fails Reports failure to set up or drive the task reactor.
 pub fn OsReactor.block_on_ctx<ref O: task::Operation>(
     self: &mut Self,
     scope: &task::Scope,
@@ -573,6 +580,7 @@ pub fn OsReactor.block_on_ctx<ref O: task::Operation>(
 
 /// Drives all tasks spawned on `executor` to completion on this thread, using this reactor for
 /// socket and timer readiness whenever no tasks are immediately runnable.
+/// @fails Reports failure to set up or drive the task reactor.
 pub fn OsReactor.run_local(
     self: &mut Self,
     executor: &mut local::LocalExecutor

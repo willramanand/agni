@@ -86,6 +86,10 @@ pub struct Dictionary {
 }
 
 /// Wraps an existing dictionary byte slice by copying it into an owned `Dictionary`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails corrupt,output_too_small,checksum_mismatch,io The shared codec error type also
+/// distinguishes unsupported input, output capacity and stream errors.
 pub fn Dictionary.from_bytes(bytes: Slice<u8>): Self fails CompressError {
     if (bytes.len() == 0) {
         return err(CompressError.corrupt);
@@ -101,6 +105,10 @@ pub fn Dictionary.from_bytes(bytes: Slice<u8>): Self fails CompressError {
 }
 
 /// Trains a Zstandard dictionary up to `max_size` bytes from sample slices via `ZDICT_trainFromBuffer`.
+/// @fails corrupt,limit_exceeded The sample set or the requested dictionary size cannot be used for
+/// training.
+/// @fails output_too_small,checksum_mismatch,unsupported,io The shared codec error type also
+/// distinguishes unsupported input, output capacity and stream errors.
 pub fn Dictionary.train(
     samples: Slice<Slice<u8>>,
     max_size: usize
@@ -169,6 +177,10 @@ pub fn compress_bound(len: usize): usize {
 }
 
 /// Compresses `src` into `dst` at `level` (`-7..22`), returning the compressed byte count.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails corrupt,output_too_small,checksum_mismatch,io The shared codec error type also
+/// distinguishes unsupported input, output capacity and stream errors.
 pub fn compress(
     src: Slice<u8>,
     dst: SliceMut<u8>,
@@ -182,6 +194,11 @@ pub fn compress(
 }
 
 /// Compresses `src` at `level` and appends the resulting Zstandard frame onto `out`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails output_too_small The supplied destination cannot hold the produced bytes.
+/// @fails corrupt,checksum_mismatch,io The shared codec error type also distinguishes unsupported
+/// input, output capacity and stream errors.
 pub fn compress_to(
     src: Slice<u8>,
     out: &mut ArrayList<u8>,
@@ -195,6 +212,10 @@ pub fn compress_to(
 }
 
 /// Decompresses a Zstandard payload `src` into fixed buffer `dst`, enforcing `limits`.
+/// @fails corrupt,checksum_mismatch The encoded stream is invalid or fails its integrity check.
+/// @fails limit_exceeded Decoded output exceeds the configured limit.
+/// @fails output_too_small,unsupported,io The shared codec error type also distinguishes unsupported
+/// input, output capacity and stream errors.
 pub fn decompress(
     src: Slice<u8>,
     dst: SliceMut<u8>,
@@ -206,6 +227,11 @@ pub fn decompress(
 
 /// Decompresses one or more concatenated/skippable Zstandard frames in `src`, appending onto `out`
 /// while checking `limits` before allocating and across streaming output.
+/// @fails corrupt,checksum_mismatch The encoded stream is invalid or fails its integrity check.
+/// @fails limit_exceeded Decoded output exceeds the configured limit.
+/// @fails output_too_small The supplied destination cannot hold the produced bytes.
+/// @fails unsupported,io The shared codec error type also distinguishes unsupported input, output
+/// capacity and stream errors.
 pub fn decompress_to(
     src: Slice<u8>,
     out: &mut ArrayList<u8>,
@@ -235,6 +261,11 @@ drop fn Encoder(self: &mut Encoder) {
 }
 
 /// Creates an `Encoder` configured with compression `level`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails io The underlying stream reports an I/O failure.
+/// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
+/// unsupported input, output capacity and stream errors.
 pub fn Encoder.new(level: i32): Self fails CompressError {
     if (!valid_level(level)) {
         return err(CompressError.unsupported);
@@ -259,6 +290,11 @@ pub fn Encoder.new(level: i32): Self fails CompressError {
 }
 
 /// Creates an `Encoder` referencing an owned compiled `CDict` from `dict`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails io The underlying stream reports an I/O failure.
+/// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
+/// unsupported input, output capacity and stream errors.
 pub fn Encoder.with_dictionary(level: i32, dict: &Dictionary): Self fails CompressError {
     if (!valid_level(level)) {
         return err(CompressError.unsupported);
@@ -292,6 +328,10 @@ pub fn Encoder.with_dictionary(level: i32, dict: &Dictionary): Self fails Compre
 }
 
 /// Sets the LZ77 window log (`0` resets to default, or `10..31`) written into subsequent frames.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails corrupt,output_too_small,checksum_mismatch,io The shared codec error type also
+/// distinguishes unsupported input, output capacity and stream errors.
 pub fn Encoder.set_window_log(self: &mut Self, window_log: u8) fails CompressError {
     if let cctx = self.cctx {
         /// SAFETY(ffi): Applies `ZSTD_c_windowLog` on live owned `cctx` handle.
@@ -312,6 +352,10 @@ pub fn Encoder.set_window_log(self: &mut Self, window_log: u8) fails CompressErr
 }
 
 /// Enables or disables 64-bit content checksum (xxHash64 low 32 bits) on subsequent frames.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails corrupt,output_too_small,checksum_mismatch,io The shared codec error type also
+/// distinguishes unsupported input, output capacity and stream errors.
 pub fn Encoder.set_checksum(self: &mut Self, enabled: bool) fails CompressError {
     if let cctx = self.cctx {
         var flag: c_int = 0;
@@ -335,6 +379,10 @@ pub fn Encoder.set_checksum(self: &mut Self, enabled: bool) fails CompressError 
 }
 
 /// Compresses `src` into `dst`, returning the compressed byte count.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails corrupt,output_too_small,checksum_mismatch,io The shared codec error type also
+/// distinguishes unsupported input, output capacity and stream errors.
 pub fn Encoder.compress(
     self: &mut Self,
     src: Slice<u8>,
@@ -406,6 +454,11 @@ pub fn Encoder.compress(
 }
 
 /// Compresses `src` and appends the frame onto `out`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails output_too_small The supplied destination cannot hold the produced bytes.
+/// @fails corrupt,checksum_mismatch,io The shared codec error type also distinguishes unsupported
+/// input, output capacity and stream errors.
 pub fn Encoder.compress_to(
     self: &mut Self,
     src: Slice<u8>,
@@ -451,6 +504,11 @@ drop fn Decoder(self: &mut Decoder) {
 }
 
 /// Creates a `Decoder` enforcing `limits`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails io The underlying stream reports an I/O failure.
+/// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
+/// unsupported input, output capacity and stream errors.
 pub fn Decoder.new(limits: Limits): Self fails CompressError {
     /// SAFETY(ffi): Allocates owned `ZSTD_DCtx` and applies `window_log_max` limit.
     unsafe {
@@ -472,6 +530,11 @@ pub fn Decoder.new(limits: Limits): Self fails CompressError {
 }
 
 /// Creates a `Decoder` enforcing `limits` and referencing `dict`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails io The underlying stream reports an I/O failure.
+/// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
+/// unsupported input, output capacity and stream errors.
 pub fn Decoder.with_dictionary(limits: Limits, dict: &Dictionary): Self fails CompressError {
     let db = dict.bytes();
     var dummy: u8 = 0;
@@ -511,6 +574,10 @@ pub fn Decoder.with_dictionary(limits: Limits, dict: &Dictionary): Self fails Co
 }
 
 /// Decompresses a Zstandard frame `src` into fixed caller buffer `dst`.
+/// @fails corrupt,checksum_mismatch The encoded stream is invalid or fails its integrity check.
+/// @fails limit_exceeded Decoded output exceeds the configured limit.
+/// @fails output_too_small,unsupported,io The shared codec error type also distinguishes unsupported
+/// input, output capacity and stream errors.
 pub fn Decoder.decompress(
     self: &mut Self,
     src: Slice<u8>,
@@ -563,6 +630,11 @@ pub fn Decoder.decompress(
 
 /// Streams and decompresses `src` (handling single, unknown-size, skippable, and concatenated frames)
 /// onto `out`, checking `limits` before allocation and at every output chunk.
+/// @fails corrupt,checksum_mismatch The encoded stream is invalid or fails its integrity check.
+/// @fails limit_exceeded Decoded output exceeds the configured limit.
+/// @fails output_too_small The supplied destination cannot hold the produced bytes.
+/// @fails unsupported,io The shared codec error type also distinguishes unsupported input, output
+/// capacity and stream errors.
 pub fn Decoder.decompress_to(
     self: &mut Self,
     src: Slice<u8>,
@@ -688,6 +760,11 @@ fn init_writer_buf(): ArrayList<u8> fails CompressError {
 }
 
 /// Creates a `FrameWriter` writing Zstandard frames at `level` to `inner`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails io The underlying stream reports an I/O failure.
+/// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
+/// unsupported input, output capacity and stream errors.
 pub fn FrameWriter.new(inner: W, level: i32): Self fails CompressError {
     if (!valid_level(level)) {
         return err(CompressError.unsupported);
@@ -722,6 +799,11 @@ pub fn FrameWriter.new(inner: W, level: i32): Self fails CompressError {
 }
 
 /// Creates a `FrameWriter` using `dict` at compression `level`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails io The underlying stream reports an I/O failure.
+/// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
+/// unsupported input, output capacity and stream errors.
 pub fn FrameWriter.with_dictionary(
     inner: W,
     level: i32,
@@ -833,6 +915,7 @@ fn FrameWriter.pump(
 }
 
 /// Implements `std::io::Write`, streaming compressed blocks into the inner sink.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn FrameWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     if (self.failed || self.finished) {
         return err(IoError { kind: IoErrorKind.invalid_input, code: 0 });
@@ -854,6 +937,11 @@ pub fn FrameWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails I
 }
 
 /// Flushes pending frame data cleanly so a reader can consume everything written so far.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails io The underlying stream reports an I/O failure.
+/// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
+/// unsupported input, output capacity and stream errors.
 pub fn FrameWriter.flush(self: &mut Self) fails CompressError {
     if (self.failed) {
         return err(CompressError.corrupt);
@@ -869,6 +957,11 @@ pub fn FrameWriter.flush(self: &mut Self) fails CompressError {
 }
 
 /// Ends the Zstandard frame and writes the final bytes + optional checksum.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails io The underlying stream reports an I/O failure.
+/// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
+/// unsupported input, output capacity and stream errors.
 pub fn FrameWriter.finish(self: &mut Self) fails CompressError {
     if (self.failed) {
         return err(CompressError.corrupt);
@@ -895,6 +988,11 @@ pub fn FrameWriter.get_mut(self: &mut Self): &mut W {
 }
 
 /// Finalizes the Zstandard frame and returns ownership of the underlying writer `W`.
+/// @fails unsupported,limit_exceeded The codec cannot honor the requested settings or resource
+/// bounds.
+/// @fails io The underlying stream reports an I/O failure.
+/// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
+/// unsupported input, output capacity and stream errors.
 pub fn FrameWriter.into_inner(self: Self): W fails CompressError {
     var me = move self;
     try me.finish();
@@ -1102,6 +1200,7 @@ fn FrameReader.refill(self: &mut Self): bool fails IoError {
 }
 
 /// Implements `std::io::Read`, mapping corrupt frames or exceeded limits to `ErrorKind.invalid_data`.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn FrameReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
     if (self.init_error) {
         return err(IoError { kind: IoErrorKind.out_of_memory, code: 0 });

@@ -11,6 +11,7 @@
 module std::http::server;
 
 import std::atomic as atomic;
+import std::fmt::digits::push_padded_u64;
 import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
 
@@ -2603,6 +2604,7 @@ pub fn BodyStream.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails Ht
 }
 
 /// Implements `std::io::Read` over `BodyStream.read_chunk`.
+/// @fails Propagates input errors from the underlying stream or operating system.
 pub fn BodyStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
     match self.read_chunk(buf) {
         ok(n) => {
@@ -3718,25 +3720,6 @@ async fn flush_wire_with_timeout(wire: &mut H1Wire, timeout: Duration): IoError?
     }
 }
 
-fn push_u64_dec(dst: &mut ArrayList<u8>, value: u64) {
-    var digits: u8[24] = [0; 24];
-    var count: usize = 0;
-    var v = value;
-    if (v == 0) {
-        dst.push(48);
-        return;
-    }
-    while (v > 0) {
-        digits[count] = 48 + ((v % 10) as u8);
-        v = v / 10;
-        count += 1;
-    }
-    while (count > 0) {
-        count -= 1;
-        dst.push(digits[count]);
-    }
-}
-
 fn append_h1_response_head(
     dst: &mut ArrayList<u8>,
     status: Status,
@@ -3747,7 +3730,7 @@ fn append_h1_response_head(
     is_upgrade: bool
 ) {
     dst.extend_from_slice("HTTP/1.1 ".bytes());
-    push_u64_dec(dst, status.code);
+    push_padded_u64(dst, status.code, 0);
     dst.push(32);
     dst.extend_from_slice(status.reason().bytes());
     dst.extend_from_slice("\r\n".bytes());
@@ -3798,7 +3781,7 @@ fn append_h1_response_head(
             }
         } else {
             dst.extend_from_slice("Content-Length: ".bytes());
-            push_u64_dec(dst, clen);
+            push_padded_u64(dst, clen, 0);
             dst.extend_from_slice("\r\n".bytes());
         }
     }

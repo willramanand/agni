@@ -946,6 +946,7 @@ fn cell_mismatch(val: &SqlValue): SqlError {
 }
 
 /// Moves a TEXT cell's `String` out (cell becomes NULL); other cells fail like `String.from_sql`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 fn Row.take_text(self: &mut Self, idx: usize): String fails SqlError {
     match &self.vals[idx] {
         .text_val { v: _ } => {},
@@ -966,6 +967,7 @@ fn Row.take_text(self: &mut Self, idx: usize): String fails SqlError {
 
 /// Moves a BLOB cell's bytes out as `SqlBytes` (cell becomes NULL); other cells fail like
 /// `SqlBytes.from_sql`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 fn Row.take_bytes(self: &mut Self, idx: usize): SqlBytes fails SqlError {
     match &self.vals[idx] {
         .bytes_val { v: _ } => {},
@@ -987,6 +989,7 @@ fn Row.take_bytes(self: &mut Self, idx: usize): SqlBytes fails SqlError {
 /// Decodes a single `SqlValue` into a strongly typed Agni value.
 pub interface SqlDecode {
     /// Converts `val` into `Self` or fails with `SqlError`.
+    /// @fails Reports a SQL type mismatch or a value outside the target representation.
     fn from_sql(val: &SqlValue): Self fails SqlError;
 
     /// Decodes straight from a result cell (`Rows.next_as`, `RowRef.get`, `query`, `scalar`).
@@ -994,6 +997,7 @@ pub interface SqlDecode {
     /// `from_sql`, so a type only needs `from_sql`; std overrides it for `String`, `SqlBytes`,
     /// numbers and `Option` to read the backend's buffer directly (one copy for text / bytes).
     /// Overrides must accept and reject exactly what `from_sql` does on `col.to_value()`.
+    /// @fails Reports a SQL type mismatch or a value outside the target representation.
     fn from_col(col: &SqlCol): Self fails SqlError {
         if let v = col.as_value() {
             return Self.from_sql(v);
@@ -1213,6 +1217,7 @@ pub fn SqlCol.to_value(self: &Self): SqlValue fails SqlError {
 pub interface SqlEncode {
     /// Converts `&self` into an owned `SqlParam`, or fails when the value has no lossless SQL
     /// representation (e.g. a `u64` above `i64::MAX`).
+    /// @fails Reports a SQL type mismatch or a value outside the target representation.
     fn to_sql_param(self: &Self): SqlParam fails SqlError;
     /// Binds `self` as the next statement parameter (`exec_args`). The default binds the owned
     /// `to_sql_param` value (copied); std types bind in place (numbers direct, text / bytes
@@ -1316,6 +1321,7 @@ fn integral_text(t: StringView): IntText? {
 }
 
 /// `integral_text` narrowed to [min, max]; type_mismatch when not an exact integer.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 fn text_signed_range(t: StringView, min: i64, max: i64): i64 fails SqlError {
     if let it = integral_text(t) {
         if (it.neg) {
@@ -1335,6 +1341,7 @@ fn text_signed_range(t: StringView, min: i64, max: i64): i64 fails SqlError {
 }
 
 /// `integral_text` narrowed to [0, max]; type_mismatch when not an exact integer.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 fn text_unsigned_range(t: StringView, max: u64): u64 fails SqlError {
     if let it = integral_text(t) {
         if (it.neg || it.mag > max) {
@@ -1448,6 +1455,7 @@ pub fn bool.from_col(col: &SqlCol): bool fails SqlError {
 }
 
 /// Encodes `bool` as `SqlParam.bool_val`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 pub fn bool.to_sql_param(self: &Self): SqlParam fails SqlError {
     return ok(SqlParam.bool_val { v: *self });
 }
@@ -1460,6 +1468,7 @@ pub fn i8.from_sql(val: &SqlValue): i8 fails SqlError {
     return ok(n as i8); // ffi: range checked for C ABI / wire boundary
 }
 /// Encodes `i8` as `SqlParam.i64_val`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 pub fn i8.to_sql_param(self: &Self): SqlParam fails SqlError {
     return ok(SqlParam.i64_val { v: *self as i64 });
 }
@@ -1472,6 +1481,7 @@ pub fn i16.from_sql(val: &SqlValue): i16 fails SqlError {
     return ok(n as i16); // ffi: range checked for C ABI / wire boundary
 }
 /// Encodes `i16` as `SqlParam.i64_val`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 pub fn i16.to_sql_param(self: &Self): SqlParam fails SqlError {
     return ok(SqlParam.i64_val { v: *self as i64 });
 }
@@ -1484,6 +1494,7 @@ pub fn i32.from_sql(val: &SqlValue): i32 fails SqlError {
     return ok(n as i32); // ffi: range checked for C ABI / wire boundary
 }
 /// Encodes `i32` as `SqlParam.i64_val`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 pub fn i32.to_sql_param(self: &Self): SqlParam fails SqlError {
     return ok(SqlParam.i64_val { v: *self as i64 });
 }
@@ -1515,6 +1526,7 @@ pub fn i64.from_col(col: &SqlCol): i64 fails SqlError {
 }
 
 /// The default `from_col` path: decode the materialized cell with `from_sql`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 fn from_col_value<T: SqlDecode>(col: &SqlCol): T fails SqlError {
     if let v = col.val {
         return T.from_sql(v);
@@ -1531,6 +1543,7 @@ pub fn i64.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
 }
 
 /// Encodes `i64` as `SqlParam.i64_val`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 pub fn i64.to_sql_param(self: &Self): SqlParam fails SqlError {
     return ok(SqlParam.i64_val { v: *self });
 }
@@ -1543,6 +1556,7 @@ pub fn u8.from_sql(val: &SqlValue): u8 fails SqlError {
     return ok(n as u8); // ffi: range checked for C ABI / wire boundary
 }
 /// Encodes `u8` as `SqlParam.i64_val`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 pub fn u8.to_sql_param(self: &Self): SqlParam fails SqlError {
     return ok(SqlParam.i64_val { v: *self as i64 });
 }
@@ -1555,6 +1569,7 @@ pub fn u16.from_sql(val: &SqlValue): u16 fails SqlError {
     return ok(n as u16); // ffi: range checked for C ABI / wire boundary
 }
 /// Encodes `u16` as `SqlParam.i64_val`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 pub fn u16.to_sql_param(self: &Self): SqlParam fails SqlError {
     return ok(SqlParam.i64_val { v: *self as i64 });
 }
@@ -1567,6 +1582,7 @@ pub fn u32.from_sql(val: &SqlValue): u32 fails SqlError {
     return ok(n as u32); // ffi: range checked for C ABI / wire boundary
 }
 /// Encodes `u32` as `SqlParam.i64_val`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 pub fn u32.to_sql_param(self: &Self): SqlParam fails SqlError {
     return ok(SqlParam.i64_val { v: *self as i64 });
 }
@@ -1624,6 +1640,7 @@ pub fn f64.from_col(col: &SqlCol): f64 fails SqlError {
 
 /// DECIMAL / NUMERIC / MONEY values reach Agni as text through ODBC (and SQLite NUMERIC affinity
 /// can keep text); decode them as `f64` when the whole text is a number.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 fn decode_numeric_text(text: StringView): f64 fails SqlError {
     match float::parse_f64(text) {
         ok(x) => {
@@ -1642,6 +1659,7 @@ pub fn f64.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
 }
 
 /// Encodes `f64` as `SqlParam.f64_val`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 pub fn f64.to_sql_param(self: &Self): SqlParam fails SqlError {
     return ok(SqlParam.f64_val { v: *self });
 }
@@ -1654,6 +1672,7 @@ pub fn f32.from_sql(val: &SqlValue): f32 fails SqlError {
     return ok(x as f32); // lossy intentional: explicit narrowing to f32
 }
 /// Encodes `f32` as `SqlParam.f64_val`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 pub fn f32.to_sql_param(self: &Self): SqlParam fails SqlError {
     return ok(SqlParam.f64_val { v: *self as f64 });
 }
@@ -1690,6 +1709,7 @@ pub fn std::string::String.bind_to(self: &Self, sink: &mut ParamSink) fails SqlE
 }
 
 /// Encodes `String` as `SqlParam.text_val`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 pub fn std::string::String.to_sql_param(self: &Self): SqlParam fails SqlError {
     return ok(SqlParam.text_val { v: String.from(self.view()) });
 }
@@ -1749,6 +1769,7 @@ pub fn SqlBytes.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
 }
 
 /// Encodes `SqlBytes` as `SqlParam.bytes_val`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 pub fn SqlBytes.to_sql_param(self: &Self): SqlParam fails SqlError {
     return ok(SqlParam.of_bytes(self.data.as_slice()));
 }
@@ -1966,6 +1987,7 @@ pub fn decode_row<T: meta::Record>(row: &Row): T fails SqlError {
 
 /// `decode_row` for a row the caller discards afterwards: `String` and `SqlBytes` fields take the
 /// cell's buffer instead of copying it (decoded cells are left NULL). Same errors as `decode_row`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 pub fn decode_row_take<T: meta::Record>(row: &mut Row): T fails SqlError {
     require_visible_fields<T>();
     if (meta::has_hidden<T>()) {
@@ -2160,6 +2182,7 @@ pub fn decode_reader_row<T: meta::Record>(
 }
 
 /// The text of a TEXT cell; NULL -> `unexpected_null`, other cells -> `type_mismatch`.
+/// @fails Reports a SQL type mismatch or a value outside the target representation.
 fn text_of(val: &SqlValue): StringView fails SqlError {
     match val {
         .text_val { v } => {

@@ -63,6 +63,7 @@ pub struct Sha256 impl Write, Copy, Plain {
 }
 
 /// Feeds `bytes` into the SHA-256 state (`std::io::Write`).
+/// @fails This in-memory writer consumes the entire input without performing fallible I/O.
 pub fn Sha256.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());
@@ -136,6 +137,7 @@ pub struct Sha384 impl Write, Copy, Plain {
 }
 
 /// Feeds `bytes` into the SHA-384 state (`std::io::Write`).
+/// @fails This in-memory writer consumes the entire input without performing fallible I/O.
 pub fn Sha384.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());
@@ -209,6 +211,7 @@ pub struct Sha512 impl Write, Copy, Plain {
 }
 
 /// Feeds `bytes` into the SHA-512 state (`std::io::Write`).
+/// @fails This in-memory writer consumes the entire input without performing fallible I/O.
 pub fn Sha512.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());
@@ -282,6 +285,7 @@ pub struct Sha512_256 impl Write, Copy, Plain {
 }
 
 /// Feeds `bytes` into the SHA-512/256 state (`std::io::Write`).
+/// @fails This in-memory writer consumes the entire input without performing fallible I/O.
 pub fn Sha512_256.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());

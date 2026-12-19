@@ -21,6 +21,8 @@ pub struct BitSet impl ops::Eq {
 
 /// Computes `(word_index, mask)` cleanly, rejecting any index where `word_index + 1` would
 /// overflow `usize` when sizing the backing array.
+/// @fails invalid_layout The requested size or alignment cannot form a valid layout.
+/// @fails out_of_memory Computing the layout does not request backing storage.
 fn word_and_mask(bit: usize): (usize, u64) fails AllocError {
     let w = bit / 64;
     if (w >= MAX_USIZE) {
@@ -41,6 +43,8 @@ pub fn BitSet.using(allocator: AllocRef): Self {
 }
 
 /// An empty bitset backed by `allocator` with room for at least `bits` bits pre-allocated.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BitSet.try_with_capacity_in(bits: usize, allocator: AllocRef): Self fails AllocError {
     let words = if (bits == 0) { 0 as usize } else { (bits - 1) / 64 + 1 };
     let list = try ArrayList<u64>.try_with_capacity_in(words, move allocator);
@@ -54,6 +58,8 @@ pub fn BitSet.with_capacity_in(bits: usize, allocator: AllocRef): Self {
 }
 
 /// An empty bitset on the global heap with room for at least `bits` bits pre-allocated.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BitSet.try_with_capacity(bits: usize): Self fails AllocError {
     return BitSet.try_with_capacity_in(bits, AllocRef.heap());
 }
@@ -102,6 +108,8 @@ pub fn BitSet.is_empty(self: &Self): bool {
 }
 
 /// Ensures at least `bits` bits are zero-initialized in the word vector.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BitSet.try_grow(self: &mut Self, bits: usize) fails AllocError {
     if (bits == 0) {
         return ok();
@@ -133,6 +141,8 @@ pub fn BitSet.contains(self: &Self, bit: usize): bool {
 }
 
 /// Sets `bit`, growing if needed; returns `true` if `bit` was previously unset.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BitSet.try_insert(self: &mut Self, bit: usize): bool fails AllocError {
     let (w, mask) = try word_and_mask(bit);
     if (w >= self.words.len()) {
@@ -169,6 +179,8 @@ pub fn BitSet.remove(self: &mut Self, bit: usize): bool {
 }
 
 /// Sets `bit` to `value` (only grows if `value` is `true` and out of range).
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BitSet.try_set(self: &mut Self, bit: usize, value: bool) fails AllocError {
     if (value) {
         try self.try_insert(bit);
@@ -188,6 +200,8 @@ pub fn BitSet.set(self: &mut Self, bit: usize, value: bool) {
 }
 
 /// Flips `bit`, returning its new boolean state.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BitSet.try_toggle(self: &mut Self, bit: usize): bool fails AllocError {
     let (w, mask) = try word_and_mask(bit);
     if (w >= self.words.len()) {
@@ -329,6 +343,8 @@ pub fn BitSet.is_disjoint(self: &Self, other: &BitSet): bool {
 }
 
 /// Computes `self |= other`, growing `self` as needed; on failure `self` is unchanged.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BitSet.try_union_with(self: &mut Self, other: &BitSet) fails AllocError {
     var needed = other.words.len();
     while (needed > self.words.len() && other.words[needed - 1] == 0) {
@@ -387,6 +403,8 @@ pub fn BitSet.difference_with(self: &mut Self, other: &BitSet) {
 }
 
 /// Computes `self ^= other`, growing `self` if `other` has non-zero words beyond `self`'s length.
+/// @fails out_of_memory The allocator could not supply the requested storage.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn BitSet.try_symmetric_difference_with(
     self: &mut Self,
     other: &BitSet

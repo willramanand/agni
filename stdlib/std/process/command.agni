@@ -251,6 +251,7 @@ fn make_pipe(child_writes: bool): sys::PipePair fails io_error::IoError {
 }
 
 /// Validates inputs and starts the child process (`start` matches `thread::Builder.start`; `spawn` is a keyword).
+/// @fails Reports an OS failure managing the child process or its handles.
 pub fn Command.start(self: &Self): Child fails io_error::IoError {
     return self.start_with_modes(self.in_mode, self.out_mode, self.err_mode);
 }
@@ -504,12 +505,14 @@ fn Command.start_with_modes(
 
 /// Runs the command with null stdin and piped stdout/stderr using the global heap allocator,
 /// drains both without deadlock, and waits.
+/// @fails Reports process or pipe failures while collecting the child output.
 pub fn Command.output(self: &Self): Output fails io_error::IoError {
     return self.output_in(AllocRef.heap());
 }
 
 /// Runs the command with null stdin and piped stdout/stderr using `allocator`, drains both
 /// without deadlock, and waits.
+/// @fails Reports process or pipe failures while collecting the child output.
 pub fn Command.output_in(self: &Self, allocator: AllocRef): Output fails io_error::IoError {
     var child = try self.start_with_modes(.null_io, .piped, .piped);
     return child.wait_with_output_in(move allocator);
@@ -542,6 +545,7 @@ fn check_candidate_file(candidate: &Path): bool {
 }
 
 /// Explicitly searches `PATH` entries (never cwd and skipping empty/`.` entries) for `name`.
+/// @fails Reports a failure inspecting the executable search path.
 pub fn find_program<ref T: Text>(name: T): Path? fails io_error::IoError {
     return find_program_view(name.view().bytes());
 }

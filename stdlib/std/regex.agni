@@ -1344,6 +1344,10 @@ fn Compiler.parse_alt(self: &mut Self): Frag fails RegexError {
 }
 
 /// Compiles `pattern` into a linear-time `Regex` automaton.
+/// @fails pattern_too_large The compiled expression exceeds the size limit.
+/// @fails empty_pattern,syntax,unclosed_group,unclosed_class The pattern is empty or incomplete.
+/// @fails invalid_escape,invalid_quantifier,invalid_range An escape, character range or quantifier is
+/// invalid.
 pub fn Regex.compile<ref T: Text>(pattern: T): Self fails RegexError {
     return compile_view(pattern.view());
 }

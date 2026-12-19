@@ -99,6 +99,7 @@ pub(pkg) fn is_valid_xml_name_const(name: StringView): bool {
 }
 
 /// Validates that `bytes` is well-formed UTF-8 containing only XML 1.0 `Char` scalars.
+/// @fails Rejects bytes or characters that XML does not permit in this position.
 pub(pkg) fn validate_xml_bytes(bytes: Slice<u8>) fails Error {
     var i: usize = 0;
     let len = bytes.len();
@@ -124,6 +125,7 @@ pub(pkg) fn validate_xml_bytes(bytes: Slice<u8>) fails Error {
 }
 
 /// Validates that `bytes` is a non-empty valid XML 1.0 `Name`.
+/// @fails Rejects bytes or characters that XML does not permit in this position.
 pub(pkg) fn validate_xml_name(bytes: Slice<u8>) fails Error {
     let len = bytes.len();
     if (len == 0) {

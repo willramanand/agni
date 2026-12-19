@@ -387,6 +387,7 @@ fn WsConnCore.encode_raw_frame(
 }
 
 /// Encodes a complete UTF-8 text frame into `dst`.
+/// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub fn WsConnCore.encode_text(
     self: &Self,
     dst: &mut ArrayList<u8>,
@@ -397,6 +398,7 @@ pub fn WsConnCore.encode_text(
 }
 
 /// Encodes a complete binary frame into `dst`.
+/// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub fn WsConnCore.encode_binary(
     self: &Self,
     dst: &mut ArrayList<u8>,
@@ -407,6 +409,7 @@ pub fn WsConnCore.encode_binary(
 }
 
 /// Encodes a Ping control frame into `dst` (fails if `data.len() > 125`).
+/// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub fn WsConnCore.encode_ping(
     self: &Self,
     dst: &mut ArrayList<u8>,
@@ -417,6 +420,7 @@ pub fn WsConnCore.encode_ping(
 }
 
 /// Encodes a Pong control frame into `dst` (fails if `data.len() > 125`).
+/// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub fn WsConnCore.encode_pong(
     self: &Self,
     dst: &mut ArrayList<u8>,
@@ -427,6 +431,7 @@ pub fn WsConnCore.encode_pong(
 }
 
 /// Encodes a Close control frame (`code` + UTF-8 `reason`) into `dst` and records `close_sent`.
+/// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub fn WsConnCore.encode_close(
     self: &mut Self,
     dst: &mut ArrayList<u8>,

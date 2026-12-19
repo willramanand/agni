@@ -131,6 +131,11 @@ pub fn Key.description(self: &Self): StringView {
 
 /// Initializes an AEAD key schedule for `algorithm` from raw key `bytes`.
 /// Fails `CryptoError.invalid_length` if `bytes.len() != algorithm.key_len()`.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn Key.new(algorithm: Algorithm, bytes: Slice<u8>): Self fails CryptoError {
     if (bytes.len() != algorithm.key_len()) {
         return err(CryptoError.invalid_length);
@@ -171,6 +176,11 @@ pub fn Key.algorithm(self: &Self): Algorithm {
 
 /// Encrypts and authenticates `plain` with `nonce` and associated data `aad`, writing ciphertext
 /// plus tag into `out` and returning total bytes written (`plain.len() + tag_len`).
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn Key.seal(
     self: &Self,
     nonce: Slice<u8>,
@@ -211,6 +221,11 @@ pub fn Key.seal(
 /// Authenticates and decrypts `sealed` with `nonce` and associated data `aad`, writing plaintext
 /// into `out` and returning its byte length. On any failure, wipes `out` to all zeros before
 /// returning `CryptoError.authentication_failed` or `CryptoError.invalid_length`.
+/// @fails authentication_failed,bad_signature The supplied authentication data fails verification.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails entropy These cases belong to other operations on the shared error type.
 pub fn Key.open(
     self: &Self,
     nonce: Slice<u8>,
@@ -326,6 +341,11 @@ fn encode_nonce96(prefix: u32, counter: u64): u8[12] {
 /// `out_nonce`, writes ciphertext + tag into `out`, and advances the counter.
 /// Fails `CryptoError.unsupported` for non-96-bit nonce algorithms and `CryptoError.params_out_of_range`
 /// once the counter reaches `u64::MAX` (never wraps).
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// shared error type.
 pub fn Sealer.seal(
     self: &mut Self,
     aad: Slice<u8>,

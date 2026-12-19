@@ -7,6 +7,7 @@ import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
 import std::ffi::OsString;
+import std::fs::options::OpenOptions;
 import std::memory::core as memory;
 import std::path::PathView;
 import std::path::Style;
@@ -142,6 +143,7 @@ pub(pkg) fn std_handle(which: u32): usize {
 
 /// Reads up to `buf.len()` bytes; 0 = end of input. The error is the Win32 error code. A pipe
 /// whose writer closed (ERROR_BROKEN_PIPE) is end of input.
+/// @fails Returns the Windows I/O error code when the transfer fails.
 pub(pkg) fn read_handle(handle: usize, buf: SliceMut<u8>): usize fails i32 {
     var count: usize = buf.len();
     if (count > MAX_CHUNK) {
@@ -168,6 +170,7 @@ pub(pkg) fn read_handle(handle: usize, buf: SliceMut<u8>): usize fails i32 {
 
 /// Writes up to `bytes.len()` bytes and returns how many went out. The error is the Win32
 /// error code.
+/// @fails Returns the Windows I/O error code when the transfer fails.
 pub(pkg) fn write_handle(handle: usize, bytes: Slice<u8>): usize fails i32 {
     var count: usize = bytes.len();
     if (count > MAX_CHUNK) {
@@ -202,6 +205,7 @@ pub(pkg) fn is_console(handle: usize): bool {
 
 /// Writes up to `units.len()` UTF-16 units to console `handle` and returns how many went
 /// out. The error is the Win32 error code.
+/// @fails Returns the Windows I/O error code when the transfer fails.
 pub(pkg) fn write_console(handle: usize, units: Slice<u16>): usize fails i32 {
     var count: usize = units.len();
     if (count > MAX_CHUNK) {
@@ -244,6 +248,8 @@ pub(pkg) fn os_bytes_ok(bytes: Slice<u8>): bool {
 }
 
 /// Appends the process arguments (GetCommandLineW split by `cmdline::split`) to `out`.
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn args(out: &mut ArrayList<OsString>) fails i32 {
     var line: (const u16*)? = null;
     /// SAFETY(ffi): `GetCommandLineW` returns the process's static NUL-terminated command-line string.
@@ -325,6 +331,8 @@ fn put_wtf8(units: Slice<u16>, out: &mut ArrayList<u8>): bool {
 /// Appends the value of environment variable `name` (WTF-8, no NUL inside: the caller checks)
 /// to `out` as WTF-8; false when it is unset. Size-retry loop: a value that grows between two
 /// calls is fetched again.
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn env_var(name: Slice<u8>, out: &mut ArrayList<u8>): bool fails i32 {
     var wide = ArrayList<u16>.new();
     var named = match utf16::from_wtf8(name, &mut wide) {
@@ -382,6 +390,8 @@ pub(pkg) fn env_var(name: Slice<u8>, out: &mut ArrayList<u8>): bool fails i32 {
 }
 
 /// Appends the current directory (WTF-8) to `out`.
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn current_dir(out: &mut ArrayList<u8>) fails i32 {
     var buf = ArrayList<u16>.new();
     var size: u32 = 260;
@@ -419,6 +429,7 @@ pub(pkg) fn current_dir(out: &mut ArrayList<u8>) fails i32 {
 
 /// Appends all environment variable key/value pairs (WTF-8) to `out_keys` and `out_vals`.
 /// Skips Windows hidden drive-directory entries whose names start with `=`.
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn env_vars(
     out_keys: &mut ArrayList<OsString>,
     out_vals: &mut ArrayList<OsString>
@@ -519,6 +530,8 @@ pub(pkg) fn env_vars(
 }
 
 /// Changes the current working directory to `path` (WTF-8, NUL-free).
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn set_current_dir(path: Slice<u8>) fails i32 {
     var wide = ArrayList<u16>.new();
     if (!wide_path_nul(path, &mut wide)) {
@@ -541,6 +554,8 @@ pub(pkg) fn set_current_dir(path: Slice<u8>) fails i32 {
 }
 
 /// Appends the temporary directory path (WTF-8) to `out`.
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn temp_dir(out: &mut ArrayList<u8>) fails i32 {
     var buf = ArrayList<u16>.new();
     var size: u32 = 260;
@@ -658,38 +673,30 @@ fn wide_path_nul(path: Slice<u8>, out: &mut ArrayList<u16>): bool {
 /// `truncate`. The handle is not inherited by child processes; other processes may read, write and
 /// delete the file meanwhile (FILE_SHARE_*). `regular_only` changes nothing here (opening a file
 /// never blocks on Windows); the caller checks the kind with `stat_handle`.
-pub(pkg) fn open_file(
-    path: Slice<u8>,
-    read: bool,
-    write: bool,
-    append: bool,
-    truncate: bool,
-    create: bool,
-    create_new: bool,
-    regular_only: bool
-): usize fails i32 {
-    regular_only;
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
+pub(pkg) fn open_file(path: Slice<u8>, options: &OpenOptions): usize fails i32 {
     var wide = ArrayList<u16>.new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
     }
     var access: u32 = 0;
-    if (read) {
+    if (options.read) {
         access = access | 2147483648; // GENERIC_READ
     }
-    if (append) {
+    if (options.append) {
         access = access | 1179924; // FILE_GENERIC_WRITE without FILE_WRITE_DATA
-    } else if (write) {
+    } else if (options.write) {
         access = access | 1073741824; // GENERIC_WRITE
     }
     var disposition: u32 = 3; // OPEN_EXISTING
-    if (create_new) {
+    if (options.create_new) {
         disposition = 1; // CREATE_NEW
-    } else if (create && truncate) {
+    } else if (options.create && options.truncate) {
         disposition = 2; // CREATE_ALWAYS
-    } else if (create) {
+    } else if (options.create) {
         disposition = 4; // OPEN_ALWAYS
-    } else if (truncate) {
+    } else if (options.truncate) {
         disposition = 5; // TRUNCATE_EXISTING
     }
     var handle: c_size = 0;
@@ -717,6 +724,8 @@ pub(pkg) fn close_handle(handle: usize) {
 }
 
 /// Deletes the file at `path`.
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn remove_file(path: Slice<u8>) fails i32 {
     var wide = ArrayList<u16>.new();
     if (!wide_path_nul(path, &mut wide)) {
@@ -794,12 +803,14 @@ fn rename_replace_flags(from: Slice<u8>, to: Slice<u8>, flags: u32) fails i32 {
 /// doubling waits (5 ms first) ride them out. Sleep rounds up to the system timer tick (~15.6 ms by
 /// default), so the whole retry window is 635 ms at 1 ms timer resolution and ~700 ms at the
 /// default. A lasting holder still fails `permission_denied`, after that window.
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn rename_replace(from: Slice<u8>, to: Slice<u8>) fails i32 {
     return rename_replace_flags(from, to, MOVEFILE_REPLACE_EXISTING);
 }
 
 /// Renames `from` to `to`, replacing a file at `to` with write-through
 /// (`MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`).
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn rename_replace_durable(from: Slice<u8>, to: Slice<u8>) fails i32 {
     return rename_replace_flags(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
@@ -807,6 +818,7 @@ pub(pkg) fn rename_replace_durable(from: Slice<u8>, to: Slice<u8>) fails i32 {
 /// Validates that `path` exists and is a directory (failing `ERROR_DIRECTORY` otherwise).
 /// Win32 `FlushFileBuffers` on directory handles requires admin volume privileges, so this is
 /// a documented no-op; durable file replacement uses `MOVEFILE_WRITE_THROUGH`.
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn sync_dir(path: Slice<u8>) fails i32 {
     let st = try stat_path(path, true);
     if (st.kind != KIND_DIR) {
@@ -934,6 +946,7 @@ struct Info24 {
 
 /// Kind, size, last-write time and attributes of `path`; `follow` = false describes a symlink /
 /// junction itself (any name-surrogate reparse point is `KIND_SYMLINK`).
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn stat_path(path: Slice<u8>, follow: bool): FileStat fails i32 {
     let handle = try open_meta(path, follow);
     let result = stat_open(handle, follow);
@@ -944,6 +957,7 @@ pub(pkg) fn stat_path(path: Slice<u8>, follow: bool): FileStat fails i32 {
 /// Kind, size, last-write time and attributes of the open handle `handle` (a file from
 /// `open_file`). Anything that is not a disk file (GetFileType: pipe, console, character
 /// device) is `KIND_OTHER` with size and time 0.
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn stat_handle(handle: usize): FileStat fails i32 {
     var kind: u32 = 0;
     var code: u32 = 0;
@@ -971,6 +985,7 @@ pub(pkg) fn open_kind_code(code: i32): bool {
 }
 
 /// Nothing to undo on Windows (`open_file` never sets a non-blocking mode).
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn set_blocking(handle: usize) fails i32 {
     handle;
     return ok();
@@ -1112,6 +1127,8 @@ fn put_units(units: Slice<u16>, out: &mut ArrayList<u16>): bool {
 
 /// Appends the absolute form of `path` to `out` (GetFullPathNameW: joined to the current
 /// directory of its drive, `.` / `..` folded lexically, `/` written as `\`).
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn full_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
     var full = ArrayList<u16>.new();
     let n = try full_units(path, &mut full);
@@ -1123,6 +1140,7 @@ pub(pkg) fn full_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
 
 /// Appends the final path of `path` (symlinks / junctions resolved; GetFinalPathNameByHandleW,
 /// always verbatim: `\\?\C:\..` / `\\?\UNC\..`) to `out`.
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn final_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
     let handle = try open_meta(path, true);
     let result = final_name(handle, out);
@@ -1134,6 +1152,8 @@ pub(pkg) fn final_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
 /// volume; always verbatim: `\\?\C:\..` / `\\?\UNC\..`) to `out`. A file deleted since it was
 /// opened (FileStandardInfo: delete pending or no links left; POSIX-semantics delete names it
 /// `\$Extend\$Deleted\..`) fails ERROR_FILE_NOT_FOUND.
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn handle_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
     // A pipe / console / character device names nothing in the file tree.
     var kind: u32 = 0;
@@ -1219,6 +1239,8 @@ fn final_name(handle: usize, out: &mut ArrayList<u8>) fails i32 {
 }
 
 /// Creates the directory `path` (its parent must exist).
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn create_dir(path: Slice<u8>) fails i32 {
     var wide = ArrayList<u16>.new();
     if (!wide_path_nul(path, &mut wide)) {
@@ -1241,6 +1263,8 @@ pub(pkg) fn create_dir(path: Slice<u8>) fails i32 {
 }
 
 /// Removes the empty directory `path` (a junction / directory symlink: the link itself).
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn remove_dir(path: Slice<u8>) fails i32 {
     var wide = ArrayList<u16>.new();
     if (!wide_path_nul(path, &mut wide)) {
@@ -1264,6 +1288,8 @@ pub(pkg) fn remove_dir(path: Slice<u8>) fails i32 {
 
 /// Appends the entries of directory `path` (names as WTF-8, `.` / `..` skipped) to `names`, and
 /// their kinds to `kinds` (from the listing itself: FindFirstFileW / FindNextFileW).
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn read_dir(
     path: Slice<u8>,
     names: &mut ArrayList<OsString>,
@@ -1373,6 +1399,7 @@ pub(pkg) fn read_dir(
 /// Gives the open file `handle` the attributes in `mode` (from `stat`) that a replace keeps:
 /// hidden, system, archive, not-content-indexed. Read-only is not copied (a read-only target
 /// cannot be replaced, and a read-only temporary could not be removed); the ACL is not copied.
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn set_permissions(handle: usize, mode: u32) fails i32 {
     let keep = mode & 8230;
     if (keep == 0) {
@@ -1433,6 +1460,7 @@ fn is_unc_prefix_u16(u: Slice<u16>): bool {
 
 /// Seeks file `handle` (`whence`: 0=start, 1=current, 2=end) by `offset` and returns the new
 /// byte position.
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn file_seek(handle: usize, whence: i32, offset: i64): u64 fails i32 {
     if (whence < 0 || whence > 2 || (whence == 0 && offset < 0)) {
         return err(win32_code(ERROR_INVALID_PARAMETER));
@@ -1457,6 +1485,7 @@ pub(pkg) fn file_seek(handle: usize, whence: i32, offset: i64): u64 fails i32 {
 }
 
 /// Flushes file data and metadata for `handle` to disk (`FlushFileBuffers`).
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn file_sync_all(handle: usize) fails i32 {
     var status: c_int = 0;
     var code: u32 = 0;
@@ -1474,11 +1503,13 @@ pub(pkg) fn file_sync_all(handle: usize) fails i32 {
 }
 
 /// Flushes file data for `handle` to disk (`FlushFileBuffers` on Windows).
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn file_sync_data(handle: usize) fails i32 {
     return file_sync_all(handle);
 }
 
 /// Truncates or extends `handle` to `size` bytes while preserving the current file cursor.
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn file_set_len(handle: usize, size: u64) fails i32 {
     if (size > 9223372036854775807) {
         return err(win32_code(ERROR_INVALID_PARAMETER));
@@ -1537,6 +1568,8 @@ pub(pkg) fn file_set_len(handle: usize, size: u64) fails i32 {
 }
 
 /// Appends the target of the symbolic link or junction at `path` (WTF-8) to `out`.
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn read_link(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
     var wide = ArrayList<u16>.new();
     if (!wide_path_nul(path, &mut wide)) {
@@ -1690,11 +1723,13 @@ fn create_symlink_w(original: Slice<u8>, link: Slice<u8>, dir_flag: u32) fails i
 }
 
 /// Creates a file symbolic link at `link` pointing to `original`.
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn symlink_file(original: Slice<u8>, link: Slice<u8>) fails i32 {
     return create_symlink_w(original, link, 0);
 }
 
 /// Creates a directory symbolic link at `link` pointing to `original`.
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn symlink_dir(original: Slice<u8>, link: Slice<u8>) fails i32 {
     return create_symlink_w(original, link, SYMBOLIC_LINK_FLAG_DIRECTORY);
 }
@@ -1763,6 +1798,7 @@ pub(pkg) type ThreadStart = extern C fn(void*): u32;
 
 /// Starts an OS thread running `start(parameter)` with a `stack`-byte stack (reserved); the
 /// handle, or the Win32 error when the OS refuses (no memory, too many threads).
+/// @fails Returns the native thread creation error if the worker cannot start.
 pub(pkg) fn thread_create(
     start: ThreadStart,
     parameter: void*,
@@ -1817,6 +1853,7 @@ const WAIT_TIMEOUT: u32 = 258;
 /// died holding it), false when `millis` ran out first. `millis` at or past `INFINITE` waits
 /// with no limit (49.7 days is the longest finite wait). The Win32 error when the call fails
 /// (closed or wrong handle).
+/// @fails Propagates the native wait error code if the OS cannot complete the wait.
 pub(pkg) fn handle_wait(handle: usize, millis: u64): bool fails i32 {
     var limit = INFINITE;
     if (millis < INFINITE as u64) {
@@ -2212,6 +2249,8 @@ pub(pkg) fn error_text(code: u32, out: &mut ArrayList<u8>) {
 /// an absolute path (`absolute`) with its dependencies from its own directory and System32. Never
 /// the current directory or PATH (LoadLibraryExW search flags). On failure the Win32 error code,
 /// its text appended to `message`.
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn dylib_open(
     name: Slice<u8>,
     absolute: bool,
@@ -2294,6 +2333,8 @@ pub(pkg) fn dylib_close(handle: usize) {
 
 /// Appends the path of the running executable (WTF-8) to `out` (GetModuleFileNameW, buffer
 /// doubled while it truncates, up to the longest Windows path).
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
     var size: u32 = 260;
     var buf = ArrayList<u16>.new();
@@ -2346,6 +2387,7 @@ extern C fn WaitForMultipleObjectsEx(
 pub(pkg) const MAX_WAIT_HANDLES: usize = 64;
 
 /// A new auto-reset, unsignalled event (the reactor's cross-thread wake).
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn event_create(): usize fails i32 {
     var event: c_size = 0;
     var code: u32 = 0;
@@ -2372,6 +2414,7 @@ pub(pkg) fn event_set(event: usize) {
 
 /// Waits until one of `handles` is signalled or `millis` runs out (INFINITE past the cap):
 /// the lowest signalled index, or null on the timeout.
+/// @fails Propagates the native wait error code if the OS cannot complete the wait.
 pub(pkg) fn handles_wait(handles: Slice<usize>, millis: u64): usize? fails i32 {
     var limit = INFINITE;
     if (millis < INFINITE as u64) {
@@ -2408,6 +2451,7 @@ pub(pkg) fn handles_wait(handles: Slice<usize>, millis: u64): usize? fails i32 {
 const WAIT_FAILED: u32 = 4294967295;
 
 /// A new unarmed high-resolution waitable timer (a manual-reset handle `timer_arm` sets).
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn timer_create(): usize fails i32 {
     var timer: c_size = 0;
     var code: u32 = 0;
@@ -2430,6 +2474,7 @@ pub(pkg) fn timer_create(): usize fails i32 {
 }
 
 /// Arms `timer` to signal once `secs` + `nanos` from now (100 ns units, rounded up).
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn timer_arm(timer: usize, secs: u64, nanos: u32) fails i32 {
     let limit: u64 = 922337203685;
     var ticks: i64 = 9223372036854775807;
@@ -2988,6 +3033,8 @@ fn build_env_block(
 }
 
 /// Spawns `program` (must be an absolute normalized Windows path) with explicit stdio & env.
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn spawn_process(
     program: Slice<u8>,
     args: Slice<OsString>,
@@ -3227,6 +3274,7 @@ pub(pkg) fn spawn_process(
 }
 
 /// Waits for process `handle` to exit and returns raw exit code.
+/// @fails Propagates the native wait error code if the OS cannot complete the wait.
 pub(pkg) fn process_wait(handle: usize): u32 fails i32 {
     try handle_wait(handle, INFINITE);
     var code: u32 = 0;
@@ -3246,6 +3294,7 @@ pub(pkg) fn process_wait(handle: usize): u32 fails i32 {
 }
 
 /// Polls process `handle` without blocking; returns `null` if still running.
+/// @fails Propagates the native wait error code if the OS cannot complete the wait.
 pub(pkg) fn process_try_wait(handle: usize): u32? fails i32 {
     if (!try handle_wait(handle, 0)) {
         return ok(null);
@@ -3267,6 +3316,7 @@ pub(pkg) fn process_try_wait(handle: usize): u32? fails i32 {
 }
 
 /// Force-terminates process `handle`.
+/// @fails Returns the native process or handle error code on failure.
 pub(pkg) fn process_kill(handle: usize) fails i32 {
     var ok_kill: c_int = 0;
     var err_code: u32 = 0;
@@ -3350,6 +3400,8 @@ fn push_u64_hex_u16(v: u64, out: &mut ArrayList<u16>) {
 }
 
 /// Creates a uniquely-named local pipe pair (`parent` overlapped, `child` inheritable).
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn create_pipe_pair(
     child_writes: bool,
     seq: u64,
@@ -3427,6 +3479,7 @@ pub(pkg) fn create_pipe_pair(
 }
 
 /// Reads from an overlapped `CreateNamedPipeW` handle synchronously via a private OVERLAPPED + event.
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn pipe_read_overlapped(handle: usize, buf: SliceMut<u8>): usize fails i32 {
     var count: usize = buf.len();
     if (count == 0) {
@@ -3495,6 +3548,7 @@ pub(pkg) fn pipe_read_overlapped(handle: usize, buf: SliceMut<u8>): usize fails 
 }
 
 /// Writes to an overlapped `CreateNamedPipeW` handle synchronously via a private OVERLAPPED + event.
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn pipe_write_overlapped(handle: usize, bytes: Slice<u8>): usize fails i32 {
     var count: usize = bytes.len();
     if (count == 0) {
@@ -3666,6 +3720,7 @@ fn cancel_pipe_read(handle: usize, ol: SliceMut<u8>) {
 }
 
 /// Drains stdout & stderr overlapped pipes concurrently without threads or deadlock.
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn drain_two_pipes(
     out_h: usize,
     err_h: usize,
@@ -3824,6 +3879,8 @@ const FILE_FLAG_BACKUP_SEMANTICS: u32 = 33554432;
 const WATCH_NOTIFY_FILTER: u32 = 91; // FILE_NAME|DIR_NAME|SIZE|LAST_WRITE|CREATION
 
 /// Opens directory `path` for overlapped change notifications.
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
 pub(pkg) fn watch_dir_open(path: Slice<u8>): usize fails i32 {
     var wide = ArrayList<u16>.new();
     if (!wide_path_nul(path, &mut wide)) {
@@ -3854,6 +3911,7 @@ pub(pkg) fn watch_dir_open(path: Slice<u8>): usize fails i32 {
 }
 
 /// Arms an asynchronous `ReadDirectoryChangesW` into `buf` with `ol` / manual-reset `ev`.
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn watch_dir_arm(
     dir: usize,
     recursive: bool,
@@ -3895,6 +3953,7 @@ pub(pkg) fn watch_dir_arm(
 }
 
 /// Checks if an armed `ReadDirectoryChangesW` has completed (`null` if still pending).
+/// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn watch_dir_poll(dir: usize, ol: SliceMut<u8>): usize? fails i32 {
     var got: u32 = 0;
     var ok_g: c_int = 0;
