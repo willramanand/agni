@@ -1,6 +1,8 @@
 #include "pinning.hpp"
 
+#include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -91,9 +93,26 @@ void emit_diag(const Diagnostic& d, bool& first) {
             << ",\"notes\":\"" << json_escape(notes) << "\"}";
 }
 
+void Analyze(Source& entry, Program& program, const fs::path& src_path,
+             const TargetDescription& target) {
+  try {
+    auto toks = lex(entry);
+    auto mod = parse(entry, toks);
+    program = load_program(entry, std::move(mod), src_path.parent_path(),
+                           nullptr, target);
+    check(program, true);
+    uint64_t borrow_work = 0;
+    check_borrows(program, borrow_work);
+    (void)pinning::check_pinning(program, entry);
+  } catch (const Stop&) {
+    // The caller reports diagnostics from the unit sources.
+    return;
+  }
+}
+
 }  // namespace
 
-int main(int argc, char** argv) {
+static int RunProbe(int argc, char** argv) {
   if (argc < 2) {
     std::cerr << "usage: pin_probe [--audit] <file.agni>\n";
     return 2;
@@ -115,18 +134,7 @@ int main(int argc, char** argv) {
   Source entry{src_path.string(), read_text(src_path), {}};
   const TargetDescription target = host_target();
   Program program;
-  try {
-    auto toks = lex(entry);
-    auto mod = parse(entry, toks);
-    program = load_program(entry, std::move(mod), src_path.parent_path(),
-                           nullptr, target);
-    check(program, true);
-    uint64_t borrow_work = 0;
-    check_borrows(program, borrow_work);
-    (void)pinning::check_pinning(program, entry);
-  } catch (const Stop&) {
-    // Diagnostics captured on Unit sources below.
-  }
+  Analyze(entry, program, src_path, target);
 
   std::vector<std::string> audit;
   if (run_audit) {
@@ -163,4 +171,13 @@ int main(int argc, char** argv) {
   }
   std::cout << "],\"error_count\":" << error_count << "}\n";
   return error_count == 0 ? 0 : 1;
+}
+
+int main(int argc, char** argv) {
+  try {
+    return RunProbe(argc, argv);
+  } catch (const std::exception& error) {
+    std::fprintf(stderr, "%s\n", error.what());
+    return 1;
+  }
 }

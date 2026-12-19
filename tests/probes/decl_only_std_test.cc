@@ -19,14 +19,18 @@ static void check_or_die(bool cond, const char* msg) {
 
 static bool has_import_alias(const Module& m, std::string_view alias) {
   for (const auto& imp : m.imports) {
-    if (imp.alias == alias) return true;
+    if (imp.alias == alias) {
+      return true;
+    }
   }
   return false;
 }
 
 static bool has_closure_fn(const Module& m) {
   for (const auto& f : m.functions) {
-    if (f.closure && f.name.rfind("$closure", 0) == 0) return true;
+    if (f.closure && f.name.rfind("$closure", 0) == 0) {
+      return true;
+    }
   }
   return false;
 }
@@ -74,8 +78,12 @@ fn plain_skippable(x: i32): i32 {
     const Function* loop_fn = nullptr;
     Function* skip_fn = nullptr;
     for (auto& f : m_decl.functions) {
-      if (f.name == "loop_only") loop_fn = &f;
-      if (f.name == "plain_skippable") skip_fn = &f;
+      if (f.name == "loop_only") {
+        loop_fn = &f;
+      }
+      if (f.name == "plain_skippable") {
+        skip_fn = &f;
+      }
     }
     check_or_die(loop_fn && loop_fn->lazy_body.end == 0,
                  "loop_only with ../..= must fall back cleanly");
@@ -121,7 +129,9 @@ drop fn Foo(self: &mut Foo) {}
 
     auto find_fn = [&](std::string_view name) -> Function* {
       for (auto& f : m.functions) {
-        if (f.name == name) return &f;
+        if (f.name == name) {
+          return &f;
+        }
       }
       return nullptr;
     };

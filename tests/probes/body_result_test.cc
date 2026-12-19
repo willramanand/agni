@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <exception>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -96,7 +97,7 @@ std::string snapshot_state(
         for (bool b : f.replaces_parameters) {
           out.push_back(b ? '1' : '0');
         }
-        out += "\n";
+        out += '\n';
       }
     }
   }
@@ -238,7 +239,7 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
 
 }  // namespace
 
-int main() {
+static int RunProbe() {
   // 1. Test symbol budget exhaustion + INT32_MAX & negative boundary safety
   // cleanly.
   {
@@ -329,4 +330,13 @@ int main() {
       "kill_switch, rethrow)\n",
       err_keys.size());
   return 0;
+}
+
+int main() {
+  try {
+    return RunProbe();
+  } catch (const std::exception& error) {
+    std::fprintf(stderr, "%s\n", error.what());
+    return 1;
+  }
 }

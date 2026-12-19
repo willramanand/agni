@@ -113,6 +113,7 @@ SnapSummary extract_package_summary(const Program& p, std::string_view pkg_id) {
       const std::string& nm = st.type.name.str();
       s.struct_traits[nm] = trait_bits(st.type);
       std::vector<std::string> flds;
+      flds.reserve(st.fields.size());
       for (const auto& f : st.fields) {
         flds.push_back(f.name + ":" + f.type.name.str());
       }
@@ -127,9 +128,13 @@ SnapSummary extract_package_summary(const Program& p, std::string_view pkg_id) {
       if (st.interface_methods) {
         for (const auto& [mname, pair] : *st.interface_methods) {
           if (pair.first && pair.second) {
-            s.struct_iface_methods.insert(nm + "|" + mname + "|" +
-                                          pair.first->link_name + "@" +
-                                          pair.second->name);
+            s.struct_iface_methods.insert(std::string(nm)
+                                              .append("|")
+                                              .append(mname)
+                                              .append("|")
+                                              .append(pair.first->link_name)
+                                              .append("@")
+                                              .append(pair.second->name));
           }
         }
       }
@@ -138,6 +143,7 @@ SnapSummary extract_package_summary(const Program& p, std::string_view pkg_id) {
       const std::string& nm = en.type.name.str();
       s.enum_traits[nm] = trait_bits(en.type);
       std::vector<std::string> vs;
+      vs.reserve(en.variants.size());
       for (const auto& v : en.variants) {
         vs.push_back(v.name + ":" + std::to_string(v.fields.size()));
       }
@@ -193,7 +199,7 @@ SnapSummary extract_package_summary(const Program& p, std::string_view pkg_id) {
   for (const auto& [k, fn] : p.const_functions) {
     (void)fn;
     for (const auto& m : pkg_mods) {
-      std::string normalized = m;
+      const std::string& normalized = m;
       if (k.find(normalized) != std::string::npos ||
           k.find("types") != std::string::npos) {
         s.const_fns.insert(k);
@@ -210,8 +216,13 @@ SnapSummary extract_package_summary(const Program& p, std::string_view pkg_id) {
   for (const auto& [key, home] : p.conformance_homes) {
     const auto& [iface, tgt, args_text] = key;
     if (iface && home && belongs_pkg_mod(home->name)) {
-      s.conformance_homes.insert(iface->name + "|" + tgt + "|" + args_text +
-                                 "@" + home->name);
+      s.conformance_homes.insert(std::string(iface->name)
+                                     .append("|")
+                                     .append(tgt)
+                                     .append("|")
+                                     .append(args_text)
+                                     .append("@")
+                                     .append(home->name));
     }
   }
   for (const auto& [key, heads] : p.conformance_conditions) {
@@ -243,8 +254,15 @@ SnapSummary extract_package_summary(const Program& p, std::string_view pkg_id) {
   for (const auto& [key, val] : p.conformance_methods) {
     const auto& [iface, tgt, args, req] = key;
     if (iface && val.first && val.second && belongs_pkg_mod(val.second->name)) {
-      s.conformance_methods.insert(iface->name + "|" + tgt + "|" + args + "|" +
-                                   req + "->" + val.first->link_name);
+      s.conformance_methods.insert(std::string(iface->name)
+                                       .append("|")
+                                       .append(tgt)
+                                       .append("|")
+                                       .append(args)
+                                       .append("|")
+                                       .append(req)
+                                       .append("->")
+                                       .append(val.first->link_name));
     }
   }
   s.has_const_for = p.has_const_for;
