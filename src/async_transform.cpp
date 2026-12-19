@@ -1083,7 +1083,7 @@ void check_editor_suspensions(Program& program) {
                         function.body = std::move(original);
                     }
                 } restore{f, std::exchange(f.body, clone_editor_body(*f.body))};
-                poll_cancellation();
+                PollCancellation();
                 Transform(program, *root.source, f).check_suspensions();
             })) {
             failed = true;

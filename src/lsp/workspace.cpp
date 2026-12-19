@@ -67,7 +67,7 @@ void scan(const fs::path& folder, std::vector<fs::path>& manifests, std::vector<
             notes.push_back(folder.string() + ": scan stopped (" + error.message() + ")");
             return;
         }
-        poll_cancellation();
+        PollCancellation();
         const auto& entry = *at;
         const auto name = entry.path().filename().string();
         std::error_code kind;
@@ -133,7 +133,7 @@ class Builder {
         sources.erase(std::unique(sources.begin(), sources.end()), sources.end());
         std::vector<Root> roots;
         for (const auto& manifest : manifests) {
-            poll_cancellation();
+            PollCancellation();
             std::string note;
             for (auto& package :
                  workspace_packages(manifest, std::string(workspace_entry_name), note)) {
@@ -278,7 +278,7 @@ class Builder {
         }
     }
     void build(Root& root) {
-        poll_cancellation();
+        PollCancellation();
         // The synthetic entry (D245): one import per module, built as a Module directly (a path
         // part spelled like a keyword cannot break a parse), with a text whose lines the import
         // spans point into.
@@ -435,7 +435,7 @@ class Builder {
 };
 } // namespace
 std::shared_ptr<WorkspaceIndex> build_workspace(const WorkspaceJob& job) {
-    poll_cancellation();
+    PollCancellation();
     return Builder(job).run();
 }
 } // namespace crux::lsp

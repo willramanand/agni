@@ -19,6 +19,13 @@ add_test(NAME filesystem-probes COMMAND agni-filesystem-probe-tests
 set_tests_properties(filesystem-probes PROPERTIES LABELS fast)
 
 # Compile each record header as the first include in its own translation unit.
+add_executable(agni-cancellation-tests
+  tests/base/cancellation_test.cc tests/base/string_hash_test.cc)
+target_link_libraries(agni-cancellation-tests PRIVATE agni_base)
+target_compile_options(agni-cancellation-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME cancellation COMMAND agni-cancellation-tests)
+set_tests_properties(cancellation PROPERTIES LABELS fast)
+
 add_executable(agni-source-record-tests
   tests/source/span_test.cc
   tests/diagnostics/diagnostic_test.cc
@@ -34,7 +41,7 @@ target_compile_options(agni-interner-tests PRIVATE -Wall -Wextra -Wconversion -W
 add_test(NAME interner COMMAND agni-interner-tests)
 set_tests_properties(interner PROPERTIES LABELS fast)
 
-add_executable(crux-type-tests tests/type_parser.cpp src/arena.cpp src/source.cpp src/diagnostic_render.cpp src/diagnostic_index.cpp src/progress.cpp src/hash.cpp src/parser.cpp src/annotations.cpp src/target.cpp src/stack.cpp)
+add_executable(crux-type-tests tests/type_parser.cpp src/arena.cpp src/source.cpp src/source/source_limits.cc src/diagnostic_render.cpp src/diagnostic_index.cpp src/progress.cpp src/hash.cpp src/parser.cpp src/annotations.cpp src/target.cpp src/stack.cpp)
 target_include_directories(crux-type-tests PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(crux-type-tests PRIVATE agni_base agni_platform Threads::Threads crux_blake3)
 target_compile_options(crux-type-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)

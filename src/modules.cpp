@@ -688,7 +688,7 @@ class Loader final {
         queue(program.units[0]->module, program.units[0]->package_id,
               !program.units[0]->shipped_std);
         while (!wave.empty()) {
-            poll_cancellation();
+            PollCancellation();
             std::vector<Fetched> fetched;
             fetched.reserve(wave.size());
             for (auto& cand : wave) {
@@ -2366,7 +2366,7 @@ class Loader final {
         std::vector<Frame> stack;
         stack.push_back(enter(root_index));
         while (!stack.empty()) {
-            poll_cancellation(); // each module step (D212)
+            PollCancellation(); // each module step (D212)
             auto& frame = stack.back();
             auto& unit = *program.units[frame.index];
             if (frame.next == unit.module.imports.size()) {

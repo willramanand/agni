@@ -26,36 +26,7 @@
 namespace crux {
 namespace {
 thread_local FailureMark failures;
-thread_local const std::atomic<bool>* cancellation = nullptr;
-thread_local std::function<void()> poll_observer;
 } // namespace
-PollObserver::PollObserver(std::function<void()> observer) {
-    poll_observer = std::move(observer);
-}
-PollObserver::~PollObserver() {
-    poll_observer = nullptr;
-}
-CancellationScope::CancellationScope(const std::atomic<bool>* flag)
-    : previous(std::exchange(cancellation, flag)) {}
-CancellationScope::~CancellationScope() {
-    cancellation = previous;
-}
-void poll_cancellation() {
-    if (poll_observer) {
-        auto observer = std::move(poll_observer);
-        poll_observer = nullptr;
-        struct Restore {
-            std::function<void()>& observer;
-            ~Restore() {
-                poll_observer = std::move(observer);
-            }
-        } restore{observer};
-        observer();
-    }
-    if (cancellation && cancellation->load(std::memory_order_relaxed)) {
-        throw AnalysisCancelled{};
-    }
-}
 [[noreturn]] void Source::fail(std::string code, std::string message, Span span) {
     fail(Diagnostic{std::move(code), std::move(message), span, locate(span)});
 }
@@ -210,7 +181,7 @@ FailureMark last_failure() {
     return failures;
 }
 bool thread_scopes_bound() {
-    return cancellation != nullptr || poll_observer || bound_spellings() != nullptr;
+    return CancellationBound() || bound_spellings() != nullptr;
 }
 void adopt_failures(Source& source, size_t first) {
     for (size_t i = first; i < source.diagnostics.size(); ++i) {
@@ -271,41 +242,6 @@ void Source::index_lines() {
 Location Source::locate(Span span) const {
     return {path, span, position(span.start), position(span.end)};
 }
-size_t internal_lowered_limit(const char* name, size_t ceiling) {
-    const auto raw = EnvironmentValue(name);
-    if (!raw || raw->empty()) {
-        return ceiling;
-    }
-    size_t value = 0;
-    for (char c : *raw) {
-        if (c < '0' || c > '9' || value > ceiling / 10) {
-            return ceiling;
-        }
-        value = value * 10 + static_cast<size_t>(c - '0');
-    }
-    return std::min(value, ceiling);
-}
-namespace {
-std::atomic<size_t> configured_error_limit{default_error_limit};
-std::atomic<size_t> configured_borrow_work_scale{default_borrow_work_scale};
-} // namespace
-void set_borrow_work_scale(size_t scale) {
-    configured_borrow_work_scale.store(scale, std::memory_order_relaxed);
-}
-size_t borrow_work_scale() {
-    return configured_borrow_work_scale.load(std::memory_order_relaxed);
-}
-void set_error_limit(size_t limit) {
-    configured_error_limit.store(limit, std::memory_order_relaxed);
-}
-size_t error_limit() {
-    return configured_error_limit.load(std::memory_order_relaxed);
-}
-std::string error_limit_note(size_t limit) {
-    return "stopped after " + std::to_string(limit) +
-           " errors in this file; raise or disable the cutoff with --error-limit N "
-           "(0 = unlimited)";
-}
 std::optional<size_t> parse_count(const std::string& text) {
     if (text.empty()) {
         return std::nullopt;
@@ -319,38 +255,6 @@ std::optional<size_t> parse_count(const std::string& text) {
         value = value * 10 + digit;
     }
     return value;
-}
-size_t source_size_limit() {
-    static const size_t limit =
-        internal_lowered_limit("AGNI_INTERNAL_SOURCE_LIMIT", source_size_representation_limit);
-    return limit;
-}
-size_t embed_size_limit() {
-    static const size_t limit =
-        internal_lowered_limit("AGNI_INTERNAL_EMBED_LIMIT", embed_size_representation_limit);
-    return limit;
-}
-size_t embed_dir_size_limit() {
-    static const size_t limit =
-        internal_lowered_limit("AGNI_INTERNAL_EMBED_DIR_LIMIT", embed_dir_size_ceiling);
-    return limit;
-}
-size_t embed_dir_file_limit() {
-    static const size_t limit =
-        internal_lowered_limit("AGNI_INTERNAL_EMBED_DIR_MAX_FILES", embed_dir_file_ceiling);
-    return limit;
-}
-size_t metadata_size_limit() {
-    static const size_t limit =
-        internal_lowered_limit("AGNI_INTERNAL_METADATA_LIMIT", metadata_size_ceiling);
-    return limit;
-}
-std::string metadata_size_limit_text() {
-    return "the " + std::to_string(metadata_size_limit()) + "-byte metadata limit";
-}
-std::string source_size_limit_text() {
-    return "the per-file source limit of " + std::to_string(source_size_limit()) +
-           " bytes (line and column are 32-bit)";
 }
 void Source::validate() {
     if (text.size() > source_size_limit()) {

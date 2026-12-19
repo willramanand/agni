@@ -1,14 +1,30 @@
 #pragma once
 #include "arena.hpp"
+#include "base/cancellation.h"
 #include "base/digest.h"
 #include "base/interner.h"
+#include "base/string_hash.h"
 #include "builtin_roles.hpp"
 #include "capabilities.hpp"
+#include "diagnostics/recovery.h"
+#include "diagnostics/stop.h"
 #include "lang_items.hpp"
+#include "model/annotation.h"
 #include "model/surface_hash.h"
 #include "platform/file_stat.h"
+#include "protocol/json_string.h"
 #include "source/input_probe.h"
+#include "source/shipped_std.h"
 #include "source/source_file.h"
+#include "source/source_limits.h"
+#include "support/fingerprint.h"
+#include "support/parse_count.h"
+#include "support/tool_name.h"
+#include "syntax/layout.h"
+#include "syntax/lexer.h"
+#include "syntax/literals.h"
+#include "syntax/token.h"
+#include "syntax/trivia.h"
 #include "target.hpp"
 
 #include <algorithm>
@@ -32,319 +48,7 @@
 #include <vector>
 
 namespace crux {
-struct StringHash {
-    using is_transparent = void;
-    size_t operator()(std::string_view sv) const noexcept {
-        return std::hash<std::string_view>{}(sv);
-    }
-    size_t operator()(const std::string& s) const noexcept {
-        return std::hash<std::string_view>{}(s);
-    }
-    size_t operator()(const char* s) const noexcept {
-        return std::hash<std::string_view>{}(s);
-    }
-    size_t operator()(InternedString s) const noexcept {
-        return std::hash<std::string_view>{}(s.str());
-    }
-};
-template <typename Value>
-using StringUnorderedMap = std::unordered_map<std::string, Value, StringHash, std::equal_to<>>;
-struct Stop final : std::exception {
-    const char* what() const noexcept override {
-        return "compilation stopped";
-    }
-};
-// A use of a declaration that failed to check (`poisoned`): the using declaration stops
-// without a diagnostic of its own (D201). Never escapes check(); recover() absorbs it.
-struct Poisoned final : std::exception {
-    const char* what() const noexcept override {
-        return "use of a declaration that failed to check";
-    }
-};
-inline constexpr std::string_view tool_name = "agni";
-// `ceiling`, or a lower decimal count from the test-only variable `name`; garbage, empty or larger
-// values leave `ceiling`, so the override can only tighten a bound.
-size_t internal_lowered_limit(const char* name, size_t ceiling);
-// Parser recovery reports at most this many diagnostics per file, then stops with E0002: a UX
-// cutoff like clang's -ferror-limit, not a capacity bound. `--error-limit N` (0 = unlimited) on
-// Agni sets it once for the request before parsing.
-constexpr size_t default_error_limit = 32;
-void set_error_limit(size_t limit);
-size_t error_limit();
-// Borrow-check work budget multiplier (D53): each function body may spend
-// scale x max(F, k x body source bytes) analysis units, then stops with E0002; 0 = unlimited.
-// The `--borrow-work-scale N` flag sets this multiplier
-// once, before checking starts; it joins the no-op input-manifest context.
-constexpr size_t default_borrow_work_scale = 1;
-void set_borrow_work_scale(size_t scale);
-size_t borrow_work_scale();
-// The E0002 note that ends a file's diagnostics at `limit` (parser and semantic recovery).
-std::string error_limit_note(size_t limit);
-// Failures this thread reported through Source::fail, and the source of the last one.
-struct FailureMark {
-    uint64_t count = 0;
-    Source* source = nullptr;
-};
-FailureMark last_failure();
-// Cooperative cancellation of one editor analysis (D212). A
-// CancellationScope binds a flag to the calling thread; poll_cancellation() throws
-// AnalysisCancelled once that flag is set. Polled at declaration boundaries: every recover()
-// call (checker declarations, borrow-checked functions), each module step of the loader and the
-// start of an analysis. recover() lets it through (it is neither Stop nor Poisoned); a catch of
-// std::exception on its way out must rethrow it first. A thread with no bound flag (the CLI,
-// codegen workers) never stops.
-struct AnalysisCancelled final : std::exception {
-    const char* what() const noexcept override {
-        return "analysis cancelled";
-    }
-};
-class CancellationScope {
-  public:
-    explicit CancellationScope(const std::atomic<bool>* flag);
-    ~CancellationScope();
-    CancellationScope(const CancellationScope&) = delete;
-    CancellationScope& operator=(const CancellationScope&) = delete;
 
-  private:
-    const std::atomic<bool>* previous;
-};
-void poll_cancellation();
-// Test-only observer of this thread's polls (the editor's AGNI_INTERNAL_ANALYSIS_STALL hold inside
-// a root recheck): while alive it runs at the start of every poll_cancellation(), itself unbound
-// for the call so it may poll in turn. A thread with none pays one null test per poll.
-class PollObserver {
-  public:
-    explicit PollObserver(std::function<void()> observer);
-    ~PollObserver();
-    PollObserver(const PollObserver&) = delete;
-    PollObserver& operator=(const PollObserver&) = delete;
-};
-// Per-declaration recovery (D201, D204). Runs `body`; returns true when it
-// completes. A Poisoned use, or an error `source` reported since entry, returns false: the
-// caller poisons the declaration and moves on. Everything else stays fatal and propagates: a
-// bare Stop (nothing reported), an error reported in another source, an E0002 limit, and the
-// file reaching error_limit() (which first appends the E0002 note).
-template <typename Body> bool recover(Source& source, Body&& body) {
-    poll_cancellation();
-    const auto before = last_failure().count;
-    try {
-        body();
-        return true;
-    } catch (const Poisoned&) {
-        return false;
-    } catch (const Stop&) {
-        const auto mark = last_failure();
-        if (mark.count == before || mark.source != &source || source.diagnostics.empty() ||
-            source.diagnostics.back().code == "E0002") {
-            throw;
-        }
-    }
-    if (const size_t limit = error_limit(); limit != 0 && source.diagnostics.size() >= limit) {
-        source.fail("E0002", error_limit_note(limit), source.diagnostics.back().span);
-    }
-    return false;
-}
-// Appends each `others` source's diagnostics from its start index to `root`, then orders
-// root's diagnostics from `root_start` on by report order (Diagnostic::sequence). Sources equal
-// to `root` are skipped.
-void merge_diagnostics(Source& root, size_t root_start,
-                       const std::vector<std::pair<const Source*, size_t>>& others);
-// P2 b3: re-numbers `source`'s reported diagnostics (sequence != 0) from `first` on in this
-// thread's report order, as if this thread had reported them now. Work done on a pool worker
-// numbers them on the worker's counter; the thread that adopts the result calls this, so the
-// merge order (and last_failure) equals the serial run's.
-void adopt_failures(Source& source, size_t first = 0);
-// P2 b3: true when this thread has a cancellation flag, a poll observer or bound package
-// spellings (an editor analysis or a test hook). Pool workers see none of them, so work that
-// must honour them stays on this thread.
-bool thread_scopes_bound();
-// Runs `work`, then moves what it reported into `units`' sources over to `root`
-// (merge_diagnostics) whether it returns or stops; a Stop is rethrown after the merge. A pass
-// that reports into several units' sources (instance placement, the borrow check) goes through
-// this so no path drops a unit's diagnostic.
-template <typename Units, typename Work>
-void with_merged_diagnostics(Source& root, const Units& units, Work&& work) {
-    const size_t root_start = root.diagnostics.size();
-    std::vector<std::pair<const Source*, size_t>> starts;
-    starts.reserve(units.size());
-    for (const auto& unit : units) {
-        starts.emplace_back(unit->source, unit->source->diagnostics.size());
-    }
-    try {
-        work();
-    } catch (const Stop&) {
-        merge_diagnostics(root, root_start, starts);
-        throw;
-    }
-    merge_diagnostics(root, root_start, starts);
-}
-// Decimal count without sign or separators; nullopt when malformed or above SIZE_MAX.
-std::optional<size_t> parse_count(const std::string& text);
-std::string json_string(const std::string& value);
-// Per-file source bound (entry file, every imported module, `agni fmt` input and output). Not a
-// size policy - a program may hold any number of files - but a representation limit: runtime
-// panics and allocation traces pass a source line and column as i32 (`crux_panic`), and both are
-// at most the file's byte count + 1 (Source::position, end-of-file spans included), so a file of
-// at most INT32_MAX - 1 bytes always fits.
-constexpr size_t source_size_representation_limit = size_t{INT32_MAX} - 1;
-// The per-file bound in effect: source_size_representation_limit, unless the test-only
-// AGNI_INTERNAL_SOURCE_LIMIT (decimal bytes) lowers it, so boundary tests need no 2 GiB files.
-// The override can never raise the bound.
-size_t source_size_limit();
-// "the per-file source limit of N bytes", for diagnostics.
-std::string source_size_limit_text();
-// L4 (D-C231): bound on one `@build::embed` file. No policy cap (no-arbitrary-limits): the file
-// is held in memory and emitted as one constant, so the bound is a representation one, 4 GiB - 1
-// bytes. The test-only AGNI_INTERNAL_EMBED_LIMIT (decimal bytes) lowers it, never raises it.
-constexpr size_t embed_size_representation_limit = size_t{UINT32_MAX};
-size_t embed_size_limit();
-// Bound on one `@build::embed_dir` directory: 64 MiB total bytes and 4096 files by default,
-// lowered (never raised) by test-only AGNI_INTERNAL_EMBED_DIR_LIMIT /
-// AGNI_INTERNAL_EMBED_DIR_MAX_FILES.
-constexpr size_t embed_dir_size_ceiling = size_t{64} * 1024 * 1024;
-size_t embed_dir_size_limit();
-constexpr size_t embed_dir_file_ceiling = 4096;
-size_t embed_dir_file_limit();
-// Bound on project metadata: agni.toml, agni.lock and the compiler source plan. The lock and plan
-// are written by `agni` and grow with the package count (~250 B per package), so the bound sits
-// far above any real graph and is checked on write too: Agni never writes what it would refuse.
-constexpr size_t metadata_size_ceiling = size_t{256} * 1024 * 1024;
-// metadata_size_ceiling, unless the test-only AGNI_INTERNAL_METADATA_LIMIT lowers it.
-size_t metadata_size_limit();
-// "the N-byte metadata limit", for diagnostics.
-std::string metadata_size_limit_text();
-// Two FNV-1a lanes: a deterministic partition parameter (CGU buckets, D36), not a security hash.
-std::pair<uint64_t, uint64_t> fnv_pair(std::string_view text);
-// BLAKE3 of `text` as 64 lower-case hex digits (hash.hpp, D39): content identity for caches.
-std::string fingerprint(std::string_view text);
-// fingerprint() of a file's bytes, streamed (no size limit); throws if it cannot be read.
-std::string file_fingerprint(const std::filesystem::path& path);
-// Legacy variable-width spelling persisted in agni.lock (format_version 1); do not change.
-std::string lock_fingerprint(const std::string& text);
-// Canonical stdlib directory of this executable. Empty if the distribution has no stdlib.
-const std::filesystem::path& shipped_std_root();
-
-struct Token {
-    std::string text;
-    Span span;
-    enum Kind { Word, Number, FloatNumber, Symbol, End, Text, Char } kind;
-};
-// Decodes the char / byte literal starting at `at` (`'x'` or `b'x'`), reporting E0008 / E0009;
-// `at` moves past the closing quote. The lexer and the parser share it (R2 step 1).
-uint32_t scan_char_literal(Source& source, size_t& at);
-std::string decode_text(Source& source, const Token& token);
-// R6a.9f: decodes a `c"..."` / `w"..."` token (text keeps the prefix) like a plain literal;
-// an interior NUL (`\0`) is E0010, since C would see the string end there (D-C262).
-std::string decode_c_text(Source& source, const Token& token);
-// R6a.9g (D-C280): decodes a `b"..."` token (text keeps the prefix) to raw bytes: ASCII source
-// bytes plus `\n \r \t \0 \\ \' \" \xNN`; non-ASCII is E0009, any other escape E0007.
-std::string decode_byte_text(Source& source, const Token& token);
-// Interpolated raw literal `"""..."""` (token.text) with each hole masked to one U+0001 byte:
-// mark i sits at text offset `at` and stands for `length` source bytes, so error offsets map
-// back to the source (a hole costs one byte per level, not its whole nested extent).
-struct RawHoleMark {
-    size_t at, length;
-};
-std::string decode_raw_masked(Source& source, const Token& token,
-                              const std::vector<RawHoleMark>& marks);
-// One build condition (spec 16 "Build conditions"). A leaf tests `predicate("value")`: a target
-// predicate (`os`, `arch`, `family`, `abi`, `env`, `endian`, `pointer_width`) or a build one
-// (`build::profile`, `build::feature`). H5.1: `any` / `all` / `not` nodes hold their operands in
-// `children`. A declaration's list of conditions = its stacked annotations, ANDed.
-struct TargetPredicate {
-    enum Kind : uint8_t { Leaf, Any, All, Not };
-    std::string predicate, value;
-    Span span;
-    std::vector<TargetPredicate> children = {};
-    Kind kind = Leaf;
-};
-// H3.1a: one non-target built-in directive (`@layout::align(16)`), checked against the
-// src/annotations.hpp registry at parse; number / text = its literal argument, if any.
-struct BuiltinAnnotation {
-    std::string space, name;
-    std::optional<unsigned long long> number;
-    std::optional<std::string> text;
-    Span span;
-    // H7.4: the texts after the first (`@codegen::target_feature("avx2", "fma")`).
-    std::vector<std::string> more_texts = {};
-    // H3.1b3 (D692 leftover): a named const argument (`PAGE`, `m.PAGE`), folded into `number`
-    // by the checker before any layout reads it (E0802 when it is no fitting const).
-    std::optional<std::string> constant = std::nullopt;
-    Span constant_span = {};
-};
-// UA.1 (docs/history.md#user-annotations): one user annotation `@m::X [{ ... }]` attached to
-// a struct, enum, field, variant, or fn declaration.
-struct Expr;
-struct UserAnnotation {
-    std::string path;
-    std::vector<Span> segment_spans = {};
-    Span path_span = {};
-    Span span = {};
-    std::shared_ptr<Expr> init;
-    // Populated by the checker after resolving and evaluating against `@meta::annotation`:
-    std::string resolved_struct; // `<defining_module>.<Struct>`
-    std::string canonical_value; // injective text for interface_text and layout_text
-    std::string display_value;   // human-readable text for LSP hover
-    std::shared_ptr<Expr> evaluated;
-};
-struct Trivia {
-    enum Kind { Whitespace, LineComment, BlockComment, ByteOrderMark } kind;
-    Span span;
-};
-std::vector<Token> lex(Source& source, std::vector<Trivia>* trivia = nullptr);
-// One `{expr[,alignment][:format]}` hole of an interpolated literal (history.md#string-format
-// Syntax): `open` / `close` index its braces, the expression is [open + 1, split), the alignment /
-// format text (if any) [split, close).
-struct InterpolationHole {
-    size_t open, split, close;
-};
-// Editor reads of an interpolated literal (c-lsp-interp): the holes of the `$"` / `$"""`
-// literal whose `$` is at `start`, and the tokens of one hole expression [from, to) (a nested
-// `$"` token keeps only its opener as text: read it by span). Both fail like the lexer.
-std::vector<InterpolationHole> interpolation_holes(Source& source, size_t start);
-std::vector<Token> lex_interpolation_hole(Source& source, size_t from, size_t to);
-struct SyntaxLayout {
-    enum Role {
-        None,
-        Prefix,
-        Suffix,
-        AngleOpen,
-        AngleClose,
-        Block,
-        Members,
-        Enum,
-        Match,
-        List,
-        Control,
-        Tight,
-        IfArm // an `if` expression arm: one line when the whole chain fits as values only
-    };
-    // Logical tokens include parser splits such as nested generic closers and '> ='.
-    std::vector<Token> tokens;
-    std::vector<std::pair<size_t, Role>> roles;
-    // Byte spans of every parsed type path (identifier segments joined by '::').
-    std::vector<Span> type_paths = {};
-    void mark(size_t byte, Role role) {
-        if (roles.empty() || roles.back().first < byte) {
-            roles.push_back({byte, role});
-            return;
-        }
-        auto at = std::lower_bound(
-            roles.begin(), roles.end(), byte,
-            [](const auto& entry, size_t position) { return entry.first < position; });
-        if (at != roles.end() && at->first == byte) {
-            at->second = role;
-        } else {
-            roles.insert(at, {byte, role});
-        }
-    }
-    Role role_at(size_t byte) const {
-        auto at = std::lower_bound(
-            roles.begin(), roles.end(), byte,
-            [](const auto& entry, size_t position) { return entry.first < position; });
-        return at != roles.end() && at->first == byte ? at->second : None;
-    }
-};
 struct TypeTraits {
     bool copyable = true, cleanup = false;
     bool destructor = false;
@@ -3736,14 +3440,6 @@ Program load_program_partial(Source& entry, Module module, const std::filesystem
 Program load_program_partial(Source& entry, Module module, const std::filesystem::path& root,
                              const SourcePlan* source_plan, const BuildConfig& build,
                              const SourceProvider& sources);
-// The text of a shipped std file (`relative` under stdlib/, e.g. "std/string.agni"); empty when
-// it is missing or unreadable. Diagnostics only (D779 hint): never a program input.
-std::string shipped_std_text(std::string_view relative);
-// D779 / sv-std3: the std modules holding sealed methods of built-in owners (StringView text
-// methods, Slice / SliceMut views, `T?` optionals). An unknown method on such an owner while its
-// module is unloaded gets the import hint when the module's source declares it.
-inline constexpr std::array<std::string_view, 4> sealed_method_modules{"std.string", "std.slice",
-                                                                       "std.option", "std.result"};
 struct SymbolReference {
     enum Kind {
         Local,

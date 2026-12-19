@@ -1,0 +1,93 @@
+#ifndef AGNI_SRC_DIAGNOSTICS_RECOVERY_H_
+#define AGNI_SRC_DIAGNOSTICS_RECOVERY_H_
+
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
+#include "base/cancellation.h"
+#include "diagnostics/stop.h"
+#include "source/source_file.h"
+#include "source/source_limits.h"
+
+namespace crux {
+
+// Failures this thread reported through Source::fail, and the source of the
+// last one.
+struct FailureMark {
+  uint64_t count = 0;
+  Source* source = nullptr;
+};
+FailureMark last_failure();
+
+// Per-declaration recovery (D201, D204). Runs `body`; returns true when it
+// completes. A Poisoned use, or an error `source` reported since entry, returns
+// false: the caller poisons the declaration and moves on. Everything else stays
+// fatal and propagates: a bare Stop (nothing reported), an error reported in
+// another source, an E0002 limit, and the file reaching error_limit() (which
+// first appends the E0002 note).
+template <typename Body>
+bool recover(Source& source, Body&& body) {
+  PollCancellation();
+  const auto before = last_failure().count;
+  try {
+    body();
+    return true;
+  } catch (const Poisoned&) {
+    return false;
+  } catch (const Stop&) {
+    const auto mark = last_failure();
+    if (mark.count == before || mark.source != &source ||
+        source.diagnostics.empty() ||
+        source.diagnostics.back().code == "E0002") {
+      throw;
+    }
+  }
+  if (const size_t limit = error_limit();
+      limit != 0 && source.diagnostics.size() >= limit) {
+    source.fail("E0002", error_limit_note(limit),
+                source.diagnostics.back().span);
+  }
+  return false;
+}
+// Appends each `others` source's diagnostics from its start index to `root`,
+// then orders root's diagnostics from `root_start` on by report order
+// (Diagnostic::sequence). Sources equal to `root` are skipped.
+void merge_diagnostics(
+    Source& root, size_t root_start,
+    const std::vector<std::pair<const Source*, size_t>>& others);
+// P2 b3: re-numbers `source`'s reported diagnostics (sequence != 0) from
+// `first` on in this thread's report order, as if this thread had reported them
+// now. Work done on a pool worker numbers them on the worker's counter; the
+// thread that adopts the result calls this, so the merge order (and
+// last_failure) equals the serial run's.
+void adopt_failures(Source& source, size_t first = 0);
+// P2 b3: true when this thread has a cancellation flag, a poll observer or
+// bound package spellings (an editor analysis or a test hook). Pool workers see
+// none of them, so work that must honour them stays on this thread.
+bool thread_scopes_bound();
+// Runs `work`, then moves what it reported into `units`' sources over to `root`
+// (merge_diagnostics) whether it returns or stops; a Stop is rethrown after the
+// merge. A pass that reports into several units' sources (instance placement,
+// the borrow check) goes through this so no path drops a unit's diagnostic.
+template <typename Units, typename Work>
+void with_merged_diagnostics(Source& root, const Units& units, Work&& work) {
+  const size_t root_start = root.diagnostics.size();
+  std::vector<std::pair<const Source*, size_t>> starts;
+  starts.reserve(units.size());
+  for (const auto& unit : units) {
+    starts.emplace_back(unit->source, unit->source->diagnostics.size());
+  }
+  try {
+    work();
+  } catch (const Stop&) {
+    merge_diagnostics(root, root_start, starts);
+    throw;
+  }
+  merge_diagnostics(root, root_start, starts);
+}
+
+}  // namespace crux
+
+#endif  // AGNI_SRC_DIAGNOSTICS_RECOVERY_H_

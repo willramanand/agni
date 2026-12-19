@@ -149,7 +149,7 @@ std::atomic<int64_t> holds_begun{0};
 void hold_for(long millis) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(millis);
     while (std::chrono::steady_clock::now() < deadline) {
-        poll_cancellation();
+        PollCancellation();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 }
@@ -619,7 +619,7 @@ std::shared_ptr<Analysis> analyze(const fs::path& path, const std::string& text,
                                   const SourceProvider& overlays, const TargetDescription& target,
                                   bool probing, const std::shared_ptr<Analysis>& base,
                                   std::optional<size_t> focus, bool trust_disk, bool test_build) {
-    poll_cancellation(); // superseded before it started
+    PollCancellation(); // superseded before it started
     stall_for_tests(path, probing);
     std::string rerun;
     auto result = analyze_once(path, text, version, overlays, target, probing, base.get(), focus,
