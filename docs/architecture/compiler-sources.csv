@@ -130,8 +130,8 @@ src/interner.cpp,src/base/interner.cc,base,src/base/interner.cc,2,all,crux-type-
 src/interner.hpp,src/base/interner.h,base,src/base/interner.h,2,all,,relocate or retain
 src/ir_failure.cpp,src/ir_failure.cpp,backend,src/backend/ir_failure.cc,7,all,crux_frontend,relocate or retain
 src/lang_items.hpp,src/language/lang_items.h,language,src/language/lang_items.h,3,all,,relocate or retain
-src/layout.cpp,src/layout.cpp,ir,src/ir/record_layout.cc,3,all,crux_frontend,relocate or retain
-src/layout.hpp,src/layout.hpp,ir,src/ir/record_layout.h,3,all,,relocate or retain
+src/layout.cpp,src/ir/record_layout.cc,ir,src/ir/record_layout.cc,3,all,crux_frontend,relocate or retain
+src/layout.hpp,src/ir/record_layout.h,ir,src/ir/record_layout.h,3,all,,relocate or retain
 src/lint.cpp,src/lint.cpp,lint,src/lint/lint.cc,6,all,crux_frontend,split by responsibility
 src/lint_idioms.def,src/lint_idioms.def,lint,src/lint/lint_idioms.def,6,all,,relocate or retain
 src/lint_idioms.inc,src/lint_idioms.inc,lint,src/lint/lint_idioms.inc,6,all,,relocate or retain
@@ -150,7 +150,7 @@ src/lowering/debug_types.cpp,src/lowering/debug_types.cpp,lowering,src/lowering/
 src/lowering/expressions.cpp,src/lowering/expressions.cpp,lowering,src/lowering/expressions.cc,7,all,crux_frontend,split by responsibility
 src/lowering/ir.cpp,src/lowering/ir.cpp,ir,src/ir/ir.cc,3,all,crux_frontend,relocate or retain
 src/lowering/ir.hpp,src/lowering/ir.hpp,ir,src/ir/ir.h,3,all,,relocate or retain
-src/lowering/layout.hpp,src/lowering/layout.hpp,ir,src/ir/type_shape.h,3,all,,relocate or retain
+src/lowering/layout.hpp,src/ir/type_shape.h,ir,src/ir/type_shape.h,3,all,,relocate or retain
 src/lowering/math_fast.cpp,src/lowering/math_fast.cpp,lowering,src/lowering/math_fast.cc,7,all,crux_frontend,relocate or retain
 src/lowering/module.cpp,src/lowering/module.cpp,lowering,src/lowering/module.cc,7,all,crux_frontend,relocate or retain
 src/lowering/simd.cpp,src/lowering/simd.cpp,lowering,src/lowering/simd.cc,7,all,crux_frontend,relocate or retain
@@ -375,3 +375,6 @@ src/project_main.cpp,src/cli/symbolize_command.cc,cli,src/cli/symbolize_command.
 src/project_main.cpp,src/cli/symbolize_command.h,cli,src/cli/symbolize_command.h,5,all,,extract symbolize command
 src/project_main.cpp,src/cli/project_options.cc,cli,src/cli/project_options.cc,5,all,,extract project options
 src/project_main.cpp,src/cli/project_options.h,cli,src/cli/project_options.h,5,all,,extract project options
+src/lowering/types.cpp,src/ir/type_shape.cc,ir,src/ir/type_shape.cc,3,all,crux_frontend,share type shape queries
+src/layout.cpp,src/sema/gpu_layout.cc,sema,src/sema/gpu_layout.cc,3,all,crux_frontend,validate GPU layout constraints
+src/layout.hpp,src/sema/gpu_layout.h,sema,src/sema/gpu_layout.h,3,all,,validate GPU layout constraints

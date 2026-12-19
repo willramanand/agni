@@ -1,16 +1,22 @@
-#pragma once
+#ifndef AGNI_SRC_IR_TYPE_SHAPE_H_
+#define AGNI_SRC_IR_TYPE_SHAPE_H_
 
 // One Type -> IrType walker (D668), shared by lowering (ir_type / define_named) and the
 // checker's folded layout queries (memory::size_of / align_of / offset_of), so a folded
 // constant is the IR layout lowering emits by construction.
-#include "lowering/builder.hpp"
-#include "model/program.h"
-#include "model/type.h"
-
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string_view>
 #include <vector>
+
+#include "lowering/builder.hpp"
+
+namespace crux {
+struct Program;
+struct Type;
+} // namespace crux
 
 namespace crux::lowering {
 // Answers a named type that is no builtin (a user struct / enum, `void`); nullopt stops the walk.
@@ -30,3 +36,5 @@ std::optional<IrType> named_body(IrTypes& types, const Program& program, std::st
 // the laid-out struct `shape` (offset_of, D669).
 uint64_t field_offset(IrTypes& types, IrType shape, const std::vector<size_t>& indices);
 } // namespace crux::lowering
+
+#endif  // AGNI_SRC_IR_TYPE_SHAPE_H_

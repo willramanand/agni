@@ -1,4 +1,4 @@
-"""Count the IR builder escape hatches in src/lowering and fail when a file exceeds its maximum.
+"""Check IR builder escape hatches in src/lowering and src/ir against their per-file maxima.
 
   check_lowering_escapes.py [SRC_LOWERING] [--report]
 
@@ -71,19 +71,17 @@ def count(path):
     return {kind: len(pattern.findall(text)) for kind, pattern in PATTERNS.items()}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("lowering", nargs="?", default=str(Path(__file__).resolve().parent.parent / "src" / "lowering"))
-    parser.add_argument("--report", action="store_true")
-    args = parser.parse_args()
+def check_directory(root, *, shared, report):
     failures = []
-    root = Path(args.lowering)
     seen = {}
     checked = 0
     for path in sorted(root.rglob("*")):
         if path.suffix.lower() not in (".cpp", ".cc") or not path.is_file():
             continue
         relative = path.relative_to(root)
+        # A shared IR file must never borrow a lowering file's allowance.
+        if shared:
+            relative = Path("ir") / relative
         name = relative.as_posix()
         # Keep the original budget keys across suffix-only moves. A second
         # spelling must never acquire another copy of a budget or exemption.
@@ -96,7 +94,7 @@ def main():
         checked += 1
         counts = count(path)
         print(f"{name}: " + ", ".join(f"{kind} {n}" for kind, n in counts.items()))
-        if args.report:
+        if report:
             continue
         limits = MAXIMUM.get(key)
         if limits is None:
@@ -107,7 +105,20 @@ def main():
             if n > limits.get(kind, 0):
                 failures.append(f"{name}: {kind} {n} exceeds the maximum {limits.get(kind, 0)}")
     if not checked:
-        failures.append(f"no lowering implementations to check under {root}")
+        area = "shared IR" if shared else "lowering"
+        failures.append(f"no {area} implementations to check under {root}")
+    return failures
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("lowering", nargs="?", default=str(Path(__file__).resolve().parent.parent / "src" / "lowering"))
+    parser.add_argument("--report", action="store_true")
+    args = parser.parse_args()
+    root = Path(args.lowering).resolve()
+    failures = check_directory(root, shared=False, report=args.report)
+    if root.name == "lowering" and root.parent.name == "src":
+        failures.extend(check_directory(root.parent / "ir", shared=True, report=args.report))
     for failure in failures:
         print("lowering-escapes: " + failure, file=sys.stderr)
     if failures:

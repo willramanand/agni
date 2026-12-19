@@ -48,6 +48,27 @@ class LoweringEscapesTests(unittest.TestCase):
                     self.assertIn(name + ": assume 1", self.check(report=True))
                     path.unlink()
 
+    def test_shared_ir_never_inherits_lowering_budgets_or_exemptions(self):
+        self.root /= "src/lowering"
+        self.write("abi.cc", "Addr::assume(ptr);")
+        self.write("nested/probe.cpp", "Addr::assume(ptr);")
+        self.write("../ir/foo.cc", "Addr::assume(ptr);")
+        self.write("../ir/abi.cpp", "Addr::assume(ptr);")
+        self.write("../ir/nested/builder.cc", "fn.line(text);")
+        self.write("../ir/text_sink.cpp", "code << text;")
+        self.check("nested/probe.cpp: escapes", "ir/foo.cc: escapes", "ir/abi.cpp: escapes",
+                   "ir/nested/builder.cc: escapes", "ir/text_sink.cpp: escapes")
+        self.assertIn("ir/foo.cc: assume 1", self.check(report=True))
+
+    def test_each_compiler_directory_requires_implementations(self):
+        self.root /= "src/lowering"
+        path = self.write("types.cpp", "int i;")
+        self.check("no shared IR implementations")
+        self.write("../ir/type_shape.cc", "int j;")
+        self.check()
+        path.unlink()
+        self.check("no lowering implementations")
+
     def test_exact_budgets_across_renames(self):
         for name, limit in (("abi", 1), ("async", 2), ("expressions", 3), ("module", 1)):
             for suffix in (".cpp", ".cc"):

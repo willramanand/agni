@@ -34,7 +34,7 @@
 //   are read or written (CPass::bytes). Larger records: a pointer to a caller copy (x0-x7 or the
 //   stack, no byval) and a result through sret (x8). Register exhaustion is the backend's.
 // - Every other target: the checker refuses records by value (E0609).
-#include "../layout.hpp" // src/layout.hpp (H3.1b engine), not lowering/layout.hpp
+#include "ir/record_layout.h"
 #include "ir/data_layout.h"
 #include "lowering/backend.hpp"
 #include "model/ast.h"

@@ -1,6 +1,6 @@
 // H1.2 (history.md#debug-sanitizers step 2): Agni types -> DebugType descriptions, and the variable
 // records for parameters + locals. Only reached at debug = full.
-#include "../layout.hpp" // src/layout.hpp (H3.1b engine), not lowering/layout.hpp
+#include "ir/record_layout.h"
 #include "ir/data_layout.h"
 #include "lowering/api/options.h"
 #include "lowering/backend.hpp"

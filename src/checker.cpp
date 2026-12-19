@@ -24,8 +24,9 @@
 #include "language/builtin_roles.h"
 #include "language/capabilities.h"
 #include "language/lang_items.h"
-#include "layout.hpp"
-#include "lowering/layout.hpp"
+#include "ir/record_layout.h"
+#include "ir/type_shape.h"
+#include "sema/gpu_layout.h"
 #include "memory_ops.hpp"
 #include "model/annotation.h"
 #include "model/arena.h"
@@ -8886,7 +8887,7 @@ Measured measure_layout(Program& program, std::set<std::string>& active, const T
             depth = std::max(depth, field_depth + 1);
             check({out, depth});
         }
-        // H3.3a: bitfields share units by the target's C rule (src/layout.cpp).
+        // H3.3a: bitfields share units by the target's C rule (src/ir/record_layout.cc).
         if (owner && layout::has_bitfields(*owner)) {
             return layout::c_struct_places(*owner, own, *program.target).whole;
         }
@@ -8912,7 +8913,7 @@ Measured measure_layout(Program& program, std::set<std::string>& active, const T
         const auto& structure = *program.structures->at(type.name);
         StorageLayout natural;
         if (structure.c_union) {
-            // H3.1b3: every member at offset 0 (src/layout.cpp union_of).
+            // H3.1b3: every member at offset 0 (src/ir/record_layout.cc union_of).
             std::vector<StorageLayout> members;
             members.reserve(structure.fields.size());
             for (const auto& field : structure.fields) {
@@ -8926,7 +8927,7 @@ Measured measure_layout(Program& program, std::set<std::string>& active, const T
         } else {
             natural = record(structure.fields, &structure);
         }
-        // H3.1b: `@layout::align(N)` raises the record (one engine rule, src/layout.cpp).
+        // H3.1b: `@layout::align(N)` raises the record (one engine rule, src/ir/record_layout.cc).
         result = layout::aligned(natural, layout::record_alignment(structure.annotations));
     }
     check({result, depth});
@@ -39697,7 +39698,7 @@ class Phases {
                 measure(*unit.source, enumeration);
             }
         }
-        // H3.4a: `@layout::gpu` checks the measured layout (E0841, src/layout.cpp gpu_check).
+        // H3.4a: `@layout::gpu` checks the measured layout (E0841, src/sema/gpu_layout.cc gpu_check).
         for (size_t index : units_in_order()) {
             const Visiting visiting(program, program.units[index].get());
             auto& unit = *program.units[index];
