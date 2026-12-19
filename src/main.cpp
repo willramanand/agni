@@ -48,7 +48,7 @@
 #include "stdlib_cache.hpp"
 #include "summary.hpp"
 #include "verify_incremental.hpp"
-#include "veyl_export.hpp"
+#include "integrations/veyl/model_export.h"
 
 #include <algorithm>
 #include <array>

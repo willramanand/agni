@@ -251,8 +251,8 @@ src/utf8.h,src/utf8.h,base,src/base/utf8.h,3,all,,relocate or retain
 src/value_requirements.hpp,src/value_requirements.hpp,sema,src/sema/value_requirements.h,6,all,,relocate or retain
 src/verify_incremental.cpp,src/verify_incremental.cpp,driver,src/driver/verify_incremental.cc,5,all,agni_compiler,relocate or retain
 src/verify_incremental.hpp,src/verify_incremental.hpp,driver,src/driver/verify_incremental.h,5,all,,relocate or retain
-src/veyl_export.cpp,src/veyl_export.cpp,integrations/veyl,src/integrations/veyl/model_export.cc,4,all,crux_frontend,relocate or retain
-src/veyl_export.hpp,src/veyl_export.hpp,integrations/veyl,src/integrations/veyl/model_export.h,4,all,,relocate or retain
+src/veyl_export.cpp,src/integrations/veyl/model_export.cc,integrations/veyl,src/integrations/veyl/model_export.cc,4,all,crux_frontend,relocate or retain
+src/veyl_export.hpp,src/integrations/veyl/model_export.h,integrations/veyl,src/integrations/veyl/model_export.h,4,all,,relocate or retain
 src/veyl_navigation.cpp,src/veyl_navigation.cpp,integrations/veyl,src/integrations/veyl/navigation.cc,4,all,crux_tool,relocate or retain
 src/veyl_project.cpp,src/veyl_project.cpp,integrations/veyl,src/integrations/veyl/project_build.cc,4,all,crux_tool,relocate or retain
 src/veyl_project.hpp,src/veyl_project.hpp,integrations/veyl,src/integrations/veyl/project_build.h,4,all,,relocate or retain
