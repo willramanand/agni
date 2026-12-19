@@ -221,7 +221,7 @@ struct Exporter {
     }
 
     void mark(const Unit& unit, const std::string& name, const std::string& kind, Span span,
-              const std::string& line, size_t offset) {
+              const std::string& line, size_t offset, const std::string& details = {}) {
         const auto start = schema.size() + offset;
         const auto dot = name.rfind('.');
         const auto length = dot == std::string::npos ? name.size() : name.size() - dot - 1;
@@ -239,7 +239,7 @@ struct Exporter {
                    ",\"start\":" + std::to_string(span.start) +
                    ",\"end\":" + std::to_string(span.end) +
                    ",\"generatedStart\":" + std::to_string(start) +
-                   ",\"generatedEnd\":" + std::to_string(start + length) + "}";
+                   ",\"generatedEnd\":" + std::to_string(start + length) + details + "}";
     }
 
     void helper(const Unit& unit, Span span, const std::string& name,
@@ -276,7 +276,8 @@ struct Exporter {
         for (const auto& [tag, variant] : variants) {
             mapping += "        ." + variant->name + " => " + std::to_string(tag) + ",\n";
             mark(unit, name + "." + variant->name, "member", variant->span,
-                 "    " + variant->name + " = " + std::to_string(tag) + ",\n", 4);
+                 "    " + variant->name + " = " + std::to_string(tag) + ",\n", 4,
+                 ",\"tag\":" + std::to_string(tag));
         }
         schema += "}\n";
         helper(unit, type.span, name + "_tag", mapping + "    };\n}");
@@ -304,8 +305,12 @@ struct Exporter {
         }
         const std::string suffix = optional ? "?" : "";
         const auto portable = text ? "string" : member != enum_types.end() ? member->second : key;
+        const auto qualified_type =
+            member == enum_types.end() ? portable : selection.module + "." + portable;
         mark(unit, label, "field", field.span,
-             "    " + field.name + ": " + portable + suffix + ";\n", 4);
+             "    " + field.name + ": " + portable + suffix + ";\n", 4,
+             ",\"type\":" + json_string(qualified_type) +
+                 ",\"optional\":" + (optional ? "true" : "false"));
         needs_view |= text;
         const std::string result = text ? "StringView" : member != enum_types.end() ? "i32" : key;
         const auto field_access = "value." + field.name;
@@ -331,7 +336,8 @@ struct Exporter {
             type.distinct) {
             reject(entry, unit, type.span, path + " requires an owned native struct");
         }
-        mark(unit, type.name, "record", type.span, "\n@record " + type.name + " {\n", 9);
+        mark(unit, type.name, "record", type.span, "\n@record " + type.name + " {\n", 9,
+             fields.size() == type.fields.size() ? ",\"partial\":false" : ",\"partial\":true");
         for (const auto& name : fields) {
             auto field = std::ranges::find(type.fields, name, &Field::name);
             if (field == type.fields.end()) {

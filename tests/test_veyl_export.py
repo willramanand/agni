@@ -115,6 +115,11 @@ class Export(unittest.TestCase):
             self.assertNotIn(str(self.root).encode(), artifact.read_bytes())
         origins = json.loads((self.out / "types.origin.json").read_bytes())
         declarations = origins["declarations"]
+        entries = {item["id"]: item for item in declarations}
+        self.assertTrue(entries["app.types.User"]["partial"])
+        self.assertTrue(entries["app.types.User.email"]["optional"])
+        self.assertEqual(entries["app.types.User.role"]["type"], "app.types.UserRole")
+        self.assertEqual(entries["app.types.UserRole.editor"]["tag"], 1)
         self.assertEqual(len(declarations), 9)
         self.assertEqual(len({item["id"] for item in declarations}), 9)
         for item in declarations:
@@ -201,6 +206,9 @@ pub struct User { pub role: UserRole; pub id: i64; }
                                  .replace('"id", "name", "email", ', '"flag", "weight", '))
         self.export()
         self.invoke("check", self.out / "veyl_models.agni", "--module-root", "src")
+        mapping = json.loads((self.out / "types.origin.json").read_bytes())
+        record = next(item for item in mapping["declarations"] if item["id"] == "app.types.User")
+        self.assertFalse(record["partial"])
         schema = (self.out / "types.uix").read_bytes()
         self.assertIn(b"role: Mode?", schema)
         self.assertIn(b"flag: bool?", schema)
