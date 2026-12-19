@@ -4,9 +4,15 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <sstream>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
+#include "diagnostics/stop.h"
 
 static_assert(std::is_aggregate_v<crux::Source>);
 
@@ -62,6 +68,60 @@ bool CheckInvalidUtf8() {
   return false;
 }
 
+void RecordFailure(crux::Source& source, const char* code,
+                   const char* message) {
+  try {
+    source.fail(code, message, {0, 1});
+  } catch (const crux::Stop&) {
+    // Resume the next unit, as the checker does after a recoverable error.
+  }
+}
+
+bool CheckReporting() {
+  crux::Source root{"entry.agni", "x\n", {}};
+  crux::Source unit{"unit.agni", "y\n", {}};
+  const auto first_sequence = crux::last_failure().count;
+  RecordFailure(unit, "E0001", "first");
+  RecordFailure(root, "E0002", "second");
+  if (crux::last_failure().source != &root ||
+      crux::last_failure().count != first_sequence + 2) {
+    return false;
+  }
+  crux::merge_diagnostics(root, 0, {{&unit, 0}});
+  root.warnings.push_back({"W0001", "third", {0, 1}, root.locate({0, 1})});
+
+  std::ostringstream out, err;
+  root.report(false, {}, "check", "target", out, err);
+  if (!out.str().empty() || err.str() !=
+                                "unit.agni:1:1: error E0001: first\n"
+                                "entry.agni:1:1: error E0002: second\n"
+                                "entry.agni:1:1: warning W0001: third\n") {
+    return false;
+  }
+  for (const auto version :
+       {crux::DiagnosticVersion::v11, crux::DiagnosticVersion::v12}) {
+    std::ostringstream json, errors;
+    root.report(true, {{"types", "failed"}}, "check", "target", json, errors,
+                false, version);
+    const auto text = json.str();
+    const auto schema = version == crux::DiagnosticVersion::v11
+                            ? R"({"schema_version":"1.1",)"
+                            : R"({"schema_version":"1.2",)";
+    const auto first =
+        text.find(R"("code":"E0001","severity":"error","message":"first")");
+    const auto second =
+        text.find(R"("code":"E0002","severity":"error","message":"second")");
+    const auto third =
+        text.find(R"("code":"W0001","severity":"warning","message":"third")");
+    if (!errors.str().empty() || !text.starts_with(schema) ||
+        !text.ends_with("]}\n") ||
+        !(first < second && second < third && third != std::string::npos)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 int main() {
@@ -71,6 +131,10 @@ int main() {
   }
   if (!CheckInvalidUtf8()) {
     std::fputs("Invalid UTF-8 diagnostic changed\n", stderr);
+    return 1;
+  }
+  if (!CheckReporting()) {
+    std::fputs("Diagnostic sequencing or output stream changed\n", stderr);
     return 1;
   }
   if (!CheckDiagnosticRecords()) {
