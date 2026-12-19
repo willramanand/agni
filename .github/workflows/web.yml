@@ -60,7 +60,7 @@ jobs:
           test -s dist/install.sh
           test -s dist/install.ps1
           grep -q 'optional-veyl-uix-projects' src/generated/manifest.ts
-          npx --no-install wrangler deploy --dry-run
+          npx --no-install wrangler versions upload --dry-run --keep-vars
       - name: Type-check the registry Worker
         working-directory: registry
         run: |
@@ -77,7 +77,7 @@ jobs:
         working-directory: registry
         run: |
           npm test
-          npx --no-install wrangler deploy --dry-run
+          npx --no-install wrangler versions upload --dry-run --keep-vars
       - name: Store the checked sites
         uses: actions/upload-artifact@v4
         with:
@@ -133,8 +133,31 @@ jobs:
           set -euo pipefail
           : "${CLOUDFLARE_API_TOKEN:?Set the Cloudflare deployment token in Actions secrets}"
           : "${CLOUDFLARE_ACCOUNT_ID:?Set the Cloudflare account ID in Actions variables}"
-          (cd site && npx --no-install wrangler deploy --keep-vars)
-          (cd registry && npx --no-install wrangler deploy --keep-vars)
+          # Both Workers already have production routes. A release should leave
+          # domain bindings, DNS and schedules alone.
+          upload_worker() {
+            local directory=$1 worker=$2 report="$RUNNER_TEMP/$2-upload.jsonl"
+            (
+              cd "$directory"
+              WRANGLER_OUTPUT_FILE_PATH="$report" npx --no-install wrangler versions upload \
+                --keep-vars --message "Deploy $GITHUB_SHA"
+            )
+            jq -ers --arg worker "$worker" '
+              [.[] | select(.type == "version-upload" and .worker_name == $worker)] |
+              if length == 1 then .[0].version_id | select(test("^[0-9a-f-]{36}$"))
+              else error("Expected exactly one version for " + $worker) end
+            ' "$report" > "$RUNNER_TEMP/$worker-version"
+          }
+          deploy_worker() {
+            local directory=$1 worker=$2 id
+            id=$(cat "$RUNNER_TEMP/$worker-version")
+            (cd "$directory" && npx --no-install wrangler versions deploy "$id@100%" \
+              --yes --message "Deploy $GITHUB_SHA")
+          }
+          upload_worker site agni-site
+          upload_worker registry agni-registry
+          deploy_worker site agni-site
+          deploy_worker registry agni-registry
           for url in https://agnilang.org/docs/02-toolchain https://pkg.agnilang.org/ https://pkg.agnilang.org/healthz; do
             curl --fail --silent --show-error --location --retry 4 --max-time 20 "$url" -o /dev/null
           done

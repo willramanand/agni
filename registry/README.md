@@ -76,7 +76,7 @@ npm --prefix web test
 npm --prefix web run typecheck
 npm --prefix web run build
 npm test
-npx --no-install wrangler deploy --dry-run
+npx --no-install wrangler versions upload --dry-run --keep-vars
 ```
 
 ## Database Migrations (Drizzle + D1)
@@ -105,10 +105,11 @@ Configure production secrets via `npx wrangler secret put <NAME>`:
 
 The [site workflow](../.github/workflows/web.yml) tests the Worker against local D1 and R2 fixtures and the built SPA. A green push to main deploys both Workers from the checked assets. Review [release operations](../docs/releases.md) for the manual retry and required configuration.
 
-Build the SPA first so `web/dist/` is up to date for Cloudflare Workers Static Assets, then deploy the Worker:
+For a manual deployment, repeat the checks above. Upload the tested Worker and its assets, then use the version ID printed by Wrangler.
 
-```bash
-npm --prefix web run build
-npx wrangler d1 migrations apply agni-registry --remote
-npx wrangler deploy
+```sh
+npx --no-install wrangler versions upload --keep-vars
+npx --no-install wrangler versions deploy "$VERSION_ID@100%" --yes
 ```
+
+Use the migration process separately when a schema change requires it. Website deployments keep the current domain and database bindings.

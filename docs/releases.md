@@ -12,7 +12,7 @@ An explicitly prepared stable version with a matching changelog heading and no t
 
 [Check and deploy Agni sites](../.github/workflows/web.yml) runs on changes to the language site, generated documentation inputs, registry or deployment workflow. Pull requests run checks only. On main, deployment requires the generated manual, type checks, both production builds, registry browser and Worker tests, and two Wrangler dry runs. The deploy job retrieves the checked assets and verifies the public documentation, package homepage and registry health endpoint.
 
-Configure the repository Actions variable CLOUDFLARE_ACCOUNT_ID and secret CLOUDFLARE_API_TOKEN for the agni-site and agni-registry Workers and the agnilang.org routes. Database migrations and registry data changes are separate operations. A manual run of the website workflow on main repeats checks before deployment.
+Configure the repository Actions variable CLOUDFLARE_ACCOUNT_ID and secret CLOUDFLARE_API_TOKEN for the agni-site and agni-registry Workers with permission to upload and deploy versions. The workflow leaves existing custom domains and schedules in place. Database migrations and registry data changes are separate operations. A manual run of the website workflow on main repeats checks before deployment.
 
 ## Packages
 
