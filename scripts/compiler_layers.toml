@@ -44,21 +44,17 @@ driver = "analysis backend backend/llvm backend/x64 base/concurrency borrow cach
 # Each exception has a single responsible module (the source file's owner),
 # a specific dependency path and a removal condition. Never match by basename.
 [debt]
+"hash.cpp" = { "platform/environment.h" = "Move user configuration into cache setup", "platform/files.h" = "Separate persistent cache key storage from hashing" }
 "analysis_session.cpp" = { "build_cache.hpp" = "Move cache admission to the session coordinator" }
 "arena.cpp" = { "async_checks.hpp" = "Move semantic predicates out of cloning", "stack.hpp" = "Separate recursion limits from workers" }
 "codegen/pool.cpp" = { "crux.hpp" = "Supply the worker context through the scheduler" }
 "crash.cpp" = { "crux.hpp" = "Separate environment and crash state", "progress.hpp" = "Inject the reporting sink" }
-"crux.hpp" = { "platform/file_stat.h" = "Move input reuse facts to the session" }
+"crux.hpp" = { "platform/files.h" = "Move platform includes to the users of files", "platform/environment.h" = "Move platform includes to the users of environment", "platform/file_lock.h" = "Move platform includes to the users of file_lock", "platform/subprocess.h" = "Move platform includes to the users of process", "platform/file_stat.h" = "Move input reuse facts to the session" }
 "diagnostic_render.cpp" = { "progress.hpp" = "Inject the progress sink" }
-"file_system.cpp" = { "crux.hpp" = "Extract filesystem contracts" }
-"hash.cpp" = { "crux.hpp" = "Extract host environment declarations" }
 "lowering/ir.cpp" = { "lowering/backend.hpp" = "Separate shared IR contracts from the lowering context" }
 "lowering/module.cpp" = { "summary.hpp" = "Supply partition facts directly" }
 "lsp/documents.cpp" = { "veyl_project.hpp" = "Move project queries to the built-in adapter" }
-"native_tools.hpp" = { "crux.hpp" = "Extract process contracts" }
 "parser.cpp" = { "stack.hpp" = "Separate recursion limits from worker scheduling", "std_snapshot.hpp" = "Move restoration into the loader" }
-"process_capture.cpp" = { "crux.hpp" = "Extract process contracts" }
-"process_tuning.cpp" = { "crux.hpp" = "Extract environment access" }
 "qualified_member.hpp" = { "crux.hpp" = "Move qualified member values into the language model" }
 "source.cpp" = { "crux.hpp" = "Separate text indexing from host operations", "progress.hpp" = "Extract reporting sinks" }
 "stack.cpp" = { "crux.hpp" = "Separate stack limits from worker state" }

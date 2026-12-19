@@ -6,7 +6,11 @@
 #include "capabilities.hpp"
 #include "lang_items.hpp"
 #include "model/surface_hash.h"
+#include "platform/environment.h"
+#include "platform/file_lock.h"
 #include "platform/file_stat.h"
+#include "platform/files.h"
+#include "platform/subprocess.h"
 #include "source/input_probe.h"
 #include "source/source_file.h"
 #include "target.hpp"
@@ -61,13 +65,7 @@ struct Poisoned final : std::exception {
         return "use of a declaration that failed to check";
     }
 };
-// Value of an environment variable, or nullopt when unset; throws if it cannot be inspected.
-std::optional<std::string> environment_value(const char* name);
-// Read a canonical Agni setting.
-std::optional<std::string> agni_env(const char* suffix);
 inline constexpr std::string_view tool_name = "agni";
-bool stderr_is_terminal();
-void set_stderr_is_terminal_override(std::optional<bool> value);
 // `ceiling`, or a lower decimal count from the test-only variable `name`; garbage, empty or larger
 // values leave `ceiling`, so the override can only tighten a bound.
 size_t internal_lowered_limit(const char* name, size_t ceiling);
@@ -219,111 +217,6 @@ constexpr size_t metadata_size_ceiling = size_t{256} * 1024 * 1024;
 size_t metadata_size_limit();
 // "the N-byte metadata limit", for diagnostics.
 std::string metadata_size_limit_text();
-struct BoundedRead {
-    enum Status { Ok, TooLarge, NotRegular, Unreadable, Outside, HardLink } status = Unreadable;
-    std::string text;
-};
-// Reads a regular file of at most `limit` bytes. The type is checked before and after opening
-// (no FIFOs, devices or directories) and at most limit + 1 bytes are ever read, so neither a
-// huge nor a growing/swapped file can force an unbounded allocation.
-BoundedRead read_bounded(const std::filesystem::path& path, size_t limit);
-// P2 b3: what std::filesystem::equivalent compares, from one open (Windows: volume serial +
-// file id; POSIX: st_dev + st_ino of the followed path); nothing when it cannot be read. Two
-// identities are equal exactly when equivalent() of their paths is true.
-struct FileIdentity {
-    uint64_t volume = 0;
-    std::array<unsigned char, 16> id{};
-    bool operator==(const FileIdentity&) const = default;
-};
-std::optional<FileIdentity> file_identity(const std::filesystem::path& path);
-// HX1.7 (L1346 / L1348): read_bounded of a file checked to lie under the canonical `root`,
-// re-checked on the opened handle: its final path (GetFinalPathNameByHandle, /proc/self/fd,
-// F_GETPATH; unreadable = refused) must still be under `root` (Outside: a component swapped
-// for a link / junction after the caller's check, or a final-component link), and it must have
-// exactly one name (HardLink: a second name can sit outside the root).
-BoundedRead read_bounded_confined(const std::filesystem::path& path, size_t limit,
-                                  const std::filesystem::path& root);
-// Test seam (HX1.7): when the environment variable `name` holds `A|B`, renames A to `A.gone`
-// and B onto A, once per process: replays a link swapped in between a path check and its use.
-void internal_race_hook(const char* name);
-// read_bounded that throws on any failure; the default limit only guards against pathological
-// inputs (cache records, build products, manifests).
-std::string read_file(const std::filesystem::path& path, size_t limit = size_t{256} * 1024 * 1024);
-bool same_path(const std::filesystem::path& a, const std::filesystem::path& b);
-void write_file(const std::filesystem::path& path, std::string_view text);
-// Writes a sibling staging file and renames it over `path`: readers see old or new, never partial.
-void replace_file(const std::filesystem::path& path, const std::string& text);
-// Renames a fully written staging file over `destination` (same directory/volume).
-void publish_file(const std::filesystem::path& staged, const std::filesystem::path& destination);
-// Creates `staged` exclusively (never following a link: a leftover non-directory entry is
-// unlinked first, anything that reappears fails closed), writes `text`, and on POSIX copies the
-// permission bits of `like` when it is a regular file. A failed write removes `staged`.
-void stage_file(const std::filesystem::path& staged, const std::string& text,
-                const std::filesystem::path& like);
-// Best-effort removal of a directory tree (cleanup paths): on failure prints a warning naming
-// the path and the reason to stderr and returns false instead of throwing.
-bool remove_tree_or_warn(const std::filesystem::path& path);
-// Refuses (std::runtime_error naming the entry and `what`) a tool-managed directory reached
-// through a link: each existing entry from `base / <first component of relative>` down to
-// `base / relative` must not be a symlink or a Windows name-surrogate reparse point (junction,
-// mount point, symlink). `base` itself is trusted and never inspected (empty = the working
-// directory); the walk stops at the first missing entry, since the caller creates the rest as
-// real directories. Guards build-tree paths inside a possibly untrusted checkout
-// (`.agni/compiler/...`, `.agni/build/...`) before anything is removed, written or read there.
-void require_no_links(const std::filesystem::path& base, const std::filesystem::path& relative,
-                      std::string_view what);
-// Exclusive OS advisory lock (LockFileEx / flock) on a persistent lock file, held until
-// destruction; the OS releases it if the process dies. Lock files are never deleted. A holder
-// that waits more than about 2 s says so on stderr ("waiting for lock <path>").
-class FileLock {
-  public:
-    explicit FileLock(const std::filesystem::path& path);
-    ~FileLock();
-    FileLock(const FileLock&) = delete;
-    FileLock& operator=(const FileLock&) = delete;
-
-  private:
-#ifdef _WIN32
-    void* handle = nullptr; // HANDLE
-#else
-    int handle = -1;
-#endif
-};
-// `timeout_ms` 0 = wait forever; else a child still running at the deadline is killed and this
-// throws "<tool> timed out" (H1.6b, D524).
-// `tool` (P2 a6): a toolchain child the build waits on (lld): Windows opts it out of EcoQoS
-// like this process (tune_child); never set for the user's own program.
-int process(const std::vector<std::string>& arguments, unsigned timeout_ms = 0, bool tool = false);
-struct ProcessOutput {
-    int exit_code;
-    std::string out, err;
-    bool truncated = false;
-};
-// Captures stdout and stderr, each up to `limit` bytes (then `truncated`). Unbounded by default:
-// the children are the compiler (diagnostic JSON grows with the project, and a cut envelope is
-// unparseable) and the user's own program. Callers that excerpt output pass a limit. `tail` keeps
-// the last `limit` bytes instead of the first (a fuzzer's final crash report ends its output).
-// `input` (when given) is the child's whole standard input, handed over through a temporary file.
-// `unset_environment` (when given) names variables the child must not inherit, and
-// `set_environment` (when given) variables it sees with the given values; built for the child
-// alone so this process's environment is never mutated (safe under parallel worker threads).
-// `watch` (when given) sees the child's stdout as it is written, in chunks, on a helper thread
-// (polled every 50 ms; the last chunk before this returns): live progress (`agni test`).
-// `tune_priority`: apply the active `--priority` / EcoQoS policy to the child via `tune_child`;
-// for toolchain children only (the linker). Never set for the user's programs (`agni run` /
-// `test` / `bench`, the unit-test binary): a lowered test program starves under host load and
-// its timing tests fail.
-// `user_program`: the child is the user's own program (run / test / bench / fuzz binary): it is
-// started at this process's own priority even from a lowered pool worker thread
-// (run_at_process_priority). Other children (clang, git, llvm-symbolizer, ...) inherit the
-// calling thread's priority as before, so --priority keeps lowering them.
-ProcessOutput
-capture_process(const std::vector<std::string>& arguments, size_t limit = SIZE_MAX,
-                bool tail = false, unsigned timeout_ms = 0, const std::string* input = nullptr,
-                const std::vector<std::string>* unset_environment = nullptr,
-                const std::vector<std::pair<std::string, std::string>>* set_environment = nullptr,
-                const std::function<void(std::string_view)>* watch = nullptr,
-                bool tune_priority = false, bool user_program = false);
 // Two FNV-1a lanes: a deterministic partition parameter (CGU buckets, D36), not a security hash.
 std::pair<uint64_t, uint64_t> fnv_pair(std::string_view text);
 // BLAKE3 of `text` as 64 lower-case hex digits (hash.hpp, D39): content identity for caches.
@@ -332,7 +225,6 @@ std::string fingerprint(std::string_view text);
 std::string file_fingerprint(const std::filesystem::path& path);
 // Legacy variable-width spelling persisted in agni.lock (format_version 1); do not change.
 std::string lock_fingerprint(const std::string& text);
-std::filesystem::path executable_path();
 // Canonical stdlib directory of this executable. Empty if the distribution has no stdlib.
 const std::filesystem::path& shipped_std_root();
 

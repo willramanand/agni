@@ -1,4 +1,5 @@
 #include "native_tools.hpp"
+#include "platform/subprocess.h"
 
 #include <array>
 #include <charconv>

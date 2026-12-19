@@ -1,4 +1,4 @@
-#include "crux.hpp"
+#include "platform/subprocess.h"
 #include "process_tuning.hpp"
 
 #include <algorithm>
@@ -7,16 +7,21 @@
 #include <bit>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cwchar>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 #ifdef _WIN32
 #include <fcntl.h>

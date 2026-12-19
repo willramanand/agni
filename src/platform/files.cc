@@ -1,12 +1,25 @@
-// Platform file primitives: bounded reads and advisory cache locks. Kept in its own translation
-// unit so the platform headers (windows.h, fcntl.h) never leak into the rest of the compiler.
-#include "crux.hpp"
+#include "platform/files.h"
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <system_error>
 #include <thread>
+#include <utility>
+
+#include "platform/environment.h"
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -18,14 +31,14 @@
 #else
 #include <cerrno>
 #include <climits>
-#include <cstring>
 #include <fcntl.h>
-#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
 
+
 namespace crux {
+
 namespace {
 // HX1.7: `path` (canonical) is `root` or below it, component-wise; Windows compares
 // case-insensitively (the final path's case can differ from the root's spelling).
@@ -318,28 +331,6 @@ std::string read_file(const std::filesystem::path& path, size_t limit) {
     }
     throw std::runtime_error("cannot read " + path.string());
 }
-namespace {
-enum class LockAttempt { Locked, Busy, Failed };
-// Polls a non-blocking lock for about 2 s, then says on stderr that this process is waiting
-// (another build holds the lock) and blocks. Returns false if locking fails outright.
-template <typename Attempt> bool acquire(const std::filesystem::path& path, Attempt attempt) {
-    using namespace std::chrono;
-    const auto deadline = steady_clock::now() + seconds(2);
-    while (true) {
-        const auto result = attempt(false);
-        if (result != LockAttempt::Busy) {
-            return result == LockAttempt::Locked;
-        }
-        if (steady_clock::now() >= deadline) {
-            break;
-        }
-        std::this_thread::sleep_for(milliseconds(20));
-    }
-    std::fprintf(stderr, "waiting for lock %s\n", path.string().c_str());
-    std::fflush(stderr);
-    return attempt(true) == LockAttempt::Locked;
-}
-} // namespace
 void stage_file(const std::filesystem::path& staged, const std::string& text,
                 [[maybe_unused]] const std::filesystem::path& like) {
     // A leftover staging entry is removed by name and never followed: writing through a planted
@@ -470,105 +461,61 @@ void require_no_links(const std::filesystem::path& base, const std::filesystem::
         }
     }
 }
-FileLock::FileLock(const std::filesystem::path& path) {
+bool same_path(const std::filesystem::path& a, const std::filesystem::path& b) {
+    if (a == b) {
+        return true;
+    }
+    std::error_code a_err, b_err, eq_err;
+    if (std::filesystem::exists(a, a_err) && !a_err && std::filesystem::exists(b, b_err) &&
+        !b_err) {
+        const bool eq = std::filesystem::equivalent(a, b, eq_err);
+        if (!eq_err) {
+            return eq;
+        }
+    }
+    return std::filesystem::weakly_canonical(a) == std::filesystem::weakly_canonical(b);
+}
+void write_file(const std::filesystem::path& path, std::string_view text) {
     if (!path.parent_path().empty()) {
         std::filesystem::create_directories(path.parent_path());
     }
+    std::ofstream out(path, std::ios::binary);
+    out << text;
+    // Buffered data reaches the file only at close; a failed flush must not pass silently.
+    out.close();
+    if (!out) {
+        throw std::runtime_error("cannot write " + path.string());
+    }
+}
+void publish_file(const std::filesystem::path& staged, const std::filesystem::path& destination) {
+    std::error_code error;
+    std::filesystem::rename(staged, destination, error);
 #ifdef _WIN32
-    // Lock files persist: deleting one would let a waiter lock an unlinked file while a newcomer
-    // locks its replacement. Sharing flags keep the file openable by every concurrent build.
-    // A link planted at the lock name (it may sit in an untrusted tree's `.agni/build`) is opened
-    // itself, never followed: no file is created or opened at its target.
-    HANDLE file =
-        CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
-                    FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (file == INVALID_HANDLE_VALUE) {
-        throw std::runtime_error("cannot open cache lock " + path.string());
+    // Windows refuses to replace a file another process still holds open without delete
+    // sharing: an executable that has just exited, an antivirus scan, an indexer. Those holds
+    // are brief, so retry for up to about 3 s before reporting the output as unreplaceable.
+    for (int attempt = 0; error == std::errc::permission_denied && attempt < 30; ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        error.clear();
+        std::filesystem::rename(staged, destination, error);
     }
-    auto attempt = [&](bool wait) {
-        OVERLAPPED region{};
-        const DWORD flags = LOCKFILE_EXCLUSIVE_LOCK | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY);
-        if (LockFileEx(file, flags, 0, MAXDWORD, MAXDWORD, &region)) {
-            return LockAttempt::Locked;
-        }
-        return !wait && GetLastError() == ERROR_LOCK_VIOLATION ? LockAttempt::Busy
-                                                               : LockAttempt::Failed;
-    };
-    if (!acquire(path, attempt)) {
-        CloseHandle(file);
-        throw std::runtime_error("cannot lock cache " + path.string());
-    }
-    handle = file;
-#else
-    int file = -1;
-    do {
-        // O_NOFOLLOW: a link planted at the lock name fails closed instead of being followed.
-        file = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0644);
-    } while (file < 0 && errno == EINTR);
-    if (file < 0) {
-        throw std::runtime_error("cannot open cache lock " + path.string() +
-                                 (errno == ELOOP ? " (it is a symbolic link; remove it)" : ""));
-    }
-    auto attempt = [&](bool wait) {
-        int status = 0;
-        do {
-            status = ::flock(file, LOCK_EX | (wait ? 0 : LOCK_NB));
-        } while (status != 0 && errno == EINTR);
-        if (status == 0) {
-            return LockAttempt::Locked;
-        }
-        return !wait && errno == EWOULDBLOCK ? LockAttempt::Busy : LockAttempt::Failed;
-    };
-    if (!acquire(path, attempt)) {
-        ::close(file);
-        throw std::runtime_error("cannot lock cache " + path.string());
-    }
-    handle = file;
 #endif
-}
-FileLock::~FileLock() {
-#ifdef _WIN32
-    OVERLAPPED region{};
-    UnlockFileEx(handle, 0, MAXDWORD, MAXDWORD, &region);
-    CloseHandle(handle);
-#else
-    ::flock(handle, LOCK_UN);
-    ::close(handle);
-#endif
-}
-
-std::optional<std::string> agni_env(const char* suffix) {
-    if (!suffix || !*suffix) {
-        return std::nullopt;
+    if (error) {
+        std::error_code ignored;
+        std::filesystem::remove(staged, ignored);
+        throw std::runtime_error("cannot replace " + destination.string() + ": " + error.message());
     }
-    const std::string primary = std::string("AGNI_") + suffix;
-    return environment_value(primary.c_str());
 }
-
-namespace {
-std::atomic<int>& stderr_tty_override() {
-    static std::atomic<int> state{-1}; // -1 = unset, 0 = false, 1 = true
-    return state;
-}
-} // namespace
-
-void set_stderr_is_terminal_override(std::optional<bool> value) {
-    stderr_tty_override().store(value ? (*value ? 1 : 0) : -1, std::memory_order_release);
-}
-
-bool stderr_is_terminal() {
-    const int forced = stderr_tty_override().load(std::memory_order_acquire);
-    if (forced >= 0) {
-        return forced != 0;
+void replace_file(const std::filesystem::path& path, const std::string& text) {
+    auto staged = path;
+    staged += ".staged";
+    // The name is predictable and may sit in an untrusted tree's cache slot: stage_file unlinks
+    // a planted link there and creates the file exclusively, never writing through it.
+    if (!path.parent_path().empty()) {
+        std::filesystem::create_directories(path.parent_path());
     }
-#ifdef _WIN32
-    const HANDLE handle = GetStdHandle(STD_ERROR_HANDLE);
-    DWORD mode = 0;
-    return handle && handle != INVALID_HANDLE_VALUE && GetConsoleMode(handle, &mode) != 0;
-#else
-    return ::isatty(2) != 0;
-#endif
+    stage_file(staged, text, path);
+    publish_file(staged, path);
 }
 
 } // namespace crux

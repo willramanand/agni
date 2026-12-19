@@ -1,7 +1,8 @@
 // capture_process limits: each stream keeps at most `limit` bytes and sets `truncated` only when
 // a stream had more. The test re-runs itself as the chatty child (`--emit OUT ERR` writes OUT
 // bytes to stdout and ERR bytes to stderr, then exits 7).
-#include "crux.hpp"
+#include "platform/environment.h"
+#include "platform/subprocess.h"
 #include "process_tuning.hpp"
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <bit>
 #include <cerrno>
 #include <cstdio>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <thread>

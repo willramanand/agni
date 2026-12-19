@@ -5,7 +5,8 @@
 #include "diagnostic_rules.hpp"
 #include "hash.hpp"
 #include "native_tools.hpp"
-#include "process_tuning.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
 #include "progress.hpp"
 #include "utf8.h"
 
@@ -13,7 +14,6 @@
 #include <array>
 #include <atomic>
 #include <bit>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -21,24 +21,8 @@
 #include <iomanip>
 #include <limits>
 #include <mutex>
-#include <thread>
 #include <unordered_map>
 #include <utility>
-#ifdef _WIN32
-#include <process.h>
-// Process wait / kill for the timed process() (no <windows.h>: its macros clash here).
-extern "C" {
-__declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void*, unsigned long);
-__declspec(dllimport) int __stdcall TerminateProcess(void*, unsigned);
-__declspec(dllimport) int __stdcall GetExitCodeProcess(void*, unsigned long*);
-__declspec(dllimport) int __stdcall CloseHandle(void*);
-}
-#else
-#include <csignal>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
-
 namespace crux {
 namespace {
 thread_local FailureMark failures;
@@ -283,20 +267,6 @@ void Source::index_lines() {
         }
     }
     indexed_size = text.size();
-}
-std::optional<std::string> environment_value(const char* name) {
-#ifdef _WIN32
-    char* value = nullptr;
-    size_t size = 0;
-    auto status = _dupenv_s(&value, &size, name);
-    std::unique_ptr<char, decltype(&std::free)> storage(value, &std::free);
-    if (status) {
-        throw std::runtime_error("cannot inspect compiler environment");
-    }
-#else
-    const char* value = std::getenv(name);
-#endif
-    return value ? std::optional<std::string>{value} : std::nullopt;
 }
 Location Source::locate(Span span) const {
     return {path, span, position(span.start), position(span.end)};
@@ -942,179 +912,6 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
     }
     out << "]}\n";
 }
-bool same_path(const std::filesystem::path& a, const std::filesystem::path& b) {
-    if (a == b) {
-        return true;
-    }
-    std::error_code a_err, b_err, eq_err;
-    if (std::filesystem::exists(a, a_err) && !a_err && std::filesystem::exists(b, b_err) &&
-        !b_err) {
-        const bool eq = std::filesystem::equivalent(a, b, eq_err);
-        if (!eq_err) {
-            return eq;
-        }
-    }
-    return std::filesystem::weakly_canonical(a) == std::filesystem::weakly_canonical(b);
-}
-void write_file(const std::filesystem::path& path, std::string_view text) {
-    if (!path.parent_path().empty()) {
-        std::filesystem::create_directories(path.parent_path());
-    }
-    std::ofstream out(path, std::ios::binary);
-    out << text;
-    // Buffered data reaches the file only at close; a failed flush must not pass silently.
-    out.close();
-    if (!out) {
-        throw std::runtime_error("cannot write " + path.string());
-    }
-}
-void publish_file(const std::filesystem::path& staged, const std::filesystem::path& destination) {
-    std::error_code error;
-    std::filesystem::rename(staged, destination, error);
-#ifdef _WIN32
-    // Windows refuses to replace a file another process still holds open without delete
-    // sharing: an executable that has just exited, an antivirus scan, an indexer. Those holds
-    // are brief, so retry for up to about 3 s before reporting the output as unreplaceable.
-    for (int attempt = 0; error == std::errc::permission_denied && attempt < 30; ++attempt) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        error.clear();
-        std::filesystem::rename(staged, destination, error);
-    }
-#endif
-    if (error) {
-        std::error_code ignored;
-        std::filesystem::remove(staged, ignored);
-        throw std::runtime_error("cannot replace " + destination.string() + ": " + error.message());
-    }
-}
-void replace_file(const std::filesystem::path& path, const std::string& text) {
-    auto staged = path;
-    staged += ".staged";
-    // The name is predictable and may sit in an untrusted tree's cache slot: stage_file unlinks
-    // a planted link there and creates the file exclusively, never writing through it.
-    if (!path.parent_path().empty()) {
-        std::filesystem::create_directories(path.parent_path());
-    }
-    stage_file(staged, text, path);
-    publish_file(staged, path);
-}
-namespace {
-// The timeout warning: whole seconds as "N s", anything else in milliseconds (500 ms is not
-// "0 s", 1500 ms is not "1 s").
-std::string timeout_text(unsigned timeout_ms) {
-    return timeout_ms >= 1000 && timeout_ms % 1000 == 0 ? std::to_string(timeout_ms / 1000) + " s"
-                                                        : std::to_string(timeout_ms) + " ms";
-}
-} // namespace
-int process(const std::vector<std::string>& arguments, unsigned timeout_ms, bool tool) {
-    // Direct argv invocation: source paths are never interpreted by a shell.
-    std::vector<const char*> argv;
-    argv.reserve(arguments.size() + 1);
-    for (const auto& a : arguments) {
-        argv.push_back(a.c_str());
-    }
-    argv.push_back(nullptr);
-#ifdef _WIN32
-    // MS CRT spawn joins argv without quoting: protect whitespace and quotes.
-    std::vector<std::string> quoted;
-    quoted.reserve(arguments.size());
-    for (const auto& a : arguments) {
-        std::string q = "\"";
-        size_t slashes = 0;
-        for (char c : a) {
-            if (c == '\\') {
-                ++slashes;
-                continue;
-            }
-            q.append(slashes * (c == '"' ? 2 : 1), '\\');
-            slashes = 0;
-            if (c == '"') {
-                q += '\\';
-            }
-            q += c;
-        }
-        q.append(slashes * 2, '\\');
-        q += '"';
-        quoted.push_back(q);
-    }
-    argv.clear();
-    for (const auto& a : quoted) {
-        argv.push_back(a.c_str());
-    }
-    argv.push_back(nullptr);
-    if (timeout_ms == 0 && !tool) {
-        auto status = _spawnv(_P_WAIT, arguments[0].c_str(), argv.data());
-        if (status == -1) {
-            throw std::runtime_error("cannot launch " + arguments[0]);
-        }
-        return static_cast<int>(status);
-    }
-    // H1.6b (D524): bounded wait; a child past the deadline is terminated.
-    const auto handle = _spawnv(_P_NOWAIT, arguments[0].c_str(), argv.data());
-    if (handle == -1) {
-        throw std::runtime_error("cannot launch " + arguments[0]);
-    }
-    // _spawnv(_P_NOWAIT) returns the process HANDLE as an intptr_t: the cast is the documented API.
-    auto* const child = reinterpret_cast<void*>(handle); // NOLINT(performance-no-int-to-ptr)
-    if (tool) {
-        // P2 a6: Windows infers EcoQoS per process; a child of a high-QoS build is not exempt.
-        tune_child(child);
-    }
-    const bool late = WaitForSingleObject(child, timeout_ms == 0 ? 0xFFFFFFFFul : timeout_ms) !=
-                      0; // WAIT_OBJECT_0
-    unsigned long code = 0;
-    if (late) {
-        TerminateProcess(child, 1);
-        WaitForSingleObject(child, 0xFFFFFFFFul);
-    } else {
-        GetExitCodeProcess(child, &code);
-    }
-    CloseHandle(child);
-    if (late) {
-        throw std::runtime_error(arguments[0] + " timed out after " + timeout_text(timeout_ms));
-    }
-    return static_cast<int>(code);
-#else
-    auto pid = fork();
-    if (pid < 0) {
-        throw std::runtime_error("fork failed");
-    }
-    if (pid == 0) {
-        if (tool) {
-            tune_child(nullptr);
-        }
-        execv(argv[0], const_cast<char* const*>(argv.data()));
-        _exit(127);
-    }
-    int status = 0;
-    if (timeout_ms != 0) {
-        // H1.6b (D524): poll until the deadline, then SIGKILL + reap.
-        const auto deadline =
-            std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-        for (;;) {
-            const auto done = waitpid(pid, &status, WNOHANG);
-            if (done < 0) {
-                throw std::runtime_error("waitpid failed");
-            }
-            if (done == pid) {
-                break;
-            }
-            if (std::chrono::steady_clock::now() >= deadline) {
-                kill(pid, SIGKILL);
-                waitpid(pid, &status, 0);
-                throw std::runtime_error(arguments[0] + " timed out after " +
-                                         timeout_text(timeout_ms));
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
-        return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
-    }
-    if (waitpid(pid, &status, 0) < 0) {
-        throw std::runtime_error("waitpid failed");
-    }
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
-#endif
-}
 namespace {
 constexpr uint64_t fnv_seed_a = 14695981039346656037ull, fnv_seed_b = 7809847782465536322ull;
 void fnv_update(uint64_t& a, uint64_t& b, const char* data, size_t size) {
@@ -1160,22 +957,6 @@ std::string lock_fingerprint(const std::string& text) {
     s << std::hex << a << b;
     return s.str();
 }
-std::filesystem::path executable_path() {
-#ifdef _WIN32
-    char* path = nullptr;
-    if (_get_pgmptr(&path) || !path) {
-        throw std::runtime_error("cannot locate compiler executable");
-    }
-    // Resolve symlinks so Agni locates its installed assets relative to the real executable,
-    // as /proc/self/exe does on Linux.
-    std::error_code error;
-    auto resolved = std::filesystem::canonical(path, error);
-    return error ? std::filesystem::absolute(path) : resolved;
-#else
-    return std::filesystem::read_symlink("/proc/self/exe");
-#endif
-}
-
 bool native_tools::development() {
     static const bool located = [] {
         const auto dir = executable_path().parent_path();

@@ -1,6 +1,6 @@
 #include "process_tuning.hpp"
 
-#include "crux.hpp"
+#include "platform/environment.h"
 
 #include <atomic>
 #include <cerrno>

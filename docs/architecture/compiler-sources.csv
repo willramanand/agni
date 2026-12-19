@@ -117,7 +117,7 @@ src/doc/model.hpp,src/doc/model.hpp,doc,src/doc/model.h,3,all,,relocate or retai
 src/doc/nonprintable.inc,src/doc/nonprintable.inc,doc,src/doc/nonprintable.inc,3,all,,move generator output and regenerate
 src/doc/source_texts.hpp,src/doc/source_texts.hpp,doc,src/doc/source_texts.h,3,all,,relocate or retain
 src/feature_inventory.inc,src/feature_inventory.inc,language,src/language/feature_inventory.inc,3,all,,move generator output and regenerate
-src/file_system.cpp,src/file_system.cpp,platform,src/platform/file_system.cc,3,all,crux-type-tests crux_frontend,relocate or retain
+src/file_system.cpp,src/platform/files.cc,platform,src/platform/files.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/format_main.cpp,src/format_main.cpp,format,src/format/format_command.cc,5,all,crux_tool,relocate or retain
 src/formatter.cpp,src/formatter.cpp,format,src/format/formatter.cc,5,all,crux_frontend,relocate or retain
 src/formatter.hpp,src/formatter.hpp,format,src/format/formatter.h,5,all,,relocate or retain
@@ -213,7 +213,7 @@ src/owned_string.hpp,src/owned_string.hpp,model,src/model/owned_string.h,3,all,,
 src/parser.cpp,src/parser.cpp,syntax,src/syntax/parser.cc,6,all,crux-type-tests crux_frontend,split by responsibility
 src/pinning.cpp,src/pinning.cpp,borrow,src/borrow/pinning.cc,6,all,crux_frontend,relocate or retain
 src/pinning.hpp,src/pinning.hpp,borrow,src/borrow/pinning.h,6,all,,relocate or retain
-src/process_capture.cpp,src/process_capture.cpp,platform,src/platform/process_capture.cc,3,all,crux_frontend,relocate or retain
+src/process_capture.cpp,src/platform/process_capture.cc,platform,src/platform/process_capture.cc,3,all,crux_frontend,relocate or retain
 src/process_tuning.cpp,src/process_tuning.cpp,platform,src/platform/process_tuning.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/process_tuning.hpp,src/process_tuning.hpp,platform,src/platform/process_tuning.h,3,all,,relocate or retain
 src/progress.cpp,src/progress.cpp,driver,src/driver/progress.cc,5,all,crux-type-tests crux_frontend,relocate or retain
@@ -267,3 +267,10 @@ src/hash.hpp,src/base/digest.h,base,src/base/digest.h,3,all,,extract record
 src/build_cache.hpp,src/platform/file_stat.h,platform,src/platform/file_stat.h,3,all,,extract record
 src/build_cache.hpp,src/model/surface_hash.h,model,src/model/surface_hash.h,3,all,,extract record
 src/build_cache.hpp,src/source/input_probe.h,source,src/source/input_probe.h,3,all,,extract record
+src/source.cpp,src/platform/environment.cc,platform,src/platform/environment.cc,3,all,,extract platform contracts
+src/source.cpp,src/platform/environment.h,platform,src/platform/environment.h,3,all,,extract platform contracts
+src/file_system.cpp,src/platform/file_lock.cc,platform,src/platform/file_lock.cc,3,all,,extract platform contracts
+src/file_system.cpp,src/platform/file_lock.h,platform,src/platform/file_lock.h,3,all,,extract platform contracts
+src/file_system.cpp,src/platform/files.h,platform,src/platform/files.h,3,all,,extract platform contracts
+src/source.cpp,src/platform/subprocess.cc,platform,src/platform/subprocess.cc,3,all,,extract platform contracts
+src/source.cpp,src/platform/subprocess.h,platform,src/platform/subprocess.h,3,all,,extract platform contracts
