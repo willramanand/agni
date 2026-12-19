@@ -1,11 +1,11 @@
 #include "model/arena.h"
 
-#include "async_checks.hpp"
-#include "crux.hpp"
-#include "stack.hpp"
-
 #include <algorithm>
 #include <stdexcept>
+
+#include "model/ast.h"
+#include "model/clone.h"
+#include "stack.hpp"
 
 namespace crux {
 

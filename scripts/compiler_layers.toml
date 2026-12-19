@@ -47,7 +47,7 @@ driver = "driver/exports driver/link source target analysis backend backend/llvm
 # a specific dependency path and a removal condition. Never match by basename.
 [debt]
 "hash.cpp" = { "platform/environment.h" = "Move user configuration into cache setup", "platform/files.h" = "Separate persistent cache key storage from hashing" }
-"model/arena.cc" = { "async_checks.hpp" = "Move semantic predicates out of cloning", "stack.hpp" = "Separate recursion limits from workers" }
+"arena.cpp" = { "async_checks.hpp" = "Move semantic predicates out of cloning", "stack.hpp" = "Separate recursion limits from workers" }
 "codegen/pool.cpp" = { "crux.hpp" = "Supply the worker context through the scheduler" }
 "crash.cpp" = { "crux.hpp" = "Separate environment and crash state", "progress.hpp" = "Inject the reporting sink" }
 "crux.hpp" = { "platform/file_stat.h" = "Move input reuse facts to the session" }

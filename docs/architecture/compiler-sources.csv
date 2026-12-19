@@ -5,8 +5,6 @@ src/annotations.cpp,src/annotations.cpp,syntax,src/syntax/annotations.cc,6,all,c
 src/annotations.hpp,src/annotations.hpp,syntax,src/syntax/annotations.h,6,all,,relocate or retain
 src/arch_intrinsics.cpp,src/arch_intrinsics.cpp,target,src/target/arch_intrinsics.cc,3,all,crux_frontend,relocate or retain
 src/arch_intrinsics.hpp,src/arch_intrinsics.hpp,target,src/target/arch_intrinsics.h,3,all,,relocate or retain
-src/arena.cpp,src/model/arena.cc,model,src/model/arena.cc,3,all,crux-type-tests crux_frontend,relocate or retain
-src/arena.hpp,src/model/arena.h,model,src/model/arena.h,3,all,,relocate or retain
 src/associated_projection.hpp,src/associated_projection.hpp,sema,src/sema/associated_projection.h,6,all,,relocate or retain
 src/ast_codec.cpp,src/ast_codec.cpp,cache/snapshot,src/cache/snapshot/syntax_codec.cc,7,all,crux-ast-codec-tests crux_frontend,split by responsibility
 src/ast_codec.hpp,src/ast_codec.hpp,cache/snapshot,src/cache/snapshot/syntax_codec.h,7,all,,split by responsibility
@@ -316,3 +314,13 @@ src/crux.hpp,src/model/wide_constant.h,model,src/model/wide_constant.h,3,all,,ex
 src/crux.hpp,src/model/storage_layout.h,model,src/model/storage_layout.h,3,all,,extract model contracts
 src/source.cpp,src/model/type.cc,model,src/model/type.cc,3,all,,extract model contracts
 src/source.cpp,src/model/wide_constant.cc,model,src/model/wide_constant.cc,3,all,,extract model contracts
+src/arena.cpp,src/model/arena.cc,model,src/model/arena.cc,3,all,crux-type-tests crux_frontend,relocate or retain
+src/arena.hpp,src/model/arena.h,model,src/model/arena.h,3,all,,relocate or retain
+src/crux.hpp,src/model/borrow_traits.h,model,src/model/borrow_traits.h,3,all,,extract model contracts
+src/crux.hpp,src/model/link_name.h,model,src/model/link_name.h,3,all,,extract model contracts
+src/crux.hpp,src/model/store_plan.h,model,src/model/store_plan.h,3,all,,extract model contracts
+src/crux.hpp,src/model/ast.h,model,src/model/ast.h,3,all,,extract model contracts
+src/crux.hpp,src/model/return_move.h,model,src/model/return_move.h,3,all,,extract model contracts
+src/crux.hpp,src/model/function.h,model,src/model/function.h,3,all,,extract model contracts
+src/crux.hpp,src/model/declarations.h,model,src/model/declarations.h,3,all,,extract model contracts
+src/crux.hpp,src/model/clone.h,model,src/model/clone.h,3,all,,extract model contracts

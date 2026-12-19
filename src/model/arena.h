@@ -1,4 +1,5 @@
-#pragma once
+#ifndef AGNI_SRC_MODEL_ARENA_H_
+#define AGNI_SRC_MODEL_ARENA_H_
 
 #include <cassert>
 #include <cstddef>
@@ -285,3 +286,5 @@ inline AstPtr<Node> make_match_arm(Args&&... args) {
 std::shared_ptr<Expr> to_shared_expr(AstPtr<Expr>&& root);
 
 }  // namespace crux
+
+#endif  // AGNI_SRC_MODEL_ARENA_H_
