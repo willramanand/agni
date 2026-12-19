@@ -127,8 +127,8 @@ src/git_source.hpp,src/git_source.hpp,package,src/package/git_source.h,5,all,,re
 src/hash.cpp,src/hash.cpp,base,src/base/hash.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/hash.hpp,src/hash.hpp,base,src/base/hash.h,3,all,,relocate or retain
 src/import_insertion.hpp,src/import_insertion.hpp,analysis,src/analysis/import_insertion.h,6,all,,relocate or retain
-src/interner.cpp,src/interner.cpp,base,src/base/interner.cc,2,all,crux-type-tests crux_frontend,relocate or retain
-src/interner.hpp,src/interner.hpp,base,src/base/interner.h,2,all,,relocate or retain
+src/interner.cpp,src/base/interner.cc,base,src/base/interner.cc,2,all,crux-type-tests crux_frontend,relocate or retain
+src/interner.hpp,src/base/interner.h,base,src/base/interner.h,2,all,,relocate or retain
 src/ir_failure.cpp,src/ir_failure.cpp,backend,src/backend/ir_failure.cc,7,all,crux_frontend,relocate or retain
 src/lang_items.hpp,src/lang_items.hpp,language,src/language/lang_items.h,3,all,,relocate or retain
 src/layout.cpp,src/layout.cpp,ir,src/ir/data_layout.cc,3,all,crux_frontend,relocate or retain

@@ -1,4 +1,4 @@
-#include "interner.hpp"
+#include "base/interner.h"
 
 #include <cstdlib>
 #include <cstring>

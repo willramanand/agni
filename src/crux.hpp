@@ -3,7 +3,7 @@
 #include "build_cache.hpp"
 #include "builtin_roles.hpp"
 #include "capabilities.hpp"
-#include "interner.hpp"
+#include "base/interner.h"
 #include "lang_items.hpp"
 #include "target.hpp"
 

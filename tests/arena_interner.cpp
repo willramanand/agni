@@ -1,7 +1,7 @@
 #include "arena.hpp"
 #include "borrow_cfg.hpp"
 #include "crux.hpp"
-#include "interner.hpp"
+#include "base/interner.h"
 
 #include <atomic>
 #include <cstdio>

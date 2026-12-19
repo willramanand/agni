@@ -1,4 +1,4 @@
-add_executable(crux-type-tests tests/type_parser.cpp src/interner.cpp src/arena.cpp src/source.cpp src/diagnostic_render.cpp src/diagnostic_index.cpp src/progress.cpp src/hash.cpp src/file_system.cpp src/parser.cpp src/annotations.cpp src/target.cpp src/stack.cpp src/process_tuning.cpp)
+add_executable(crux-type-tests tests/type_parser.cpp src/base/interner.cc src/arena.cpp src/source.cpp src/diagnostic_render.cpp src/diagnostic_index.cpp src/progress.cpp src/hash.cpp src/file_system.cpp src/parser.cpp src/annotations.cpp src/target.cpp src/stack.cpp src/process_tuning.cpp)
 target_include_directories(crux-type-tests PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(crux-type-tests PRIVATE Threads::Threads crux_blake3)
 target_compile_options(crux-type-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
