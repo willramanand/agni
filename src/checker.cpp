@@ -13,6 +13,7 @@
 #include "layout.hpp"
 #include "lowering/layout.hpp"
 #include "memory_ops.hpp"
+#include "owned_string.hpp"
 #include "progress.hpp"
 #include "stack.hpp"
 #include "stage_timer.hpp"
@@ -19003,8 +19004,7 @@ class Checker {
                 raw->prechecked = was_prechecked;
                 e = std::move(call);
             };
-            if (e->type.element->form == Type::Named &&
-                e->type.element->name == "std.string.String" && target.string_view()) {
+            if (is_owned_string_type(*e->type.element) && target.string_view()) {
                 coerce_via_method("view");
                 return;
             }
@@ -24773,7 +24773,7 @@ class Checker {
             if (target->form != Type::Named || !marker || !satisfies(*target, marker)) {
                 return false;
             }
-            if (is_write && target->name != "std.string.String") {
+            if (is_write && !is_owned_string_type(*target)) {
                 return false;
             }
             receiver = dotted_receiver();
@@ -24795,7 +24795,7 @@ class Checker {
             if (target->form != Type::Named || !marker || !satisfies(*target, marker)) {
                 return false;
             }
-            if (is_write && target->name != "std.string.String") {
+            if (is_write && !is_owned_string_type(*target)) {
                 return false;
             }
             receiver = std::move(e->args[0]);

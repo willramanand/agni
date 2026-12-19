@@ -1,5 +1,6 @@
 #include "veyl_export.hpp"
 
+#include "owned_string.hpp"
 #include "toml_include.hpp"
 
 #include <algorithm>
@@ -295,7 +296,7 @@ struct Exporter {
         const bool optional = field.type.form == Type::Optional;
         const auto& base = optional ? *field.type.element : field.type;
         const auto& key = base.name.str();
-        const bool text = key == "std.string.String";
+        const bool text = is_owned_string_type(base);
         const auto member = enum_types.find(key);
         if (base.form != Type::Named || (!text && member == enum_types.end() && key != "i64" &&
                                          key != "bool" && key != "f64")) {
