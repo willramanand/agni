@@ -1,0 +1,262 @@
+original,current,owner,destination,wave,platform,baseline_targets,action
+src/analysis_session.cpp,src/analysis_session.cpp,analysis,src/analysis/analysis_session.cc,6,all,crux_frontend,relocate or retain
+src/analysis_session.hpp,src/analysis_session.hpp,analysis,src/analysis/analysis_session.h,6,all,,relocate or retain
+src/annotations.cpp,src/annotations.cpp,syntax,src/syntax/annotations.cc,6,all,crux-type-tests crux_frontend,relocate or retain
+src/annotations.hpp,src/annotations.hpp,syntax,src/syntax/annotations.h,6,all,,relocate or retain
+src/arch_intrinsics.cpp,src/arch_intrinsics.cpp,target,src/target/arch_intrinsics.cc,3,all,crux_frontend,relocate or retain
+src/arch_intrinsics.hpp,src/arch_intrinsics.hpp,target,src/target/arch_intrinsics.h,3,all,,relocate or retain
+src/arena.cpp,src/arena.cpp,model,src/model/arena.cc,3,all,crux-type-tests crux_frontend,relocate or retain
+src/arena.hpp,src/arena.hpp,model,src/model/arena.h,3,all,,relocate or retain
+src/associated_projection.hpp,src/associated_projection.hpp,sema,src/sema/associated_projection.h,6,all,,relocate or retain
+src/ast_codec.cpp,src/ast_codec.cpp,cache/snapshot,src/cache/snapshot/syntax_codec.cc,7,all,crux-ast-codec-tests crux_frontend,split by responsibility
+src/ast_codec.hpp,src/ast_codec.hpp,cache/snapshot,src/cache/snapshot/syntax_codec.h,7,all,,split by responsibility
+src/async_checks.hpp,src/async_checks.hpp,sema,src/sema/async_checks.h,6,all,,relocate or retain
+src/async_transform.cpp,src/async_transform.cpp,transform,src/transform/async_transform.cc,6,all,crux_frontend,relocate or retain
+src/bind_c/bind_c.cpp,src/bind_c/bind_c.cpp,ffi/bind_c,src/ffi/bind_c/bind_c.cc,3,all,agni,split by responsibility
+src/bind_c/bind_c.hpp,src/bind_c/bind_c.hpp,ffi/bind_c,src/ffi/bind_c/bind_c.h,3,all,,split by responsibility
+src/bind_c/c_import_cache.hpp,src/bind_c/c_import_cache.hpp,ffi/bind_c,src/ffi/bind_c/c_import_cache.h,3,all,,relocate or retain
+src/bind_c/c_interop_config.hpp,src/bind_c/c_interop_config.hpp,ffi,src/ffi/c_interop_config.h,3,all,,relocate or retain
+src/bind_c/clang_fallback.hpp,src/bind_c/clang_fallback.hpp,ffi/bind_c,src/ffi/bind_c/clang_fallback.h,3,all,,relocate or retain
+src/bind_c/libclang.cpp,src/bind_c/libclang.cpp,ffi/bind_c,src/ffi/bind_c/libclang.cc,3,all,agni,relocate or retain
+src/bind_c/libclang.def,src/bind_c/libclang.def,ffi/bind_c,src/ffi/bind_c/libclang.inc,3,all,,change input and consumers together
+src/bind_c/libclang.hpp,src/bind_c/libclang.hpp,ffi/bind_c,src/ffi/bind_c/libclang.h,3,all,,relocate or retain
+src/bind_c/manifest.cpp,src/bind_c/manifest.cpp,ffi/bind_c,src/ffi/bind_c/manifest.cc,3,all,agni,relocate or retain
+src/bind_c/manifest.hpp,src/bind_c/manifest.hpp,ffi/bind_c,src/ffi/bind_c/manifest.h,3,all,,relocate or retain
+src/bind_c/overlay.cpp,src/bind_c/overlay.cpp,ffi/bind_c,src/ffi/bind_c/overlay.cc,3,all,agni,relocate or retain
+src/bind_c/overlay.hpp,src/bind_c/overlay.hpp,ffi/bind_c,src/ffi/bind_c/overlay.h,3,all,,relocate or retain
+src/body_result.hpp,src/body_result.hpp,sema,src/sema/body_result.h,6,all,,relocate or retain
+src/bootstrap.cpp,src/bootstrap.cpp,cli,src/cli/bootstrap_main.cc,5,all,agni_bootstrap,relocate or retain
+src/borrow_cfg.cpp,src/borrow_cfg.cpp,borrow,src/borrow/borrow_cfg.cc,6,all,crux_frontend,relocate or retain
+src/borrow_cfg.hpp,src/borrow_cfg.hpp,borrow,src/borrow/borrow_cfg.h,6,all,,relocate or retain
+src/borrow_facts.hpp,src/borrow_facts.hpp,borrow,src/borrow/borrow_facts.h,6,all,,relocate or retain
+src/borrow_place.cpp,src/borrow_place.cpp,borrow,src/borrow/borrow_place.cc,6,all,crux_frontend,relocate or retain
+src/borrow_place.hpp,src/borrow_place.hpp,borrow,src/borrow/borrow_place.h,6,all,,relocate or retain
+src/borrow_results.hpp,src/borrow_results.hpp,borrow,src/borrow/borrow_results.h,6,all,,relocate or retain
+src/borrow_sparse.hpp,src/borrow_sparse.hpp,borrow,src/borrow/borrow_sparse.h,6,all,,relocate or retain
+src/borrow_ssa.cpp,src/borrow_ssa.cpp,borrow,src/borrow/borrow_ssa.cc,6,all,crux_frontend,relocate or retain
+src/borrow_ssa.hpp,src/borrow_ssa.hpp,borrow,src/borrow/borrow_ssa.h,6,all,,relocate or retain
+src/borrow_undo.hpp,src/borrow_undo.hpp,borrow,src/borrow/borrow_undo.h,6,all,,relocate or retain
+src/borrow_view.hpp,src/borrow_view.hpp,borrow,src/borrow/borrow_view.h,6,all,,relocate or retain
+src/borrowing.cpp,src/borrowing.cpp,borrow,src/borrow/check_borrows.cc,6,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/build_cache.cpp,cache,src/cache/build_cache.cc,7,all,crux_frontend,split by responsibility
+src/build_cache.hpp,src/build_cache.hpp,cache,src/cache/build_cache.h,7,all,,split by responsibility
+src/builtin_roles.hpp,src/builtin_roles.hpp,language,src/language/builtin_roles.h,3,all,,relocate or retain
+src/c_header.cpp,src/c_header.cpp,ffi,src/ffi/c_header.cc,3,all,crux_frontend,relocate or retain
+src/c_header.hpp,src/c_header.hpp,ffi,src/ffi/c_header.h,3,all,,relocate or retain
+src/c_source.cpp,src/c_source.cpp,package,src/package/c_source.cc,5,all,crux_tool,relocate or retain
+src/c_source.hpp,src/c_source.hpp,package,src/package/c_source.h,5,all,,relocate or retain
+src/capabilities.def,src/capabilities.def,language,src/language/capabilities.inc,3,all,,change input and consumers together
+src/capabilities.hpp,src/capabilities.hpp,language,src/language/capabilities.h,3,all,,relocate or retain
+src/capability_graph.cpp,src/capability_graph.cpp,sema,src/sema/capability_graph.cc,6,all,crux_frontend,relocate or retain
+src/capability_graph.hpp,src/capability_graph.hpp,sema,src/sema/capability_graph.h,6,all,,relocate or retain
+src/checker.cpp,src/checker.cpp,sema,src/sema/check_program.cc,6,all,crux_frontend,split by responsibility
+src/cli_help.cpp,src/cli_help.cpp,cli,src/cli/cli_help.cc,5,all,agni_compiler,relocate or retain
+src/cli_help.hpp,src/cli_help.hpp,cli,src/cli/cli_help.h,5,all,,relocate or retain
+src/codegen/arch_intrinsics.inc,src/codegen/arch_intrinsics.inc,target,src/target/arch_intrinsics.inc,3,all,,move generator output and regenerate
+src/codegen/arch_intrinsics_aarch64.inc,src/codegen/arch_intrinsics_aarch64.inc,target,src/target/arch_intrinsics_aarch64.inc,3,all,,move generator output and regenerate
+src/codegen/cgu.cpp,src/codegen/cgu.cpp,partition,src/partition/partition.cc,7,all,crux_codegen,relocate or retain
+src/codegen/cgu.hpp,src/codegen/cgu.hpp,partition,src/partition/partition.h,7,all,,relocate or retain
+src/codegen/emit.cpp,src/codegen/emit.cpp,backend,src/backend/emit_object.cc,7,all,crux_codegen,relocate or retain
+src/codegen/emit.hpp,src/codegen/emit.hpp,backend,src/backend/emit_object.h,7,all,,relocate or retain
+src/codegen/fast_x64.cpp,src/codegen/fast_x64.cpp,backend/x64,src/backend/x64/emit_x64.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.hpp,src/codegen/fast_x64.hpp,backend/x64,src/backend/x64/emit_x64.h,7,all,,split by responsibility
+src/codegen/instances.cpp,src/codegen/instances.cpp,partition,src/partition/instance_plan.cc,7,all,crux_codegen,split by responsibility
+src/codegen/instances.hpp,src/codegen/instances.hpp,partition,src/partition/instance_plan.h,7,all,,split by responsibility
+src/codegen/link.cpp,src/codegen/link.cpp,link,src/link/link_plan.cc,7,all,crux_codegen,split by responsibility
+src/codegen/link.hpp,src/codegen/link.hpp,link,src/link/link_plan.h,7,all,,split by responsibility
+src/codegen/llvm_api.cpp,src/codegen/llvm_api.cpp,backend/llvm,src/backend/llvm/llvm_api.cc,7,all,crux_codegen,relocate or retain
+src/codegen/llvm_api.def,src/codegen/llvm_api.def,backend/llvm,src/backend/llvm/llvm_api.inc,7,all,,change input and consumers together
+src/codegen/llvm_api.hpp,src/codegen/llvm_api.hpp,backend/llvm,src/backend/llvm/llvm_api.h,7,all,,relocate or retain
+src/codegen/llvm_sink.cpp,src/codegen/llvm_sink.cpp,backend/llvm,src/backend/llvm/llvm_sink.cc,7,all,crux_codegen,relocate or retain
+src/codegen/llvm_sink.hpp,src/codegen/llvm_sink.hpp,backend/llvm,src/backend/llvm/llvm_sink.h,7,all,,relocate or retain
+src/codegen/lto.cpp,src/codegen/lto.cpp,backend/llvm,src/backend/llvm/lto.cc,7,all,crux_codegen,relocate or retain
+src/codegen/lto.hpp,src/codegen/lto.hpp,backend/llvm,src/backend/llvm/lto.h,7,all,,relocate or retain
+src/codegen/panic_gate.cpp,src/codegen/panic_gate.cpp,partition,src/partition/panic_gate.cc,7,all,crux_codegen,relocate or retain
+src/codegen/panic_gate.hpp,src/codegen/panic_gate.hpp,partition,src/partition/panic_gate.h,7,all,,relocate or retain
+src/codegen/pool.cpp,src/codegen/pool.cpp,base/concurrency,src/base/concurrency/worker_pool.cc,3,all,crux_frontend,relocate or retain
+src/codegen/pool.hpp,src/codegen/pool.hpp,base/concurrency,src/base/concurrency/worker_pool.h,3,all,,relocate or retain
+src/codegen/reachability.cpp,src/codegen/reachability.cpp,partition,src/partition/reachability.cc,7,all,crux_codegen,relocate or retain
+src/codegen/reachability.hpp,src/codegen/reachability.hpp,partition,src/partition/reachability.h,7,all,,relocate or retain
+src/codegen/sink_check.cpp,src/codegen/sink_check.cpp,backend,src/backend/sink_check.cc,7,all,crux_codegen,relocate or retain
+src/codegen/sink_check.hpp,src/codegen/sink_check.hpp,backend,src/backend/sink_check.h,7,all,,relocate or retain
+src/command_route.hpp,src/command_route.hpp,cli,src/cli/command_route.h,5,all,,relocate or retain
+src/compiler_identity.cpp,src/compiler_identity.cpp,driver,src/driver/compiler_identity.cc,5,all,crux_noop,relocate or retain
+src/compiler_identity.hpp,src/compiler_identity.hpp,driver,src/driver/compiler_identity.h,5,all,,relocate or retain
+src/config.hpp.in,src/config.hpp.in,support,src/support/config.h.in,3,all,,change input and consumers together
+src/const_eval.cpp,src/const_eval.cpp,sema,src/sema/const_eval.cc,6,all,crux_frontend,relocate or retain
+src/const_eval.hpp,src/const_eval.hpp,sema,src/sema/const_eval.h,6,all,,relocate or retain
+src/crash.cpp,src/crash.cpp,platform,src/platform/crash.cc,3,all,crux_frontend,relocate or retain
+src/crash.hpp,src/crash.hpp,platform,src/platform/crash.h,3,all,,relocate or retain
+src/crux.hpp,src/crux.hpp,model,src/model/program.h,3,all,,split by responsibility
+src/cruxc.manifest,src/cruxc.manifest,driver,src/driver/agni.manifest,5,windows,,Windows linker input
+src/daemon.cpp,src/daemon.cpp,daemon,src/daemon/daemon.cc,5,all,crux_frontend,split by responsibility
+src/daemon.hpp,src/daemon.hpp,daemon,src/daemon/daemon.h,5,all,,split by responsibility
+src/daemon_cache.cpp,src/daemon_cache.cpp,daemon,src/daemon/daemon_cache.cc,5,all,crux_frontend,relocate or retain
+src/daemon_cache.hpp,src/daemon_cache.hpp,daemon,src/daemon/daemon_cache.h,5,all,,relocate or retain
+src/diagnostic_chapters.inc,src/diagnostic_chapters.inc,diagnostics,src/diagnostics/diagnostic_chapters.inc,3,all,,move generator output and regenerate
+src/diagnostic_index.cpp,src/diagnostic_index.cpp,diagnostics,src/diagnostics/diagnostic_index.cc,3,all,crux-type-tests crux_frontend,relocate or retain
+src/diagnostic_index.hpp,src/diagnostic_index.hpp,diagnostics,src/diagnostics/diagnostic_index.h,3,all,,relocate or retain
+src/diagnostic_index.inc,src/diagnostic_index.inc,diagnostics,src/diagnostics/diagnostic_index.inc,3,all,,move registry and update generator
+src/diagnostic_related.hpp,src/diagnostic_related.hpp,diagnostics,src/diagnostics/diagnostic_related.h,3,all,,relocate or retain
+src/diagnostic_render.cpp,src/diagnostic_render.cpp,diagnostics,src/diagnostics/diagnostic_render.cc,3,all,crux-type-tests crux_frontend,relocate or retain
+src/diagnostic_render.hpp,src/diagnostic_render.hpp,diagnostics,src/diagnostics/diagnostic_render.h,3,all,,relocate or retain
+src/diagnostic_rules.hpp,src/diagnostic_rules.hpp,diagnostics,src/diagnostics/diagnostic_rules.h,3,all,,relocate or retain
+src/doc/check.cpp,src/doc/check.cpp,doc,src/doc/check.cc,3,all,crux_frontend,relocate or retain
+src/doc/check.hpp,src/doc/check.hpp,doc,src/doc/check.h,3,all,,relocate or retain
+src/doc/doc_comment.cpp,src/doc/doc_comment.cpp,doc,src/doc/doc_comment.cc,3,all,crux_frontend,relocate or retain
+src/doc/doc_comment.hpp,src/doc/doc_comment.hpp,doc,src/doc/doc_comment.h,3,all,,relocate or retain
+src/doc/editor.cpp,src/doc/editor.cpp,doc,src/doc/editor.cc,3,all,crux_frontend,relocate or retain
+src/doc/editor.hpp,src/doc/editor.hpp,doc,src/doc/editor.h,3,all,,relocate or retain
+src/doc/html.cpp,src/doc/html.cpp,doc,src/doc/html.cc,3,all,crux_frontend,relocate or retain
+src/doc/html.hpp,src/doc/html.hpp,doc,src/doc/html.h,3,all,,relocate or retain
+src/doc/json.cpp,src/doc/json.cpp,doc,src/doc/json.cc,3,all,crux_frontend,relocate or retain
+src/doc/markdown.cpp,src/doc/markdown.cpp,doc,src/doc/markdown.cc,3,all,crux_frontend,relocate or retain
+src/doc/markdown.hpp,src/doc/markdown.hpp,doc,src/doc/markdown.h,3,all,,relocate or retain
+src/doc/model.cpp,src/doc/model.cpp,doc,src/doc/model.cc,3,all,crux_frontend,relocate or retain
+src/doc/model.hpp,src/doc/model.hpp,doc,src/doc/model.h,3,all,,relocate or retain
+src/doc/nonprintable.inc,src/doc/nonprintable.inc,doc,src/doc/nonprintable.inc,3,all,,move generator output and regenerate
+src/doc/source_texts.hpp,src/doc/source_texts.hpp,doc,src/doc/source_texts.h,3,all,,relocate or retain
+src/feature_inventory.inc,src/feature_inventory.inc,language,src/language/feature_inventory.inc,3,all,,move generator output and regenerate
+src/file_system.cpp,src/file_system.cpp,platform,src/platform/file_system.cc,3,all,crux-type-tests crux_frontend,relocate or retain
+src/format_main.cpp,src/format_main.cpp,format,src/format/format_command.cc,5,all,crux_tool,relocate or retain
+src/formatter.cpp,src/formatter.cpp,format,src/format/formatter.cc,5,all,crux_frontend,relocate or retain
+src/formatter.hpp,src/formatter.hpp,format,src/format/formatter.h,5,all,,relocate or retain
+src/formatter_config.cpp,src/formatter_config.cpp,format,src/format/formatter_config.cc,5,all,crux_frontend,relocate or retain
+src/git_source.cpp,src/git_source.cpp,package,src/package/git_source.cc,5,all,crux_tool,relocate or retain
+src/git_source.hpp,src/git_source.hpp,package,src/package/git_source.h,5,all,,relocate or retain
+src/hash.cpp,src/hash.cpp,base,src/base/hash.cc,3,all,crux-type-tests crux_frontend,relocate or retain
+src/hash.hpp,src/hash.hpp,base,src/base/hash.h,3,all,,relocate or retain
+src/import_insertion.hpp,src/import_insertion.hpp,analysis,src/analysis/import_insertion.h,6,all,,relocate or retain
+src/interner.cpp,src/interner.cpp,base,src/base/interner.cc,2,all,crux-type-tests crux_frontend,relocate or retain
+src/interner.hpp,src/interner.hpp,base,src/base/interner.h,2,all,,relocate or retain
+src/ir_failure.cpp,src/ir_failure.cpp,backend,src/backend/ir_failure.cc,7,all,crux_frontend,relocate or retain
+src/lang_items.hpp,src/lang_items.hpp,language,src/language/lang_items.h,3,all,,relocate or retain
+src/layout.cpp,src/layout.cpp,ir,src/ir/data_layout.cc,3,all,crux_frontend,relocate or retain
+src/layout.hpp,src/layout.hpp,ir,src/ir/data_layout.h,3,all,,relocate or retain
+src/lint.cpp,src/lint.cpp,lint,src/lint/lint.cc,6,all,crux_frontend,split by responsibility
+src/lint_idioms.def,src/lint_idioms.def,lint,src/lint/lint_idioms.def,6,all,,relocate or retain
+src/lint_idioms.inc,src/lint_idioms.inc,lint,src/lint/lint_idioms.inc,6,all,,relocate or retain
+src/lint_policy.cpp,src/lint_policy.cpp,lint,src/lint/lint_policy.cc,6,all,crux_frontend,relocate or retain
+src/lint_policy.hpp,src/lint_policy.hpp,lint,src/lint/lint_policy.h,6,all,,relocate or retain
+src/lint_quality.def,src/lint_quality.def,lint,src/lint/lint_quality.def,6,all,,relocate or retain
+src/lint_quality.inc,src/lint_quality.inc,lint,src/lint/lint_quality.inc,6,all,,relocate or retain
+src/lowering/abi.cpp,src/lowering/abi.cpp,lowering,src/lowering/abi.cc,7,all,crux_frontend,relocate or retain
+src/lowering/arch.cpp,src/lowering/arch.cpp,lowering,src/lowering/arch.cc,7,all,crux_frontend,relocate or retain
+src/lowering/async.cpp,src/lowering/async.cpp,lowering,src/lowering/async.cc,7,all,crux_frontend,relocate or retain
+src/lowering/backend.hpp,src/lowering/backend.hpp,lowering,src/lowering/backend.h,7,all,,relocate or retain
+src/lowering/builder.cpp,src/lowering/builder.cpp,ir,src/ir/builder.cc,3,all,crux_frontend,relocate or retain
+src/lowering/builder.hpp,src/lowering/builder.hpp,ir,src/ir/builder.h,3,all,,relocate or retain
+src/lowering/c_abi.cpp,src/lowering/c_abi.cpp,lowering,src/lowering/c_abi.cc,7,all,crux_frontend,relocate or retain
+src/lowering/debug_types.cpp,src/lowering/debug_types.cpp,lowering,src/lowering/debug_types.cc,7,all,crux_frontend,relocate or retain
+src/lowering/expressions.cpp,src/lowering/expressions.cpp,lowering,src/lowering/expressions.cc,7,all,crux_frontend,split by responsibility
+src/lowering/ir.cpp,src/lowering/ir.cpp,ir,src/ir/ir.cc,3,all,crux_frontend,relocate or retain
+src/lowering/ir.hpp,src/lowering/ir.hpp,ir,src/ir/ir.h,3,all,,relocate or retain
+src/lowering/layout.hpp,src/lowering/layout.hpp,ir,src/ir/type_shape.h,3,all,,relocate or retain
+src/lowering/math_fast.cpp,src/lowering/math_fast.cpp,lowering,src/lowering/math_fast.cc,7,all,crux_frontend,relocate or retain
+src/lowering/module.cpp,src/lowering/module.cpp,lowering,src/lowering/module.cc,7,all,crux_frontend,relocate or retain
+src/lowering/simd.cpp,src/lowering/simd.cpp,lowering,src/lowering/simd.cc,7,all,crux_frontend,relocate or retain
+src/lowering/sink.hpp,src/lowering/sink.hpp,ir,src/ir/sink.h,3,all,,relocate or retain
+src/lowering/statements.cpp,src/lowering/statements.cpp,lowering,src/lowering/statements.cc,7,all,crux_frontend,relocate or retain
+src/lowering/text_sink.cpp,src/lowering/text_sink.cpp,ir,src/ir/text_sink.cc,3,all,crux_frontend,relocate or retain
+src/lowering/types.cpp,src/lowering/types.cpp,lowering,src/lowering/types.cc,7,all,crux_frontend,relocate or retain
+src/lsp.hpp,src/lsp.hpp,lsp,src/lsp/language_server.h,3,all,,relocate or retain
+src/lsp/bounds.hpp,src/lsp/bounds.hpp,lsp,src/lsp/bounds.h,3,all,,relocate or retain
+src/lsp/common.hpp,src/lsp/common.hpp,lsp/internal,src/lsp/internal/common.h,3,all,,relocate or retain
+src/lsp/diagnostics.cpp,src/lsp/diagnostics.cpp,lsp,src/lsp/diagnostics.cc,3,all,crux_tool,relocate or retain
+src/lsp/docs.cpp,src/lsp/docs.cpp,lsp,src/lsp/docs.cc,3,all,crux-doc-tests crux_tool,relocate or retain
+src/lsp/docs.hpp,src/lsp/docs.hpp,lsp,src/lsp/docs.h,3,all,,relocate or retain
+src/lsp/documents.cpp,src/lsp/documents.cpp,lsp,src/lsp/documents.cc,3,all,crux_tool,relocate or retain
+src/lsp/documents.hpp,src/lsp/documents.hpp,lsp,src/lsp/documents.h,3,all,,relocate or retain
+src/lsp/features_actions.cpp,src/lsp/features_actions.cpp,lsp,src/lsp/features_actions.cc,3,all,crux_tool,relocate or retain
+src/lsp/features_builtins.cpp,src/lsp/features_builtins.cpp,lsp,src/lsp/features_builtins.cc,3,all,crux_tool,relocate or retain
+src/lsp/features_completion.cpp,src/lsp/features_completion.cpp,lsp,src/lsp/features_completion.cc,3,all,crux_tool,relocate or retain
+src/lsp/features_format.cpp,src/lsp/features_format.cpp,lsp,src/lsp/features_format.cc,3,all,crux_tool,relocate or retain
+src/lsp/features_hierarchy.cpp,src/lsp/features_hierarchy.cpp,lsp,src/lsp/features_hierarchy.cc,3,all,crux_tool,relocate or retain
+src/lsp/features_hints.cpp,src/lsp/features_hints.cpp,lsp,src/lsp/features_hints.cc,3,all,crux_tool,relocate or retain
+src/lsp/features_navigation.cpp,src/lsp/features_navigation.cpp,lsp,src/lsp/features_navigation.cc,3,all,crux_tool,split by responsibility
+src/lsp/features_rename.cpp,src/lsp/features_rename.cpp,lsp,src/lsp/features_rename.cc,3,all,crux_tool,relocate or retain
+src/lsp/features_signature.cpp,src/lsp/features_signature.cpp,lsp,src/lsp/features_signature.cc,3,all,crux_tool,relocate or retain
+src/lsp/features_structure.cpp,src/lsp/features_structure.cpp,lsp,src/lsp/features_structure.cc,3,all,crux_tool,relocate or retain
+src/lsp/features_symbols.cpp,src/lsp/features_symbols.cpp,lsp,src/lsp/features_symbols.cc,3,all,crux_tool,relocate or retain
+src/lsp/features_systems.cpp,src/lsp/features_systems.cpp,lsp,src/lsp/features_systems.cc,3,all,crux_tool,relocate or retain
+src/lsp/features_tokens.cpp,src/lsp/features_tokens.cpp,lsp,src/lsp/features_tokens.cc,3,all,crux_tool,relocate or retain
+src/lsp/features_workspace.cpp,src/lsp/features_workspace.cpp,lsp,src/lsp/features_workspace.cc,3,all,crux_tool,relocate or retain
+src/lsp/interval_index.cpp,src/lsp/interval_index.cpp,lsp,src/lsp/interval_index.cc,3,all,crux-lsp-index-tests crux_tool,relocate or retain
+src/lsp/interval_index.hpp,src/lsp/interval_index.hpp,lsp,src/lsp/interval_index.h,3,all,,relocate or retain
+src/lsp/positions.cpp,src/lsp/positions.cpp,lsp,src/lsp/positions.cc,3,all,crux_tool,relocate or retain
+src/lsp/positions.hpp,src/lsp/positions.hpp,lsp,src/lsp/positions.h,3,all,,relocate or retain
+src/lsp/protocol.cpp,src/lsp/protocol.cpp,lsp,src/lsp/protocol.cc,3,all,crux_tool,relocate or retain
+src/lsp/protocol.hpp,src/lsp/protocol.hpp,lsp,src/lsp/protocol.h,3,all,,relocate or retain
+src/lsp/reviewed_edit.hpp,src/lsp/reviewed_edit.hpp,lsp,src/lsp/reviewed_edit.h,3,all,,relocate or retain
+src/lsp/server.cpp,src/lsp/server.cpp,lsp,src/lsp/server.cc,3,all,crux_tool,relocate or retain
+src/lsp/server.hpp,src/lsp/server.hpp,lsp,src/lsp/server.h,3,all,,relocate or retain
+src/lsp/systems.hpp,src/lsp/systems.hpp,lsp,src/lsp/systems.h,3,all,,relocate or retain
+src/lsp/text_scan.cpp,src/lsp/text_scan.cpp,lsp,src/lsp/text_scan.cc,3,all,crux_tool,relocate or retain
+src/lsp/text_scan.hpp,src/lsp/text_scan.hpp,lsp,src/lsp/text_scan.h,3,all,,relocate or retain
+src/lsp/transport.cpp,src/lsp/transport.cpp,lsp,src/lsp/transport.cc,3,all,crux_tool,relocate or retain
+src/lsp/transport.hpp,src/lsp/transport.hpp,lsp,src/lsp/transport.h,3,all,,relocate or retain
+src/lsp/worker.cpp,src/lsp/worker.cpp,lsp,src/lsp/worker.cc,3,all,crux_tool,relocate or retain
+src/lsp/worker.hpp,src/lsp/worker.hpp,lsp,src/lsp/worker.h,3,all,,relocate or retain
+src/lsp/workspace.cpp,src/lsp/workspace.cpp,lsp,src/lsp/workspace.cc,3,all,crux_tool,relocate or retain
+src/lsp/workspace.hpp,src/lsp/workspace.hpp,lsp,src/lsp/workspace.h,3,all,,relocate or retain
+src/lsp_json.cpp,src/lsp_json.cpp,protocol,src/protocol/json.cc,3,all,crux_frontend,relocate or retain
+src/lsp_json.hpp,src/lsp_json.hpp,protocol,src/protocol/json.h,3,all,,relocate or retain
+src/main.cpp,src/main.cpp,driver,src/driver/file_driver.cc,5,all,agni_compiler,split by responsibility
+src/memory_ops.hpp,src/memory_ops.hpp,sema,src/sema/memory_ops.h,6,all,,relocate or retain
+src/modules.cpp,src/modules.cpp,modules,src/modules/modules.cc,5,all,crux_frontend,split by responsibility
+src/native_tools.hpp,src/native_tools.hpp,platform,src/platform/native_tools.h,3,all,,relocate or retain
+src/natvis.cpp,src/natvis.cpp,debug,src/debug/natvis.cc,3,all,crux_frontend,relocate or retain
+src/natvis.hpp,src/natvis.hpp,debug,src/debug/natvis.h,3,all,,relocate or retain
+src/noop.cpp,src/noop.cpp,cache,src/cache/noop.cc,7,all,crux_noop,relocate or retain
+src/noop.hpp,src/noop.hpp,cache,src/cache/noop.h,7,all,,relocate or retain
+src/owned_string.hpp,src/owned_string.hpp,model,src/model/owned_string.h,3,all,,relocate or retain
+src/parser.cpp,src/parser.cpp,syntax,src/syntax/parser.cc,6,all,crux-type-tests crux_frontend,split by responsibility
+src/pinning.cpp,src/pinning.cpp,borrow,src/borrow/pinning.cc,6,all,crux_frontend,relocate or retain
+src/pinning.hpp,src/pinning.hpp,borrow,src/borrow/pinning.h,6,all,,relocate or retain
+src/process_capture.cpp,src/process_capture.cpp,platform,src/platform/process_capture.cc,3,all,crux_frontend,relocate or retain
+src/process_tuning.cpp,src/process_tuning.cpp,platform,src/platform/process_tuning.cc,3,all,crux-type-tests crux_frontend,relocate or retain
+src/process_tuning.hpp,src/process_tuning.hpp,platform,src/platform/process_tuning.h,3,all,,relocate or retain
+src/progress.cpp,src/progress.cpp,driver,src/driver/progress.cc,5,all,crux-type-tests crux_frontend,relocate or retain
+src/progress.hpp,src/progress.hpp,driver,src/driver/progress.h,5,all,,relocate or retain
+src/project.cpp,src/project.cpp,package,src/package/package_graph.cc,5,all,crux_tool,split by responsibility
+src/project.hpp,src/project.hpp,package,src/package/package_graph.h,5,all,,split by responsibility
+src/project_main.cpp,src/project_main.cpp,cli,src/cli/project_commands.cc,5,all,agni,split by responsibility
+src/project_symbolize.cpp,src/project_symbolize.cpp,cli,src/cli/symbolize_command.cc,5,all,agni crux-fuzz-symbolize,relocate or retain
+src/qualified_member.hpp,src/qualified_member.hpp,language,src/language/qualified_member.h,6,all,,relocate or retain
+src/registry_source.cpp,src/registry_source.cpp,package,src/package/registry_source.cc,5,all,crux_tool,split by responsibility
+src/registry_source.hpp,src/registry_source.hpp,package,src/package/registry_source.h,5,all,,split by responsibility
+src/resolution.cpp,src/resolution.cpp,analysis,src/analysis/resolution.cc,6,all,crux_frontend,relocate or retain
+src/runtime_embed.cpp,src/runtime_embed.cpp,runtime,src/runtime/runtime_embed.cc,3,all,crux_runtime,relocate or retain
+src/runtime_embed.hpp,src/runtime_embed.hpp,runtime,src/runtime/runtime_embed.h,3,all,,relocate or retain
+src/source.cpp,src/source.cpp,source,src/source/source_file.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/source_plan.cpp,src/source_plan.cpp,modules,src/modules/source_plan.cc,5,all,crux_frontend,relocate or retain
+src/stack.cpp,src/stack.cpp,base/concurrency,src/base/concurrency/stack.cc,3,all,crux-type-tests crux_frontend,relocate or retain
+src/stack.hpp,src/stack.hpp,base/concurrency,src/base/concurrency/stack.h,3,all,,relocate or retain
+src/stage_timer.hpp,src/stage_timer.hpp,driver,src/driver/stage_timer.h,5,all,,relocate or retain
+src/std_snapshot.cpp,src/std_snapshot.cpp,cache/snapshot,src/cache/snapshot/snapshot_store.cc,7,all,crux_frontend,split by responsibility
+src/std_snapshot.hpp,src/std_snapshot.hpp,cache/snapshot,src/cache/snapshot/snapshot_store.h,7,all,,split by responsibility
+src/stdlib_cache.cpp,src/stdlib_cache.cpp,cache,src/cache/stdlib_cache.cc,7,all,crux_codegen,relocate or retain
+src/stdlib_cache.hpp,src/stdlib_cache.hpp,cache,src/cache/stdlib_cache.h,7,all,,relocate or retain
+src/summary.cpp,src/summary.cpp,cache,src/cache/summary.cc,7,all,crux_frontend,relocate or retain
+src/summary.hpp,src/summary.hpp,cache,src/cache/summary.h,7,all,,relocate or retain
+src/target.cpp,src/target.cpp,target,src/target/target.cc,3,all,crux-type-tests crux_frontend,relocate or retain
+src/target.hpp,src/target.hpp,target,src/target/target.h,3,all,,relocate or retain
+src/terminal_menu.cpp,src/terminal_menu.cpp,cli,src/cli/terminal_menu.cc,5,all,agni,relocate or retain
+src/terminal_menu.hpp,src/terminal_menu.hpp,cli,src/cli/terminal_menu.h,5,all,,relocate or retain
+src/toml_include.hpp,src/toml_include.hpp,support,src/support/toml_include.h,3,all,,relocate or retain
+src/typed_walk.hpp,src/typed_walk.hpp,model,src/model/typed_walk.h,3,all,,relocate or retain
+src/upgrade.cpp,src/upgrade.cpp,package,src/package/upgrade.cc,5,all,crux_tool,relocate or retain
+src/upgrade.hpp,src/upgrade.hpp,package,src/package/upgrade.h,5,all,,relocate or retain
+src/utf8.h,src/utf8.h,base,src/base/utf8.h,3,all,,relocate or retain
+src/value_requirements.hpp,src/value_requirements.hpp,sema,src/sema/value_requirements.h,6,all,,relocate or retain
+src/verify_incremental.cpp,src/verify_incremental.cpp,driver,src/driver/verify_incremental.cc,5,all,agni_compiler,relocate or retain
+src/verify_incremental.hpp,src/verify_incremental.hpp,driver,src/driver/verify_incremental.h,5,all,,relocate or retain
+src/veyl_export.cpp,src/veyl_export.cpp,integrations/veyl,src/integrations/veyl/model_export.cc,4,all,crux_frontend,relocate or retain
+src/veyl_export.hpp,src/veyl_export.hpp,integrations/veyl,src/integrations/veyl/model_export.h,4,all,,relocate or retain
+src/veyl_navigation.cpp,src/veyl_navigation.cpp,integrations/veyl,src/integrations/veyl/navigation.cc,4,all,crux_tool,relocate or retain
+src/veyl_project.cpp,src/veyl_project.cpp,integrations/veyl,src/integrations/veyl/project_build.cc,4,all,crux_tool,relocate or retain
+src/veyl_project.hpp,src/veyl_project.hpp,integrations/veyl,src/integrations/veyl/project_build.h,4,all,,relocate or retain
+src/veyl_symbols.cpp,src/veyl_symbols.cpp,integrations/veyl,src/integrations/veyl/symbol_index.cc,4,all,crux_tool,relocate or retain
+src/veyl_symbols.hpp,src/veyl_symbols.hpp,integrations/veyl,src/integrations/veyl/symbol_index.h,4,all,,relocate or retain
+src/windows_sdk.cpp,src/windows_sdk.cpp,platform,src/platform/windows_sdk.cc,3,windows,crux_frontend,relocate or retain
+src/work_counts.hpp,src/work_counts.hpp,driver,src/driver/work_counts.h,5,all,,relocate or retain
