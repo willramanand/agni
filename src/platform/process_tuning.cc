@@ -1,12 +1,10 @@
 #include "platform/process_tuning.h"
 
 #include <atomic>
-#include <cerrno>
-#include <condition_variable>
-#include <cstdlib>  // defines __GLIBC__ on glibc (features.h)
-#include <exception>
-#include <mutex>
-#include <system_error>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string_view>
 #include <thread>
 
 #include "platform/environment.h"
@@ -20,6 +18,13 @@
 #include <windows.h>
 #else
 #include <sys/resource.h>
+
+#include <cerrno>
+#include <condition_variable>
+#include <cstdlib>  // defines __GLIBC__ on glibc (features.h)
+#include <exception>
+#include <mutex>
+#include <system_error>
 #if defined(__GLIBC__)
 #include <malloc.h>
 #endif

@@ -32,17 +32,17 @@ enum class LockAttempt { kLocked, kBusy, kFailed };
 // if locking fails outright.
 template <typename Attempt>
 bool Acquire(const std::filesystem::path& path, Attempt attempt) {
-  using namespace std::chrono;
-  const auto deadline = steady_clock::now() + seconds(2);
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(2);
   while (true) {
     const auto result = attempt(false);
     if (result != LockAttempt::kBusy) {
       return result == LockAttempt::kLocked;
     }
-    if (steady_clock::now() >= deadline) {
+    if (std::chrono::steady_clock::now() >= deadline) {
       break;
     }
-    std::this_thread::sleep_for(milliseconds(20));
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
   std::fprintf(stderr, "waiting for lock %s\n", path.string().c_str());
   std::fflush(stderr);

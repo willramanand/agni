@@ -1,7 +1,6 @@
 #include "platform/subprocess.h"
 
 #include <chrono>
-#include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -11,6 +10,8 @@
 
 #ifdef _WIN32
 #include <process.h>
+
+#include <cstddef>
 // Process wait / kill for the timed process() (no <windows.h>: its macros clash
 // here).
 extern "C" {
@@ -21,10 +22,10 @@ __declspec(dllimport) int __stdcall GetExitCodeProcess(void*, unsigned long*);
 __declspec(dllimport) int __stdcall CloseHandle(void*);
 }
 #else
+#include <signal.h>
+#include <stdlib.h>
 #include <sys/wait.h>
 #include <unistd.h>
-
-#include <csignal>
 #endif
 
 namespace crux {

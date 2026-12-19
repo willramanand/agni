@@ -1,16 +1,17 @@
 #include "platform/environment.h"
 
 #include <atomic>
-#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
-#include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
-#include <system_error>
 
 #ifdef _WIN32
+#include <cstddef>
+#include <memory>
+#include <stdexcept>
+#include <system_error>
+
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif

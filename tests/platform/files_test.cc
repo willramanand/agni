@@ -1,5 +1,6 @@
 #include "platform/files.h"
 
+#include <exception>
 #include <filesystem>
 #include <iostream>
 #include <optional>

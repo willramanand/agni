@@ -3,24 +3,26 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <thread>
 #include <utility>
 
 #include "platform/environment.h"
 
 #ifdef _WIN32
+#include <chrono>
+#include <thread>
+
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
