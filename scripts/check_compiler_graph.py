@@ -173,8 +173,7 @@ def check_platform(graph, owners):
         require("agni_platform" in closure(graph, consumer), f"{consumer} missing agni_platform")
     for test in ("agni-platform-tests", "crux-capture-tests"):
         compare(closure(graph, test), {test, "agni_platform"}, f"{test} dependencies")
-    # process_tuning remains in its original location until its separate move.
-    units = {p for p in owners if p.startswith("src/platform/") or p == "src/process_tuning.cpp"}
+    units = {p for p in owners if p.startswith("src/platform/")}
     require(units, "empty platform implementation inventory")
     for path in sorted(units):
         require(owners[path] == ["agni_platform"], f"{path} must belong only to agni_platform: {owners[path]}")

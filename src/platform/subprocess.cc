@@ -7,7 +7,7 @@
 #include <thread>
 #include <vector>
 
-#include "process_tuning.hpp"
+#include "platform/process_tuning.h"
 
 #ifdef _WIN32
 #include <process.h>

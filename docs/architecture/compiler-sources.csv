@@ -214,8 +214,8 @@ src/parser.cpp,src/parser.cpp,syntax,src/syntax/parser.cc,6,all,crux-type-tests 
 src/pinning.cpp,src/pinning.cpp,borrow,src/borrow/pinning.cc,6,all,crux_frontend,relocate or retain
 src/pinning.hpp,src/pinning.hpp,borrow,src/borrow/pinning.h,6,all,,relocate or retain
 src/process_capture.cpp,src/platform/process_capture.cc,platform,src/platform/process_capture.cc,3,all,crux_frontend,relocate or retain
-src/process_tuning.cpp,src/process_tuning.cpp,platform,src/platform/process_tuning.cc,3,all,crux-type-tests crux_frontend,relocate or retain
-src/process_tuning.hpp,src/process_tuning.hpp,platform,src/platform/process_tuning.h,3,all,,relocate or retain
+src/process_tuning.cpp,src/platform/process_tuning.cc,platform,src/platform/process_tuning.cc,3,all,crux-type-tests crux_frontend,relocate or retain
+src/process_tuning.hpp,src/platform/process_tuning.h,platform,src/platform/process_tuning.h,3,all,,relocate or retain
 src/progress.cpp,src/progress.cpp,driver,src/driver/progress.cc,5,all,crux-type-tests crux_frontend,relocate or retain
 src/progress.hpp,src/progress.hpp,driver,src/driver/progress.h,5,all,,relocate or retain
 src/project.cpp,src/project.cpp,package,src/package/package_graph.cc,5,all,crux_tool,split by responsibility

@@ -23,7 +23,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
-#include "process_tuning.hpp"
+#include "platform/process_tuning.h"
 #include "progress.hpp"
 #include "project.hpp"
 #include "registry_source.hpp"

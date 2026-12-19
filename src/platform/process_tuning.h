@@ -1,4 +1,5 @@
-#pragma once
+#ifndef AGNI_SRC_PLATFORM_PROCESS_TUNING_H_
+#define AGNI_SRC_PLATFORM_PROCESS_TUNING_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -54,3 +55,5 @@ ProcessOutput capture_linker(const std::vector<std::string>& arguments, std::siz
 void run_at_process_priority(const std::function<void()>& spawn);
 
 } // namespace crux
+
+#endif  // AGNI_SRC_PLATFORM_PROCESS_TUNING_H_

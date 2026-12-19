@@ -2,7 +2,7 @@
 
 #include "crux.hpp"
 #include "platform/environment.h"
-#include "process_tuning.hpp"
+#include "platform/process_tuning.h"
 
 #include <algorithm>
 #include <condition_variable>

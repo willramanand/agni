@@ -6,7 +6,7 @@
 #include "hash.hpp"
 #include "native_tools.hpp"
 #include "platform/environment.h"
-#include "process_tuning.hpp"
+#include "platform/process_tuning.h"
 
 #include <algorithm>
 #include <array>

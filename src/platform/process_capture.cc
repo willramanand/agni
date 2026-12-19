@@ -22,7 +22,7 @@
 #include <vector>
 
 #include "platform/subprocess.h"
-#include "process_tuning.hpp"
+#include "platform/process_tuning.h"
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>

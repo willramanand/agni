@@ -32,7 +32,7 @@ class GraphTest(unittest.TestCase):
                 graph[target] = dict(dependencies=["agni_platform"])
             return graph
 
-        owners = {"src/platform/files.cc": ["agni_platform"], "src/process_tuning.cpp": ["agni_platform"]}
+        owners = {"src/platform/files.cc": ["agni_platform"], "src/platform/process_tuning.cc": ["agni_platform"]}
         gate.check_platform(fixture(), owners)
         for target in ("agni_compiler", "crux-type-tests", "agni-platform-tests", "crux-capture-tests"):
             graph = fixture()

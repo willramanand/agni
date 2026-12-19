@@ -39,7 +39,7 @@
 #include "platform/file_lock.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
-#include "process_tuning.hpp"
+#include "platform/process_tuning.h"
 #include "progress.hpp"
 #include "runtime_embed.hpp"
 #include "stack.hpp"

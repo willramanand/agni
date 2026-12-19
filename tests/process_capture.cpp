@@ -3,7 +3,7 @@
 // bytes to stdout and ERR bytes to stderr, then exits 7).
 #include "platform/environment.h"
 #include "platform/subprocess.h"
-#include "process_tuning.hpp"
+#include "platform/process_tuning.h"
 
 #include <algorithm>
 #include <array>
