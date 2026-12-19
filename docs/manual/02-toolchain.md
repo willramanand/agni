@@ -364,6 +364,34 @@ fn main(): i32 {
 }
 ```
 
+### Optional Veyl UIX projects
+
+An application can declare a Veyl UIX project in the root `agni.toml`. Ordinary Agni projects have no Veyl dependency. Point `AGNI_VEYL_SDK` at an absolute native SDK installation, or place `veyl-sdk` in the Agni installation root. The SDK version file identifies Veyl 0.2.0, the operating system and the producer compiler version. Use a matched SDK and native Windows or Linux target.
+
+```toml
+[veyl]
+project = "ui/veyl.json"
+module = "ui"
+```
+
+`project` is a project-relative JSON file. The optional module name defaults to `ui`. `agni check` compiles UIX and checks the generated interfaces. Import a component by name, for example `import ui::{App, Settings, load}`. `agni build` installs the runtime next to the executable. `agni run` performs the same build before starting the application. The developer chooses when to pump events or reload. These options introduce no UIX grammar into Agni source files.
+
+Development uses an external bundle named after the executable with `.uib` appended. Release embeds the bundle. Set `assets = "external"` or `assets = "embed"` for an explicit policy. Use `try load(&app)` in either mode. In external mode call `try ui::reload(&app, &bundle)` between pumps to replace a compatible screen. The generated module, metadata and editor index live under `.agni/veyl`. Recheck after editing the UI to refresh cross-language navigation.
+
+To export an Agni model, set `models = "models.toml"` under `[veyl]`. The following selector chooses checked public fields and an integer-backed enum. Resolve the model source relative to the selector. Its imports must be independent of the generated UI.
+
+```toml
+source = "src/app/types.agni"
+module = "app.types"
+generated = "ui"
+enums = ["app::types::UserRole"]
+
+[records]
+"app::types::User" = ["id", "name", "email", "role"]
+```
+
+The independent producer command is `agni check src/app/types.agni --module-root src --veyl-export models.toml --veyl-out build/model`. It writes `types.uix`, `types.origin.json` and `veyl_models.agni`. Distribute the portable schema and component to other hosts. Keep native model definitions, private fields and the origin map with the producer.
+
 ## `agni fmt`
 
 Check your changes with `agni fmt --check`. Omit `--check` to write formatted files.

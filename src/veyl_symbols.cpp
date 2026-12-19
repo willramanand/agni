@@ -740,4 +740,43 @@ bool index_veyl(const Package& owner, const fs::path& revision, const fs::path& 
     replace_file(path, report);
     return true;
 }
+
+std::string veyl_binding_notes(const fs::path& revision, const fs::path& src,
+                               std::string_view diagnostics) {
+    const auto index = parse_json(read_file(revision / "symbols.json"));
+    std::map<std::string, std::string> texts;
+    const auto position = [&](const Json& location) {
+        const auto path = value(location, "file");
+        auto [it, fresh] = texts.try_emplace(path);
+        if (fresh) {
+            it->second = read_file(path);
+        }
+        const auto& text = it->second;
+        const auto start = static_cast<size_t>(location.integer_at("start").value());
+        if (start >= text.size()) {
+            throw std::runtime_error("stale UIX declaration");
+        }
+        const auto prefix = std::string_view(text).substr(0, start);
+        const auto line = std::count(prefix.begin(), prefix.end(), '\n') + 1;
+        const auto column = start - prefix.rfind('\n');
+        return std::make_pair(path + ":" + std::to_string(line) + ":", std::to_string(column));
+    };
+    std::string notes;
+    for (const auto& symbol : list(index, "symbols")) {
+        for (const auto& use : list(symbol, "uses")) {
+            const auto path = fs::path(value(use, "file"));
+            if (path.parent_path() != src || path.extension() != ".agni") {
+                continue;
+            }
+            const auto [generated, col] = position(use);
+            if (diagnostics.find(generated) != std::string_view::npos) {
+                const auto [original, column] = position(symbol);
+                notes +=
+                    original + column + ": note: source of " + value(symbol, "qualified") + "\n";
+                break;
+            }
+        }
+    }
+    return notes;
+}
 } // namespace crux::project

@@ -128,6 +128,13 @@ fn change(view: &Settings) {
     auto refresh = [&]() { return project::index_veyl(owner, revision, src); };
     refresh();
     const auto file = revision / "symbols.json";
+    const auto notes = project::veyl_binding_notes(
+        revision, fs::canonical(src), fs::canonical(wrapper).string() + ":2:20: error E0102");
+    expect(notes.find("Settings.uix:6:8: note: source of demo.Settings.selected") !=
+               std::string::npos,
+           "missing related UIX declaration");
+    expect(project::veyl_binding_notes(revision, src, "user.agni:2:20: error").empty(),
+           "unrelated diagnostic");
     auto stamp = fs::last_write_time(file);
     expect(!refresh() && fs::last_write_time(file) == stamp, "no-op rewrote index");
     const auto result = lsp::parse_json(read_file(file));

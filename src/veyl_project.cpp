@@ -298,7 +298,7 @@ void generate(const Package& package, const Sdk& sdk, const fs::path& revision, 
     replace_file(src / "lib.agni", facade(revision, embed));
 }
 
-void attach(Graph& graph, const fs::path& src, bool verify) {
+void attach(Graph& graph, const fs::path& src, const fs::path& verify = {}) {
     auto& owner = graph.packages.at(graph.entry);
     Package generated;
     generated.name = owner.veyl->module;
@@ -314,15 +314,25 @@ void attach(Graph& graph, const fs::path& src, bool verify) {
         !graph.packages.emplace(id, std::move(generated)).second) {
         throw Error("PKG0001", "[veyl].module conflicts with a project dependency");
     }
-    if (verify) {
+    if (!verify.empty()) {
         // A project may import only a subset of its views. Check the full interface once.
         Graph check = graph;
         check.entry = id;
-        const auto plan = src.parent_path() / "check.toml";
+        const auto plan = verify / "check.toml";
         replace_file(plan, source_plan(check, {}, {}));
-        run({executable_path().string(), "check", (src / "lib.agni").string(), "--source-plan",
-             plan.string()},
-            "binding check");
+        try {
+            run({executable_path().string(), "check", (src / "lib.agni").string(), "--source-plan",
+                 plan.string()},
+                "binding check");
+        } catch (const Error& error) {
+            std::string notes;
+            try {
+                notes = veyl_binding_notes(verify, src, error.what());
+            } catch (const std::exception&) {
+                // Preserve the original compiler diagnostic if a source changed mid-check.
+            }
+            throw Error(error.code, std::string(error.what()) + notes);
+        }
     }
 }
 
@@ -398,7 +408,7 @@ VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
         }
     }
     if (hit) {
-        attach(graph, *previous / "src", false);
+        attach(graph, *previous / "src");
         index_veyl(owner, *revision, *previous / "src");
         return artifacts(*revision, true);
     }
@@ -411,8 +421,9 @@ VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
     const auto signature = tree_hash(fresh / "src");
     const bool same = previous && fs::is_directory(*previous / "src") &&
                       tree_hash(*previous / "src") == signature;
-    attach(graph, (same ? *previous : fresh) / "src", !same || !options.models.empty());
-    index_veyl(owner, fresh, (same ? *previous : fresh) / "src");
+    const auto src = fs::canonical((same ? *previous : fresh) / "src");
+    index_veyl(owner, fresh, src);
+    attach(graph, src, !same || !options.models.empty() ? fresh : fs::path{});
     auto update = Json::object();
     update.set("revision", Json::number(next));
     update.set("sources", Json::number(same ? *current.integer_at("sources") : next));
@@ -439,7 +450,7 @@ fs::path attach_cached_veyl(Graph& graph) {
         const auto revision = generation(cache, published, "revision");
         const auto sources = generation(cache, published, "sources");
         if (revision && sources && matches(published, "bindings", tree_hash(*sources / "src"))) {
-            attach(graph, *sources / "src", false);
+            attach(graph, *sources / "src");
             return *revision / "symbols.json";
         }
     }
