@@ -393,3 +393,5 @@ src/main.cpp,src/driver/daemon_request.cc,driver,src/driver/daemon_request.cc,5,
 src/main.cpp,src/driver/daemon_request.h,driver,src/driver/daemon_request.h,5,all,,extract daemon request
 src/project_main.cpp,src/cli/project_report.cc,cli,src/cli/project_report.cc,5,all,,extract project report
 src/project_main.cpp,src/cli/project_report.h,cli,src/cli/project_report.h,5,all,,extract project report
+src/project_main.cpp,src/cli/compiler_inputs.cc,cli,src/cli/compiler_inputs.cc,5,all,,extract compiler inputs
+src/project_main.cpp,src/cli/compiler_inputs.h,cli,src/cli/compiler_inputs.h,5,all,,extract compiler inputs

@@ -1,0 +1,94 @@
+#include "cli/compiler_inputs.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstddef>
+#include <filesystem>
+#include <optional>
+#include <random>
+#include <string>
+#include <system_error>
+#include <vector>
+
+#include "platform/environment.h"
+#include "platform/files.h"
+#include "project.hpp"
+#include "support/tool_name.h"
+
+namespace crux::cli {
+namespace fs = std::filesystem;
+
+PlanFile::PlanFile(const std::string& data) {
+  std::random_device random;
+  for (std::size_t attempt = 0; attempt < 16; ++attempt) {
+    directory_ = fs::temp_directory_path() /
+                 (std::string(crux::tool_name) + "-inputs-" +
+                  std::to_string(random()) + '-' + std::to_string(random()));
+    if (fs::create_directory(directory_)) {
+      path_ = directory_ / "inputs.toml";
+      crux::WriteWholeFile(path_, data);
+      return;
+    }
+  }
+  throw project::Error("PKG0002",
+                       "cannot create an isolated compiler input file");
+}
+PlanFile::~PlanFile() {
+  std::error_code error;
+  if (!path_.empty()) {
+    fs::remove(path_, error);
+  }
+  fs::remove(directory_, error);
+}
+
+// L3: every module of the package's source root but the entry, as the logical
+// names the entry can import (`dir.file`), sorted. A file whose path is no
+// identifier chain is no module.
+std::vector<std::string> TestModuleNames(const project::Package& package) {
+  const auto identifier = [](const std::string& part) {
+    return !part.empty() &&
+           !std::isdigit(static_cast<unsigned char>(part[0])) &&
+           std::all_of(part.begin(), part.end(), [](char c) {
+             return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+           });
+  };
+  std::vector<std::string> names;
+  const auto entry = package.entry.lexically_normal();
+  for (const auto& file : project::module_sources(package)) {
+    if (file == entry) {
+      continue;
+    }
+    auto relative =
+        file.lexically_relative(package.source_root.lexically_normal());
+    relative.replace_extension();
+    std::string name;
+    bool valid = !relative.empty();
+    for (const auto& part : relative) {
+      valid = valid && identifier(part.string());
+      name += (name.empty() ? "" : ".") + part.string();
+    }
+    if (valid) {
+      names.push_back(name);
+    }
+  }
+  std::sort(names.begin(), names.end());
+  return names;
+}
+
+fs::path ResolveBuildRoot(const fs::path& root,
+                          const std::string& cli_build_dir,
+                          const std::optional<fs::path>& manifest_build_dir) {
+  if (!cli_build_dir.empty()) {
+    return fs::absolute(cli_build_dir).lexically_normal();
+  }
+  if (const auto env_build = crux::AgniEnv("BUILD_DIR");
+      env_build && !env_build->empty()) {
+    return fs::absolute(*env_build).lexically_normal();
+  }
+  if (manifest_build_dir && !manifest_build_dir->empty()) {
+    return *manifest_build_dir;
+  }
+  return root / std::string(".agni") / "build";
+}
+
+}  // namespace crux::cli

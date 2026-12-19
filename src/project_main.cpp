@@ -5,6 +5,7 @@
 #include "borrow/check.h"
 #include "build_id.hpp"
 #include "c_source.hpp"
+#include "cli/compiler_inputs.h"
 #include "cli/project_options.h"
 #include "cli/project_report.h"
 #include "cli/project_request.h"
@@ -1560,35 +1561,6 @@ bool open_detached(const std::string& opener, const std::string& target) {
     return true;
 #endif
 }
-class PlanFile {
-    fs::path directory;
-
-  public:
-    fs::path path;
-    explicit PlanFile(const std::string& data) {
-        std::random_device random;
-        for (size_t attempt = 0; attempt < 16; ++attempt) {
-            directory = fs::temp_directory_path() /
-                        (std::string(crux::tool_name) + "-inputs-" + std::to_string(random()) +
-                         '-' + std::to_string(random()));
-            if (fs::create_directory(directory)) {
-                path = directory / "inputs.toml";
-                crux::WriteWholeFile(path, data);
-                return;
-            }
-        }
-        throw cp::Error("PKG0002", "cannot create an isolated compiler input file");
-    }
-    PlanFile(const PlanFile&) = delete;
-    PlanFile& operator=(const PlanFile&) = delete;
-    ~PlanFile() {
-        std::error_code error;
-        if (!path.empty()) {
-            fs::remove(path, error);
-        }
-        fs::remove(directory, error);
-    }
-};
 struct UnitTestOptions {
     std::string filter;
     std::vector<std::string> excludes;
@@ -1600,36 +1572,6 @@ struct UnitTestOptions {
     bool emit_failure = true;
 };
 double elapsed(std::chrono::steady_clock::time_point start);
-// L3: every module of the package's source root but the entry, as the logical names the entry
-// can import (`dir.file`), sorted. A file whose path is no identifier chain is no module.
-std::vector<std::string> test_module_names(const cp::Package& package) {
-    const auto identifier = [](const std::string& part) {
-        return !part.empty() && !std::isdigit(static_cast<unsigned char>(part[0])) &&
-               std::all_of(part.begin(), part.end(), [](char c) {
-                   return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
-               });
-    };
-    std::vector<std::string> names;
-    const auto entry = package.entry.lexically_normal();
-    for (const auto& file : cp::module_sources(package)) {
-        if (file == entry) {
-            continue;
-        }
-        auto relative = file.lexically_relative(package.source_root.lexically_normal());
-        relative.replace_extension();
-        std::string name;
-        bool valid = !relative.empty();
-        for (const auto& part : relative) {
-            valid = valid && identifier(part.string());
-            name += (name.empty() ? "" : ".") + part.string();
-        }
-        if (valid) {
-            names.push_back(name);
-        }
-    }
-    std::sort(names.begin(), names.end());
-    return names;
-}
 // The `agni test` progress summary (stderr, progress on only): counts, wall time, and the
 // slowest tests by begin-to-end time as the watch saw it.
 void print_test_summary(
@@ -2289,19 +2231,6 @@ std::string format_bytes(uintmax_t bytes) {
     const auto tenths = (bytes * 10) / (uintmax_t{1024} * 1024);
     return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " MiB";
 }
-fs::path resolve_build_root(const fs::path& root, const std::string& cli_build_dir,
-                            const std::optional<fs::path>& manifest_build_dir) {
-    if (!cli_build_dir.empty()) {
-        return fs::absolute(cli_build_dir).lexically_normal();
-    }
-    if (const auto env_build = crux::AgniEnv("BUILD_DIR"); env_build && !env_build->empty()) {
-        return fs::absolute(*env_build).lexically_normal();
-    }
-    if (manifest_build_dir && !manifest_build_dir->empty()) {
-        return *manifest_build_dir;
-    }
-    return root / std::string(".agni") / "build";
-}
 int run_clean_command(const fs::path& manifest, const std::string& cli_build_dir,
                       const crux::cli::ProjectReport& report) {
     const auto root = cp::discover(manifest);
@@ -2349,7 +2278,7 @@ int run_clean_command(const fs::path& manifest, const std::string& cli_build_dir
     const auto env_build = crux::AgniEnv("BUILD_DIR");
     const bool cli_or_env_build = !cli_build_dir.empty() || (env_build && !env_build->empty());
     const auto state_dir = std::string(".agni");
-    const auto effective_build_root = resolve_build_root(
+    const auto effective_build_root = crux::cli::ResolveBuildRoot(
         root, cli_build_dir, cli_or_env_build ? std::nullopt : cp::configured_build_dir(root));
     clean_dir(".agni");
     clean_dir(fs::path("target") / "fuzz");
@@ -2436,13 +2365,13 @@ crux::ProcessOutput invoke_fix_compiler_check(
         crux::RequireNoLinks(root, fs::path(state_dir) / "compiler", "cache directory");
     }
     const auto cache_root = custom_cache ? custom_cache_root : (root / state_dir / "compiler");
-    PlanFile plan(cp::source_plan(graph, feature_sets, profile_chain));
-    std::optional<PlanFile> module_list;
+    crux::cli::PlanFile plan(cp::source_plan(graph, feature_sets, profile_chain));
+    std::optional<crux::cli::PlanFile> module_list;
     std::vector<std::string> cmd{compiler.string(),
                                  "check",
                                  entry.entry.string(),
                                  "--source-plan",
-                                 plan.path.string(),
+                                 plan.Path().string(),
                                  "--cache-root",
                                  cache_root.string(),
                                  "--target",
@@ -2454,14 +2383,14 @@ crux::ProcessOutput invoke_fix_compiler_check(
                                  diagnostics_version};
     if (unit_tests) {
         cmd.push_back("--test");
-        const auto test_modules = test_module_names(entry);
+        const auto test_modules = crux::cli::TestModuleNames(entry);
         if (!test_modules.empty()) {
             std::string listed;
             for (const auto& name : test_modules) {
                 listed += name + '\n';
             }
             module_list.emplace(listed);
-            cmd.insert(cmd.end(), {"--test-modules", module_list->path.string()});
+            cmd.insert(cmd.end(), {"--test-modules", module_list->Path().string()});
         }
     }
     if (release) {
@@ -3865,7 +3794,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         }
         const auto& entry_build_pkg = report.graph->packages.at(report.graph->entry);
         const fs::path effective_build_root =
-            resolve_build_root(root, options.build.build_dir,
+            crux::cli::ResolveBuildRoot(root, options.build.build_dir,
                                entry_build_pkg.build_dir_path.empty()
                                    ? std::nullopt
                                    : std::optional<fs::path>(entry_build_pkg.build_dir_path));
@@ -4206,7 +4135,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 sanitize_key += sanitize_key.empty() ? tag : " " + tag;
                 // Modules nothing imports still run their tests/benches: the compiler loads each as
                 // well.
-                test_modules = test_module_names(entry);
+                test_modules = crux::cli::TestModuleNames(entry);
                 if (!test_modules.empty()) {
                     std::string joined;
                     for (const auto& name : test_modules) {
@@ -4365,11 +4294,11 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                                    : "[cache] noop skipped: fast path disabled by build options\n";
             }
             if (!out.compiler) {
-                PlanFile plan(plan_text);
-                std::optional<PlanFile> module_list;
+                crux::cli::PlanFile plan(plan_text);
+                std::optional<crux::cli::PlanFile> module_list;
                 std::vector<std::string> command{compiler.string(),    checking ? "check" : "build",
                                                  entry.entry.string(), "--source-plan",
-                                                 plan.path.string(),   "--cache-root",
+                                                 plan.Path().string(),   "--cache-root",
                                                  cache_root.string(),  "--target",
                                                  selected->name};
                 if (report.json) {
@@ -4473,7 +4402,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                         }
                         module_list.emplace(listed);
                         command.insert(command.end(),
-                                       {"--test-modules", module_list->path.string()});
+                                       {"--test-modules", module_list->Path().string()});
                     }
                 }
                 if (!report_path.empty()) {
@@ -4907,12 +4836,12 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             const auto site =
                 (options.doc_out.empty() ? root / "build" / "doc" : fs::absolute(options.doc_out))
                     .lexically_normal();
-            PlanFile plan(cp::source_plan(graph, feature_sets, profile_chain));
+            crux::cli::PlanFile plan(cp::source_plan(graph, feature_sets, profile_chain));
             std::vector<std::string> command{compiler.string(),
                                              "doc",
                                              entry.entry.string(),
                                              "--source-plan",
-                                             plan.path.string(),
+                                             plan.Path().string(),
                                              "--cache-root",
                                              cache_root.string(),
                                              "--target",
