@@ -8,31 +8,39 @@ namespace crux {
 
 // A bodiless @runtime::builtin declaration is sealed to one implementation
 // family. The registry slot is process-local and rebound after hydration.
-enum class BuiltinFamily : uint8_t { None, Memory, Atomic, Arch, Hint, Meta, Reflect };
+enum class BuiltinFamily : uint8_t {
+  None,
+  Memory,
+  Atomic,
+  Arch,
+  Hint,
+  Meta,
+  Reflect
+};
 
 struct BuiltinRole {
-    BuiltinFamily family;
-    std::string_view name;
+  BuiltinFamily family;
+  std::string_view name;
 
-    constexpr std::string_view module() const {
-        switch (family) {
-        case BuiltinFamily::Memory:
-            return "std.memory.core";
-        case BuiltinFamily::Atomic:
-            return "std.atomic";
-        case BuiltinFamily::Arch:
-            return "std.arch";
-        case BuiltinFamily::Hint:
-            return "std.hint";
-        case BuiltinFamily::Meta:
-            return "std.meta";
-        case BuiltinFamily::Reflect:
-            return "std.reflect";
-        case BuiltinFamily::None:
-            return {};
-        }
+  constexpr std::string_view module() const {
+    switch (family) {
+      case BuiltinFamily::Memory:
+        return "std.memory.core";
+      case BuiltinFamily::Atomic:
+        return "std.atomic";
+      case BuiltinFamily::Arch:
+        return "std.arch";
+      case BuiltinFamily::Hint:
+        return "std.hint";
+      case BuiltinFamily::Meta:
+        return "std.meta";
+      case BuiltinFamily::Reflect:
+        return "std.reflect";
+      case BuiltinFamily::None:
         return {};
     }
+    return {};
+  }
 };
 
 inline constexpr auto builtin_roles = std::to_array<BuiltinRole>({
@@ -113,42 +121,43 @@ inline constexpr auto builtin_roles = std::to_array<BuiltinRole>({
     {BuiltinFamily::Reflect, "type_name"},
 });
 
-// LC5 structural capability bounds wired in checker Part 2 (including `NoDrop` replacing the
-// name-keyed Arena.create cleanup special case).
+// LC5 structural capability bounds wired in checker Part 2 (including `NoDrop`
+// replacing the name-keyed Arena.create cleanup special case).
 enum class CapabilityContract : uint8_t {
-    Copy,
-    Plain,
-    Zeroable,
-    Transfer,
-    Share,
-    ReloadSafe,
-    Owned,
-    NoDrop
+  Copy,
+  Plain,
+  Zeroable,
+  Transfer,
+  Share,
+  ReloadSafe,
+  Owned,
+  NoDrop
 };
 
 struct CapabilityContractSpec {
-    CapabilityContract kind;
-    std::string_view bound;
-    bool structural;
+  CapabilityContract kind;
+  std::string_view bound;
+  bool structural;
 };
 
-inline constexpr auto capability_contracts = std::to_array<CapabilityContractSpec>({
-    {CapabilityContract::Copy, "Copy", true},
-    {CapabilityContract::Plain, "Plain", true},
-    {CapabilityContract::Zeroable, "Zeroable", true},
-    {CapabilityContract::Transfer, "Transfer", true},
-    {CapabilityContract::Share, "Share", true},
-    {CapabilityContract::ReloadSafe, "ReloadSafe", true},
-    {CapabilityContract::Owned, "Owned", true},
-    {CapabilityContract::NoDrop, "NoDrop", true},
-});
+inline constexpr auto capability_contracts =
+    std::to_array<CapabilityContractSpec>({
+        {CapabilityContract::Copy, "Copy", true},
+        {CapabilityContract::Plain, "Plain", true},
+        {CapabilityContract::Zeroable, "Zeroable", true},
+        {CapabilityContract::Transfer, "Transfer", true},
+        {CapabilityContract::Share, "Share", true},
+        {CapabilityContract::ReloadSafe, "ReloadSafe", true},
+        {CapabilityContract::Owned, "Owned", true},
+        {CapabilityContract::NoDrop, "NoDrop", true},
+    });
 
 // This module declares no functions. Like the generated architecture rows,
 // each operation is identified by the bound module and its row in this table.
 inline constexpr std::string_view fast_math_module = "std.math.fast";
 struct FastMathRole {
-    std::string_view name;
-    uint8_t arity;
+  std::string_view name;
+  uint8_t arity;
 };
 inline constexpr auto fast_math_roles = std::to_array<FastMathRole>({
     {"sin", 1},
@@ -166,4 +175,4 @@ inline constexpr auto fast_math_roles = std::to_array<FastMathRole>({
     {"recip", 1},
 });
 
-} // namespace crux
+}  // namespace crux
