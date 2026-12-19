@@ -73,6 +73,19 @@ class SdkFree(unittest.TestCase):
         self.write("widget/src/lib.agni", "module lib;\npub fn answer(): i32 { return 42; }\n")
         self.assertNotIn("AGNI_VEYL_SDK", self.invoke("check", error="[veyl] is a root project build input"))
 
+    def test_workspace_inputs_follow_the_entry_on_fresh_and_locked_resolves(self):
+        self.write("agni.toml", PACKAGE + UI + '\n[workspace]\nmembers = ["member"]\n')
+        self.write("member/agni.toml", PACKAGE.replace("hello", "member"))
+        self.write("member/src/main.agni", MAIN)
+        member = self.root / "member/agni.toml"
+        self.invoke("fetch", "--manifest-path", member)
+        lock = self.root / "agni.lock"
+        pinned = lock.read_bytes()
+        self.invoke("check", "--locked", "--manifest-path", member)
+        self.invoke("check", "--locked", error="AGNI_VEYL_SDK")
+        self.assertEqual(lock.read_bytes(), pinned)
+        self.assertFalse((member.parent / ".agni/veyl").exists())
+
     def test_editor_queries_do_not_require_generation(self):
         for manifest in (PACKAGE, PACKAGE + UI):
             with self.subTest(manifest=manifest):

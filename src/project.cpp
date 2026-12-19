@@ -4605,7 +4605,9 @@ void member_view(Graph& graph, const fs::path& root, const LockScope& scope) {
             }
         }
     }
-    std::erase_if(graph.packages, [&](const auto& item) { return !reached.contains(item.first); });
+    const auto unreachable = [&](const auto& item) { return !reached.contains(item.first); };
+    std::erase_if(graph.packages, unreachable);
+    std::erase_if(graph.project_inputs, unreachable);
 }
 void refuse_virtual_root(const LockScope& scope, const fs::path& root, const char* command) {
     if (scope.workspace && scope.workspace->virtual_root && root == scope.workspace->root) {
