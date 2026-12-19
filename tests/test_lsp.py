@@ -1595,7 +1595,7 @@ class LspTests(unittest.TestCase):
         client = self.client(folders=[stdlib])
         client.open(path, source)
         self.assertEqual(errors(client.diagnostics(path, 1)), [])
-        code = 'module std::test; import std::arch::x86_64 as hw; fn call() { discard hw::_mm_set1_ps(2.0); }'
+        code = 'module std::test; import std::arch::x86_64 as hw; fn call() { hw::_mm_set1_ps(2.0); }'
         client.open(caller, code)
         self.assertEqual(errors(client.diagnostics(caller, 1)), [])
         self.change(client, path, 2, source.replace('M128: f32x4;', 'M128: i32;'))
@@ -1816,7 +1816,7 @@ class LspTests(unittest.TestCase):
         path=stdlib/'std'/'reflect.agni'
         body=('\nstruct ZapNode {\n    pub items: ArrayList<u8>;\n    pub flag: bool;\n}\n'
               'fn ZapNode.flagged(self: Self): Self {\n    var n = move self;\n'
-              '    n.flag = true;\n    return move n;\n}\n'
+              '    n.flag = true;\n    return n;\n}\n'
               'fn zap_find(want: bool): ZapNode? {\n    if (want) {\n'
               '        return ZapNode { items: ArrayList<u8>.new(), flag: false };\n    }\n'
               '    return null;\n}\n'
@@ -1828,12 +1828,12 @@ class LspTests(unittest.TestCase):
               '    if let x = a {\n        return x.name;\n    }\n    return null;\n}\n'
               'fn zap_field(): ZapNode? {\n'
               '    if let w = zap_keep(reflect_field_annotation<ZapRec, ZapAnn>(0)) {\n'
-              '        discard w;\n'
+              '        w;\n'
               '        if let n = zap_find(true) {\n            return n.flagged();\n        }\n'
               '    }\n    return null;\n}\n'
               'fn zap_variant(): ZapNode? {\n'
               '    if let w = zap_keep(reflect_variant_annotation<ZapEnum, ZapAnn>(0)) {\n'
-              '        discard w;\n'
+              '        w;\n'
               '        if let n = zap_find(true) {\n            return n.flagged();\n        }\n'
               '    }\n    return null;\n}\n')
         original=(path.read_text(encoding='utf-8').replace('\r\n','\n')
