@@ -13,7 +13,7 @@ CheckOptions:
   # Windows SDK 10 public headers provide these symbols through implementation
   # headers. LLVM 23 suggests including the implementation headers directly.
   # Restrict the exception to the observed SDK files, including their directory.
-  misc-include-cleaner.IgnoreHeaders: '[\\/]Windows Kits[\\/]10[\\/]+[Ii]nclude[\\/][^\\/]+[\\/]+(um|shared|ucrt)[\\/](basetsd|consoleapi|corecrt_(io|share|wio|wstdio|wstring)|errhandlingapi|fileapi|handleapi|minwinbase|minwindef|processenv|processthreadsapi|stringapiset|synchapi|[Ww]in[Bb]ase|winerror|[Ww]in[Nn]ls|winnt)\.h'
+  misc-include-cleaner.IgnoreHeaders: '[\\/]Windows Kits[\\/]10[\\/]+[Ii]nclude[\\/][^\\/]+[\\/]+(um|shared|ucrt)[\\/](basetsd|consoleapi|corecrt_(io|share|wio|wstdio|wstdlib|wstring)|errhandlingapi|fileapi|handleapi|minwinbase|minwindef|processenv|processthreadsapi|stringapiset|synchapi|[Ww]in[Bb]ase|winerror|[Ww]in[Nn]ls|winnt)\.h'
   readability-identifier-naming.GetConfigPerFile: 'false'
   readability-identifier-naming.ClassCase: CamelCase
   readability-identifier-naming.StructCase: CamelCase

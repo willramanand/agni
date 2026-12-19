@@ -387,3 +387,7 @@ src/source.cpp,src/diagnostics/report.cc,diagnostics,src/diagnostics/report.cc,3
 src/source.cpp,src/diagnostics/recovery.cc,diagnostics,src/diagnostics/recovery.cc,3,all,crux-type-tests crux_frontend,split by responsibility
 src/source.cpp,src/modules/package_spelling.cc,modules,src/modules/package_spelling.cc,3,all,crux-type-tests crux_frontend,split by responsibility
 src/source.cpp,src/source/package_spelling.cc,source,src/source/package_spelling.cc,3,all,crux-type-tests crux_frontend,split by responsibility
+src/main.cpp,src/driver/file_invocation.cc,driver,src/driver/file_invocation.cc,5,all,,extract file invocation
+src/main.cpp,src/driver/file_invocation.h,driver,src/driver/file_invocation.h,5,all,,extract file invocation
+src/main.cpp,src/driver/daemon_request.cc,driver,src/driver/daemon_request.cc,5,all,,extract daemon request
+src/main.cpp,src/driver/daemon_request.h,driver,src/driver/daemon_request.h,5,all,,extract daemon request

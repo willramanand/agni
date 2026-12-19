@@ -12,7 +12,7 @@
 #include "cli/symbolize_command.h"
 #include "cli_help.hpp"
 #include "diagnostic_index.hpp"
-#include "driver/file_export.h"
+#include "driver/file_invocation.h"
 #include "formatter.hpp"
 #include "integrations/veyl/model_export.h"
 #include "lsp.hpp"
@@ -27,7 +27,7 @@ int main(int argc, char** argv) {
   }
   const auto route = crux::cli::RouteCommand(argc, argv);
   if (route == crux::cli::CommandRoute::kFile) {
-    return RunCompilerCli(argc, argv, crux::veyl::kModelExporter);
+    return crux::RunCompilerCli(argc, argv, crux::veyl::kModelExporter);
   }
   try {
     std::string selection;

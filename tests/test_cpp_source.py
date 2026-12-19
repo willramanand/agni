@@ -121,7 +121,7 @@ class SourceTests(unittest.TestCase):
         for names in (("main.cpp", "diagnostic_index.inc", "codegen/llvm_api.def", "config.hpp.in"),
                       ("app/entry.cc", "diag/codes.inc", "llvm/functions.inc", "build/config.h.in")):
             paths = [self.write(name, text) for name, text in zip(names, (
-                "static int run_compiler(int argc, char** argv) {}",
+                "int crux::RunFileAttempt(int argc, char** argv) {}",
                 "DIAGNOSTIC(E0001, text, chapters)", "API(LLVMParseIRInContext2)",
                 '#define VERSION "@PROJECT_VERSION@"'))]
             self.assertCountEqual(source_controls(self.root).values(), paths)

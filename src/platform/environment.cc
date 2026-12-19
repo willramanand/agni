@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #ifdef _WIN32
 #include <stdlib.h>
@@ -26,6 +27,44 @@
 #endif
 
 namespace crux {
+
+void SetProcessVariable(const std::string& key, const std::string& val) {
+#ifdef _WIN32
+  auto to_wide = [](std::string_view s) {
+    if (s.empty()) {
+      return std::wstring{};
+    }
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(),
+                                      static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(n > 0 ? static_cast<size_t>(n) : 0, L'\0');
+    if (n > 0) {
+      MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()),
+                          w.data(), n);
+    }
+    return w;
+  };
+  const std::wstring wk = to_wide(key);
+  const std::wstring wv = to_wide(val);
+  (void)_wputenv_s(wk.c_str(), wv.c_str());
+#else
+  (void)::setenv(key.c_str(), val.c_str(), 1);
+#endif
+}
+
+void UnsetProcessVariable(const std::string& key) {
+#ifdef _WIN32
+  const int n = MultiByteToWideChar(CP_UTF8, 0, key.data(),
+                                    static_cast<int>(key.size()), nullptr, 0);
+  std::wstring wk(n > 0 ? static_cast<size_t>(n) : 0, L'\0');
+  if (n > 0) {
+    MultiByteToWideChar(CP_UTF8, 0, key.data(), static_cast<int>(key.size()),
+                        wk.data(), n);
+  }
+  (void)_wputenv_s(wk.c_str(), L"");
+#else
+  (void)::unsetenv(key.c_str());
+#endif
+}
 
 std::optional<std::string> EnvironmentValue(const char* name) {
 #ifdef _WIN32

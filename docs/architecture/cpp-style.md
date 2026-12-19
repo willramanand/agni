@@ -67,7 +67,7 @@ under `Windows Kits/10/Include/<version>/{um,shared,ucrt}/`.
   `minwinbase.h`, `minwindef.h`, `processenv.h`, `processthreadsapi.h`,
   `stringapiset.h`, `synchapi.h`, `WinBase.h`, `winerror.h`, `WinNls.h` and
   `winnt.h` supply the Win32 types and operations.
-- `corecrt_io.h`, `corecrt_share.h`, `corecrt_wio.h`, `corecrt_wstdio.h` and
+- `corecrt_io.h`, `corecrt_share.h`, `corecrt_wio.h`, `corecrt_wstdio.h`, `corecrt_wstdlib.h` and
   `corecrt_wstring.h` supply the UCRT declarations.
 
 The fixture uses a project `fileapi.h` to check that indirect project includes

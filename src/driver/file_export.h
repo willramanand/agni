@@ -53,6 +53,4 @@ struct FileExport {
 };
 }  // namespace crux
 
-int RunCompilerCli(int argc, char** argv, const crux::FileExporter& exporter);
-
 #endif  // AGNI_SRC_DRIVER_FILE_EXPORT_H_
