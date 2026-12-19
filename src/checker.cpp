@@ -1780,13 +1780,13 @@ std::optional<lowering::IrType> laid_out(lowering::IrTypes& types, const Program
         if (!open.insert(name).second) {
             return std::nullopt; // a by-value cycle is refused where the type is declared
         }
-        auto body = lowering::named_body(types, program, name, [&](const Type& field) {
+        auto body = lowering::NamedBody(types, program, name, [&](const Type& field) {
             return laid_out(types, program, field, open);
         });
         open.erase(name);
         return body;
     };
-    return lowering::ir_shape(types, t, named, true);
+    return lowering::IrShape(types, t, named, true);
 }
 // H3.1b3 (D702, D692 leftover): folds the named const arguments of `directives` (`@layout::
 // align(PAGE)`) into `number` with the parser's literal range rules; E0802 when the name is no
@@ -1891,7 +1891,7 @@ const Structure* packed_record(const Program& program, const Type& t) {
     }
     const auto found = program.structures->find(t.name.str());
     return found != program.structures->end() && !found->second->c_union &&
-                   layout::packed_cap(found->second->annotations) != 0
+                   layout::PackedCap(found->second->annotations) != 0
                ? found->second
                : nullptr;
 }
@@ -2553,11 +2553,11 @@ bool plain_rule(const Program& program, const Type& t, std::set<std::string>& op
     }
     // Padding: all-Plain fields have none inside, so any gap shows as a larger struct size.
     const uint64_t size = types.alloc_size(*whole);
-    if (layout::has_bitfields(structure)) {
+    if (layout::HasBitfields(structure)) {
         // H3.3a: a bitfield record is Plain when its fields cover every bit.
         uint64_t bits = 0;
         for (size_t i = 0; i < structure.fields.size(); ++i) {
-            const auto width = layout::bit_width(structure.fields[i]);
+            const auto width = layout::BitWidth(structure.fields[i]);
             bits += width != 0 ? width : sizes[i] * 8;
         }
         if (bits == size * 8) {
@@ -2576,7 +2576,7 @@ bool plain_rule(const Program& program, const Type& t, std::set<std::string>& op
     std::vector<std::pair<uint64_t, size_t>> placed;
     placed.reserve(structure.fields.size());
     for (size_t i = 0; i < structure.fields.size(); ++i) {
-        placed.emplace_back(lowering::field_offset(types, *whole, {i}), i);
+        placed.emplace_back(lowering::FieldOffset(types, *whole, {i}), i);
     }
     std::sort(placed.begin(), placed.end());
     uint64_t end = 0;
@@ -3436,7 +3436,7 @@ uint64_t offset_path(const Program& program, const Unit& unit, const Type& root,
             source.fail("E0111",
                         "field '" + name + "' is private to module " + structure.module_name, span);
         }
-        if (layout::bit_width(*field) != 0) {
+        if (layout::BitWidth(*field) != 0) {
             source.fail("E0834",
                         "offset_of path names bitfield '" + name +
                             "', which has no byte offset of its own",
@@ -3461,14 +3461,14 @@ uint64_t offset_path(const Program& program, const Unit& unit, const Type& root,
     const auto bitfield_record = [&](const Type& t) -> const Structure* {
         const auto found = program.structures->find(t.name);
         return found != program.structures->end() && !found->second->c_union &&
-                       layout::has_bitfields(*found->second)
+                       layout::HasBitfields(*found->second)
                    ? found->second
                    : nullptr;
     };
     if (std::none_of(parents.begin(), parents.end(), [&](const Type& t) {
             return c_union_type(program, t) || bitfield_record(t);
         })) {
-        return lowering::field_offset(types, *laid, indices);
+        return lowering::FieldOffset(types, *laid, indices);
     }
     // H3.1b3: a `c union` member sits at offset 0; the other steps add their struct offset.
     uint64_t offset = 0;
@@ -3483,17 +3483,17 @@ uint64_t offset_path(const Program& program, const Unit& unit, const Type& root,
                 std::set<std::string> member_open;
                 const auto shape = laid_out(types, program, member.type, member_open);
                 own.push_back(
-                    layout::field_layout({types.alloc_size(*shape), types.alignment(*shape)},
+                    layout::FieldLayout({types.alloc_size(*shape), types.alignment(*shape)},
                                          *record, member, *program.target));
             }
-            offset += layout::c_struct_places(*record, own, *program.target)
+            offset += layout::CStructPlaces(*record, own, *program.target)
                           .fields[indices[i]]
                           .byte_offset;
             continue;
         }
         std::set<std::string> step_open;
         const auto parent = laid_out(types, program, parents[i], step_open);
-        offset += lowering::field_offset(types, *parent, {indices[i]});
+        offset += lowering::FieldOffset(types, *parent, {indices[i]});
     }
     return offset;
 }
@@ -4662,7 +4662,7 @@ bool crux::symbol_table_shape(const Program& program, const Type& t, std::string
     // Word i must sit at i * pointer size: a `@layout::packed` cap below one word or a field's
     // `@layout::align` / `@layout::bits` would move it.
     const std::uint64_t word = program.target ? program.target->pointer_bits / 8 : sizeof(void*);
-    if (const auto cap = layout::packed_cap(structure.annotations); cap != 0 && cap < word) {
+    if (const auto cap = layout::PackedCap(structure.annotations); cap != 0 && cap < word) {
         why = "symbol table " + display_diagnostic_type(program, t) +
               " is packed below one pointer word: its fields would not sit at one pointer each";
         return false;
@@ -4746,7 +4746,7 @@ std::optional<std::string> crux::reflect_descriptor(const Program& program, cons
         return std::nullopt;
     }
     const Structure& structure = *found->second;
-    if (structure.c_union || layout::has_bitfields(structure)) {
+    if (structure.c_union || layout::HasBitfields(structure)) {
         why = "reflect struct " + display_diagnostic_type(program, t) +
               " has no byte offset per field (a `c union` or bitfields); v1 reflects plain fields";
         return std::nullopt;
@@ -4770,7 +4770,7 @@ std::optional<std::string> crux::reflect_descriptor(const Program& program, cons
         std::set<std::string> field_open;
         const auto shape = laid_out(types, program, field.type, field_open);
         text += field.name + '\0';
-        text += std::to_string(lowering::field_offset(types, *laid, {i})) + '\0';
+        text += std::to_string(lowering::FieldOffset(types, *laid, {i})) + '\0';
         text += std::to_string(shape ? types.alloc_size(*shape) : 0) + '\0';
         text += std::to_string(reflect_kind(program, field.type)) + '\0';
         // L-7 slice 2: `1` when the field is an optional `X?`, then its `@link::name` text
@@ -8881,15 +8881,15 @@ Measured measure_layout(Program& program, std::set<std::string>& active, const T
             // H3.1b2: a field `@layout::align(N)` raises the field's alignment, not its size;
             // H3.2a / H3.2b: a packed record caps it (clang pack rule per target, L13).
             own.push_back(
-                owner ? layout::field_layout(inner, *owner, field, *program.target)
-                      : layout::field_aligned(inner, layout::record_alignment(field.annotations)));
+                owner ? layout::FieldLayout(inner, *owner, field, *program.target)
+                      : layout::FieldAligned(inner, layout::RecordAlignment(field.annotations)));
             append_field(out, own.back());
             depth = std::max(depth, field_depth + 1);
             check({out, depth});
         }
         // H3.3a: bitfields share units by the target's C rule (src/ir/record_layout.cc).
-        if (owner && layout::has_bitfields(*owner)) {
-            return layout::c_struct_places(*owner, own, *program.target).whole;
+        if (owner && layout::HasBitfields(*owner)) {
+            return layout::CStructPlaces(*owner, own, *program.target).whole;
         }
         return finish_record(out);
     };
@@ -8913,22 +8913,22 @@ Measured measure_layout(Program& program, std::set<std::string>& active, const T
         const auto& structure = *program.structures->at(type.name);
         StorageLayout natural;
         if (structure.c_union) {
-            // H3.1b3: every member at offset 0 (src/ir/record_layout.cc union_of).
+            // H3.1b3: every member at offset 0 (src/ir/record_layout.cc UnionOf).
             std::vector<StorageLayout> members;
             members.reserve(structure.fields.size());
             for (const auto& field : structure.fields) {
                 auto [inner, field_depth] =
                     check(measure_layout(program, active, field.type, source, span));
                 members.push_back(
-                    layout::field_aligned(inner, layout::record_alignment(field.annotations)));
+                    layout::FieldAligned(inner, layout::RecordAlignment(field.annotations)));
                 depth = std::max(depth, field_depth + 1);
             }
-            natural = layout::union_of(members);
+            natural = layout::UnionOf(members);
         } else {
             natural = record(structure.fields, &structure);
         }
         // H3.1b: `@layout::align(N)` raises the record (one engine rule, src/ir/record_layout.cc).
-        result = layout::aligned(natural, layout::record_alignment(structure.annotations));
+        result = layout::Aligned(natural, layout::RecordAlignment(structure.annotations));
     }
     check({result, depth});
     active.erase(type.name);
@@ -9047,12 +9047,12 @@ RecordLayout record_layout(const Program& program, const Structure& structure) {
     std::vector<StorageLayout> owns;
     owns.reserve(structure.fields.size());
     for (const auto& field : structure.fields) {
-        owns.push_back(layout::field_layout(storage_layout(program, field.type), structure, field,
+        owns.push_back(layout::FieldLayout(storage_layout(program, field.type), structure, field,
                                             *program.target));
     }
     // H3.3a: bitfield records place fields by the target's C rule.
-    const bool bitfields = !structure.c_union && layout::has_bitfields(structure);
-    const auto places = bitfields ? layout::c_struct_places(structure, owns, *program.target)
+    const bool bitfields = !structure.c_union && layout::HasBitfields(structure);
+    const auto places = bitfields ? layout::CStructPlaces(structure, owns, *program.target)
                                   : layout::RecordPlaces{};
     out.fields.reserve(owns.size());
     for (size_t i = 0; i < owns.size(); ++i) {
@@ -9333,8 +9333,8 @@ bool nominal_contains_array(const Program& program, const std::string& name, boo
         // (Passing::Indirect), never leaf by leaf.
         // H3.3a: so does a bitfield record (engine bytes `{iA, [n x i8]}`).
         // RF2.d.1 (F-033): a `c union` body is its `[N x i8]` bytes, which have no leaves.
-        found_array = layout::packed_cap(found->second->annotations) != 0 ||
-                      found->second->c_union || layout::has_bitfields(*found->second);
+        found_array = layout::PackedCap(found->second->annotations) != 0 ||
+                      found->second->c_union || layout::HasBitfields(*found->second);
         for (const auto& field : found->second->fields) {
             found_array = found_array || contains_array(program, field.type);
         }
@@ -9590,10 +9590,10 @@ bool structure_has_no_padding(const Program& program, const Structure& s) {
         const auto* it = lookup_nominal_layout(named.name.str());
         return it ? *it : StorageLayout{0, 1};
     };
-    if (layout::has_bitfields(s)) {
+    if (layout::HasBitfields(s)) {
         uint64_t bits = 0;
         for (const auto& field : s.fields) {
-            const auto width = layout::bit_width(field);
+            const auto width = layout::BitWidth(field);
             if (width != 0) {
                 bits += width;
             } else {
@@ -9964,7 +9964,7 @@ uint64_t meta_field_offset(const Program& program, const Type& type, size_t fiel
     if (!laid) {
         return 0;
     }
-    return lowering::field_offset(types, *laid, {field_index});
+    return lowering::FieldOffset(types, *laid, {field_index});
 }
 std::string const_for_bound_miss(const Program& program, const GenericParam& param,
                                  const Type& field_type) {
@@ -26029,7 +26029,7 @@ class Checker {
                     expression(e->args[i], f->type);
                 }
                 if (!structure.c_union) {
-                    bit_constant(layout::bit_width(*f), f->type, *e->args[i]); // L18
+                    bit_constant(layout::BitWidth(*f), f->type, *e->args[i]); // L18
                 }
             }
             if (structure.c_union) {
@@ -29310,7 +29310,7 @@ class Checker {
             e->args[0] = std::move(temporary);
         }
         if (!c_union_type(program, e->args[0]->type)) {
-            e->bit_width = layout::bit_width(*f); // H3.3a: a bitfield place
+            e->bit_width = layout::BitWidth(*f); // H3.3a: a bitfield place
         }
         index_member(*e, *f);
         if (auto found = program.structures->find(e->args[0]->type.name);
@@ -29343,7 +29343,7 @@ class Checker {
             const uint64_t natural = natural_alignment(f->type);
             uint64_t align = natural;
             if (packed) {
-                align = layout::field_alignment(natural, *packed, *f, *program.target);
+                align = layout::FieldAlignment(natural, *packed, *f, *program.target);
             }
             if (e->args[0]->packed_align != 0) {
                 align = std::min(align, e->args[0]->packed_align);
@@ -29954,7 +29954,7 @@ class Checker {
             }
             g.image[offset] = 1;
             static_image(init->args[0], *type.element,
-                         offset + lowering::field_offset(types, *laid, {1}), g);
+                         offset + lowering::FieldOffset(types, *laid, {1}), g);
             return true;
         }
         if (init->kind == Expr::Variant && type.form == Type::Named && program.enumerations) {
@@ -29985,7 +29985,7 @@ class Checker {
                 const auto& fields = en.variants[vi].fields;
                 for (size_t i = 0; i < init->args.size() && i < fields.size(); ++i) {
                     static_image(init->args[i], fields[i].type,
-                                 offset + lowering::field_offset(types, *laid, {1 + vi, i}), g);
+                                 offset + lowering::FieldOffset(types, *laid, {1 + vi, i}), g);
                 }
                 return true;
             }
@@ -30036,7 +30036,7 @@ class Checker {
             }
             given[at] = true;
             static_image(init->args[i], record.fields[at].type,
-                         offset + lowering::field_offset(types, *laid, {at}), g);
+                         offset + lowering::FieldOffset(types, *laid, {at}), g);
         }
         for (size_t i = 0; i < given.size(); ++i) {
             if (given[i]) {
@@ -30044,7 +30044,7 @@ class Checker {
             }
             if (auto value = field_default(own, i, init->span)) { // RF1.a
                 static_image(value, record.fields[i].type,
-                             offset + lowering::field_offset(types, *laid, {i}), g);
+                             offset + lowering::FieldOffset(types, *laid, {i}), g);
                 continue;
             }
             s.fail("E0102", "missing field '" + record.fields[i].name + "' in initializer",
@@ -30290,7 +30290,7 @@ class Checker {
                     g.image[offset] = 1;
                 }
                 const uint64_t payload_off =
-                    type.null_niche() ? 0 : lowering::field_offset(types, *laid, {1});
+                    type.null_niche() ? 0 : lowering::FieldOffset(types, *laid, {1});
                 static_const_value(v.parts[0], *type.element, offset + payload_off, g, span);
                 return;
             }
@@ -30326,7 +30326,7 @@ class Checker {
                 const auto& fields = en.variants[vi].fields;
                 for (size_t i = 0; i < v.parts.size() && i < fields.size(); ++i) {
                     static_const_value(v.parts[i], fields[i].type,
-                                       offset + lowering::field_offset(types, *laid, {1 + vi, i}),
+                                       offset + lowering::FieldOffset(types, *laid, {1 + vi, i}),
                                        g, span);
                 }
                 return;
@@ -30339,7 +30339,7 @@ class Checker {
                 const auto& fields = found->second->fields;
                 for (size_t i = 0; i < fields.size(); ++i) {
                     static_const_value(v.parts[i], fields[i].type,
-                                       offset + lowering::field_offset(types, *laid, {i}), g, span);
+                                       offset + lowering::FieldOffset(types, *laid, {i}), g, span);
                 }
                 return;
             }
@@ -32540,20 +32540,20 @@ probe_type_layout(const Program& program, const Type& t, const std::vector<Gener
             return std::nullopt;
         }
         packed += part->size;
-        owns.push_back(layout::field_layout(*part, *root, field, *program.target));
+        owns.push_back(layout::FieldLayout(*part, *root, field, *program.target));
         probe_append_field(running, owns.back());
     }
     active.erase(root->name);
-    const bool bitfields = layout::has_bitfields(*root);
+    const bool bitfields = layout::HasBitfields(*root);
     const StorageLayout natural = bitfields
-                                      ? layout::c_struct_places(*root, owns, *program.target).whole
+                                      ? layout::CStructPlaces(*root, owns, *program.target).whole
                                       : probe_finish_record(running);
     const StorageLayout whole =
-        layout::aligned(natural, layout::record_alignment(root->annotations));
+        layout::Aligned(natural, layout::RecordAlignment(root->annotations));
     if (bitfields) {
         uint64_t bits = 0;
         for (size_t i = 0; i < root->fields.size(); ++i) {
-            const auto width = layout::bit_width(root->fields[i]);
+            const auto width = layout::BitWidth(root->fields[i]);
             bits += width != 0 ? width : owns[i].size * 8;
         }
         if (bits != whole.size * 8) {
@@ -32586,21 +32586,21 @@ std::string check_probe_padding(const Program& program, const Structure& decl,
             return pad_error.empty() ? "cannot verify layout padding for field `" + field.name + "`"
                                      : pad_error;
         }
-        const StorageLayout fl = layout::field_layout(*base, decl, field, *program.target);
+        const StorageLayout fl = layout::FieldLayout(*base, decl, field, *program.target);
         owns.push_back(fl);
         offsets.push_back(probe_append_field(running, fl));
         packed += base->size;
     }
-    const bool bitfields = layout::has_bitfields(decl);
+    const bool bitfields = layout::HasBitfields(decl);
     const StorageLayout natural = bitfields
-                                      ? layout::c_struct_places(decl, owns, *program.target).whole
+                                      ? layout::CStructPlaces(decl, owns, *program.target).whole
                                       : probe_finish_record(running);
     const StorageLayout whole =
-        layout::aligned(natural, layout::record_alignment(decl.annotations));
+        layout::Aligned(natural, layout::RecordAlignment(decl.annotations));
     if (bitfields) {
         uint64_t bits = 0;
         for (size_t i = 0; i < decl.fields.size(); ++i) {
-            const auto width = layout::bit_width(decl.fields[i]);
+            const auto width = layout::BitWidth(decl.fields[i]);
             bits += width != 0 ? width : owns[i].size * 8;
         }
         if (bits == whole.size * 8) {
@@ -35160,7 +35160,7 @@ class Phases {
                         unit->source->fail("E0609", "a " + c_kind + " cannot be generic",
                                            structure.span);
                     } else if (generic_c && (!structure.annotations.empty() ||
-                                             layout::has_bitfields(structure))) {
+                                             layout::HasBitfields(structure))) {
                         unit->source->fail("E0609",
                                            "a generic c struct takes no layout annotations or "
                                            "bit-fields",
@@ -35272,7 +35272,7 @@ class Phases {
                                                field.span);
                         }
                         check_bitfield(*unit->source, structure, field);
-                        layout::gpu_field_check(program, *unit->source, structure, field);
+                        layout::GpuFieldCheck(program, *unit->source, structure, field);
                         const bool bare_parameter =
                             generic_c &&
                             (field.type.form == Type::Parameter ||
@@ -39698,14 +39698,14 @@ class Phases {
                 measure(*unit.source, enumeration);
             }
         }
-        // H3.4a: `@layout::gpu` checks the measured layout (E0841, src/sema/gpu_layout.cc gpu_check).
+        // H3.4a: `@layout::gpu` checks the measured layout (E0841, src/sema/gpu_layout.cc GpuCheck).
         for (size_t index : units_in_order()) {
             const Visiting visiting(program, program.units[index].get());
             auto& unit = *program.units[index];
             for (auto& structure : unit.module.structures) {
                 if (structure.c_layout && !structure.poisoned) {
                     each(*unit.source, structure,
-                         [&] { layout::gpu_check(program, *unit.source, structure); });
+                         [&] { layout::GpuCheck(program, *unit.source, structure); });
                 }
             }
         }
@@ -39939,7 +39939,7 @@ class Phases {
         for (size_t index : units_in_index_order()) {
             auto& unit = program.units[index];
             for (auto& structure : unit->module.structures) {
-                if (structure.c_union || layout::packed_cap(structure.annotations) == 0) {
+                if (structure.c_union || layout::PackedCap(structure.annotations) == 0) {
                     continue;
                 }
                 each(*unit->source, structure, [&] {

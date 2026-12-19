@@ -103,7 +103,7 @@ constexpr auto table = std::to_array<Entry>({
      "struct, c struct",
      Struct | CStruct},
     {"layout", "bits", Field, Argument::BitWidth, {}, "fields of struct, c struct", Field},
-    // H3.4a: std140 / std430 / scalar check (layout::gpu_check); `hlsl_cbuffer` lands in H3.4b
+    // H3.4a: std140 / std430 / scalar check (layout::GpuCheck); `hlsl_cbuffer` lands in H3.4b
     // (Parser::attach_builtins refuses it, E0901).
     {"layout", "gpu", CStruct, Argument::Choice, gpu_rules, "c struct", CStruct},
     {"layout", "vec", GpuField, Argument::None, {}, "fields of a @layout::gpu c struct", GpuField},

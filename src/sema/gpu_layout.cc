@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "ir/data_layout.h"
@@ -12,8 +13,10 @@
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/program.h"
+#include "model/storage_layout.h"
 #include "model/type.h"
 #include "source/source_file.h"
+#include "source/span.h"
 
 namespace crux::layout {
 
@@ -28,7 +31,7 @@ struct GpuType {
 };
 
 // The GPU scalar size of `t` (D-C60 mapping), 0 when `t` is no GPU scalar.
-std::uint64_t gpu_scalar(const Type& t) {
+std::uint64_t GpuScalar(const Type& t) {
   if (t.form != Type::Named) {
     return 0;
   }
@@ -50,10 +53,10 @@ std::uint64_t gpu_scalar(const Type& t) {
 // The lane type and count `@layout::vec` maps to a GPU vecN: a scalar
 // `T[2..4]`, or (H7.9 slice 2, D-H7.12) a c struct of 2..4 fields of one GPU
 // scalar (std `Vec3` = `vec3`); null otherwise.
-const Type* vec_lanes(const Program* program, const Type& t,
-                      std::uint64_t& lanes) {
+const Type* VecLanes(const Program* program, const Type& t,
+                     std::uint64_t& lanes) {
   if (t.form == Type::Array && t.length >= 2 && t.length <= 4 &&
-      gpu_scalar(*t.element)) {
+      GpuScalar(*t.element)) {
     lanes = t.length;
     return t.element.get();
   }
@@ -67,8 +70,8 @@ const Type* vec_lanes(const Program* program, const Type& t,
   const auto& inner = *found->second;
   const auto& fields = inner.fields;
   if (!inner.c_layout || inner.c_union || inner.distinct || fields.size() < 2 ||
-      fields.size() > 4 || !gpu_scalar(fields.front().type) ||
-      has_bitfields(inner)) {
+      fields.size() > 4 || !GpuScalar(fields.front().type) ||
+      HasBitfields(inner)) {
     return nullptr;
   }
   for (const auto& field : fields) {
@@ -86,7 +89,7 @@ const Type* vec_lanes(const Program* program, const Type& t,
 // f32[4]`) is a real member and gets every check. Arrays unwrap at every level
 // (`_pad: u32[3][2]`) and a `distinct` of an unsigned integer counts too
 // (aliases are already resolved in field types).
-bool cpu_padding(const Program& program, const Field& field) {
+bool CpuPadding(const Program& program, const Field& field) {
   if (!field.name.starts_with('_')) {
     return false;
   }
@@ -111,8 +114,8 @@ bool cpu_padding(const Program& program, const Field& field) {
                                     t->name == "u32" || t->name == "u64");
 }
 
-bool has_directive(const std::vector<BuiltinAnnotation>& annotations,
-                   std::string_view name) {
+bool HasDirective(const std::vector<BuiltinAnnotation>& annotations,
+                  std::string_view name) {
   return std::any_of(
       annotations.begin(), annotations.end(),
       [&](const auto& a) { return a.space == "layout" && a.name == name; });
@@ -124,7 +127,7 @@ struct GpuChecker {
   std::string rule;  // "std140" | "std430" | "scalar"
   std::string record_name;
 
-  [[noreturn]] void fail(const std::string& message, Span span) const {
+  [[noreturn]] void Fail(const std::string& message, Span span) const {
     source.fail(
         "E0841",
         "@layout::gpu(\"" + rule + "\") " + record_name + ": " + message, span);
@@ -134,27 +137,27 @@ struct GpuChecker {
   // `Simd<T, 4>` of a GPU scalar = vecN (CPU size / align == GPU); N = 3 (16 vs
   // 12 bytes), 1 or > 4 and lanes with no GPU scalar are E0841 with the fix.
   // (`@layout::vec` on a Simd field is E0802 before this check runs.)
-  GpuType describe_simd(const Type& t, const Field& field) {
+  GpuType DescribeSimd(const Type& t, const Field& field) {
     const auto lane = display_type(*t.element);
     const auto n = t.length;
     const auto at = "field '" + field.name + "' is " + display_type(t);
-    const auto s = gpu_scalar(*t.element);
+    const auto s = GpuScalar(*t.element);
     if (s == 0) {
-      fail(at + ": lane type " + lane +
+      Fail(at + ": lane type " + lane +
                " has no GPU scalar; use i16 / u16 / i32 / u32 / f16 / bf16 / "
                "f32 / i64 / "
                "u64 / f64 lanes",
            field.span);
     }
     if (n == 3) {
-      fail(at + ": " + std::to_string(simd_layout(t).size) +
+      Fail(at + ": " + std::to_string(simd_layout(t).size) +
                " bytes on the CPU, a GPU vec3 is " + std::to_string(3 * s) +
                " (the next member packs at +" + std::to_string(3 * s) +
                "); write `@layout::vec " + lane + "[3]`",
            field.span);
     }
     if (n != 2 && n != 4) {
-      fail(at + ": GPUs have vec2 / vec3 / vec4 only; use " +
+      Fail(at + ": GPUs have vec2 / vec3 / vec4 only; use " +
                (n == 1 ? lane : lane + "[" + std::to_string(n) + "]"),
            field.span);
     }
@@ -166,13 +169,13 @@ struct GpuChecker {
     return out;
   }
 
-  GpuType describe(const Type& t, bool vec, const Field& field) {
+  GpuType Describe(const Type& t, bool vec, const Field& field) {
     if (vec) {
       std::uint64_t n = 0;
-      const auto* lane = vec_lanes(&program, t, n);
-      const auto s = lane ? gpu_scalar(*lane) : 0;
+      const auto* lane = VecLanes(&program, t, n);
+      const auto s = lane ? GpuScalar(*lane) : 0;
       if (lane && storage_layout(program, t).size != n * s) {
-        fail("field '" + field.name + "' is " + display_type(t) + ": " +
+        Fail("field '" + field.name + "' is " + display_type(t) + ": " +
                  std::to_string(storage_layout(program, t).size) +
                  " bytes on the CPU, a GPU vec" + std::to_string(n) + " is " +
                  std::to_string(n * s) + "; drop its padding / @layout::align",
@@ -187,23 +190,22 @@ struct GpuChecker {
       return out;
     }
     if (t.simd()) {
-      return describe_simd(t, field);
+      return DescribeSimd(t, field);
     }
-    if (const auto s = gpu_scalar(t)) {
+    if (const auto s = GpuScalar(t)) {
       return {s, s, 0, false, false, display_type(t)};
     }
     if (t.form == Type::Named && t.name == "bool") {
-      fail("field '" + field.name +
+      Fail("field '" + field.name +
                "' is bool: Agni bool is 1 byte, GLSL / HLSL bool is 4; use u32",
            field.span);
     }
     if (t.form == Type::Array && t.length != Type::unsized) {
-      auto element = describe(*t.element, false, field);
+      auto element = Describe(*t.element, false, field);
       GpuType out;
       out.aggregate = true;
-      out.align =
-          rule == "std140" ? align_up(element.align, 16) : element.align;
-      out.stride = align_up(element.size, out.align);
+      out.align = rule == "std140" ? AlignUp(element.align, 16) : element.align;
+      out.stride = AlignUp(element.size, out.align);
       out.size = out.stride * t.length;
       out.what = display_type(t);
       return out;
@@ -217,7 +219,7 @@ struct GpuChecker {
         // CPU-only.
         const bool mat = program.is_lang_item(LangItem::Mat3, &inner);
         if (mat || program.is_lang_item(LangItem::Vec3A, &inner)) {
-          fail("field '" + field.name + "' is " + display_type(t) + ": " +
+          Fail("field '" + field.name + "' is " + display_type(t) + ": " +
                    (mat ? "48 bytes (three 16-byte Vec3A columns), no GPU mat3 "
                           "layout matches it; use Mat4, or three "
                           "`@layout::vec Vec3` columns with padding"
@@ -226,19 +228,19 @@ struct GpuChecker {
                           "`@layout::vec Vec3` (Vec3A.to_vec3()) or use Vec4"),
                field.span);
         }
-        const auto [end, align] = walk(inner);
+        const auto [end, align] = Walk(inner);
         GpuType out;
         out.aggregate = true;
         out.align = align;
         if (rule == "std140") {
-          out.align = align_up(out.align, 16);
+          out.align = AlignUp(out.align, 16);
         }
-        out.size = align_up(end, out.align);
+        out.size = AlignUp(end, out.align);
         out.what = "c struct " + inner.name;
         return out;
       }
     }
-    fail("field '" + field.name + "' has type " + display_type(t) +
+    Fail("field '" + field.name + "' has type " + display_type(t) +
              ", which is not GPU-representable (use i16 / u16 / i32 / u32 / "
              "f16 / bf16 / "
              "f32 / i64 / u64 / f64, `Simd<T, 2 | 4>`, `@layout::vec T[2..4]`, "
@@ -250,25 +252,25 @@ struct GpuChecker {
   // Checks every field of `record` against the rule at its engine offset;
   // returns the end of the last field (CPU, the GPU extent before rounding) and
   // the largest member base alignment. A nested record is walked once per use.
-  std::pair<std::uint64_t, std::uint64_t> walk(const Structure& record) {
-    if (has_bitfields(record)) {
-      fail("bitfields are not GPU-representable; use whole u32 fields",
+  std::pair<std::uint64_t, std::uint64_t> Walk(const Structure& record) {
+    if (HasBitfields(record)) {
+      Fail("bitfields are not GPU-representable; use whole u32 fields",
            record.span);
     }
     std::uint64_t running = 0, end = 0, floor = 0, align = 1;
     std::string floor_after, size_mismatch;
     Span size_span{};
     for (const auto& field : record.fields) {
-      const auto cpu = field_layout(storage_layout(program, field.type), record,
-                                    field, *program.target);
-      const auto offset = align_up(running, cpu.align);
+      const auto cpu = FieldLayout(storage_layout(program, field.type), record,
+                                   field, *program.target);
+      const auto offset = AlignUp(running, cpu.align);
       running = offset + cpu.size;
       end = std::max(end, running);
-      if (cpu_padding(program, field)) {
+      if (CpuPadding(program, field)) {
         continue;  // D815: `_pad: u32[3]` is CPU-only padding, no shader member
       }
       const auto gpu =
-          describe(field.type, has_directive(field.annotations, "vec"), field);
+          Describe(field.type, HasDirective(field.annotations, "vec"), field);
       align = std::max(align, gpu.align);
       const auto at = "field '" + field.name + "' (" + gpu.what +
                       ") at offset " + std::to_string(offset);
@@ -281,10 +283,10 @@ struct GpuChecker {
             .append(" places the next member at ")
             .append(std::to_string(floor))
             .append(" or later; insert padding before it");
-        fail(message, field.span);
+        Fail(message, field.span);
       }
       if (offset % gpu.align != 0) {
-        fail(at + ": " + rule + " needs a multiple of " +
+        Fail(at + ": " + rule + " needs a multiple of " +
                  std::to_string(gpu.align) +
                  "; insert padding before it or add @layout::align(" +
                  std::to_string(gpu.align) + ")",
@@ -292,7 +294,7 @@ struct GpuChecker {
       }
       if (gpu.vector && rule != "scalar" &&
           (gpu.size <= 16 ? offset % 16 + gpu.size > 16 : offset % 16 != 0)) {
-        fail(at + " straddles a 16-byte boundary, which " + rule + " forbids",
+        Fail(at + " straddles a 16-byte boundary, which " + rule + " forbids",
              field.span);
       }
       if (gpu.stride != 0) {
@@ -302,7 +304,7 @@ struct GpuChecker {
           std::string fix = "pad each element to " +
                             std::to_string(gpu.stride) +
                             " bytes (a c struct element)";
-          if (gpu_scalar(*field.type.element) && field.type.length >= 2 &&
+          if (GpuScalar(*field.type.element) && field.type.length >= 2 &&
               field.type.length <= 4) {
             std::string vector = "for a vector write `@layout::vec ";
             vector.append(display_type(field.type))
@@ -312,7 +314,7 @@ struct GpuChecker {
           if (rule == "std140") {
             fix += " or use std430";
           }
-          fail("field '" + field.name + "' (" + gpu.what +
+          Fail("field '" + field.name + "' (" + gpu.what +
                    ") has array stride " + std::to_string(cpu_stride) +
                    " on the CPU, " + rule + " needs " +
                    std::to_string(gpu.stride) + "; " + fix,
@@ -332,22 +334,21 @@ struct GpuChecker {
         size_span = field.span;
       }
       if (gpu.aggregate) {
-        floor = align_up(offset + gpu.size, gpu.align);
+        floor = AlignUp(offset + gpu.size, gpu.align);
         floor_after = field.name;
       } else {
         floor = 0;
       }
     }
     if (!size_mismatch.empty()) {
-      fail(size_mismatch, size_span);
+      Fail(size_mismatch, size_span);
     }
     return {end, align};
   }
 };
 }  // namespace
 
-void gpu_check(const Program& program, Source& source,
-               const Structure& record) {
+void GpuCheck(const Program& program, Source& source, const Structure& record) {
   const auto at = std::find_if(
       record.annotations.begin(), record.annotations.end(),
       [](const auto& a) { return a.space == "layout" && a.name == "gpu"; });
@@ -355,12 +356,12 @@ void gpu_check(const Program& program, Source& source,
       *at->text == "hlsl_cbuffer") {
     return;
   }
-  GpuChecker{program, source, *at->text, record.name}.walk(record);
+  GpuChecker{program, source, *at->text, record.name}.Walk(record);
 }
 
-void gpu_field_check(const Program& program, Source& source,
-                     const Structure& record, const Field& field) {
-  if (!has_directive(record.annotations, "gpu")) {
+void GpuFieldCheck(const Program& program, Source& source,
+                   const Structure& record, const Field& field) {
+  if (!HasDirective(record.annotations, "gpu")) {
     return;
   }
   // L23c: `@layout::vec` needs a scalar `T[2..4]` (D-C60), or (H7.9 slice 2) a
@@ -370,7 +371,7 @@ void gpu_field_check(const Program& program, Source& source,
       field.annotations.begin(), field.annotations.end(),
       [](const auto& a) { return a.space == "layout" && a.name == "vec"; });
   std::uint64_t lanes = 0;
-  if (vec != field.annotations.end() && !vec_lanes(&program, t, lanes)) {
+  if (vec != field.annotations.end() && !VecLanes(&program, t, lanes)) {
     source.fail(
         "E0802",
         "@layout::vec needs a scalar array T[2..4] or a c struct of 2..4 "

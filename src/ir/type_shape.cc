@@ -19,10 +19,10 @@
 
 namespace crux::lowering {
 
-std::optional<IrType> ir_shape(IrTypes& types, const Type& t,
-                               const NamedShape& named, bool sized_only) {
+std::optional<IrType> IrShape(IrTypes& types, const Type& t,
+                              const NamedShape& named, bool sized_only) {
   auto part = [&](const Type& inner) {
-    return ir_shape(types, inner, named, sized_only);
+    return IrShape(types, inner, named, sized_only);
   };
   if (t.form == Type::Result) {
     std::vector<IrType> value;
@@ -93,9 +93,9 @@ namespace {
 // carries the alignment (i8 .. i128 align 1 .. 16 on every target.cpp
 // datalayout) and covers every byte with the tail, so a by-value copy (leaves)
 // moves all bytes whichever member was written.
-std::optional<IrType> union_body(IrTypes& types, const Structure& structure,
-                                 const NamedShape& field,
-                                 std::vector<IrType>* union_members) {
+std::optional<IrType> UnionBody(IrTypes& types, const Structure& structure,
+                                const NamedShape& field,
+                                std::vector<IrType>* union_members) {
   std::vector<IrType> members;
   std::vector<StorageLayout> sizes;
   members.reserve(structure.fields.size());
@@ -106,12 +106,12 @@ std::optional<IrType> union_body(IrTypes& types, const Structure& structure,
       return std::nullopt;
     }
     members.push_back(*value);
-    sizes.push_back(layout::field_aligned(
+    sizes.push_back(layout::FieldAligned(
         {types.alloc_size(*value), types.alignment(*value)},
-        layout::record_alignment(member.annotations)));
+        layout::RecordAlignment(member.annotations)));
   }
-  const auto whole = layout::aligned(
-      layout::union_of(sizes), layout::record_alignment(structure.annotations));
+  const auto whole = layout::Aligned(
+      layout::UnionOf(sizes), layout::RecordAlignment(structure.annotations));
   std::vector<IrType> fields;
   if (whole.size > 0) {
     const uint64_t head = std::min<uint64_t>(whole.align, 16);
@@ -129,9 +129,9 @@ std::optional<IrType> union_body(IrTypes& types, const Structure& structure,
   return types.literal(fields, false);
 }
 }  // namespace
-std::optional<IrType> named_body(IrTypes& types, const Program& program,
-                                 std::string_view name, const NamedShape& field,
-                                 std::vector<IrType>* union_members) {
+std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
+                                std::string_view name, const NamedShape& field,
+                                std::vector<IrType>* union_members) {
   const std::string key(name);
   auto fields_of = [&](const auto& list, std::vector<IrType>& out) {
     out.reserve(out.size() + list.size());
@@ -165,12 +165,12 @@ std::optional<IrType> named_body(IrTypes& types, const Program& program,
     if (auto found = program.structures->find(key);
         found != program.structures->end()) {
       if (found->second->c_union) {
-        return union_body(types, *found->second, field, union_members);
+        return UnionBody(types, *found->second, field, union_members);
       }
       if (found->second->distinct) {
         return field(found->second->fields[0].type);  // H3.1c: T's own shape
       }
-      if (layout::has_bitfields(*found->second)) {
+      if (layout::HasBitfields(*found->second)) {
         // H3.3a slice 1: a bitfield record is its engine bytes `[size x i8]` +
         // an alignment marker (field access lands in slice 2, E0901 until
         // then).
@@ -181,13 +181,13 @@ std::optional<IrType> named_body(IrTypes& types, const Program& program,
           if (!value) {
             return std::nullopt;
           }
-          own.push_back(layout::field_layout(
+          own.push_back(layout::FieldLayout(
               {types.alloc_size(*value), types.alignment(*value)},
               *found->second, member, *program.target));
         }
-        const auto whole = layout::aligned(
-            layout::c_struct_places(*found->second, own, *program.target).whole,
-            layout::record_alignment(found->second->annotations));
+        const auto whole = layout::Aligned(
+            layout::CStructPlaces(*found->second, own, *program.target).whole,
+            layout::RecordAlignment(found->second->annotations));
         // Integer head + byte tail like union_body, so by-value copies have
         // leaves.
         std::vector<IrType> bytes;
@@ -203,7 +203,7 @@ std::optional<IrType> named_body(IrTypes& types, const Program& program,
       }
       std::vector<IrType> fields;
       fields.reserve(found->second->fields.size());
-      const auto cap = layout::packed_cap(found->second->annotations);
+      const auto cap = layout::PackedCap(found->second->annotations);
       for (const auto& member : found->second->fields) {
         auto value = field(member.type);
         if (!value) {
@@ -216,8 +216,8 @@ std::optional<IrType> named_body(IrTypes& types, const Program& program,
         const auto natural = types.alignment(*value);
         // H3.2b: the engine's per-target rule (src/ir/record_layout.h
         // field_alignment, L13).
-        const auto want = layout::field_alignment(natural, *found->second,
-                                                  member, *program.target);
+        const auto want = layout::FieldAlignment(natural, *found->second,
+                                                 member, *program.target);
         if (cap != 0 && natural > cap) {
           // H3.2a (D708): a field above the pack cap becomes a `[S x i8]`
           // stand-in at the engine's alignment (a marker before it when > 1);
@@ -237,7 +237,7 @@ std::optional<IrType> named_body(IrTypes& types, const Program& program,
       // H3.1b: an alignment above the natural one ends the body with a
       // zero-byte marker (src/ir/record_layout.h); at or below it (L2) the body
       // is today's, no IR change.
-      const auto raise = layout::record_alignment(found->second->annotations);
+      const auto raise = layout::RecordAlignment(found->second->annotations);
       if (raise > types.alignment(types.literal(fields, false))) {
         fields.push_back(types.align_marker(raise));
       }
@@ -246,8 +246,8 @@ std::optional<IrType> named_body(IrTypes& types, const Program& program,
   }
   return std::nullopt;
 }
-uint64_t field_offset(IrTypes& types, IrType shape,
-                      const std::vector<size_t>& indices) {
+uint64_t FieldOffset(IrTypes& types, IrType shape,
+                     const std::vector<size_t>& indices) {
   uint64_t offset = 0;
   for (const size_t logical : indices) {
     const auto* body = types.fields(shape);

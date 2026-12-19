@@ -158,7 +158,7 @@ CPass Backend::sysv_pass(const Type& type, bool result, CRegisters* registers) {
             std::vector<StorageLayout> own;
             own.reserve(record->fields.size());
             for (const auto& field : record->fields) {
-                own.push_back(layout::field_layout(storage_layout(program, field.type), *record,
+                own.push_back(layout::FieldLayout(storage_layout(program, field.type), *record,
                                                    field, *program.target));
             }
             if (record->c_union) {
@@ -180,8 +180,8 @@ CPass Backend::sysv_pass(const Type& type, bool result, CRegisters* registers) {
                 }
                 return;
             }
-            if (layout::has_bitfields(*record)) {
-                const auto places = layout::c_struct_places(*record, own, *program.target);
+            if (layout::HasBitfields(*record)) {
+                const auto places = layout::CStructPlaces(*record, own, *program.target);
                 for (size_t i = 0; i < own.size(); ++i) {
                     const auto& place = places.fields[i];
                     const uint64_t offset = at + place.byte_offset;
@@ -357,12 +357,12 @@ std::optional<Backend::Homogeneous> Backend::homogeneous(const Type& type, bool 
             return walk(record->fields.at(0).type, at, members);
         }
         if (record && record->c_layout) {
-            if (layout::has_bitfields(*record) || record->fields.empty()) {
+            if (layout::HasBitfields(*record) || record->fields.empty()) {
                 return false;
             }
             uint64_t offset = 0;
             for (const auto& field : record->fields) {
-                const auto own = layout::field_layout(storage_layout(program, field.type), *record,
+                const auto own = layout::FieldLayout(storage_layout(program, field.type), *record,
                                                       field, *program.target);
                 uint64_t one = 0;
                 offset = record->c_union ? 0 : round_up(offset, own.align);

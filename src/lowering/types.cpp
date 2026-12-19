@@ -20,7 +20,7 @@
 
 namespace crux::lowering {
 IrType ir_type(IrTypes& types, const Program& program, const Type& t) {
-    auto shape = ir_shape(types, t, [&](const Type& named) -> std::optional<IrType> {
+    auto shape = IrShape(types, t, [&](const Type& named) -> std::optional<IrType> {
         if (named.name == "void") {
             return types.void_type();
         }
@@ -200,7 +200,7 @@ void Backend::define_named(IrType named) {
         throw std::logic_error("internal error: IR type mismatch: unknown named type " + spelling);
     }
     std::vector<IrType> union_members;
-    auto body = named_body(
+    auto body = NamedBody(
         types, program, name,
         [&](const Type& field) -> std::optional<IrType> {
             // R9 step 4: a void payload field (`task::Poll<void>.ready`) is an empty record.
@@ -221,7 +221,7 @@ void Backend::define_named(IrType named) {
     if (program.structures) {
         const auto found = program.structures->find(name);
         const auto cap = found != program.structures->end() && !found->second->c_union
-                             ? layout::packed_cap(found->second->annotations)
+                             ? layout::PackedCap(found->second->annotations)
                              : 0;
         if (cap != 0) {
             std::vector<IrTypeNode::PackedMember> members;
@@ -229,14 +229,14 @@ void Backend::define_named(IrType named) {
                 const auto shape = ir(member.type);
                 const auto natural = types.alignment(shape);
                 const auto align =
-                    layout::field_alignment(natural, *found->second, member, *program.target);
+                    layout::FieldAlignment(natural, *found->second, member, *program.target);
                 members.push_back({shape, align < natural ? align : 0});
             }
             types.set_packed(named, std::move(members));
         }
         // H3.3a slice 2: a bitfield record's fields at the engine's byte / bit places.
         if (found != program.structures->end() && !found->second->c_union &&
-            layout::has_bitfields(*found->second)) {
+            layout::HasBitfields(*found->second)) {
             const auto& record = *found->second;
             std::vector<StorageLayout> own;
             std::vector<IrType> shapes;
@@ -244,11 +244,11 @@ void Backend::define_named(IrType named) {
             shapes.reserve(record.fields.size());
             for (const auto& member : record.fields) {
                 shapes.push_back(ir(member.type));
-                own.push_back(layout::field_layout(
+                own.push_back(layout::FieldLayout(
                     {types.alloc_size(shapes.back()), types.alignment(shapes.back())}, record,
                     member, *program.target));
             }
-            const auto places = layout::c_struct_places(record, own, *program.target);
+            const auto places = layout::CStructPlaces(record, own, *program.target);
             std::vector<IrTypeNode::BitMember> members;
             members.reserve(record.fields.size());
             for (size_t i = 0; i < record.fields.size(); ++i) {

@@ -95,14 +95,14 @@ std::shared_ptr<const DebugType> Backend::debug_type(const Type& type) {
                             const Structure* owner) {
         uint64_t offset = 0, align = 1;
         // H3.3a: a bitfield record's members at the engine's places (bit offsets).
-        if (owner && layout::has_bitfields(*owner)) {
+        if (owner && layout::HasBitfields(*owner)) {
             std::vector<StorageLayout> own;
             own.reserve(fields.size());
             for (const auto& field : fields) {
-                own.push_back(layout::field_layout(storage_layout(program, field.type), *owner,
+                own.push_back(layout::FieldLayout(storage_layout(program, field.type), *owner,
                                                    field, *program.target));
             }
-            const auto places = layout::c_struct_places(*owner, own, *program.target);
+            const auto places = layout::CStructPlaces(*owner, own, *program.target);
             for (size_t i = 0; i < fields.size(); ++i) {
                 const auto& at = places.fields[i];
                 const uint64_t bit = at.byte_offset * 8 + at.bit_offset;
@@ -117,7 +117,7 @@ std::shared_ptr<const DebugType> Backend::debug_type(const Type& type) {
                     {fields[i].name, bit, std::move(member_type), at.bit_width, storage});
             }
             const auto whole =
-                layout::aligned(places.whole, layout::record_alignment(owner->annotations));
+                layout::Aligned(places.whole, layout::RecordAlignment(owner->annotations));
             into.size_bits = whole.size * 8;
             into.align_bits = static_cast<uint32_t>(whole.align * 8);
             return;
@@ -125,9 +125,9 @@ std::shared_ptr<const DebugType> Backend::debug_type(const Type& type) {
         for (size_t i = 0; i < fields.size(); ++i) {
             const auto natural = storage_layout(program, fields[i].type);
             const auto field_layout =
-                owner ? layout::field_layout(natural, *owner, fields[i], *program.target)
-                      : layout::field_aligned(natural,
-                                              layout::record_alignment(fields[i].annotations));
+                owner ? layout::FieldLayout(natural, *owner, fields[i], *program.target)
+                      : layout::FieldAligned(natural,
+                                              layout::RecordAlignment(fields[i].annotations));
             offset = align_up(offset, field_layout.align);
             align = std::max<uint64_t>(align, field_layout.align);
             auto name = fields[i].name.empty() ? "_" + std::to_string(i) : fields[i].name;

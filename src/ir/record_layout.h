@@ -26,24 +26,24 @@ struct TargetDescription;
 namespace crux::layout {
 
 // Round a bounded layout offset up to the next multiple of a nonzero alignment.
-std::uint64_t align_up(std::uint64_t value, std::uint64_t align);
+std::uint64_t AlignUp(std::uint64_t value, std::uint64_t align);
 
 // The record-level `@layout::align(N)` among `annotations`, 0 when there is
 // none.
-std::uint64_t record_alignment(
+std::uint64_t RecordAlignment(
     const std::vector<BuiltinAnnotation>& annotations);
 // `natural` raised to `alignment` (0 = none): align = max, size rounded up to
 // the new align.
-StorageLayout aligned(StorageLayout natural, std::uint64_t alignment);
+StorageLayout Aligned(StorageLayout natural, std::uint64_t alignment);
 // H3.1b2: a field's `@layout::align(N)` (`record_alignment` of the field's
 // directives) like C
 // `_Alignas` on a member: align = max, size unchanged (the next field follows
 // the value).
-StorageLayout field_aligned(StorageLayout natural, std::uint64_t alignment);
+StorageLayout FieldAligned(StorageLayout natural, std::uint64_t alignment);
 // H3.2a (history.md#layout-control "Packed"): the record's
 // `@layout::packed[(N)]` cap, 0 when not packed, 1 for a bare
 // `@layout::packed`.
-std::uint64_t packed_cap(const std::vector<BuiltinAnnotation>& annotations);
+std::uint64_t PackedCap(const std::vector<BuiltinAnnotation>& annotations);
 // H3.2b (history.md#layout-control "Packed", L13): the alignment of `field`
 // (natural alignment `natural`) inside `record` on `target`, the one rule every
 // layout site uses. Not packed: max(natural, raise). Native records and MSVC `c
@@ -51,21 +51,21 @@ std::uint64_t packed_cap(const std::vector<BuiltinAnnotation>& annotations);
 // `@layout::align` raises past the cap. Itanium `c struct` (linux / macos) with
 // `packed(N)` = `#pragma pack(N)`: min(max(natural, raise), N), the pack caps
 // the raise too; a bare `packed` = `__attribute__((packed))` keeps the raise.
-std::uint64_t field_alignment(std::uint64_t natural, const Structure& record,
-                              const Field& field,
-                              const TargetDescription& target);
-// `natural` with field_alignment's align, size unchanged.
-StorageLayout field_layout(StorageLayout natural, const Structure& record,
-                           const Field& field, const TargetDescription& target);
+std::uint64_t FieldAlignment(std::uint64_t natural, const Structure& record,
+                             const Field& field,
+                             const TargetDescription& target);
+// `natural` with FieldAlignment's align, size unchanged.
+StorageLayout FieldLayout(StorageLayout natural, const Structure& record,
+                          const Field& field, const TargetDescription& target);
 // H3.1b3 (D701): a `c union` of `members` (each already field_aligned): every
 // member at offset 0, align = max, size = max rounded up to the align
 // (C11 6.7.2.1).
-StorageLayout union_of(const std::vector<StorageLayout>& members);
+StorageLayout UnionOf(const std::vector<StorageLayout>& members);
 // H3.3a (history.md#layout-control "Bitfields"): a field's `@layout::bits(W)`
 // width, 0 when the field is a whole field.
-std::uint64_t bit_width(const Field& field);
+std::uint64_t BitWidth(const Field& field);
 // Whether any field of `record` is a bitfield.
-bool has_bitfields(const Structure& record);
+bool HasBitfields(const Structure& record);
 // One field's place: `byte_offset` + `bit_offset` (0..7, from the byte's low
 // bit) for a bitfield of `bit_width` bits; a whole field has bit_width 0 and
 // bit_offset 0.
@@ -84,9 +84,9 @@ struct RecordPlaces {
 // and the bits fit, else it opens a new unit at the type's alignment, never
 // straddling (L16: 1 + pad + 4 = 8). `whole` is before any record
 // `@layout::align` raise.
-RecordPlaces c_struct_places(const Structure& record,
-                             const std::vector<StorageLayout>& fields,
-                             const TargetDescription& target);
+RecordPlaces CStructPlaces(const Structure& record,
+                           const std::vector<StorageLayout>& fields,
+                           const TargetDescription& target);
 
 }  // namespace crux::layout
 
