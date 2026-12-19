@@ -16,19 +16,18 @@ import std::ops::Eq;
 import std::string::view::Text;
 import std::meta;
 
-
 /// A value that feeds its identity into a hasher: equal values (`ops::Eq`) must feed equal
 /// bytes. Structs and enums can opt into the derived `const for` implementation via `impl Hash`.
 @runtime::lang_item("Hash")
 pub interface Hash {
     fn hash(self: &Self, state: &mut SipHash13) {
-        const for <linear ref F: Hash> (f in meta::fields<Self>()) {
+        const for <linear ref F: Hash>(f in meta::fields<Self>()) {
             f.get(self).hash(state);
         }
         const for (v in meta::variants<Self>()) {
             if (v.is(self)) {
                 v.tag().hash(state);
-                const for <linear ref F: Hash> (f in v.fields()) {
+                const for <linear ref F: Hash>(f in v.fields()) {
                     if let val = f.get_in(self) {
                         val.hash(state);
                     }
@@ -349,7 +348,6 @@ pub fn char.hash(self: &char, state: &mut SipHash13) {
 /// `0xFFFFFFFF` (matches RFC 1952 gzip, PKWARE ZIP, and PNG).
 ///
 /// Layer: core.
-
 
 const T0: u32[256] = [
     0x00000000,

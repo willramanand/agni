@@ -54,7 +54,9 @@ pub c struct Guid impl Copy, Plain {
 
 /// Field-wise equality.
 pub fn Guid.equals(self: &Guid, other: &Guid): bool {
-    if (self.data1 != other.data1 || self.data2 != other.data2 || self.data3 != other.data3) {
+    if (
+        self.data1 != other.data1 || self.data2 != other.data2 || self.data3 != other.data3
+    ) {
         return false;
     }
     for (var i: usize = 0; i < 8; i += 1) {
@@ -284,7 +286,7 @@ pub fn Com.clone(self: &Self): Self {
     /// SAFETY(ffi): Invokes COM vtable slot 1 (`AddRef`) on live owned `self.raw`.
     unsafe {
         let u = unknown(self.raw);
-        discard ((*(*u).lpVtbl).AddRef)(u);
+        ((*(*u).lpVtbl).AddRef)(u);
     }
     return Com<T> { raw: self.raw };
 }
@@ -345,7 +347,7 @@ drop fn Com(self: &mut Com<T>) {
     /// SAFETY(ffi): Invokes COM vtable slot 2 (`Release`) for this handle's owned count.
     unsafe {
         let u = unknown(self.raw);
-        discard ((*(*u).lpVtbl).Release)(u);
+        ((*(*u).lpVtbl).Release)(u);
     }
 }
 
@@ -460,7 +462,7 @@ pub unsafe fn Object.release<P>(this: P*): u32 {
         if (old != 1) {
             return old - 1;
         }
-        discard (*refs).load_explicit(.acquire);
+        (*refs).load_explicit(.acquire);
         // Count 0 while the value drops: a Release / AddRef from its destructor stops above.
         drop_now((&raw (*o).value).read());
         memory_core::free(
@@ -500,7 +502,7 @@ pub unsafe fn Object.query<P>(
                 if (!known) {
                     return E_NOINTERFACE;
                 }
-                discard Object<V, T>.add_ref(this);
+                Object<V, T>.add_ref(this);
                 slot.write(memory_core::transmute<VoidPtr>(this));
                 return S_OK;
             }
@@ -554,9 +556,10 @@ pub fn new_owner<T: Share + Transfer>(value: T): Com<IUnknown> {
     };
     /// SAFETY(handle): Wraps `Owner<T>` in `IUnknown` with matching AddRef/Release/QueryInterface thunks.
     unsafe {
-        return new_object<IUnknown, IUnknownVtbl, Owner<T>>(
-            Owner<T> { value: move value },
-            vtbl
-        );
+        return new_object<
+            IUnknown,
+            IUnknownVtbl,
+            Owner<T>
+        >(Owner<T> { value: move value }, vtbl);
     }
 }

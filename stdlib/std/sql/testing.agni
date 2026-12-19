@@ -208,7 +208,6 @@ struct FakeShared {
     data: Mutex<FakeData>;
 }
 
-
 /// An in-memory server of one dialect, shared by every connection made from it (clone the
 /// handle to share it further).
 pub struct FakeServer {
@@ -281,7 +280,7 @@ pub fn FakeServer.take_log(self: &Self): String {
     let d = g.get_mut();
     let out = String.from(d.log.view());
     d.log = String.new();
-    return move out;
+    return out;
 }
 
 /// Connections made so far.
@@ -348,7 +347,6 @@ fn open_fake(shared: &AtomicShared<FakeShared>): WireConn {
 struct FakeConnector impl WireConnect {
     shared: AtomicShared<FakeShared>;
 }
-
 
 fn FakeConnector.connect(self: &Self): WireConn fails SqlError {
     var fail_msg: String? = null;
@@ -578,7 +576,7 @@ fn FakeSink.int64(self: &mut Self, v: i64) {
 }
 
 fn FakeSink.double(self: &mut Self, v: f64) {
-    discard v;
+    v;
     self.out.push_str(" f64");
 }
 
@@ -680,10 +678,9 @@ drop fn FakeDriver(self: &mut FakeDriver) {
     QueryControl.clear_context(&self.ctl);
 }
 
-
 /// The cancel wake of a fake call: the fake polls `cancel_was_sent` itself, so nothing to wake.
 extern C fn fake_wake(wait: usize) {
-    discard wait;
+    wait;
 }
 
 /// How a scripted call answers (copied out of the script table, so no lock is held).
@@ -749,7 +746,12 @@ fn FakeDriver.log(self: &mut Self, line: StringView) {
 }
 
 /// Logs `verb <sql><binds>` and finds the script for statement `id`.
-fn FakeDriver.request(self: &mut Self, verb: StringView, id: u32, args: &WireArgs): Answer fails SqlError {
+fn FakeDriver.request(
+    self: &mut Self,
+    verb: StringView,
+    id: u32,
+    args: &WireArgs
+): Answer fails SqlError {
     var sql = String.new();
     if let s = &self.stmts[id as usize] {
         sql = String.from(s.view());
@@ -851,7 +853,7 @@ fn FakeDriver.block(self: &mut Self): SqlError {
         thread::sleep(Duration.from_millis(1));
     }
     ctl.end_wire_call();
-    return move out;
+    return out;
 }
 
 fn FakeDriver.dialect(self: &Self): Dialect {
@@ -862,7 +864,7 @@ fn FakeDriver.note_error(self: &mut Self, e: SqlError): SqlError {
     if (e.is_connection_lost()) {
         self.broken = true;
     }
-    return move e;
+    return e;
 }
 
 fn FakeDriver.prepare(self: &mut Self, sql: StringView): u32 fails SqlError {

@@ -21,7 +21,10 @@ pub struct OpVtable<T> impl Copy {
     pub drop_in_place: fn(usize);
 }
 
-fn poll_erased<ref O: task::Operation>(addr: usize, cx: &mut task::Cx): task::Poll<O.Output> {
+fn poll_erased<ref O: task::Operation>(
+    addr: usize,
+    cx: &mut task::Cx
+): task::Poll<O.Output> {
     if (memory_core::size_of<O>() == 0) {
         /// SAFETY(pun): Zero-sized operation uses an aligned dangling slot address for `&mut O` poll.
         unsafe {
@@ -98,7 +101,10 @@ type ErasedOp.Output = T;
 pub type BoxedOp<T> = ErasedOp<T>;
 
 /// Places `op` directly into caller-owned slice `buf` with zero heap allocation (asserts size & alignment fit).
-pub fn ErasedOp.in_buffer<ref O: task::Operation>(var op: O, buf: SliceMut<u8>): ErasedOp<O.Output> {
+pub fn ErasedOp.in_buffer<ref O: task::Operation>(
+    var op: O,
+    buf: SliceMut<u8>
+): ErasedOp<O.Output> {
     let vt = vtable_for<O>();
     if (vt.size == 0) {
         forget_zst<O>(move op);
@@ -117,7 +123,10 @@ pub fn ErasedOp.in_buffer<ref O: task::Operation>(var op: O, buf: SliceMut<u8>):
     let base_addr = buf.as_ptr().expose_provenance();
     let aligned = align_up(base_addr, vt.align);
     let pad = aligned - base_addr;
-    assert(buf.len() >= pad && (buf.len() - pad) >= vt.size, "ErasedOp.in_buffer: caller buffer too small");
+    assert(
+        buf.len() >= pad && (buf.len() - pad) >= vt.size,
+        "ErasedOp.in_buffer: caller buffer too small"
+    );
     /// SAFETY(alloc): `aligned` sits within live mutable caller `buf` with `>= vt.size` bytes and `vt.align` alignment.
     unsafe {
         let dst = memory_core::with_exposed_provenance<O>(aligned);
@@ -137,7 +146,10 @@ pub fn ErasedOp.in_buffer<ref O: task::Operation>(var op: O, buf: SliceMut<u8>):
 }
 
 /// Allocates storage from `allocator` and moves `op` into a type-erased `ErasedOp`.
-pub fn ErasedOp.using<ref O: task::Operation>(var op: O, allocator: AllocRef): ErasedOp<O.Output> {
+pub fn ErasedOp.using<ref O: task::Operation>(
+    var op: O,
+    allocator: AllocRef
+): ErasedOp<O.Output> {
     let vt = vtable_for<O>();
     if (vt.size == 0) {
         forget_zst<O>(move op);

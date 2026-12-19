@@ -168,7 +168,11 @@ fn console_of(_handle: usize): bool {
 // An incomplete trailing sequence is held in `text` and counted as written (D845); invalid
 // UTF-8 shows as U+FFFD.
 @target::os("windows")
-fn write_console(handle: usize, text: &mut Utf8ToUtf16, bytes: Slice<u8>): usize fails IoError {
+fn write_console(
+    handle: usize,
+    text: &mut Utf8ToUtf16,
+    bytes: Slice<u8>
+): usize fails IoError {
     if (bytes.len() == 0) {
         return ok(0);
     }
@@ -192,7 +196,11 @@ fn write_console(handle: usize, text: &mut Utf8ToUtf16, bytes: Slice<u8>): usize
 }
 
 @target::family("posix")
-fn write_console(handle: usize, _text: &mut Utf8ToUtf16, bytes: Slice<u8>): usize fails IoError {
+fn write_console(
+    handle: usize,
+    _text: &mut Utf8ToUtf16,
+    bytes: Slice<u8>
+): usize fails IoError {
     return write_os(handle, bytes);
 }
 
@@ -331,7 +339,12 @@ fn Printer.flush(self: &mut Self) {
     self.used = 0;
 }
 
-fn write_stream(handle: usize, console: bool, text: &mut Utf8ToUtf16, bytes: Slice<u8>): usize fails IoError {
+fn write_stream(
+    handle: usize,
+    console: bool,
+    text: &mut Utf8ToUtf16,
+    bytes: Slice<u8>
+): usize fails IoError {
     if (console) {
         return write_console(handle, text, bytes);
     }

@@ -32,7 +32,7 @@ pub fn Result.is_err(self: &Self): bool {
 pub fn Result.ok(self: Self): T? {
     match (move self) {
         ok(value) => {
-            return move value;
+            return value;
         }
         err(_) => {
             return null;
@@ -47,7 +47,7 @@ pub fn Result.err(self: Self): E? {
             return null;
         }
         err(error) => {
-            return move error;
+            return error;
         }
     }
 }
@@ -57,10 +57,10 @@ pub fn Result.err(self: Self): E? {
 pub fn Result.unwrap_or(self: Self, default: T): T {
     match (move self) {
         ok(value) => {
-            return move value;
+            return value;
         }
         err(_) => {
-            return move default;
+            return default;
         }
     }
 }
@@ -70,7 +70,7 @@ pub fn Result.unwrap_or(self: Self, default: T): T {
 pub fn Result.unwrap_or_else<F: FnOnce(E): T>(self: Self, f: F): T {
     match (move self) {
         ok(value) => {
-            return move value;
+            return value;
         }
         err(error) => {
             return f(move error);
@@ -84,7 +84,7 @@ pub fn Result.unwrap_or_else<F: FnOnce(E): T>(self: Self, f: F): T {
 pub fn Result.map_err<E2, F: FnOnce(E): E2>(self: Self, f: F): T fails E2 {
     match (move self) {
         ok(value) => {
-            return ok(move value);
+            return ok(value);
         }
         err(error) => {
             return err(f(move error));
@@ -98,10 +98,10 @@ pub fn Result.map_err<E2, F: FnOnce(E): E2>(self: Self, f: F): T fails E2 {
 pub fn Result.or_err<E2>(self: Self, error: E2): T fails E2 {
     match (move self) {
         ok(value) => {
-            return ok(move value);
+            return ok(value);
         }
         err(_) => {
-            return err(move error);
+            return err(error);
         }
     }
 }
@@ -115,7 +115,7 @@ pub fn Result.map<U, F: FnOnce(T): U>(self: Self, f: F): U fails E {
             return ok(f(move value));
         }
         err(error) => {
-            return err(move error);
+            return err(error);
         }
     }
 }
@@ -129,7 +129,7 @@ pub fn Result.and_then<U, F: FnOnce(T): Result<U, E>>(self: Self, f: F): U fails
             return f(move value);
         }
         err(error) => {
-            return err(move error);
+            return err(error);
         }
     }
 }
@@ -140,7 +140,7 @@ pub fn Result.and_then<U, F: FnOnce(T): Result<U, E>>(self: Self, f: F): U fails
 pub fn Result.or_else<E2, F: FnOnce(E): Result<T, E2>>(self: Self, f: F): T fails E2 {
     match (move self) {
         ok(value) => {
-            return ok(move value);
+            return ok(value);
         }
         err(error) => {
             return f(move error);

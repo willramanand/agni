@@ -35,7 +35,12 @@ extern C fn crux_rt_is_executable(): c_int;
 @target::os("windows")
 extern C fn SetConsoleCtrlHandler(handler: extern C fn(u32): c_int, add: c_int): c_int;
 @target::os("windows")
-extern C fn CreateEventW(attrs: c_size, manual: c_int, initial: c_int, name: c_size): c_size;
+extern C fn CreateEventW(
+    attrs: c_size,
+    manual: c_int,
+    initial: c_int,
+    name: c_size
+): c_size;
 @target::os("windows")
 extern C fn SetEvent(h: c_size): c_int;
 @target::os("windows")
@@ -98,25 +103,27 @@ fn win32_ctrl_take(ctrl_type: u32): c_int {
         if (ev != 0) {
             /// SAFETY(ffi): `WIN_BUSY` guards handle liveness while handler signals Win32 manual-reset event `ev`.
             unsafe {
-                discard SetEvent(ev as c_size);
+                SetEvent(ev as c_size);
             }
         }
         return 1;
     }
-    if ((ctrl_type == 2 || ctrl_type == 5 || ctrl_type == 6) && (enabled & BIT_TERMINATE) != 0) {
+    if (
+        (ctrl_type == 2 || ctrl_type == 5 || ctrl_type == 6) && (enabled & BIT_TERMINATE) != 0
+    ) {
         WIN_PENDING_MASK.fetch_or(2 as u64);
         let ev = WIN_EVENT.load();
         if (ev != 0) {
             /// SAFETY(ffi): `WIN_BUSY` guards event liveness during ctrl close notification.
             unsafe {
-                discard SetEvent(ev as c_size);
+                SetEvent(ev as c_size);
             }
         }
         let ack = WIN_CLOSE_ACK.load();
         if (ack != 0) {
             /// SAFETY(ffi): `WIN_BUSY` keeps `ack` event open while waiting up to 4500ms for cleanup ack.
             unsafe {
-                discard WaitForSingleObject(ack as c_size, 4500);
+                WaitForSingleObject(ack as c_size, 4500);
             }
         }
         return 1;
@@ -166,7 +173,7 @@ fn listen_mask(mask: u64): SignalListener fails io_error::IoError {
             ack = CreateEventW(0, 1, 0, 0) as usize;
             if (ack == 0) {
                 let code = GetLastError() as i32; // ffi: range checked for C ABI / wire boundary
-                discard CloseHandle(ev);
+                CloseHandle(ev);
                 LISTENER_ACTIVE.store(0 as u64);
                 return err(io_error::IoError.from_os(code));
             }
@@ -179,8 +186,8 @@ fn listen_mask(mask: u64): SignalListener fails io_error::IoError {
                 WIN_ENABLED_MASK.store(0 as u64);
                 WIN_EVENT.store(0 as u64);
                 WIN_CLOSE_ACK.store(0 as u64);
-                discard CloseHandle(ev);
-                discard CloseHandle(ack);
+                CloseHandle(ev);
+                CloseHandle(ack);
                 LISTENER_ACTIVE.store(0 as u64);
                 return err(io_error::IoError.from_os(code));
             }
@@ -232,12 +239,12 @@ pub fn SignalListener.next_nonblocking(self: &mut Self): Signal? {
                     if (next_mask == 0) {
                         /// SAFETY(ffi): `self.wait_obj` is live while `SignalListener` owns it.
                         unsafe {
-                            discard ResetEvent(self.wait_obj.as_raw());
+                            ResetEvent(self.wait_obj.as_raw());
                         }
                         if (WIN_PENDING_MASK.load() != 0) {
                             /// SAFETY(ffi): Re-signals live manual-reset event when pending signals raced with reset.
                             unsafe {
-                                discard SetEvent(self.wait_obj.as_raw());
+                                SetEvent(self.wait_obj.as_raw());
                             }
                         }
                     }
@@ -270,7 +277,10 @@ pub fn SignalListener.next_nonblocking(self: &mut Self): Signal? {
 }
 
 /// Waits up to `timeout` for the next signal (`null` on timeout).
-pub fn SignalListener.next_timeout(self: &mut Self, timeout: Duration): Signal? fails io_error::IoError {
+pub fn SignalListener.next_timeout(
+    self: &mut Self,
+    timeout: Duration
+): Signal? fails io_error::IoError {
     let start = Instant.now();
     while (true) {
         if let sig = self.next_nonblocking() {
@@ -305,13 +315,13 @@ drop fn SignalListener(self: &mut SignalListener) {
         WIN_PENDING_MASK.store(0 as u64);
         /// SAFETY(ffi): Unregisters `win32_ctrl_handler` before closing Win32 event handles.
         unsafe {
-            discard SetConsoleCtrlHandler(win32_ctrl_handler, 0);
+            SetConsoleCtrlHandler(win32_ctrl_handler, 0);
         }
         if (self.close_ack != 0) {
             WIN_CLOSE_ACK.store(0 as u64);
             /// SAFETY(ffi): Wakes any ctrl-close handler waiting on `close_ack` before closing handle.
             unsafe {
-                discard SetEvent(self.close_ack);
+                SetEvent(self.close_ack);
             }
         }
         // A handler call that loaded a handle before the stores above still uses it: wait it
@@ -322,7 +332,7 @@ drop fn SignalListener(self: &mut SignalListener) {
         if (self.close_ack != 0) {
             /// SAFETY(ffi): `WIN_BUSY == 0` and handler unregistered, so closing `close_ack` is exclusive.
             unsafe {
-                discard CloseHandle(self.close_ack);
+                CloseHandle(self.close_ack);
             }
             self.close_ack = 0;
         }
@@ -361,7 +371,9 @@ pub fn SignalNext.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SignalOut
         ok(r) => {
             if (r == null) {
                 return task::Poll<SignalOutcome>.ready {
-                    value: .error { error: io_error::IoError { kind: .unsupported, code: 0 } },
+                    value: .error {
+                        error: io_error::IoError { kind: .unsupported, code: 0 }
+                    },
                 };
             }
             self.reg = move r;
@@ -412,7 +424,10 @@ pub struct SignalCancel {
 /// @fails io::IoError `.invalid_input` for an empty set, `.already_exists` while a
 /// `SignalListener` or another `SignalCancel` is active, `.other` outside an executable, the OS
 /// error when the handler or the watcher thread cannot start.
-pub fn cancel_on(signals: Slice<Signal>, canceller: Canceller): SignalCancel fails io_error::IoError {
+pub fn cancel_on(
+    signals: Slice<Signal>,
+    canceller: Canceller
+): SignalCancel fails io_error::IoError {
     var mask: u64 = 0;
     var i: usize = 0;
     while (i < signals.len()) {
@@ -446,7 +461,9 @@ pub fn cancel_on(signals: Slice<Signal>, canceller: Canceller): SignalCancel fai
     }
     let seen = stop.clone();
     // A failed start drops the closure, so the listener and its handlers go with it.
-    let watcher = try thread::Builder.new().name("signal-cancel").start(
+    let watcher = try thread::Builder.new().name(
+        "signal-cancel"
+    ).start(
         fn [move listener, move seen, move canceller](): SignalListener {
             return watch_signals(move listener, &seen, &canceller);
         }
@@ -477,7 +494,7 @@ fn watch_signals(
             }
         }
     }
-    return move listener;
+    return listener;
 }
 
 drop fn SignalCancel(self: &mut SignalCancel) {
@@ -486,7 +503,7 @@ drop fn SignalCancel(self: &mut SignalCancel) {
         @target::os("windows") {
             /// SAFETY(ffi): `wake_raw` stays live until `join()` completes below.
             unsafe {
-                discard SetEvent(self.wake_raw);
+                SetEvent(self.wake_raw);
             }
         }
         @target::family("posix") {

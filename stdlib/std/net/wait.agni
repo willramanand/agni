@@ -161,7 +161,12 @@ fn interest_events(interest: Interest): i16 {
 
 // One poll over the socket and, when present, the wake object: (socket ready, wake ready). An
 // interrupted (EINTR) poll reports neither.
-fn poll_once(sock: usize, events: i16, wake: usize?, timeout_ms: c_int): (bool, bool) fails io_error::IoError {
+fn poll_once(
+    sock: usize,
+    events: i16,
+    wake: usize?,
+    timeout_ms: c_int
+): (bool, bool) fails io_error::IoError {
     var pair = memory_core::c_zeroed<PollPair>();
     var count: u32 = 1;
     @target::os("windows") {
@@ -195,7 +200,11 @@ fn poll_once(sock: usize, events: i16, wake: usize?, timeout_ms: c_int): (bool, 
         var rc: c_int = 0;
         /// SAFETY(ffi): `pair` holds two contiguous initialized `PollFd` structs and `count <= 2` in `sys_poll`.
         unsafe {
-            rc = sys_poll((&raw mut pair).cast<PollFd>(), count as c_ulong, timeout_ms);
+            rc = sys_poll(
+                (&raw mut pair).cast<PollFd>(),
+                count as c_ulong,
+                timeout_ms
+            );
         }
         if (rc < 0) {
             let code = posix_errno();
@@ -228,7 +237,11 @@ fn outcome_of(r: Reason): WaitOutcome {
 /// ```
 ///
 /// @fails Returns `io::IoError` if the OS poll fails or the wake object cannot be created.
-pub fn wait(sock: usize, interest: Interest, ctx: &Context): WaitOutcome fails io_error::IoError {
+pub fn wait(
+    sock: usize,
+    interest: Interest,
+    ctx: &Context
+): WaitOutcome fails io_error::IoError {
     if let r = ctx.reason() {
         return ok(outcome_of(r));
     }
@@ -343,7 +356,12 @@ pub fn Waiter.take_interrupt(self: &Self): bool fails io_error::IoError {
 /// `Interrupter` fires (`cancelled`, consumed). A pending interrupt wins over readiness.
 ///
 /// @fails Returns `io::IoError` if the OS poll fails or a fresh wake object cannot be created.
-pub fn Waiter.wait(self: &Self, sock: usize, interest: Interest, deadline: Instant?): WaitOutcome fails io_error::IoError {
+pub fn Waiter.wait(
+    self: &Self,
+    sock: usize,
+    interest: Interest,
+    deadline: Instant?
+): WaitOutcome fails io_error::IoError {
     var ctx = Context.none();
     {
         var guard = self.cur.get().lock();
@@ -407,7 +425,12 @@ pub fn DiagnosticWaiter.take_interrupt(self: &Self): bool fails io_error::IoErro
 /// Diagnostics only: `Waiter.wait`.
 ///
 /// @fails Returns `io::IoError` if the OS poll fails or a fresh wake object cannot be created.
-pub fn DiagnosticWaiter.wait(self: &Self, sock: usize, interest: Interest, deadline: Instant?): WaitOutcome fails io_error::IoError {
+pub fn DiagnosticWaiter.wait(
+    self: &Self,
+    sock: usize,
+    interest: Interest,
+    deadline: Instant?
+): WaitOutcome fails io_error::IoError {
     return self.w.wait(sock, interest, deadline);
 }
 

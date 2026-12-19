@@ -327,7 +327,11 @@ pub unsafe fn Library.symbol<F>(self: &Library, name: StringView): Symbol<F> fai
 /// returns `expected`; a missing symbol is `missing`. A plugin host refuses a stale or newer
 /// library this way instead of misreading its records. Unsafe: nothing checks that `symbol`
 /// really has that type, and the function runs now.
-pub unsafe fn Library.require_abi(self: &Library, symbol: StringView, expected: u32) fails DylibError {
+pub unsafe fn Library.require_abi(
+    self: &Library,
+    symbol: StringView,
+    expected: u32
+) fails DylibError {
     /// SAFETY(ffi): Caller guarantees `symbol` resolves to `extern C fn(): u32` inside `self`.
     unsafe {
         let version = try self.symbol<extern C fn(): u32>(symbol);
@@ -409,7 +413,9 @@ pub fn Loaded.fns(self: &Self): &T {
 /// types, and keeping whatever owns the addresses (instance, device, context) alive while the
 /// table is used is the caller's obligation.
 @runtime::lang_item("resolve_table")
-pub unsafe fn resolve_table<T>(lookup: &mut FnMut(const c_char*): void*?): T fails DylibError {
+pub unsafe fn resolve_table<T>(
+    lookup: &mut FnMut(const c_char*): void*?
+): T fails DylibError {
     var slot = memory_core::Uninit<T>.new();
     let base = slot.as_mut_ptr().cast<u8>();
     var fields = reflect::fields<T>();

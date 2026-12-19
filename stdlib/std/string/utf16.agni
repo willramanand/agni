@@ -342,12 +342,15 @@ pub fn to_wide_nul(bytes: Slice<u8>): ArrayList<u16> fails AllocError {
 /// A NUL-terminated UTF-16 copy of WTF-8 `bytes` in memory from `allocator`, for Windows
 /// `*W` calls (`lpFileName` etc.). Invalid stretches become U+FFFD (`from_wtf8`). An embedded
 /// NUL is copied as is (the OS stops there): callers that pass names refuse it first.
-pub fn to_wide_nul_in(bytes: Slice<u8>, allocator: AllocRef): ArrayList<u16> fails AllocError {
+pub fn to_wide_nul_in(
+    bytes: Slice<u8>,
+    allocator: AllocRef
+): ArrayList<u16> fails AllocError {
     var out = ArrayList<u16>.using(move allocator);
     try out.try_reserve(wtf16_len(bytes) + 1);
     try from_wtf8(bytes, &mut out);
     out.push_within_capacity(0);
-    return ok(move out);
+    return ok(out);
 }
 
 // ---- Streaming UTF-8 -> UTF-16 ----
@@ -392,7 +395,11 @@ fn convert_step(bytes: Slice<u8>, at: usize): CodePoint {
 /// Converts a prefix of `bytes` into the front of `out`. Every byte read is either written
 /// or held for the next call. Progress is guaranteed when `out.len() >= 2` and `bytes` is
 /// not empty; a shorter `out` may read nothing.
-pub fn Utf8ToUtf16.convert(self: &mut Self, bytes: Slice<u8>, out: SliceMut<u16>): Converted {
+pub fn Utf8ToUtf16.convert(
+    self: &mut Self,
+    bytes: Slice<u8>,
+    out: SliceMut<u16>
+): Converted {
     var read: usize = 0;
     var written: usize = 0;
     if (self.held_len > 0) {

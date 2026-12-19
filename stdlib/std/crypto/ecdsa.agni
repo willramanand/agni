@@ -124,7 +124,10 @@ fn validate_p256_pkey(pkey: sys::EVP_PKEY*): P256PublicKey fails CryptoError {
 ///
 /// Fails `CryptoError.invalid_length` if either slice is not `P256_COORD_LEN` (32) bytes, and
 /// `CryptoError.malformed` if `(x, y)` is not a valid non-infinity point on P-256.
-pub fn P256PublicKey.from_coordinates(x_be: Slice<u8>, y_be: Slice<u8>): Self fails CryptoError {
+pub fn P256PublicKey.from_coordinates(
+    x_be: Slice<u8>,
+    y_be: Slice<u8>
+): Self fails CryptoError {
     if (x_be.len() != P256_COORD_LEN || y_be.len() != P256_COORD_LEN) {
         return err(CryptoError.invalid_length);
     }
@@ -229,7 +232,7 @@ pub fn P256PublicKey.from_pem(pem: Slice<u8>): Self fails CryptoError {
         );
         if let bio = bio_opt {
             let pkey_opt = sys::PEM_read_bio_PUBKEY(bio, null, reject_pem_password, null);
-            discard sys::BIO_free(bio);
+            sys::BIO_free(bio);
             sys::ERR_clear_error();
             if let pkey = pkey_opt {
                 return validate_p256_pkey(pkey);
@@ -355,7 +358,11 @@ fn encode_rs_to_der(r: Slice<u8>, s: Slice<u8>, out: &mut u8[72]): usize? {
 /// Returns `ok(true)` if valid, `ok(false)` if `sig_der` is empty, larger than 128 bytes,
 /// malformed DER, or fails verification, and `err(CryptoError.unsupported)` if AWS-LC rejects the
 /// verification context or digest setup.
-pub fn P256PublicKey.verify_asn1_der(self: &Self, msg: Slice<u8>, sig_der: Slice<u8>): bool fails CryptoError {
+pub fn P256PublicKey.verify_asn1_der(
+    self: &Self,
+    msg: Slice<u8>,
+    sig_der: Slice<u8>
+): bool fails CryptoError {
     if (sig_der.len() == 0 || sig_der.len() > 128) {
         return ok(false);
     }
@@ -402,7 +409,11 @@ pub fn P256PublicKey.verify_asn1_der(self: &Self, msg: Slice<u8>, sig_der: Slice
 /// Returns `ok(true)` if valid, `ok(false)` if `sig_rs.len() != ES256_SIGNATURE_LEN` (64), if
 /// `r` or `s` is zero or not strictly less than the P-256 curve order, or if verification fails,
 /// and `err(CryptoError.unsupported)` if AWS-LC rejects the verification context.
-pub fn P256PublicKey.verify_es256(self: &Self, msg: Slice<u8>, sig_rs: Slice<u8>): bool fails CryptoError {
+pub fn P256PublicKey.verify_es256(
+    self: &Self,
+    msg: Slice<u8>,
+    sig_rs: Slice<u8>
+): bool fails CryptoError {
     if (sig_rs.len() != ES256_SIGNATURE_LEN) {
         return ok(false);
     }

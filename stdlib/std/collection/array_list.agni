@@ -331,10 +331,10 @@ pub fn ArrayList<T>.clear(self: &mut Self) {
 /// Keeps only the elements matching `keep(&elem)`, preserving relative order (Rust
 /// `Vec::retain`), stopping early on the first error returned by `keep`. On error, remaining
 /// unvisited elements are compacted into place so no element is leaked or double-dropped.
-pub fn ArrayList<T>.try_retain<E, F: FnMut(&T): bool fails E>(
-    self: &mut Self,
-    var keep: F
-): void fails E {
+pub fn ArrayList<T>.try_retain<
+    E,
+    F: FnMut(&T): bool fails E
+>(self: &mut Self, var keep: F): void fails E {
     let orig = self.count;
     let zst = memory_core::size_of<T>() == 0;
     var read: usize = 0;
@@ -387,9 +387,11 @@ pub fn ArrayList<T>.try_retain<E, F: FnMut(&T): bool fails E>(
 /// Keeps only the elements matching `keep(&elem)`, preserving relative order (Rust
 /// `Vec::retain`). Dropped elements are destroyed in order; never allocates.
 pub fn ArrayList<T>.retain<F: FnMut(&T): bool>(self: &mut Self, var keep: F) {
-    discard self.try_retain(fn(elem): bool fails u8 {
-        return ok(keep(elem));
-    });
+    discard self.try_retain(
+        fn(elem): bool fails u8 {
+            return ok(keep(elem));
+        }
+    );
 }
 
 /// Keeps only the elements matching `keep(&mut elem)`, allowing in-place mutation while
@@ -509,7 +511,10 @@ pub fn ArrayList<T: ops::Eq>.dedup(self: &mut Self) {
 
 /// Removes consecutive elements producing equal keys under `key(&mut elem)` (Rust
 /// `Vec::dedup_by_key`).
-pub fn ArrayList<T>.dedup_by_key<K: ops::Eq, F: FnMut(&mut T): K>(self: &mut Self, var key: F) {
+pub fn ArrayList<T>.dedup_by_key<
+    K: ops::Eq,
+    F: FnMut(&mut T): K
+>(self: &mut Self, var key: F) {
     let orig = self.count;
     if (orig <= 1) {
         return;
@@ -581,7 +586,10 @@ pub fn ArrayList<T>.split_off(self: &mut Self, at: usize): ArrayList<T> {
 
 /// Moves every element of `other` onto the end of `self`, leaving `other` empty (Rust
 /// `Vec::append`, fallible). On failure both lists remain unchanged.
-pub fn ArrayList<T>.try_append(self: &mut Self, other: &mut ArrayList<T>) fails AllocError {
+pub fn ArrayList<T>.try_append(
+    self: &mut Self,
+    other: &mut ArrayList<T>
+) fails AllocError {
     let extra = other.count;
     if (extra == 0) {
         return ok();
@@ -700,7 +708,13 @@ pub fn ArrayListIntoIter.next(self: &mut Self): T? {
 
 /// Drops any unconsumed elements first to last, then frees the backing block if owned.
 drop fn ArrayListIntoIter(self: &mut Self) {
-    drop_range_and_free<T>(self.ptr.as_mut_ptr(), self.cur, self.count, self.room, &self.alloc);
+    drop_range_and_free<T>(
+        self.ptr.as_mut_ptr(),
+        self.cur,
+        self.count,
+        self.room,
+        &self.alloc
+    );
 }
 
 /// Removes the elements in `range` (`start..end`) and yields them in order (Rust
@@ -758,7 +772,9 @@ drop fn ArrayListDrain(self: &mut Self) {
         }
         i += 1;
     }
-    if (self.tail_len > 0 && self.start != self.tail_start && memory_core::size_of<T>() != 0) {
+    if (
+        self.tail_len > 0 && self.start != self.tail_start && memory_core::size_of<T>() != 0
+    ) {
         /// SAFETY(raw-rw): shifts initialized tail `[tail_start .. tail_start + tail_len)` down to `start` using overlapping `copy`.
         unsafe {
             memory_core::copy(
@@ -821,12 +837,19 @@ fn ArrayList.shrink_block(self: &mut Self) fails AllocError {
 
 /// Appends a copy of every element of `items` (one `memcpy`), growing once; on failure the
 /// list is unchanged (Rust `Vec::extend_from_slice`, fallible).
-pub fn ArrayList<T: Copy>.try_extend_from_slice(self: &mut Self, items: Slice<T>) fails AllocError {
+pub fn ArrayList<T: Copy>.try_extend_from_slice(
+    self: &mut Self,
+    items: Slice<T>
+) fails AllocError {
     let n = items.len();
     try self.try_reserve(n);
     /// SAFETY(parts): `try_reserve(n)` ensures `self.ptr[self.count..self.count + n)` is writable and disjoint from borrowed `items`.
     unsafe {
-        memory_core::copy_nonoverlapping(items.as_ptr(), self.ptr.add(self.count), n);
+        memory_core::copy_nonoverlapping(
+            items.as_ptr(),
+            self.ptr.add(self.count),
+            n
+        );
     }
     self.count = self.count + n;
     return ok();
@@ -838,7 +861,11 @@ pub fn ArrayList<T: Copy>.extend_from_slice(self: &mut Self, items: Slice<T>) {
     self.reserve(n);
     /// SAFETY(parts): `reserve(n)` ensures `self.ptr[self.count..self.count + n)` is writable and disjoint from borrowed `items`.
     unsafe {
-        memory_core::copy_nonoverlapping(items.as_ptr(), self.ptr.add(self.count), n);
+        memory_core::copy_nonoverlapping(
+            items.as_ptr(),
+            self.ptr.add(self.count),
+            n
+        );
     }
     self.count = self.count + n;
 }
@@ -930,11 +957,10 @@ pub fn ArrayList<T>.as_slice(self: &Self): Slice<T> {
 }
 
 /// Appends all elements from `it` mapped through `f`, returning `AllocError` if growth fails.
-pub fn ArrayList<T>.try_extend_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(
-    self: &mut Self,
-    it: I,
-    f: F
-) fails AllocError {
+pub fn ArrayList<T>.try_extend_with<
+    ref I: iter::Iterator,
+    F: FnMut(I.Item): T
+>(self: &mut Self, it: I, f: F) fails AllocError {
     var cur = move it;
     var cb = move f;
     while let item = cur.next() {
@@ -944,11 +970,10 @@ pub fn ArrayList<T>.try_extend_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(
 }
 
 /// Appends all elements from `it` mapped through `f`; panics if allocation fails.
-pub fn ArrayList<T>.extend_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(
-    self: &mut Self,
-    it: I,
-    f: F
-) {
+pub fn ArrayList<T>.extend_with<
+    ref I: iter::Iterator,
+    F: FnMut(I.Item): T
+>(self: &mut Self, it: I, f: F) {
     let ok_flag = match self.try_extend_with(move it, move f) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -958,22 +983,20 @@ pub fn ArrayList<T>.extend_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(
 
 /// Collects all items from `it` mapped through `f` into a list backed by `allocator`, returning
 /// `AllocError` if growth fails (freeing any elements already pushed).
-pub fn ArrayList<T>.try_from_iter_in_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(
-    allocator: AllocRef,
-    it: I,
-    f: F
-): ArrayList<T> fails AllocError {
+pub fn ArrayList<T>.try_from_iter_in_with<
+    ref I: iter::Iterator,
+    F: FnMut(I.Item): T
+>(allocator: AllocRef, it: I, f: F): ArrayList<T> fails AllocError {
     var list = ArrayList<T>.using(move allocator);
     try list.try_extend_with(move it, move f);
     return ok(list);
 }
 
 /// `try_from_iter_in_with`; stops the program when allocation fails.
-pub fn ArrayList<T>.from_iter_in_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(
-    allocator: AllocRef,
-    it: I,
-    f: F
-): ArrayList<T> {
+pub fn ArrayList<T>.from_iter_in_with<
+    ref I: iter::Iterator,
+    F: FnMut(I.Item): T
+>(allocator: AllocRef, it: I, f: F): ArrayList<T> {
     var list = ArrayList<T>.using(move allocator);
     list.extend_with(move it, move f);
     return list;
@@ -981,15 +1004,18 @@ pub fn ArrayList<T>.from_iter_in_with<ref I: iter::Iterator, F: FnMut(I.Item): T
 
 /// Collects all items from `it` mapped through `f` into a heap-backed `ArrayList<T>`, returning
 /// `AllocError` if growth fails.
-pub fn ArrayList<T>.try_from_iter_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(
-    it: I,
-    f: F
-): ArrayList<T> fails AllocError {
+pub fn ArrayList<T>.try_from_iter_with<
+    ref I: iter::Iterator,
+    F: FnMut(I.Item): T
+>(it: I, f: F): ArrayList<T> fails AllocError {
     return ArrayList<T>.try_from_iter_in_with(AllocRef.heap(), move it, move f);
 }
 
 /// `try_from_iter_with`; stops the program when allocation fails.
-pub fn ArrayList<T>.from_iter_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(it: I, f: F): ArrayList<T> {
+pub fn ArrayList<T>.from_iter_with<
+    ref I: iter::Iterator,
+    F: FnMut(I.Item): T
+>(it: I, f: F): ArrayList<T> {
     return ArrayList<T>.from_iter_in_with(AllocRef.heap(), move it, move f);
 }
 
@@ -1068,7 +1094,11 @@ pub fn ArrayList<T>.get_two_mut(self: &mut Self, i: usize, j: usize): slice::Two
 
 /// Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or
 /// either index is out of bounds.
-pub fn ArrayList<T>.checked_get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T>? {
+pub fn ArrayList<T>.checked_get_two_mut(
+    self: &mut Self,
+    i: usize,
+    j: usize
+): slice::TwoMut<T>? {
     return self.as_mut_slice().checked_get_two_mut(i, j);
 }
 
@@ -1146,7 +1176,6 @@ drop fn ArrayList(self: &mut Self) {
     drop_range_and_free<T>(self.ptr, 0, self.count, self.room, &self.alloc);
 }
 
-
 fn alloc_list_typed_mut<T>(alloc: &AllocRef, count: usize): T* fails AllocError {
     if (count == 0 || memory_core::size_of<T>() == 0) {
         return ok(dangling<T>());
@@ -1194,32 +1223,58 @@ pub fn FrozenList.empty(): Self {
 
 /// An empty frozen list associated with `allocator`; allocates nothing.
 pub fn FrozenList.using(allocator: AllocRef): Self {
-    return FrozenList<T> { ptr: Unique<T>.dangling(), count: 0, alloc: move allocator, };
+    return FrozenList<T> {
+        ptr: Unique<T>.dangling(),
+        count: 0,
+        alloc: move allocator,
+    };
 }
 
 /// Builds a `FrozenList<T>` by copying `count` bitwise-moved elements from `src`.
 /// Unsafe: `src` must point to `count` valid elements whose ownership transfers on `ok`;
 /// on `AllocError`, nothing is consumed and the buffer is unchanged.
-pub unsafe fn FrozenList.try_from_ptr_copy_in(src: const T*, count: usize, allocator: AllocRef): Self fails AllocError {
+pub unsafe fn FrozenList.try_from_ptr_copy_in(
+    src: const T*,
+    count: usize,
+    allocator: AllocRef
+): Self fails AllocError {
     if (count == 0 || memory_core::size_of<T>() == 0) {
         return ok(
-            FrozenList<T> { ptr: Unique<T>.dangling(), count: count, alloc: move allocator, }
+            FrozenList<T> {
+                ptr: Unique<T>.dangling(),
+                count: count,
+                alloc: move allocator,
+            }
         );
     }
     let dst = try alloc_list_typed_mut<T>(&allocator, count);
     /// SAFETY(init): `src[0..count)` holds initialized elements copied bitwise into freshly allocated `dst[0..count)`.
     unsafe {
         memory_core::copy_nonoverlapping(src, dst, count);
-        return ok(FrozenList<T> { ptr: Unique<T>.new_unchecked(dst), count: count, alloc: move allocator, });
+        return ok(
+            FrozenList<T> {
+                ptr: Unique<T>.new_unchecked(dst),
+                count: count,
+                alloc: move allocator,
+            }
+        );
     }
 }
 
 /// Builds a `FrozenList<T>` by taking ownership of an exact-size buffer `(ptr, count)`
 /// previously allocated from `allocator` with `Layout.array<T>(count)`.
-pub unsafe fn FrozenList.from_owned_buffer_in(ptr: T*, count: usize, allocator: AllocRef): Self {
+pub unsafe fn FrozenList.from_owned_buffer_in(
+    ptr: T*,
+    count: usize,
+    allocator: AllocRef
+): Self {
     /// SAFETY(owner): caller guarantees `ptr` is a uniquely owned buffer of `count` elements from `allocator`.
     unsafe {
-        return FrozenList<T> { ptr: Unique<T>.new_unchecked(ptr), count: count, alloc: move allocator, };
+        return FrozenList<T> {
+            ptr: Unique<T>.new_unchecked(ptr),
+            count: count,
+            alloc: move allocator,
+        };
     }
 }
 

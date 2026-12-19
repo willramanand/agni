@@ -170,10 +170,14 @@ pub fn Request.new(method: Method, target: StringView): Self fails HttpError {
 /// Appends header `(name, value)` to the request builder.
 ///
 /// @fails Returns `HttpError` if `name` or `value` is invalid.
-pub fn Request.with_header(self: Self, name: StringView, value: StringView): Self fails HttpError {
+pub fn Request.with_header(
+    self: Self,
+    name: StringView,
+    value: StringView
+): Self fails HttpError {
     var next = move self;
     try next.headers.append(name, value);
-    return ok(move next);
+    return ok(next);
 }
 
 /// Sets `scheme` and synchronizes `is_secure` via `scheme.is_secure()` (for tests and dispatch).
@@ -181,14 +185,14 @@ pub fn Request.with_scheme(self: Self, scheme: Scheme): Self {
     var next = move self;
     next.scheme = scheme;
     next.is_secure = scheme.is_secure();
-    return move next;
+    return next;
 }
 
 /// Explicitly sets `is_secure` (for trusted transport/test setup).
 pub fn Request.with_secure(self: Self, is_secure: bool): Self {
     var next = move self;
     next.is_secure = is_secure;
-    return move next;
+    return next;
 }
 
 /// Attaches raw bytes as the request body (marks `body_loaded = true`).
@@ -197,7 +201,7 @@ pub fn Request.with_bytes_body(self: Self, data: Slice<u8>): Self {
     next.body_buf.clear();
     append_bytes(&mut next.body_buf, data);
     next.body_loaded = true;
-    return move next;
+    return next;
 }
 
 /// Attaches a UTF-8 JSON body and sets `Content-Type: application/json` if unset.
@@ -211,7 +215,7 @@ pub fn Request.with_json_body(self: Self, json_text: StringView): Self fails Htt
     if (!next.headers.contains("content-type")) {
         try next.headers.set("Content-Type", "application/json; charset=utf-8");
     }
-    return ok(move next);
+    return ok(next);
 }
 
 /// Returns the matched route path parameter `name`, or `null`.
@@ -267,7 +271,7 @@ pub fn Request.cookies(self: &Self): ArrayList<Cookie> {
         }
         i += 1;
     }
-    return move out;
+    return out;
 }
 
 /// Returns the first cookie value matching `name` across all `Cookie` headers, or `null`.
@@ -333,10 +337,11 @@ pub fn Request.is_json_content_type(self: &Self): bool {
             return true;
         }
         if (media.len() > 17) {
-            return eq_bytes_ascii_icase(media[0..12], "application/") && eq_bytes_ascii_icase(
-                media[(media.len() - 5)..media.len()],
-                "+json"
-            );
+            return eq_bytes_ascii_icase(media[0..12], "application/") &&
+                eq_bytes_ascii_icase(
+                    media[(media.len() - 5)..media.len()],
+                    "+json"
+                );
         }
         return false;
     }
@@ -433,7 +438,11 @@ pub fn TransferUpgradeCallback.new<F: FnMut(&mut UpgradeStream, &Context): void 
 }
 
 /// Runs the upgrade callback once on `stream` and `ctx`.
-pub fn TransferUpgradeCallback.call(self: &mut Self, stream: &mut UpgradeStream, ctx: &Context) {
+pub fn TransferUpgradeCallback.call(
+    self: &mut Self,
+    stream: &mut UpgradeStream,
+    ctx: &Context
+) {
     (self.cb)(stream, ctx);
 }
 
@@ -495,7 +504,7 @@ pub fn Response.text(code: u16, body: StringView): Self {
     var data = ArrayList<u8>.new();
     append_bytes(&mut data, body.bytes());
     resp.body = ResponseBody.bytes { data: move data };
-    return move resp;
+    return resp;
 }
 
 /// Creates a binary response with an explicit `Content-Type`.
@@ -507,7 +516,7 @@ pub fn Response.bytes(code: u16, content_type: StringView, data: ArrayList<u8>):
         discard resp.headers.set("Content-Type", "application/octet-stream");
     }
     resp.body = ResponseBody.bytes { data: move data };
-    return move resp;
+    return resp;
 }
 
 /// Creates an `application/json` response from raw JSON text.
@@ -517,7 +526,7 @@ pub fn Response.json_raw(code: u16, json_text: StringView): Self {
     var data = ArrayList<u8>.new();
     append_bytes(&mut data, json_text.bytes());
     resp.body = ResponseBody.bytes { data: move data };
-    return move resp;
+    return resp;
 }
 
 /// Encodes `value` using `std::json::typed::encode` into an `application/json` response.
@@ -527,12 +536,15 @@ pub fn Response.json<T: Encode>(code: u16, value: &T): Self fails json_error::Er
 }
 
 /// Creates a `201 Created` JSON response with a safe `Location` header.
-pub fn Response.created_json<T: Encode>(location: StringView, value: &T): Self fails json_error::Error {
+pub fn Response.created_json<T: Encode>(
+    location: StringView,
+    value: &T
+): Self fails json_error::Error {
     var resp = try Response.json<T>(201, value);
     if (is_valid_header_value(location)) {
         discard resp.headers.set("Location", location);
     }
-    return ok(move resp);
+    return ok(resp);
 }
 
 /// Creates an empty `204 No Content` response.
@@ -546,12 +558,10 @@ pub fn Response.problem(code: u16, title: StringView, detail: StringView): Self 
     var ok_json = true;
     {
         var w = Writer.new(&mut sink, Format.compact());
-        let res: Result<void, json_error::Error> = write_simple_problem(
-            &mut w,
-            code,
-            title,
-            detail
-        );
+        let res: Result<
+            void,
+            json_error::Error
+        > = write_simple_problem(&mut w, code, title, detail);
         match res {
             ok() => {},
             err(_) => { // non-fatal: caller handles fallback state directly
@@ -571,7 +581,12 @@ pub fn Response.problem(code: u16, title: StringView, detail: StringView): Self 
     return Response.problem_json(code, move json_str);
 }
 
-fn write_simple_problem(w: &mut Writer, code: u16, title: StringView, detail: StringView) fails json_error::Error {
+fn write_simple_problem(
+    w: &mut Writer,
+    code: u16,
+    title: StringView,
+    detail: StringView
+) fails json_error::Error {
     try w.begin_object();
     try w.key_view("type");
     try w.string_view("about:blank");
@@ -594,11 +609,16 @@ pub fn Response.problem_json(code: u16, raw_problem_json: String): Self {
     var data = ArrayList<u8>.new();
     append_bytes(&mut data, raw_problem_json.view().bytes());
     resp.body = ResponseBody.bytes { data: move data };
-    return move resp;
+    return resp;
 }
 
 /// Creates a streaming response reading `content_len` bytes directly from `file` in 64 KiB chunks.
-pub fn Response.file(code: u16, content_type: StringView, file: File, content_len: u64): Self {
+pub fn Response.file(
+    code: u16,
+    content_type: StringView,
+    file: File,
+    content_len: u64
+): Self {
     var resp = Response.new(Status.from_code(code));
     if (is_valid_header_value(content_type)) {
         discard resp.headers.set("Content-Type", content_type);
@@ -606,13 +626,17 @@ pub fn Response.file(code: u16, content_type: StringView, file: File, content_le
         discard resp.headers.set("Content-Type", "application/octet-stream");
     }
     resp.body = ResponseBody.file { file: move file, content_len: content_len };
-    return move resp;
+    return resp;
 }
 
 /// Creates a streaming response driven by a `Transfer`-checked `TransferChunkProducer`.
 /// Construct via `TransferChunkProducer.new(fn [move ...](buf: &mut ArrayList<u8>): ChunkPoll { ... })`
 /// or call `Response.chunked_transfer`.
-pub fn Response.chunked(code: u16, content_type: StringView, produce: TransferChunkProducer): Self {
+pub fn Response.chunked(
+    code: u16,
+    content_type: StringView,
+    produce: TransferChunkProducer
+): Self {
     var resp = Response.new(Status.from_code(code));
     if (is_valid_header_value(content_type)) {
         discard resp.headers.set("Content-Type", content_type);
@@ -620,7 +644,7 @@ pub fn Response.chunked(code: u16, content_type: StringView, produce: TransferCh
         discard resp.headers.set("Content-Type", "application/octet-stream");
     }
     resp.body = ResponseBody.stream { produce: move produce };
-    return move resp;
+    return resp;
 }
 
 /// Creates a protocol-upgrade response (typically `101 Switching Protocols` on HTTP/1.1 or
@@ -628,7 +652,7 @@ pub fn Response.chunked(code: u16, content_type: StringView, produce: TransferCh
 pub fn Response.upgrade(code: u16, on_upgrade: TransferUpgradeCallback): Self {
     var resp = Response.new(Status.from_code(code));
     resp.body = ResponseBody.upgrade { on_upgrade: move on_upgrade };
-    return move resp;
+    return resp;
 }
 
 /// Creates a streaming response from a compile-time `Transfer`-checked producer closure.
@@ -653,10 +677,14 @@ pub fn Response.upgrade_transfer<F: FnMut(&mut UpgradeStream, &Context): void + 
 /// Sets or replaces response header `(name, value)`.
 ///
 /// @fails Returns `HttpError` if `name` or `value` is unsafe/invalid.
-pub fn Response.with_header(self: Self, name: StringView, value: StringView): Self fails HttpError {
+pub fn Response.with_header(
+    self: Self,
+    name: StringView,
+    value: StringView
+): Self fails HttpError {
     var next = move self;
     try next.headers.set(name, value);
-    return ok(move next);
+    return ok(next);
 }
 
 /// Appends a validated `Set-Cookie` header to `self`.
@@ -693,7 +721,10 @@ pub fn Response.content_length(self: &Self): u64 {
     };
 }
 
-fn next_stream_chunk(produce: &mut TransferChunkProducer, buf: &mut ArrayList<u8>): ChunkPoll {
+fn next_stream_chunk(
+    produce: &mut TransferChunkProducer,
+    buf: &mut ArrayList<u8>
+): ChunkPoll {
     return (*produce).next(buf);
 }
 
@@ -887,11 +918,12 @@ pub fn Response.write_to<ref W: io_stream::Write>(
         let vl = hdrs[i].value.view();
         if (nm.eq_ignore_ascii_case("content-length") && is_valid_header_value(vl)) {
             explicit_clen = vl;
-        } else if (!nm.eq_ignore_ascii_case("content-length") && !nm.eq_ignore_ascii_case(
-            "transfer-encoding"
-        ) && (allow_conn_hdr || !nm.eq_ignore_ascii_case("connection")) && is_valid_header_name(nm) && is_valid_header_value(
-            vl
-        )) {
+        } else if (
+            !nm.eq_ignore_ascii_case("content-length") &&
+                !nm.eq_ignore_ascii_case("transfer-encoding") &&
+                (allow_conn_hdr || !nm.eq_ignore_ascii_case("connection")) &&
+                is_valid_header_name(nm) && is_valid_header_value(vl)
+        ) {
             if (nm.eq_ignore_ascii_case("date")) {
                 has_date = true;
             }
@@ -908,7 +940,8 @@ pub fn Response.write_to<ref W: io_stream::Write>(
         append_bytes(&mut head, "\r\n".bytes());
     }
 
-    let no_body_status = is_upgrade || self.status.code == 204 || self.status.code == 304 || (self.status.code >= 100 && self.status.code < 200);
+    let no_body_status = is_upgrade || self.status.code == 204 || self.status.code == 304 ||
+        (self.status.code >= 100 && self.status.code < 200);
     let is_stream = match &self.body {
         .stream { produce: _ } => true,
         _ => false,
@@ -1045,5 +1078,5 @@ pub fn alt_svc_value(port: u16, max_age: Duration): String {
     s.push_str(alt_svc_u64_to_string(port).view());
     s.push_str("\"; ma=");
     s.push_str(alt_svc_u64_to_string(max_age.as_secs()).view());
-    return move s;
+    return s;
 }

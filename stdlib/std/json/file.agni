@@ -15,14 +15,21 @@ import std::memory::alloc_ref::AllocRef;
 import std::path::PathLike;
 
 /// Reads from any `io::Read` stream using the global heap allocator and parses it as JSON under `options`.
-pub fn load_reader<ref R: io_stream::Read>(r: &mut R, options: &Options): Document fails Error {
+pub fn load_reader<ref R: io_stream::Read>(
+    r: &mut R,
+    options: &Options
+): Document fails Error {
     return load_reader_in(r, options, AllocRef.heap());
 }
 
 /// Reads from any `io::Read` stream using `allocator` and parses it as JSON under `options`.
 /// Reading stops as soon as the stream passes `options.limits.max_input_bytes` (`input_too_large`),
 /// retrying `ErrorKind.interrupted` reads without buffering unboundedly.
-pub fn load_reader_in<ref R: io_stream::Read>(r: &mut R, options: &Options, allocator: AllocRef): Document fails Error {
+pub fn load_reader_in<ref R: io_stream::Read>(
+    r: &mut R,
+    options: &Options,
+    allocator: AllocRef
+): Document fails Error {
     try err_mod::validate_options(options);
     var bytes = ArrayList<u8>.using(move allocator);
     var chunk: u8[8192] = [0; 8192];
@@ -68,7 +75,11 @@ pub fn load_file<ref P: PathLike>(path: P, options: &Options): Document fails Er
 }
 
 /// Opens and reads `path` using `allocator` and parses it as JSON under `options`.
-pub fn load_file_in<ref P: PathLike>(path: P, options: &Options, allocator: AllocRef): Document fails Error {
+pub fn load_file_in<ref P: PathLike>(
+    path: P,
+    options: &Options,
+    allocator: AllocRef
+): Document fails Error {
     try err_mod::validate_options(options);
     var file = match fs::File.open(move path) {
         ok(f) => move f,

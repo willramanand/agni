@@ -81,7 +81,11 @@ pub fn VerifyingKey.as_bytes(self: &Self): &u8[32] {
 
 /// Verifies `signature` over `message` under pure RFC 8032 (canonical S).
 /// Fails `CryptoError.bad_signature` if verification fails.
-pub fn VerifyingKey.verify(self: &Self, message: Slice<u8>, signature: &Signature) fails CryptoError {
+pub fn VerifyingKey.verify(
+    self: &Self,
+    message: Slice<u8>,
+    signature: &Signature
+) fails CryptoError {
     var ok_sig: c_int = 0;
     /// SAFETY(ffi): `data_ptr(message)` is valid for `message.len()`, `signature.bytes` is 64B, and `self.bytes` is 32B for `ED25519_verify`.
     unsafe {
@@ -145,7 +149,7 @@ pub fn SigningKey.generate(): SigningKey fails CryptoError {
     unsafe {
         sys::OPENSSL_cleanse((&raw mut seed[0]).cast<void>(), 32);
     }
-    return ok(move key);
+    return ok(key);
 }
 
 /// Signs `message` with `self`.

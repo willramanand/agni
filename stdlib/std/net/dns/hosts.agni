@@ -50,7 +50,12 @@ pub(pkg) fn read_file_capped(path: StringView, max_bytes: usize): ArrayList<u8> 
             break;
         }
         if (out.len() + n > max_bytes) {
-            return err(DnsError.with_detail(.limit_exceeded, "DNS config or hosts file exceeds size cap"));
+            return err(
+                DnsError.with_detail(
+                    .limit_exceeded,
+                    "DNS config or hosts file exceeds size cap"
+                )
+            );
         }
         var i: usize = 0;
         while (i < n) {
@@ -58,7 +63,7 @@ pub(pkg) fn read_file_capped(path: StringView, max_bytes: usize): ArrayList<u8> 
             i += 1;
         }
     }
-    return ok(move out);
+    return ok(out);
 }
 
 fn is_space(b: u8): bool {
@@ -114,7 +119,9 @@ fn tok_to_lower_name(tok: Slice<u8>): String? {
 /// @fails Returns `DnsError` (`limit_exceeded`) if `raw.len() > MAX_HOSTS_FILE_BYTES`.
 pub fn parse_hosts(raw: Slice<u8>): ArrayList<HostEntry> fails DnsError {
     if (raw.len() > MAX_HOSTS_FILE_BYTES) {
-        return err(DnsError.with_detail(.limit_exceeded, "hosts file exceeds MAX_HOSTS_FILE_BYTES"));
+        return err(
+            DnsError.with_detail(.limit_exceeded, "hosts file exceeds MAX_HOSTS_FILE_BYTES")
+        );
     }
     var entries = ArrayList<HostEntry>.new();
     var line_start: usize = 0;
@@ -155,11 +162,14 @@ pub fn parse_hosts(raw: Slice<u8>): ArrayList<HostEntry> fails DnsError {
         }
         i += 1;
     }
-    return ok(move entries);
+    return ok(entries);
 }
 
 /// Returns all `HostEntry` IP addresses matching `name_norm` (ASCII case-insensitive).
-pub(pkg) fn lookup_hosts_ips(entries: &ArrayList<HostEntry>, name_norm: StringView): ArrayList<IpAddr> {
+pub(pkg) fn lookup_hosts_ips(
+    entries: &ArrayList<HostEntry>,
+    name_norm: StringView
+): ArrayList<IpAddr> {
     var out = ArrayList<IpAddr>.new();
     var ei: usize = 0;
     while (ei < entries.len()) {
@@ -178,11 +188,14 @@ pub(pkg) fn lookup_hosts_ips(entries: &ArrayList<HostEntry>, name_norm: StringVi
         }
         ei += 1;
     }
-    return move out;
+    return out;
 }
 
 /// Returns canonical `HostEntry` names matching `ip`.
-pub(pkg) fn lookup_hosts_ptrs(entries: &ArrayList<HostEntry>, ip: IpAddr): ArrayList<String> {
+pub(pkg) fn lookup_hosts_ptrs(
+    entries: &ArrayList<HostEntry>,
+    ip: IpAddr
+): ArrayList<String> {
     var out = ArrayList<String>.new();
     var ei: usize = 0;
     while (ei < entries.len()) {
@@ -192,7 +205,7 @@ pub(pkg) fn lookup_hosts_ptrs(entries: &ArrayList<HostEntry>, ip: IpAddr): Array
         }
         ei += 1;
     }
-    return move out;
+    return out;
 }
 
 /// Resolves the OS hosts file path (`%SystemRoot%\System32\drivers\etc\hosts` on Windows,
@@ -235,7 +248,7 @@ pub fn load_system_hosts(): ArrayList<HostEntry> fails DnsError {
                     _ => {},
                 }
             }
-            return err(move e);
+            return err(e);
         },
     }
 }

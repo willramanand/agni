@@ -39,7 +39,6 @@ pub struct FrozenUnit impl Copy {}
 /// `Copy` / `Share` / `Transfer` / `ReloadSafe` follow automatically for empty structs.
 /// Thread safety: empty marker type.
 
-
 fn dangling<T>(): T* {
     /// SAFETY(pun): synthesizes an aligned non-null sentinel `T*` with no provenance for `count == 0` or ZST.
     unsafe {
@@ -98,7 +97,6 @@ pub fn alloc_buffer<T>(alloc: &AllocRef, count: usize): T* fails AllocError {
 pub unsafe fn free_buffer<T>(alloc: &AllocRef, ptr: T*, count: usize) {
     free_typed<T>(alloc, ptr, count);
 }
-
 
 // ============================================================================
 // FrozenMap<K, V>
@@ -162,7 +160,10 @@ pub fn FrozenMap.empty(): Self {
 
 /// An empty frozen map associated with `allocator`; allocates nothing.
 pub fn FrozenMap.using(allocator: AllocRef): Self {
-    return FrozenMap<K, V> {
+    return FrozenMap<
+        K,
+        V
+    > {
         key_buf: dangling<K>(),
         val_buf: dangling<V>(),
         pilots: null_bytes(),
@@ -438,7 +439,10 @@ pub unsafe fn FrozenMap.try_from_owned_buffers(
     }
     if (count <= 8) {
         return ok(
-            FrozenMap<K, V> {
+            FrozenMap<
+                K,
+                V
+            > {
                 key_buf: keys,
                 val_buf: vals,
                 pilots: null_bytes(),
@@ -481,7 +485,10 @@ pub unsafe fn FrozenMap.try_from_owned_buffers(
     };
     if (mph_ok) {
         return ok(
-            FrozenMap<K, V> {
+            FrozenMap<
+                K,
+                V
+            > {
                 key_buf: keys,
                 val_buf: vals,
                 pilots: pilots,
@@ -513,7 +520,10 @@ pub unsafe fn FrozenMap.try_from_owned_buffers(
         },
     };
     return ok(
-        FrozenMap<K, V> {
+        FrozenMap<
+            K,
+            V
+        > {
             key_buf: keys,
             val_buf: vals,
             pilots: null_bytes(),
@@ -850,7 +860,10 @@ pub unsafe fn FrozenSet.try_from_owned_keys_in(
 ): Self fails AllocError {
     /// SAFETY(owner): caller transfers unique ownership of initialized `keys[0..count)` allocated by `allocator`.
     unsafe {
-        let fm = try FrozenMap<K, FrozenUnit>.try_from_owned_buffers(
+        let fm = try FrozenMap<
+            K,
+            FrozenUnit
+        >.try_from_owned_buffers(
             keys,
             dangling<FrozenUnit>(),
             count,

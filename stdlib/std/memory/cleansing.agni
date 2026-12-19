@@ -56,7 +56,7 @@ pub fn Cleansing.into_inner(self: Self): A {
     unsafe {
         let inner = (&raw self.wrapped).read();
         spent.write(move self);
-        return move inner;
+        return inner;
     }
 }
 
@@ -120,7 +120,12 @@ pub unsafe fn Cleansing.free(self: &Self, block: u8*, layout: Layout) {
 /// wipes all `old.size()` bytes of `block`, and frees `block` through `A.free`.
 ///
 /// On layout error or `A.alloc` failure, `block` remains live and untouched.
-pub unsafe fn Cleansing.realloc(self: &Self, block: u8*, old: Layout, new_size: usize): u8* fails AllocError {
+pub unsafe fn Cleansing.realloc(
+    self: &Self,
+    block: u8*,
+    old: Layout,
+    new_size: usize
+): u8* fails AllocError {
     let resized = try Layout.from_size_align(new_size, old.align());
     let fresh = try self.wrapped.alloc(resized);
     let old_size = old.size();

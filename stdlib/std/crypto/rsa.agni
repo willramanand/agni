@@ -146,7 +146,7 @@ pub fn RsaPublicKey.from_pem(pem: Slice<u8>): Self fails CryptoError {
         );
         if let bio = bio_opt {
             let pkey_opt = sys::PEM_read_bio_PUBKEY(bio, null, reject_pem_password, null);
-            discard sys::BIO_free(bio);
+            sys::BIO_free(bio);
             sys::ERR_clear_error();
             if let pkey = pkey_opt {
                 if (sys::EVP_PKEY_id(pkey.cast_const()) != EVP_PKEY_RSA) {
@@ -171,7 +171,10 @@ pub fn RsaPublicKey.from_pem(pem: Slice<u8>): Self fails CryptoError {
 /// `n` or `e`, `n` outside `1024..=MAX_MODULUS_BITS`, even `n`, `e < 3`, even `e`, `e` wider than
 /// 8 bytes after stripping leading zeros, or `e >= n`. Fails `CryptoError.malformed` if AWS-LC key
 /// construction fails.
-pub fn RsaPublicKey.from_components(n_be: Slice<u8>, e_be: Slice<u8>): Self fails CryptoError {
+pub fn RsaPublicKey.from_components(
+    n_be: Slice<u8>,
+    e_be: Slice<u8>
+): Self fails CryptoError {
     let n = strip_leading_zeros(n_be);
     let e = strip_leading_zeros(e_be);
     if (n.len() == 0 || e.len() == 0 || e.len() > 8) {
@@ -320,11 +323,16 @@ pub fn RsaPublicKey.max_message_len(self: &Self, hash: OaepHash): usize {
 ///
 /// Fails `CryptoError.invalid_length` when `msg.len() > max_message_len(hash)` or the modulus is too
 /// small for `hash` (`k < 2 * hLen + 2`), and `CryptoError.unsupported` when AWS-LC refuses the parameters. Never panics on caller input.
-pub fn RsaPublicKey.encrypt_oaep(self: &Self, hash: OaepHash, msg: Slice<u8>): ArrayList<u8> fails CryptoError {
+pub fn RsaPublicKey.encrypt_oaep(
+    self: &Self,
+    hash: OaepHash,
+    msg: Slice<u8>
+): ArrayList<u8> fails CryptoError {
     let k = self.modulus_len();
-    if (k > MAX_MODULUS_BYTES || k < 2 * hash.digest_len() + 2 || msg.len() > self.max_message_len(
-        hash
-    )) {
+    if (
+        k > MAX_MODULUS_BYTES || k < 2 * hash.digest_len() + 2 ||
+            msg.len() > self.max_message_len(hash)
+    ) {
         return err(CryptoError.invalid_length);
     }
     var buf: u8[2048] = [0; 2048];
@@ -341,13 +349,12 @@ pub fn RsaPublicKey.encrypt_oaep(self: &Self, hash: OaepHash, msg: Slice<u8>): A
                 in_ptr = &raw msg[0];
             }
             let md = evp_md(hash);
-            if (sys::EVP_PKEY_encrypt_init(ctx) == 1 && sys::EVP_PKEY_CTX_set_rsa_padding(
-                ctx,
-                RSA_PKCS1_OAEP_PADDING
-            ) == 1 && sys::EVP_PKEY_CTX_set_rsa_oaep_md(ctx, md) == 1 && sys::EVP_PKEY_CTX_set_rsa_mgf1_md(
-                ctx,
-                md
-            ) == 1) {
+            if (
+                sys::EVP_PKEY_encrypt_init(ctx) == 1 &&
+                    sys::EVP_PKEY_CTX_set_rsa_padding(ctx, RSA_PKCS1_OAEP_PADDING) == 1 &&
+                    sys::EVP_PKEY_CTX_set_rsa_oaep_md(ctx, md) == 1 &&
+                    sys::EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, md) == 1
+            ) {
                 done = sys::EVP_PKEY_encrypt(
                     ctx,
                     &raw mut buf[0],
@@ -369,7 +376,7 @@ pub fn RsaPublicKey.encrypt_oaep(self: &Self, hash: OaepHash, msg: Slice<u8>): A
         out.push(buf[i]);
         i += 1;
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// Verifies an RSASSA-PKCS1-v1_5 (`RS256` / `RS384` / `RS512`) signature `sig` over `msg`.

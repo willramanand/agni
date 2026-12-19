@@ -264,7 +264,9 @@ pub fn Arena.reset(self: &mut Arena) {
             let header: ChunkHeader* = memory::transmute<HeaderPtr>(block);
             let older = header.read();
             self.free_until(older.prev, null);
-            header.write(ChunkHeader { prev: null, size: older.size, align: older.align });
+            header.write(
+                ChunkHeader { prev: null, size: older.size, align: older.align }
+            );
         }
     }
     self.head.set(keep);
@@ -408,7 +410,11 @@ pub fn ArenaList.pop_front(self: &mut Self): T? {
     var taken: T? = null;
     /// SAFETY(raw-rw): `at < self.count`; moves initialized element out via bitwise copy after advancing `self.start`.
     unsafe {
-        memory::copy_nonoverlapping(self.ptr.add(at).cast_const(), &raw mut taken, 1);
+        memory::copy_nonoverlapping(
+            self.ptr.add(at).cast_const(),
+            &raw mut taken,
+            1
+        );
     }
-    return move taken;
+    return taken;
 }

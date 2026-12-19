@@ -211,7 +211,11 @@ pub fn TransferAny.downcast<T>(self: Self): T? {
 pub fn TransferAny.try_downcast<T>(self: Self): Result<T, TransferAny> {
     let inner = move self.inner;
     match (move inner).try_downcast<T>() {
-        ok(v) => { return ok(v); }
-        err(inner) => { return err(TransferAny { inner: move inner }); }
+        ok(v) => {
+            return ok(v);
+        }
+        err(inner) => {
+            return err(TransferAny { inner: move inner });
+        }
     }
 }

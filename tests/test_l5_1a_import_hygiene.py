@@ -274,17 +274,18 @@ class StdImportHygieneTests(unittest.TestCase):
         probe_name = f"__l5_1a_lint_probe_{os.getpid()}__"
         probe_path = STD_DIR / f"{probe_name}.agni"
         try:
-            for tag, imp_line, expect_hit in (
-                ("whole_memory", "import std::memory;", True),
-                ("sym_memory", "import std::memory::AllocRef;", True),
-                ("whole_kdf", "import std::crypto::kdf;", True),
-                ("leaf_alloc_ref", "import std::memory::alloc_ref::AllocRef;", False),
+            # Exercise the facade diagnostic independently of unused-import policy.
+            for tag, imp_line, imported_type, expect_hit in (
+                ("whole_memory", "import std::memory;", "memory::AllocRef", True),
+                ("sym_memory", "import std::memory::AllocRef;", "AllocRef", True),
+                ("whole_kdf", "import std::crypto::kdf;", "kdf::Params", True),
+                ("leaf_alloc_ref", "import std::memory::alloc_ref::AllocRef;", "AllocRef", False),
             ):
                 with self.subTest(case=tag):
                     probe_path.write_text(
                         f"module std::{probe_name};\n"
                         f"{imp_line}\n"
-                        "fn probe(): i32 { return 0; }\n",
+                        f"fn probe(value: &{imported_type}): i32 {{ return 0; }}\n",
                         encoding="utf-8",
                     )
                     res = subprocess.run(

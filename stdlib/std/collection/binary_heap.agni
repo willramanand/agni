@@ -144,7 +144,10 @@ fn BinaryHeap.sift_down_range(self: &mut Self, var pos: usize, end: usize) {
         let hole = ptr.add(pos).read();
         var child = pos * 2 + 1;
         while (child < end) {
-            if (child + 1 < end && &*ptr.add(child).cast_const() < &*ptr.add(child + 1).cast_const()) {
+            if (
+                child + 1 < end &&
+                    &*ptr.add(child).cast_const() < &*ptr.add(child + 1).cast_const()
+            ) {
                 child += 1;
             }
             if (!(&hole < &*ptr.add(child).cast_const())) {

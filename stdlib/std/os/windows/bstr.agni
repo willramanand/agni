@@ -143,7 +143,10 @@ pub fn Bstr.to_string(self: &Self): String {
     var i: usize = 0;
     while (i < units.len()) {
         let u = units[i];
-        if (u >= 0xD800 && u <= 0xDBFF && i + 1 < units.len() && units[i + 1] >= 0xDC00 && units[i + 1] <= 0xDFFF) {
+        if (
+            u >= 0xD800 && u <= 0xDBFF && i + 1 < units.len() && units[i + 1] >= 0xDC00 &&
+                units[i + 1] <= 0xDFFF
+        ) {
             clean.push(u);
             clean.push(units[i + 1]);
             i += 2;

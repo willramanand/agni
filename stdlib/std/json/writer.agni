@@ -530,7 +530,7 @@ pub fn value_to_string(val: Value, format: Format): String fails Error {
     try write_value(val, &mut sink, format);
     match String.from_utf8((move sink).into_bytes()) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_ue) => { // fallback: error translated to domain error type
             return err(Error.from_kind(.writer_state));
@@ -544,7 +544,9 @@ pub fn to_string(doc: &Document, format: Format): String fails Error {
 }
 
 /// Runs `build(&mut writer)` with compact formatting, finishes the root value, and returns the owned `String`.
-pub fn to_compact_string<F: FnOnce(&mut Writer): Result<void, Error>>(build: F): String fails Error {
+pub fn to_compact_string<F: FnOnce(&mut Writer): Result<void, Error>>(
+    build: F
+): String fails Error {
     var sink = ByteWriter.new();
     {
         var w = Writer.new(&mut sink, Format.compact());
@@ -553,7 +555,7 @@ pub fn to_compact_string<F: FnOnce(&mut Writer): Result<void, Error>>(build: F):
     }
     match String.from_utf8((move sink).into_bytes()) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_ue) => { // fallback: error translated to domain error type
             return err(Error.from_kind(.writer_state));

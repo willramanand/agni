@@ -27,7 +27,6 @@ pub(pkg) struct Wake {
 /// Invariant: both handles are set once by `Wake.new` and only read until drop; the OS calls on
 /// them (send / write / recv / close) are thread-safe.
 
-
 /// A new, unsignalled wake object.
 ///
 /// @fails Returns `io::IoError` if the OS object cannot be created (socket / eventfd / pipe
@@ -77,7 +76,7 @@ pub(pkg) fn Wake.signal(self: &Self) {
         // poll slices on every no-deadline wait.
         /// SAFETY(ffi): Sends 1 wake byte to loopback UDP `self.writer` socket kept open by `self`.
         unsafe {
-            discard wsa_send(self.writer, &raw one, 1, 0);
+            wsa_send(self.writer, &raw one, 1, 0);
         }
     }
     @target::family("posix") {
@@ -103,7 +102,11 @@ pub(pkg) fn Wake.port(self: &Self): u16 {
         var len: c_int = 16;
         /// SAFETY(ffi): `sa` and `len` are stack-live output storage for `wsa_getsockname` on open `self.reader`.
         unsafe {
-            if (wsa_getsockname(self.reader, (&raw mut sa).cast<u8>(), &raw mut len) != 0) {
+            if (wsa_getsockname(
+                self.reader,
+                (&raw mut sa).cast<u8>(),
+                &raw mut len
+            ) != 0) {
                 return 0;
             }
         }
@@ -245,7 +248,7 @@ fn close_socket(sock: usize) {
     if (sock != INVALID_SOCKET) {
         /// SAFETY(ffi): Caller transfers sole ownership of valid socket handle `sock` for final `wsa_closesocket`.
         unsafe {
-            discard wsa_closesocket(sock);
+            wsa_closesocket(sock);
         }
     }
 }
@@ -261,7 +264,7 @@ fn udp_socket(): usize {
             return INVALID_SOCKET;
         }
         if (wsa_ioctlsocket(s, FIONBIO, &raw mut nb) != 0) {
-            discard wsa_closesocket(s);
+            wsa_closesocket(s);
             return INVALID_SOCKET;
         }
         return s;
@@ -290,17 +293,16 @@ fn wake_pair(): (usize, usize) fails io_error::IoError {
     var excl: c_int = 1;
     /// SAFETY(ffi): `excl`, `sa`, and `len` are stack-live for `SO_EXCLUSIVEADDRUSE`, loopback bind, and `getsockname`.
     unsafe {
-        if (wsa_setsockopt(
-            recv,
-            SOL_SOCKET,
-            SO_EXCLUSIVEADDRUSE,
-            (&raw excl).cast<u8>(),
-            4
-        ) != 0 || wsa_bind(recv, (&raw sa).cast<u8>(), 16) != 0 || wsa_getsockname(
-            recv,
-            (&raw mut sa).cast<u8>(),
-            &raw mut len
-        ) != 0) {
+        if (
+            wsa_setsockopt(
+                recv,
+                SOL_SOCKET,
+                SO_EXCLUSIVEADDRUSE,
+                (&raw excl).cast<u8>(),
+                4
+            ) != 0 || wsa_bind(recv, (&raw sa).cast<u8>(), 16) != 0 ||
+                wsa_getsockname(recv, (&raw mut sa).cast<u8>(), &raw mut len) != 0
+        ) {
             failed = last_error();
         }
     }
@@ -324,21 +326,21 @@ fn wake_pair(): (usize, usize) fails io_error::IoError {
     var send_len: c_int = 16;
     /// SAFETY(ffi): `excl`, `send_sa`, and `send_len` are stack-live to exclusively bind/connect paired UDP sender.
     unsafe {
-        if (wsa_setsockopt(
-            send,
-            SOL_SOCKET,
-            SO_EXCLUSIVEADDRUSE,
-            (&raw excl).cast<u8>(),
-            4
-        ) != 0 || wsa_bind(send, (&raw send_sa).cast<u8>(), 16) != 0 || wsa_connect(
-            send,
-            (&raw sa).cast<u8>(),
-            16
-        ) != 0 || wsa_getsockname(
-            send,
-            (&raw mut send_sa).cast<u8>(),
-            &raw mut send_len
-        ) != 0 || wsa_connect(recv, (&raw send_sa).cast<u8>(), 16) != 0) {
+        if (
+            wsa_setsockopt(
+                send,
+                SOL_SOCKET,
+                SO_EXCLUSIVEADDRUSE,
+                (&raw excl).cast<u8>(),
+                4
+            ) != 0 || wsa_bind(send, (&raw send_sa).cast<u8>(), 16) != 0 ||
+                wsa_connect(send, (&raw sa).cast<u8>(), 16) != 0 ||
+                wsa_getsockname(
+                    send,
+                    (&raw mut send_sa).cast<u8>(),
+                    &raw mut send_len
+                ) != 0 || wsa_connect(recv, (&raw send_sa).cast<u8>(), 16) != 0
+        ) {
             failed = last_error();
         }
     }

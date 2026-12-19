@@ -117,7 +117,11 @@ pub fn prepare(text: StringView, profile: Profile): String fails SaslprepError {
 /// @fails unassigned when `profile` is `stored` or `postgres` and the text holds an unassigned code point.
 /// @fails bidi when the prepared text breaks the bidirectional rule.
 /// @fails out_of_memory when `allocator` cannot hold the result or a working buffer.
-pub fn prepare_in(text: StringView, profile: Profile, allocator: AllocRef): String fails SaslprepError {
+pub fn prepare_in(
+    text: StringView,
+    profile: Profile,
+    allocator: AllocRef
+): String fails SaslprepError {
     let b = text.bytes();
     var i: usize = 0;
     while (i < b.len() && b[i] >= 0x20 && b[i] < 0x7F) {
@@ -161,7 +165,11 @@ fn finish(made: Prepared): String fails SaslprepError {
     return ok(made.text);
 }
 
-fn prepare_general(b: Slice<u8>, r: Rules, allocator: AllocRef): Prepared fails AllocError {
+fn prepare_general(
+    b: Slice<u8>,
+    r: Rules,
+    allocator: AllocRef
+): Prepared fails AllocError {
     // Step 1, mapping (RFC 4013 section 2.1, 2.2): C.1.2 before B.1, as PostgreSQL and libidn order it.
     // `stored` checks A.1 on the input so that code points assigned after Unicode 3.2 cannot slip through
     // the newer NFKC; `postgres` checks only the mapped text, as PostgreSQL does.
@@ -173,7 +181,12 @@ fn prepare_general(b: Slice<u8>, r: Rules, allocator: AllocRef): Prepared fails 
         at += s.length;
         let f = flags(s.value);
         if (r.unassigned_input && (f & tbl::FLAG_UNASSIGNED) != 0) {
-            return ok(Prepared { text: String.using(move allocator), problem: SaslprepError.unassigned });
+            return ok(
+                Prepared {
+                    text: String.using(move allocator),
+                    problem: SaslprepError.unassigned
+                }
+            );
         }
         if ((f & tbl::FLAG_SPACE) != 0) {
             try mapped.try_push(' ');
@@ -187,7 +200,12 @@ fn prepare_general(b: Slice<u8>, r: Rules, allocator: AllocRef): Prepared fails 
         // pg_saslprep: empty after mapping is prohibited, and steps 3 and 4 run on the mapped text, not on
         // its NFKC form (despite its comments), so U+0340 is prohibited and "\u{627}\u{FE71}" passes bidi.
         if (mapped.is_empty()) {
-            return ok(Prepared { text: String.using(move allocator), problem: SaslprepError.prohibited });
+            return ok(
+                Prepared {
+                    text: String.using(move allocator),
+                    problem: SaslprepError.prohibited
+                }
+            );
         }
         if let problem = check(mapped.view(), r.unassigned_output) {
             return ok(Prepared { text: String.using(move allocator), problem: problem });
@@ -263,8 +281,7 @@ fn flags(cp: u32): u8 {
 // The little-endian u32 at element `i` of a table blob.
 fn u32_at(data: Slice<u8>, i: usize): u32 {
     let p = 4 * i;
-    return (data[p] as u32) | ((data[p + 1] as u32) << 8) | ((data[p + 2] as u32) << 16)
-        | ((data[p + 3] as u32) << 24);
+    return (data[p] as u32) | ((data[p + 1] as u32) << 8) | ((data[p + 2] as u32) << 16) | ((data[p + 3] as u32) << 24);
 }
 
 // One scalar of well-formed UTF-8 and its length.
@@ -280,13 +297,15 @@ fn next_scalar(b: Slice<u8>, at: usize): Scalar {
         return Scalar { value: lead, length: 1 };
     }
     if (lead < 0xE0) {
-        return Scalar { value: ((lead & 0x1F) << 6) | ((b[at + 1] & 0x3F) as u32), length: 2 };
+        return Scalar {
+            value: ((lead & 0x1F) << 6) | ((b[at + 1] & 0x3F) as u32),
+            length: 2
+        };
     }
     if (lead < 0xF0) {
         let v = ((lead & 0x0F) << 12) | (((b[at + 1] & 0x3F) as u32) << 6) | ((b[at + 2] & 0x3F) as u32);
         return Scalar { value: v, length: 3 };
     }
-    let v = ((lead & 0x07) << 18) | (((b[at + 1] & 0x3F) as u32) << 12) | (((b[at + 2] & 0x3F) as u32) << 6)
-        | ((b[at + 3] & 0x3F) as u32);
+    let v = ((lead & 0x07) << 18) | (((b[at + 1] & 0x3F) as u32) << 12) | (((b[at + 2] & 0x3F) as u32) << 6) | ((b[at + 3] & 0x3F) as u32);
     return Scalar { value: v, length: 4 };
 }

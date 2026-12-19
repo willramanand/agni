@@ -1680,8 +1680,6 @@ pub fn usize.midpoint(self: Self, other: usize): usize {
     return (self & other) + ((self ^ other) >> 1);
 }
 
-
-
 // Non-trapping `abs` family (`saturating_abs`, `unsigned_abs`, `checked_abs`) on all signed integers.
 
 /// Saturating absolute value of `self`, clamping `i8::MIN` to `i8::MAX` without trapping.
@@ -1870,8 +1868,6 @@ pub fn isize.checked_abs(self: Self): isize? {
     return self.abs();
 }
 
-
-
 // Saturating and fallible float-to-integer conversions on `f32` and `f64`.
 
 /// Saturating conversion from `f32` to `i8` (`NaN` -> `0`, clamps outside `[i8::MIN, i8::MAX]`).
@@ -1956,7 +1952,9 @@ pub fn f32.saturating_to_i64(self: Self): i64 {
 
 /// Fallible conversion from `f32` to `i64` (returns `null` if non-finite or outside `as i64` domain).
 pub fn f32.checked_to_i64(self: Self): i64? {
-    if (!self.is_finite() || self < -9223372036854775808.0 || self >= 9223372036854775808.0) {
+    if (
+        !self.is_finite() || self < -9223372036854775808.0 || self >= 9223372036854775808.0
+    ) {
         return null;
     }
     return self as i64; // checked
@@ -2172,7 +2170,9 @@ pub fn f64.saturating_to_i64(self: Self): i64 {
 
 /// Fallible conversion from `f64` to `i64` (returns `null` if non-finite or outside `as i64` domain).
 pub fn f64.checked_to_i64(self: Self): i64? {
-    if (!self.is_finite() || self < -9223372036854775808.0 || self >= 9223372036854775808.0) {
+    if (
+        !self.is_finite() || self < -9223372036854775808.0 || self >= 9223372036854775808.0
+    ) {
         return null;
     }
     return self as i64; // checked
@@ -2305,8 +2305,6 @@ pub fn f64.checked_to_usize(self: Self): usize? {
         return null;
     }
 }
-
-
 
 // Saturating and fallible integer-to-integer conversions.
 

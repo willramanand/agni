@@ -110,7 +110,8 @@ pub struct Url impl Eq, Hash, fmt::Describe {
 }
 
 fn is_unreserved(b: u8): bool {
-    return b.is_ascii_alphabetic() || b.is_ascii_digit() || b == b'-' || b == b'.' || b == b'_' || b == b'~';
+    return b.is_ascii_alphabetic() || b.is_ascii_digit() || b == b'-' || b == b'.' || b == b'_' ||
+        b == b'~';
 }
 
 fn is_scheme_char(b: u8): bool {
@@ -122,7 +123,9 @@ fn is_zone_char(b: u8): bool {
 }
 
 fn is_invalid_regname_byte(b: u8): bool {
-    return b == b'/' || b == b'?' || b == b'#' || b == b'[' || b == b']' || b == b'\\' || b == b'@' || b == b':' || b == b'<' || b == b'>' || b == b'"' || b == b'`' || b == b'{' || b == b'}' || b == b'|' || b == b'^';
+    return b == b'/' || b == b'?' || b == b'#' || b == b'[' || b == b']' || b == b'\\' ||
+        b == b'@' || b == b':' || b == b'<' || b == b'>' || b == b'"' || b == b'`' || b == b'{' ||
+        b == b'}' || b == b'|' || b == b'^';
 }
 
 fn scheme_requires_host(scheme: Slice<u8>): bool {
@@ -443,7 +446,10 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
             }
             let host_slice = hostport[0..host_slice_end];
             if (host_slice.len() == 0) {
-                if (scheme_requires_host(raw_buf.as_slice()[0..scheme_end]) || has_userinfo || port_colon != null) {
+                if (
+                    scheme_requires_host(raw_buf.as_slice()[0..scheme_end]) || has_userinfo ||
+                        port_colon != null
+                ) {
                     return err(UrlError.invalid_host);
                 }
             } else {
@@ -638,7 +644,11 @@ fn remove_dot_segments(path: Slice<u8>): ArrayList<u8> {
 }
 
 // RFC 3986 section 5.2.3 `merge`.
-fn merge_paths(has_auth: bool, base_path: Slice<u8>, rel_path: Slice<u8>): ArrayList<u8> {
+fn merge_paths(
+    has_auth: bool,
+    base_path: Slice<u8>,
+    rel_path: Slice<u8>
+): ArrayList<u8> {
     var out = ArrayList<u8>.with_capacity(base_path.len() + rel_path.len() + 1);
     if (has_auth && base_path.len() == 0) {
         out.push(b'/');

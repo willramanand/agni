@@ -321,7 +321,10 @@ fn ensure_wsa() fails io_error::IoError {
 }
 
 @target::os("windows")
-fn win_fill_sockaddr_un(addr: &UnixAddr, sa: &mut WinSockAddrUn): c_int fails io_error::IoError {
+fn win_fill_sockaddr_un(
+    addr: &UnixAddr,
+    sa: &mut WinSockAddrUn
+): c_int fails io_error::IoError {
     let raw = addr.path().bytes();
     if (raw.len() == 0 || raw.contains(&0)) {
         return err(io_error::IoError { kind: .invalid_input, code: 0 });
@@ -439,7 +442,7 @@ drop fn UnixListener(self: &mut UnixListener) {
     if (self.sock != WIN_INVALID_SOCKET) {
         /// SAFETY(ffi): `self.sock != WIN_INVALID_SOCKET` and `UnixListener` owns the socket handle exclusively on drop.
         unsafe {
-            discard wsa_closesocket(self.sock);
+            wsa_closesocket(self.sock);
         }
         self.sock = WIN_INVALID_SOCKET;
     }
@@ -457,7 +460,10 @@ pub fn UnixListener.bind_addr(addr: &UnixAddr): Self fails io_error::IoError {
 }
 
 /// Binds a Unix domain stream listener to `addr` configured with `options`.
-pub fn UnixListener.bind_with(addr: &UnixAddr, options: UnixOptions): Self fails io_error::IoError {
+pub fn UnixListener.bind_with(
+    addr: &UnixAddr,
+    options: UnixOptions
+): Self fails io_error::IoError {
     var backlog = options.backlog;
     if (backlog <= 0) {
         backlog = 128;
@@ -482,12 +488,12 @@ pub fn UnixListener.bind_with(addr: &UnixAddr, options: UnixOptions): Self fails
             }
             if (wsa_bind(sock, &raw sa.data[0], salen) != 0) {
                 let code = wsa_get_last_error();
-                discard wsa_closesocket(sock);
+                wsa_closesocket(sock);
                 return err(io_error::IoError.from_os(code));
             }
             if (wsa_listen(sock, backlog) != 0) {
                 let code = wsa_get_last_error();
-                discard wsa_closesocket(sock);
+                wsa_closesocket(sock);
                 return err(io_error::IoError.from_os(code));
             }
         }
@@ -497,7 +503,7 @@ pub fn UnixListener.bind_with(addr: &UnixAddr, options: UnixOptions): Self fails
                 err(e) => {
                     /// SAFETY(ffi): `sock` is an owned socket handle closed on `win_set_nonblocking` error.
                     unsafe {
-                        discard wsa_closesocket(sock);
+                        wsa_closesocket(sock);
                     }
                     return err(e);
                 },
@@ -544,7 +550,7 @@ pub fn UnixListener.accept(self: &Self): (UnixStream, UnixAddr) fails io_error::
             err(e) => {
                 /// SAFETY(ffi): `client` is an owned accepted socket handle closed on `win_set_nonblocking` error.
                 unsafe {
-                    discard wsa_closesocket(client);
+                    wsa_closesocket(client);
                 }
                 return err(e);
             },
@@ -648,8 +654,8 @@ fn stream_abort_hook(data: usize) {
         let sock = (*p).sock;
         @target::os("windows") {
             if (sock != WIN_INVALID_SOCKET) {
-                discard win_cancel_io_ex(sock, null);
-                discard wsa_shutdown(sock, 2);
+                win_cancel_io_ex(sock, null);
+                wsa_shutdown(sock, 2);
             }
         }
         @target::os("linux") {
@@ -742,7 +748,7 @@ drop fn UnixStream(self: &mut UnixStream) {
     if (self.sock != WIN_INVALID_SOCKET) {
         /// SAFETY(ffi): `clear_abort_hook()` has already detached/joined any cancel callback before closing `self.sock`.
         unsafe {
-            discard wsa_closesocket(self.sock);
+            wsa_closesocket(self.sock);
         }
         self.sock = WIN_INVALID_SOCKET;
     }
@@ -803,7 +809,7 @@ fn connect_blocking(addr: &UnixAddr): UnixStream fails io_error::IoError {
             }
             if (wsa_connect(sock, &raw sa.data[0], salen) != 0) {
                 let code = wsa_get_last_error();
-                discard wsa_closesocket(sock);
+                wsa_closesocket(sock);
                 return err(io_error::IoError.from_os(code));
             }
         }
@@ -897,14 +903,19 @@ fn connect_ctx(ctx: &Context, addr: &UnixAddr): UnixStream fails io_error::IoErr
                 connected = true;
                 break;
             }
-            if (code != WIN_WSAEWOULDBLOCK && code != WIN_WSAEINPROGRESS && code != WIN_WSAEALREADY) {
+            if (
+                code != WIN_WSAEWOULDBLOCK && code != WIN_WSAEINPROGRESS && code != WIN_WSAEALREADY
+            ) {
                 return err(io_error::IoError.from_os(code));
             }
             if let e = wait_error(try net_wait::wait(sock, .writable, ctx)) {
                 return err(e);
             }
             let so_err = win_get_so_error(sock);
-            if (so_err == WIN_WSAEWOULDBLOCK || so_err == WIN_WSAEINPROGRESS || so_err == WIN_WSAEALREADY) {
+            if (
+                so_err == WIN_WSAEWOULDBLOCK || so_err == WIN_WSAEINPROGRESS ||
+                    so_err == WIN_WSAEALREADY
+            ) {
                 // Backlog full: pause, then connect again.
                 retry_pause(ctx);
                 continue;
@@ -915,7 +926,7 @@ fn connect_ctx(ctx: &Context, addr: &UnixAddr): UnixStream fails io_error::IoErr
             connected = true;
         }
         try win_set_nonblocking(sock, false);
-        return ok(move s);
+        return ok(s);
     }
     @target::family("posix") {
         let verified = try UnixAddr.from_path(addr.path());
@@ -1039,7 +1050,11 @@ pub fn UnixStream.peer_addr(self: &Self): UnixAddr fails io_error::IoError {
     }
 }
 
-fn UnixStream.apply_timeout_os(self: &Self, is_read: bool, timeout: Duration?) fails io_error::IoError {
+fn UnixStream.apply_timeout_os(
+    self: &Self,
+    is_read: bool,
+    timeout: Duration?
+) fails io_error::IoError {
     @target::os("windows") {
         let opt = if (is_read) { WIN_SO_RCVTIMEO } else { WIN_SO_SNDTIMEO };
         return win_set_timeout(self.sock, opt, timeout);
@@ -1053,7 +1068,13 @@ fn UnixStream.apply_timeout_os(self: &Self, is_read: bool, timeout: Duration?) f
             secs = d.as_secs();
             nanos = d.subsec_nanos();
         }
-        match posix::unix_set_timeout(self.fd_handle.as_raw(), is_read, has, secs, nanos) {
+        match posix::unix_set_timeout(
+            self.fd_handle.as_raw(),
+            is_read,
+            has,
+            secs,
+            nanos
+        ) {
             ok() => {
                 return ok();
             },

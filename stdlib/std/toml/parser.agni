@@ -85,11 +85,14 @@ fn is_bare_key_byte(b: u8): bool {
 }
 
 fn is_value_terminator(b: u8): bool {
-    return ascii::is_ows(b) || b == b',' || b == b']' || b == b'}' || b == b'#' || b == b'\r' || b == b'\n';
+    return ascii::is_ows(b) || b == b',' || b == b']' || b == b'}' || b == b'#' || b == b'\r' ||
+        b == b'\n';
 }
 
 fn Parser.skip_ws(self: &mut Self) {
-    while (self.pos < self.bytes.len() && ascii::is_ows(self.bytes[self.pos])) {
+    while (
+        self.pos < self.bytes.len() && ascii::is_ows(self.bytes[self.pos])
+    ) {
         self.pos += 1;
     }
 }
@@ -124,7 +127,9 @@ fn Parser.skip_comment(self: &mut Self) fails Error {
             return ok();
         }
         if (b == b'\r') {
-            if (self.pos + 1 < self.bytes.len() && self.bytes[self.pos + 1] == b'\n') {
+            if (
+                self.pos + 1 < self.bytes.len() && self.bytes[self.pos + 1] == b'\n'
+            ) {
                 return ok();
             }
             return err(self.error_at(.unexpected_byte, self.pos));
@@ -355,7 +360,8 @@ fn Parser.parse_basic_escape(self: &mut Self, buf: &mut ArrayList<u8>) fails Err
 fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fails Error {
     let start_pos = self.pos;
     let len = self.bytes.len();
-    let is_multi = self.pos + 2 < len && self.bytes[self.pos + 1] == b'"' && self.bytes[self.pos + 2] == b'"';
+    let is_multi = self.pos + 2 < len && self.bytes[self.pos + 1] == b'"' &&
+        self.bytes[self.pos + 2] == b'"';
     if (is_multi) {
         if (!allow_multiline) {
             return err(self.error_at(.invalid_key, start_pos));
@@ -370,7 +376,9 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
             let b = self.bytes[self.pos];
             if (b == b'"') {
                 var qcount: usize = 0;
-                while (self.pos + qcount < len && self.bytes[self.pos + qcount] == b'"' && qcount < 6) {
+                while (
+                    self.pos + qcount < len && self.bytes[self.pos + qcount] == b'"' && qcount < 6
+                ) {
                     qcount += 1;
                 }
                 if (qcount < 3) {
@@ -458,7 +466,10 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
             let span_start = self.pos;
             while (self.pos < len) {
                 let c = self.bytes[self.pos];
-                if (c == b'"' || c == b'\\' || c == b'\r' || c == b'\n' || (c < 0x20 && c != b'\t') || c == 0x7F) {
+                if (
+                    c == b'"' || c == b'\\' || c == b'\r' || c == b'\n' ||
+                        (c < 0x20 && c != b'\t') || c == 0x7F
+                ) {
                     break;
                 }
                 self.pos += 1;
@@ -549,7 +560,10 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
         let span_start = self.pos;
         while (self.pos < len) {
             let c = self.bytes[self.pos];
-            if (c == b'"' || c == b'\\' || c == b'\n' || c == b'\r' || (c < 0x20 && c != b'\t') || c == 0x7F) {
+            if (
+                c == b'"' || c == b'\\' || c == b'\n' || c == b'\r' || (c < 0x20 && c != b'\t') ||
+                    c == 0x7F
+            ) {
                 break;
             }
             self.pos += 1;
@@ -575,7 +589,8 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
 fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String fails Error {
     let start_pos = self.pos;
     let len = self.bytes.len();
-    let is_multi = self.pos + 2 < len && self.bytes[self.pos + 1] == b'\'' && self.bytes[self.pos + 2] == b'\'';
+    let is_multi = self.pos + 2 < len && self.bytes[self.pos + 1] == b'\'' &&
+        self.bytes[self.pos + 2] == b'\'';
     if (is_multi) {
         if (!allow_multiline) {
             return err(self.error_at(.invalid_key, start_pos));
@@ -590,7 +605,9 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
             let b = self.bytes[self.pos];
             if (b == b'\'') {
                 var qcount: usize = 0;
-                while (self.pos + qcount < len && self.bytes[self.pos + qcount] == b'\'' && qcount < 6) {
+                while (
+                    self.pos + qcount < len && self.bytes[self.pos + qcount] == b'\'' && qcount < 6
+                ) {
                     qcount += 1;
                 }
                 if (qcount < 3) {
@@ -655,7 +672,9 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
             let span_start = self.pos;
             while (self.pos < len) {
                 let c = self.bytes[self.pos];
-                if (c == b'\'' || c == b'\r' || c == b'\n' || (c < 0x20 && c != b'\t') || c == 0x7F) {
+                if (
+                    c == b'\'' || c == b'\r' || c == b'\n' || (c < 0x20 && c != b'\t') || c == 0x7F
+                ) {
                     break;
                 }
                 self.pos += 1;
@@ -725,7 +744,9 @@ fn Parser.parse_key_segment(self: &mut Self): String fails Error {
         return err(self.error_at(.invalid_key, self.pos));
     }
     let start = self.pos;
-    while (self.pos < self.bytes.len() && is_bare_key_byte(self.bytes[self.pos])) {
+    while (
+        self.pos < self.bytes.len() && is_bare_key_byte(self.bytes[self.pos])
+    ) {
         self.pos += 1;
     }
     let raw_len = self.pos - start;
@@ -777,14 +798,21 @@ fn looks_like_date_prefix(bytes: Slice<u8>, pos: usize): bool {
     if (pos + 10 > bytes.len()) {
         return false;
     }
-    return bytes[pos].is_ascii_digit() && bytes[pos + 1].is_ascii_digit() && bytes[pos + 2].is_ascii_digit() && bytes[pos + 3].is_ascii_digit() && bytes[pos + 4] == b'-' && bytes[pos + 5].is_ascii_digit() && bytes[pos + 6].is_ascii_digit() && bytes[pos + 7] == b'-' && bytes[pos + 8].is_ascii_digit() && bytes[pos + 9].is_ascii_digit();
+    return bytes[pos].is_ascii_digit() && bytes[pos + 1].is_ascii_digit() &&
+        bytes[pos + 2].is_ascii_digit() && bytes[pos + 3].is_ascii_digit() &&
+        bytes[pos + 4] == b'-' && bytes[pos + 5].is_ascii_digit() &&
+        bytes[pos + 6].is_ascii_digit() && bytes[pos + 7] == b'-' &&
+        bytes[pos + 8].is_ascii_digit() && bytes[pos + 9].is_ascii_digit();
 }
 
 fn looks_like_time_prefix(bytes: Slice<u8>, pos: usize): bool {
     if (pos + 8 > bytes.len()) {
         return false;
     }
-    return bytes[pos].is_ascii_digit() && bytes[pos + 1].is_ascii_digit() && bytes[pos + 2] == b':' && bytes[pos + 3].is_ascii_digit() && bytes[pos + 4].is_ascii_digit() && bytes[pos + 5] == b':' && bytes[pos + 6].is_ascii_digit() && bytes[pos + 7].is_ascii_digit();
+    return bytes[pos].is_ascii_digit() && bytes[pos + 1].is_ascii_digit() &&
+        bytes[pos + 2] == b':' && bytes[pos + 3].is_ascii_digit() &&
+        bytes[pos + 4].is_ascii_digit() && bytes[pos + 5] == b':' &&
+        bytes[pos + 6].is_ascii_digit() && bytes[pos + 7].is_ascii_digit();
 }
 
 fn Parser.parse_temporal(self: &mut Self): Value fails Error {
@@ -880,7 +908,12 @@ fn Parser.parse_temporal(self: &mut Self): Value fails Error {
     return ok(Value.local_time { value: time });
 }
 
-fn parse_based_int(tok: Slice<u8>, base: u64, bytes: Slice<u8>, tok_start: usize): i64 fails Error {
+fn parse_based_int(
+    tok: Slice<u8>,
+    base: u64,
+    bytes: Slice<u8>,
+    tok_start: usize
+): i64 fails Error {
     if (tok.len() <= 2) {
         return err(err_mod::err_at(bytes, .invalid_number, tok_start));
     }
@@ -980,14 +1013,19 @@ fn scan_digit_run(tok: Slice<u8>, pos: &mut usize, allow_leading_zero: bool): bo
     if (start >= tok.len() || !tok[start].is_ascii_digit()) {
         return false;
     }
-    if (!allow_leading_zero && tok[start] == b'0' && start + 1 < tok.len() && (tok[start + 1].is_ascii_digit() || tok[start + 1] == b'_')) {
+    if (
+        !allow_leading_zero && tok[start] == b'0' && start + 1 < tok.len() &&
+            (tok[start + 1].is_ascii_digit() || tok[start + 1] == b'_')
+    ) {
         return false;
     }
     var prev_underscore = false;
     while (*pos < tok.len()) {
         let b = tok[*pos];
         if (b == b'_') {
-            if (prev_underscore || *pos + 1 >= tok.len() || !tok[*pos + 1].is_ascii_digit()) {
+            if (
+                prev_underscore || *pos + 1 >= tok.len() || !tok[*pos + 1].is_ascii_digit()
+            ) {
                 return false;
             }
             prev_underscore = true;
@@ -1004,7 +1042,11 @@ fn scan_digit_run(tok: Slice<u8>, pos: &mut usize, allow_leading_zero: bool): bo
     return !prev_underscore;
 }
 
-fn parse_float_tok(tok: Slice<u8>, bytes: Slice<u8>, tok_start: usize): f64 fails Error {
+fn parse_float_tok(
+    tok: Slice<u8>,
+    bytes: Slice<u8>,
+    tok_start: usize
+): f64 fails Error {
     var i: usize = 0;
     if (tok[0] == b'-' || tok[0] == b'+') {
         i = 1;
@@ -1085,10 +1127,14 @@ fn parse_float_tok(tok: Slice<u8>, bytes: Slice<u8>, tok_start: usize): f64 fail
 
 fn Parser.parse_scalar_word(self: &mut Self): Value fails Error {
     let start = self.pos;
-    if (looks_like_date_prefix(self.bytes, start) || looks_like_time_prefix(self.bytes, start)) {
+    if (
+        looks_like_date_prefix(self.bytes, start) || looks_like_time_prefix(self.bytes, start)
+    ) {
         return self.parse_temporal();
     }
-    while (self.pos < self.bytes.len() && !is_value_terminator(self.bytes[self.pos])) {
+    while (
+        self.pos < self.bytes.len() && !is_value_terminator(self.bytes[self.pos])
+    ) {
         self.pos += 1;
     }
     let tok = self.bytes[start..self.pos];
@@ -1305,7 +1351,13 @@ fn Parser.insert_dotted_kv(
     if (segs.len() == 0) {
         return err(self.error_at(.invalid_key, stmt_pos));
     }
-    return self.insert_dotted_rec(move target_root, segs.as_slice(), 0, move val, stmt_pos);
+    return self.insert_dotted_rec(
+        move target_root,
+        segs.as_slice(),
+        0,
+        move val,
+        stmt_pos
+    );
 }
 
 fn Parser.parse_inline_table(self: &mut Self): Value fails Error {
@@ -1349,7 +1401,10 @@ fn Parser.parse_inline_table(self: &mut Self): Value fails Error {
             return err(self.error_at(.unexpected_end, self.pos));
         }
         let extra_depth = (segs.len() - 1) as u32;
-        if (extra_depth > self.opts.limits.max_depth || self.depth > self.opts.limits.max_depth - extra_depth) {
+        if (
+            extra_depth > self.opts.limits.max_depth ||
+                self.depth > self.opts.limits.max_depth - extra_depth
+        ) {
             self.leave_depth();
             return err(self.error_at(.too_deep, kv_pos));
         }
@@ -1422,7 +1477,11 @@ fn Parser.parse_value(self: &mut Self): Value fails Error {
     return self.parse_scalar_word();
 }
 
-fn resolve_table_path(root: &mut Table, path: Slice<PathStep>, step: usize): &mut Table from root {
+fn resolve_table_path(
+    root: &mut Table,
+    path: Slice<PathStep>,
+    step: usize
+): &mut Table from root {
     if (step >= path.len()) {
         return root;
     }
@@ -1651,7 +1710,10 @@ fn Parser.navigate_header(
     return ok(path);
 }
 
-fn Parser.parse_table_header(self: &mut Self, root: &mut Table): ArrayList<PathStep> fails Error {
+fn Parser.parse_table_header(
+    self: &mut Self,
+    root: &mut Table
+): ArrayList<PathStep> fails Error {
     let hdr_pos = self.pos;
     let len = self.bytes.len();
     self.pos += 1; // first '['

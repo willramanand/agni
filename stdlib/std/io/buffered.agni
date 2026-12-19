@@ -293,7 +293,11 @@ pub fn BufReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoEr
 
 /// Reads bytes from any `BufRead` until `delim` is found (included) or EOF, appending into `out`
 /// and returning total bytes appended (`0` means EOF).
-pub fn read_until<ref R: BufRead>(r: &mut R, delim: u8, out: &mut ArrayList<u8>): usize fails IoError {
+pub fn read_until<ref R: BufRead>(
+    r: &mut R,
+    delim: u8,
+    out: &mut ArrayList<u8>
+): usize fails IoError {
     var total: usize = 0;
     while (true) {
         let chunk = try r.fill_buf();
@@ -430,7 +434,11 @@ pub fn BufReader.read_line(self: &mut Self, out: &mut String): usize fails IoErr
 }
 
 /// Reads bytes until `delim` (included) or EOF into `out` and returns the byte count added (`0` means EOF).
-pub fn BufReader.read_until(self: &mut Self, delim: u8, out: &mut ArrayList<u8>): usize fails IoError {
+pub fn BufReader.read_until(
+    self: &mut Self,
+    delim: u8,
+    out: &mut ArrayList<u8>
+): usize fails IoError {
     return read_until(self, delim, out);
 }
 

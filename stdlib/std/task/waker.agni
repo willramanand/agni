@@ -67,9 +67,10 @@ pub fn Waker.clone(self: &Self): Waker {
 pub fn Waker.will_wake(self: &Self, other: &Waker): bool {
     /// SAFETY(pun): Compares `vtable.wake` function pointers as address words without dereferencing.
     unsafe {
-        return self.data == other.data && memory_core::transmute<usize>(self.vtable.wake) == memory_core::transmute<usize>(
-            other.vtable.wake
-        );
+        return self.data == other.data &&
+            memory_core::transmute<usize>(
+                self.vtable.wake
+            ) == memory_core::transmute<usize>(other.vtable.wake);
     }
 }
 

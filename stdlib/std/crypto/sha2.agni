@@ -121,7 +121,7 @@ pub fn sha256(bytes: Slice<u8>): u8[32] {
     /// SAFETY(ffi): `data_u8_ptr(bytes)` is valid for `bytes.len()` bytes and `out` has 32 writable bytes for `SHA256`.
     unsafe {
         sys::CRYPTO_library_init();
-        discard sys::SHA256(
+        sys::SHA256(
             data_u8_ptr(bytes),
             bytes.len(),
             (&raw mut out[0]).cast<c_uchar>()
@@ -194,7 +194,7 @@ pub fn sha384(bytes: Slice<u8>): u8[48] {
     /// SAFETY(ffi): `data_u8_ptr(bytes)` is valid for `bytes.len()` bytes and `out` has 48 writable bytes for `SHA384`.
     unsafe {
         sys::CRYPTO_library_init();
-        discard sys::SHA384(
+        sys::SHA384(
             data_u8_ptr(bytes),
             bytes.len(),
             (&raw mut out[0]).cast<c_uchar>()
@@ -267,7 +267,7 @@ pub fn sha512(bytes: Slice<u8>): u8[64] {
     /// SAFETY(ffi): `data_u8_ptr(bytes)` is valid for `bytes.len()` bytes and `out` has 64 writable bytes for `SHA512`.
     unsafe {
         sys::CRYPTO_library_init();
-        discard sys::SHA512(
+        sys::SHA512(
             data_u8_ptr(bytes),
             bytes.len(),
             (&raw mut out[0]).cast<c_uchar>()
@@ -303,7 +303,11 @@ pub fn Sha512_256.update(self: &mut Self, bytes: Slice<u8>) {
     /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `SHA512_256_Update`.
     unsafe {
         assert(
-            sys::SHA512_256_Update(&raw mut self.ctx, data_ptr(bytes), bytes.len()) == 1,
+            sys::SHA512_256_Update(
+                &raw mut self.ctx,
+                data_ptr(bytes),
+                bytes.len()
+            ) == 1,
             "SHA512_256_Update failed"
         );
     }
@@ -340,7 +344,7 @@ pub fn sha512_256(bytes: Slice<u8>): u8[32] {
     /// SAFETY(ffi): `data_u8_ptr(bytes)` is valid for `bytes.len()` bytes and `out` has 32 writable bytes for `SHA512_256`.
     unsafe {
         sys::CRYPTO_library_init();
-        discard sys::SHA512_256(
+        sys::SHA512_256(
             data_u8_ptr(bytes),
             bytes.len(),
             (&raw mut out[0]).cast<c_uchar>()

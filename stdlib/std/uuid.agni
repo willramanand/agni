@@ -430,7 +430,9 @@ pub fn Uuid.v4(): Uuid fails UuidError {
     var buf: u8[16] = [0; 16];
     match os_rng::try_fill(&mut buf[..]) {
         ok() => {},
-        err(_) => { return err(UuidError.rng_failed); },
+        err(_) => {
+            return err(UuidError.rng_failed);
+        },
     }
     stamp_v4(&mut buf);
     return ok(Uuid { bytes: buf });
@@ -504,7 +506,9 @@ pub fn Uuid.v7(): Uuid fails UuidError {
     var rand: u8[10] = [0; 10];
     match os_rng::try_fill(&mut rand[..]) {
         ok() => {},
-        err(_) => { return err(UuidError.rng_failed); },
+        err(_) => {
+            return err(UuidError.rng_failed);
+        },
     }
     // 10 random bits in 12-bit `rand_a`: leaves >= 3072 monotonic increments per ms.
     let rand_seed_a = ((((rand[0] as u64) << 8) | (rand[1] as u64)) & 0x03FF);
@@ -640,7 +644,7 @@ pub fn Uuid.to_urn(self: &Self): String {
     var out = String.with_capacity(45);
     out.push_str("urn:uuid:");
     self.format_to(&mut out);
-    return move out;
+    return out;
 }
 
 /// Braced text (`{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}`).
@@ -649,7 +653,7 @@ pub fn Uuid.to_braced(self: &Self): String {
     out.push('{');
     self.format_to(&mut out);
     out.push('}');
-    return move out;
+    return out;
 }
 
 /// Byte-wise equality.

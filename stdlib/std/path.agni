@@ -314,17 +314,24 @@ fn parse_prefix(bytes: Slice<u8>, win: bool): PrefixInfo {
         return PrefixInfo { kind: PrefixKind.none, len: 0 };
     }
     if (either_sep(bytes[0]) && either_sep(bytes[1])) {
-        if (n >= 4 && bytes[2] == QUESTION && bytes[3] == BACKSLASH && bytes[0] == BACKSLASH && bytes[1] == BACKSLASH) {
+        if (
+            n >= 4 && bytes[2] == QUESTION && bytes[3] == BACKSLASH && bytes[0] == BACKSLASH &&
+                bytes[1] == BACKSLASH
+        ) {
             // \\?\ : verbatim, only `\` separates.
-            if (n >= 8 && bytes[4] == 85 && bytes[5] == 78 && bytes[6] == 67 && bytes[7] == BACKSLASH) {
+            if (
+                n >= 8 && bytes[4] == 85 && bytes[5] == 78 && bytes[6] == 67 &&
+                    bytes[7] == BACKSLASH
+            ) {
                 return PrefixInfo {
                     kind: PrefixKind.verbatim_unc,
                     len: server_share(bytes, 8, true)
                 };
             }
-            if (n >= 6 && is_alpha(bytes[4]) && bytes[5] == COLON && (n == 6 || either_sep(
-                bytes[6]
-            ))) {
+            if (
+                n >= 6 && is_alpha(bytes[4]) && bytes[5] == COLON &&
+                    (n == 6 || either_sep(bytes[6]))
+            ) {
                 return PrefixInfo { kind: PrefixKind.verbatim_disk, len: 6 };
             }
             return PrefixInfo {
@@ -481,10 +488,10 @@ pub fn PathView.next_component(self: &Self, cursor: &mut Cursor): Component? {
     if (cursor.stage == 2) {
         cursor.stage = 3;
         let at = l.body;
-        if (!l.has_root && at < n && self.bytes[at] == DOT && (at + 1 == n || self.sep_at(
-            at + 1,
-            l.verbatim
-        ))) {
+        if (
+            !l.has_root && at < n && self.bytes[at] == DOT &&
+                (at + 1 == n || self.sep_at(at + 1, l.verbatim))
+        ) {
             cursor.at = at + 1;
             return Component { kind: ComponentKind.cur_dir, start: at, end: at + 1 };
         }
@@ -863,9 +870,8 @@ fn mixed_prefix_eq(
     if (is_verbatim(ak) == is_verbatim(bk)) {
         return 0;
     }
-    let is_pair = (disk_letter(ak, a) != 0 && disk_letter(bk, b) != 0) || (
-        unc_start(ak) != 0 && unc_start(bk) != 0
-    );
+    let is_pair = (disk_letter(ak, a) != 0 && disk_letter(bk, b) != 0) ||
+        (unc_start(ak) != 0 && unc_start(bk) != 0);
     if (is_pair && has_parent_dir(if (is_verbatim(ak)) { a_path } else { b_path })) {
         return 2;
     }
@@ -885,7 +891,11 @@ fn mixed_prefix_eq(
     }
     // In the verbatim form `/` is a name byte, not a separator: such a server or share has no
     // plain spelling.
-    let verbatim_body = if (is_verbatim(ak)) { a[au..a.len()] } else { b[bu..b.len()] };
+    let verbatim_body = if (is_verbatim(ak)) {
+        a[au..a.len()]
+    } else {
+        b[bu..b.len()]
+    };
     for (i in 0..verbatim_body.len()) {
         if (verbatim_body[i] == SLASH) {
             return 2;
@@ -909,7 +919,8 @@ fn prefix_eq(a_path: PathView, a: Slice<u8>, b_path: PathView, b: Slice<u8>): bo
             return a[0].to_ascii_uppercase() == b[0].to_ascii_uppercase() && a[1] == b[1];
         },
         .verbatim_disk => {
-            return a[4].to_ascii_uppercase() == b[4].to_ascii_uppercase() && a[0..4].eq(b[0..4]) && a[5] == b[5];
+            return a[4].to_ascii_uppercase() == b[4].to_ascii_uppercase() &&
+                a[0..4].eq(b[0..4]) && a[5] == b[5];
         },
         .unc => {
             return bytes_eq_norm_sep(a, b);
@@ -1011,7 +1022,10 @@ pub fn Path.from<ref T: Text>(text: T): Self {
 fn path_from_view(text: StringView): Path {
     var bytes = ArrayList<u8>.new();
     bytes.extend_from_slice(text.bytes());
-    return Path { os: OsString.from_bytes(move bytes), win: is_windows(native_style()) };
+    return Path {
+        os: OsString.from_bytes(move bytes),
+        win: is_windows(native_style())
+    };
 }
 
 /// Takes OS bytes as a path of the target's style.

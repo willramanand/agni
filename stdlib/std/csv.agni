@@ -53,7 +53,10 @@ pub struct Options impl Eq, Copy {
 
 /// Equality check for `Options`.
 pub fn Options.Eq.eq(self: &Self, other: &Self): bool {
-    return self.limits == other.limits && self.delimiter == other.delimiter && self.quote == other.quote && self.has_headers == other.has_headers && self.flexible_fields == other.flexible_fields && self.crlf == other.crlf && self.max_record_bytes == other.max_record_bytes && self.max_fields == other.max_fields;
+    return self.limits == other.limits && self.delimiter == other.delimiter &&
+        self.quote == other.quote && self.has_headers == other.has_headers &&
+        self.flexible_fields == other.flexible_fields && self.crlf == other.crlf &&
+        self.max_record_bytes == other.max_record_bytes && self.max_fields == other.max_fields;
 }
 
 /// Strict RFC 4180 configuration (`','`, `'"'`, headers enabled, uniform columns, CRLF output, conservative DoS bounds).
@@ -264,7 +267,10 @@ pub fn Error.from_kind(kind: ErrorKind): Self {
 
 /// Equality check for `Error`.
 pub fn Error.Eq.eq(self: &Self, other: &Self): bool {
-    if (self.kind != other.kind || self.line != other.line || self.column != other.column || self.record != other.record || self.field != other.field) {
+    if (
+        self.kind != other.kind || self.line != other.line || self.column != other.column ||
+            self.record != other.record || self.field != other.field
+    ) {
         return false;
     }
     if let ea = &self.io {
@@ -288,7 +294,11 @@ pub fn Error.description(self: &Self): StringView {
 }
 
 fn validate_config(cfg: &Options) fails Error {
-    if (cfg.delimiter == cfg.quote || cfg.delimiter == b'\r' || cfg.delimiter == b'\n' || cfg.quote == b'\r' || cfg.quote == b'\n' || !cfg.limits.is_valid() || cfg.max_record_bytes == 0 || cfg.max_fields == 0) {
+    if (
+        cfg.delimiter == cfg.quote || cfg.delimiter == b'\r' || cfg.delimiter == b'\n' ||
+            cfg.quote == b'\r' || cfg.quote == b'\n' || !cfg.limits.is_valid() ||
+            cfg.max_record_bytes == 0 || cfg.max_fields == 0
+    ) {
         return err(Error.from_kind(.invalid_config));
     }
     return ok();
@@ -483,12 +493,18 @@ pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader> {
 }
 
 /// Creates a CSV `Reader` borrowing `src` with validated `options`.
-pub fn Reader.from_str_with(src: StringView, options: Options): Reader<SliceReader> fails Error {
+pub fn Reader.from_str_with(
+    src: StringView,
+    options: Options
+): Reader<SliceReader> fails Error {
     return Reader<SliceReader>.with_options(SliceReader.new(src.bytes()), options);
 }
 
 /// Creates a CSV `Reader` borrowing `bytes` with validated `options`.
-pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: Options): Reader<SliceReader> fails Error {
+pub fn Reader.from_bytes_with(
+    bytes: Slice<u8>,
+    options: Options
+): Reader<SliceReader> fails Error {
     return Reader<SliceReader>.with_options(SliceReader.new(bytes), options);
 }
 
@@ -712,7 +728,11 @@ fn Reader.read_quoted_field(
             let start = self.io_pos;
             let rem_rec = max_rec - *rec_bytes;
             let rem_field = max_field - (out.buf.len() - field_start);
-            let rem_in: usize = if (self.bytes_read >= max_in) { 0 } else { max_in - self.bytes_read };
+            let rem_in: usize = if (self.bytes_read >= max_in) {
+                0
+            } else {
+                max_in - self.bytes_read
+            };
             var bound = rem_rec;
             if (rem_field < bound) {
                 bound = rem_field;
@@ -860,7 +880,11 @@ fn Reader.read_unquoted_field(
             let start = self.io_pos;
             let rem_rec = max_rec - *rec_bytes;
             let rem_field = max_field - (out.buf.len() - field_start);
-            let rem_in: usize = if (self.bytes_read >= max_in) { 0 } else { max_in - self.bytes_read };
+            let rem_in: usize = if (self.bytes_read >= max_in) {
+                0
+            } else {
+                max_in - self.bytes_read
+            };
             var bound = rem_rec;
             if (rem_field < bound) {
                 bound = rem_field;
@@ -1158,7 +1182,9 @@ pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
     var recs = ArrayList<Record>.new();
     while let rec = try r.next() {
         if (recs.len() >= options.limits.max_items) {
-            return err(make_err(.too_many_items, r.cur_line, r.cur_col, r.cur_record, 0));
+            return err(
+                make_err(.too_many_items, r.cur_line, r.cur_col, r.cur_record, 0)
+            );
         }
         match recs.try_push(move rec) {
             ok() => {},
@@ -1370,7 +1396,9 @@ pub fn Writer.end_record(self: &mut Self) fails Error {
     } else if (!self.config.flexible_fields && self.row_fields != self.expected_fields) {
         self.row_buf.clear();
         self.row_fields = 0;
-        return err(make_err(.field_count_mismatch, rec_idx, 1, rec_idx, self.row_fields));
+        return err(
+            make_err(.field_count_mismatch, rec_idx, 1, rec_idx, self.row_fields)
+        );
     }
 
     if (self.config.crlf) {
@@ -1640,7 +1668,10 @@ pub interface Decode {
             !meta::has_hidden<Self>(),
             "derived csv::Decode needs every field pub or @meta::fields(\"all\")"
         );
-        static_assert(!serial::unsupported<Self>(SERIAL), "csv honors @serial::{Rename, Skip, Default, DenyUnknown} only");
+        static_assert(
+            !serial::unsupported<Self>(SERIAL),
+            "csv honors @serial::{Rename, Skip, Default, DenyUnknown} only"
+        );
         var cols = ArrayList<i64>.new();
         if let hdr = header {
             // Reject duplicate header column names.
@@ -1693,7 +1724,10 @@ pub interface Decode {
                         }
                         c_idx += 1;
                     }
-                    if (found_col < 0 && !(f.has_default() || f.has<serial::Default>() || F.is_optional_csv())) {
+                    if (
+                        found_col < 0 &&
+                            !(f.has_default() || f.has<serial::Default>() || F.is_optional_csv())
+                    ) {
                         return err(make_err(.missing_field, 1, 1, 1, f.index()));
                     }
                     match cols.try_push(found_col) {
@@ -1741,17 +1775,31 @@ pub interface Decode {
     }
 
     /// Decodes one CSV `Record` using `map` into `Self` (default `max_number_bytes` = 4096).
-    fn decode_csv_row(rec: &Record, map: &ColumnMap, rec_num: u64, row_line: u64): Self fails Error {
+    fn decode_csv_row(
+        rec: &Record,
+        map: &ColumnMap,
+        rec_num: u64,
+        row_line: u64
+    ): Self fails Error {
         return Self.decode_csv_row_with(rec, map, rec_num, row_line, 4096);
     }
 
     /// Decodes one CSV `Record` using `map` into `Self` enforcing `max_number_bytes`.
-    fn decode_csv_row_with(rec: &Record, map: &ColumnMap, rec_num: u64, row_line: u64, max_number_bytes: usize): Self fails Error {
+    fn decode_csv_row_with(
+        rec: &Record,
+        map: &ColumnMap,
+        rec_num: u64,
+        row_line: u64,
+        max_number_bytes: usize
+    ): Self fails Error {
         static_assert(
             !meta::has_hidden<Self>(),
             "derived csv::Decode needs every field pub or @meta::fields(\"all\")"
         );
-        static_assert(!serial::unsupported<Self>(SERIAL), "csv honors @serial::{Rename, Skip, Default, DenyUnknown} only");
+        static_assert(
+            !serial::unsupported<Self>(SERIAL),
+            "csv honors @serial::{Rename, Skip, Default, DenyUnknown} only"
+        );
         if (meta::has_hidden<Self>()) {
             return err(make_err(.type_mismatch, row_line, 1, rec_num, 0));
         }
@@ -1790,7 +1838,9 @@ pub interface Decode {
                             fp.write(move dv);
                         }
                         seen.set(fidx);
-                    } else if (f.has<serial::Skip>() || f.has<serial::Default>() || F.is_optional_csv()) {
+                    } else if (
+                        f.has<serial::Skip>() || f.has<serial::Default>() || F.is_optional_csv()
+                    ) {
                         let dv = F.default_csv();
                         /// SAFETY(init): Initializes `f.offset()` slot inside uninitialized `Uninit<Self>` via default value before marking `seen`.
                         unsafe {
@@ -1812,7 +1862,9 @@ pub interface Decode {
                                 ok(v) => {
                                     /// SAFETY(init): Initializes `f.offset()` slot inside `Uninit<Self>` from decoded CSV cell before marking `seen`.
                                     unsafe {
-                                        let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                        let base = memory::transmute<BytePtr>(
+                                            slot.as_mut_ptr()
+                                        );
                                         let fp = memory::transmute<FieldPtr<F>>(
                                             base.add(f.offset())
                                         );
@@ -1893,7 +1945,10 @@ pub interface Encode {
             !meta::has_hidden<Self>(),
             "derived csv::Encode needs every field pub or @meta::fields(\"all\")"
         );
-        static_assert(!serial::unsupported<Self>(SERIAL), "csv honors @serial::{Rename, Skip, Default, DenyUnknown} only");
+        static_assert(
+            !serial::unsupported<Self>(SERIAL),
+            "csv honors @serial::{Rename, Skip, Default, DenyUnknown} only"
+        );
         out.clear();
         const for <F: EncodeField>(f in meta::fields<Self>()) {
             if (!f.has<serial::Skip>()) {
@@ -1916,7 +1971,10 @@ pub interface Encode {
             !meta::has_hidden<Self>(),
             "derived csv::Encode needs every field pub or @meta::fields(\"all\")"
         );
-        static_assert(!serial::unsupported<Self>(SERIAL), "csv honors @serial::{Rename, Skip, Default, DenyUnknown} only");
+        static_assert(
+            !serial::unsupported<Self>(SERIAL),
+            "csv honors @serial::{Rename, Skip, Default, DenyUnknown} only"
+        );
         out.clear();
         const for <F: EncodeField>(f in meta::fields<Self>()) {
             if (!f.has<serial::Skip>()) {
@@ -2037,7 +2095,9 @@ pub fn i8.default_csv(): i8 {
     return 0;
 }
 /// Returns `true`.
-pub fn i8.is_numeric_csv(): bool { return true; }
+pub fn i8.is_numeric_csv(): bool {
+    return true;
+}
 /// Parses an `i8` decimal integer.
 pub fn i8.decode_csv_field(cell: StringView): i8 fails Error {
     match cell.parse<i8>() {
@@ -2060,7 +2120,9 @@ pub fn i16.default_csv(): i16 {
     return 0;
 }
 /// Returns `true`.
-pub fn i16.is_numeric_csv(): bool { return true; }
+pub fn i16.is_numeric_csv(): bool {
+    return true;
+}
 /// Parses an `i16` decimal integer.
 pub fn i16.decode_csv_field(cell: StringView): i16 fails Error {
     match cell.parse<i16>() {
@@ -2083,7 +2145,9 @@ pub fn i32.default_csv(): i32 {
     return 0;
 }
 /// Returns `true`.
-pub fn i32.is_numeric_csv(): bool { return true; }
+pub fn i32.is_numeric_csv(): bool {
+    return true;
+}
 /// Parses an `i32` decimal integer.
 pub fn i32.decode_csv_field(cell: StringView): i32 fails Error {
     match cell.parse<i32>() {
@@ -2106,7 +2170,9 @@ pub fn i64.default_csv(): i64 {
     return 0;
 }
 /// Returns `true`.
-pub fn i64.is_numeric_csv(): bool { return true; }
+pub fn i64.is_numeric_csv(): bool {
+    return true;
+}
 /// Parses an `i64` decimal integer.
 pub fn i64.decode_csv_field(cell: StringView): i64 fails Error {
     match cell.parse<i64>() {
@@ -2129,7 +2195,9 @@ pub fn isize.default_csv(): isize {
     return 0;
 }
 /// Returns `true`.
-pub fn isize.is_numeric_csv(): bool { return true; }
+pub fn isize.is_numeric_csv(): bool {
+    return true;
+}
 /// Parses an `isize` decimal integer.
 pub fn isize.decode_csv_field(cell: StringView): isize fails Error {
     match cell.parse<isize>() {
@@ -2152,7 +2220,9 @@ pub fn u8.default_csv(): u8 {
     return 0;
 }
 /// Returns `true`.
-pub fn u8.is_numeric_csv(): bool { return true; }
+pub fn u8.is_numeric_csv(): bool {
+    return true;
+}
 /// Parses a `u8` decimal integer.
 pub fn u8.decode_csv_field(cell: StringView): u8 fails Error {
     match cell.parse<u8>() {
@@ -2175,7 +2245,9 @@ pub fn u16.default_csv(): u16 {
     return 0;
 }
 /// Returns `true`.
-pub fn u16.is_numeric_csv(): bool { return true; }
+pub fn u16.is_numeric_csv(): bool {
+    return true;
+}
 /// Parses a `u16` decimal integer.
 pub fn u16.decode_csv_field(cell: StringView): u16 fails Error {
     match cell.parse<u16>() {
@@ -2198,7 +2270,9 @@ pub fn u32.default_csv(): u32 {
     return 0;
 }
 /// Returns `true`.
-pub fn u32.is_numeric_csv(): bool { return true; }
+pub fn u32.is_numeric_csv(): bool {
+    return true;
+}
 /// Parses a `u32` decimal integer.
 pub fn u32.decode_csv_field(cell: StringView): u32 fails Error {
     match cell.parse<u32>() {
@@ -2221,7 +2295,9 @@ pub fn u64.default_csv(): u64 {
     return 0;
 }
 /// Returns `true`.
-pub fn u64.is_numeric_csv(): bool { return true; }
+pub fn u64.is_numeric_csv(): bool {
+    return true;
+}
 /// Parses a `u64` decimal integer.
 pub fn u64.decode_csv_field(cell: StringView): u64 fails Error {
     match cell.parse<u64>() {
@@ -2244,7 +2320,9 @@ pub fn usize.default_csv(): usize {
     return 0;
 }
 /// Returns `true`.
-pub fn usize.is_numeric_csv(): bool { return true; }
+pub fn usize.is_numeric_csv(): bool {
+    return true;
+}
 /// Parses a `usize` decimal integer.
 pub fn usize.decode_csv_field(cell: StringView): usize fails Error {
     match cell.parse<usize>() {
@@ -2267,7 +2345,9 @@ pub fn f32.default_csv(): f32 {
     return 0.0;
 }
 /// Returns `true`.
-pub fn f32.is_numeric_csv(): bool { return true; }
+pub fn f32.is_numeric_csv(): bool {
+    return true;
+}
 /// Parses an `f32` decimal floating-point number.
 pub fn f32.decode_csv_field(cell: StringView): f32 fails Error {
     match cell.parse<f32>() {
@@ -2303,7 +2383,9 @@ pub fn f64.default_csv(): f64 {
     return 0.0;
 }
 /// Returns `true`.
-pub fn f64.is_numeric_csv(): bool { return true; }
+pub fn f64.is_numeric_csv(): bool {
+    return true;
+}
 /// Parses an `f64` decimal floating-point number.
 pub fn f64.decode_csv_field(cell: StringView): f64 fails Error {
     match cell.parse<f64>() {
@@ -2350,7 +2432,10 @@ pub fn std::string::String.decode_csv_field(cell: StringView): String fails Erro
     }
 }
 /// Appends the UTF-8 bytes of `self` to `out`.
-pub fn std::string::String.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
+pub fn std::string::String.encode_csv_field(
+    self: &Self,
+    out: &mut ArrayList<u8>
+) fails Error {
     match out.try_extend_from_slice(self.view().bytes()) {
         ok() => {
             return ok();
@@ -2385,7 +2470,10 @@ pub fn Option<T: DecodeField>.decode_csv_field(cell: StringView): Self fails Err
 
 Option<T: EncodeField> impl EncodeField;
 /// Encodes `null` as an empty cell `""`, otherwise delegates to `T.encode_csv_field`.
-pub fn Option<T: EncodeField>.encode_csv_field(self: &Self, out: &mut ArrayList<u8>) fails Error {
+pub fn Option<T: EncodeField>.encode_csv_field(
+    self: &Self,
+    out: &mut ArrayList<u8>
+) fails Error {
     if let inner = self {
         return inner.encode_csv_field(out);
     }
@@ -2449,7 +2537,9 @@ pub fn Reader.decode_all<T: Decode>(self: &mut Self): ArrayList<T> fails Error {
             match out.try_push(move row) {
                 ok() => {},
                 err(_) => {
-                    return err(make_err(.out_of_memory, row_line, 1, self.cur_record, 0));
+                    return err(
+                        make_err(.out_of_memory, row_line, 1, self.cur_record, 0)
+                    );
                 },
             }
         }
@@ -2472,7 +2562,10 @@ pub fn Writer.encode_row<T: Encode>(self: &mut Self, row: &T) fails Error {
 }
 
 /// Decodes all CSV rows from UTF-8 `bytes` as `ArrayList<T>` using `options`.
-pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): ArrayList<T> fails Error {
+pub fn decode_bytes<T: Decode>(
+    bytes: Slice<u8>,
+    options: &Options
+): ArrayList<T> fails Error {
     try validate_config(options);
     if (bytes.len() > options.limits.max_input_bytes) {
         return err(make_err(.input_too_large, 1, 1, 0, 0));
@@ -2493,7 +2586,10 @@ pub fn decode_with<T: Decode>(src: StringView, options: &Options): ArrayList<T> 
 }
 
 /// Encodes `rows` into `w`, emitting the header row first when `w`'s `Options.has_headers` is `true`.
-pub fn encode_to<T: Encode, ref W: Write>(w: &mut Writer<W>, rows: Slice<T>) fails Error {
+pub fn encode_to<T: Encode, ref W: Write>(
+    w: &mut Writer<W>,
+    rows: Slice<T>
+) fails Error {
     var rec = Record.new();
     if (w.config.has_headers) {
         try T.csv_headers(&mut rec);

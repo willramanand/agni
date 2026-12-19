@@ -60,7 +60,7 @@ fn encode_with(src: Slice<u8>, alphabet: Slice<u8>): String {
     }
     match String.from_utf8(move out) {
         ok(s) => {
-            return move s;
+            return s;
         },
         err(_) => {
             assert(false, "unreachable: hex ASCII is valid UTF-8");
@@ -101,7 +101,11 @@ pub fn encode_to_string(out: &mut String, src: Slice<u8>) {
     }
 }
 
-fn encode_to_with(src: Slice<u8>, dst: SliceMut<u8>, alphabet: Slice<u8>): usize fails HexError {
+fn encode_to_with(
+    src: Slice<u8>,
+    dst: SliceMut<u8>,
+    alphabet: Slice<u8>
+): usize fails HexError {
     if (dst.len() / 2 < src.len()) {
         return err(HexError.buffer_too_small);
     }
@@ -142,7 +146,7 @@ fn decode_view(src: StringView): ArrayList<u8> fails HexError {
         out.push((hi << 4) | lo);
         i += 2;
     }
-    return ok(move out);
+    return ok(out);
 }
 
 fn decode_view_to(src: StringView, dst: SliceMut<u8>): usize fails HexError {

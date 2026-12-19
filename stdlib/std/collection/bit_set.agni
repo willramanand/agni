@@ -387,7 +387,10 @@ pub fn BitSet.difference_with(self: &mut Self, other: &BitSet) {
 }
 
 /// Computes `self ^= other`, growing `self` if `other` has non-zero words beyond `self`'s length.
-pub fn BitSet.try_symmetric_difference_with(self: &mut Self, other: &BitSet) fails AllocError {
+pub fn BitSet.try_symmetric_difference_with(
+    self: &mut Self,
+    other: &BitSet
+) fails AllocError {
     var needed = other.words.len();
     while (needed > self.words.len() && other.words[needed - 1] == 0) {
         needed -= 1;

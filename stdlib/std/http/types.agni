@@ -259,7 +259,10 @@ pub fn HttpError.from_io(err_val: io_error::IoError): Self {
 pub fn HttpError.from_reason(reason: Reason): Self {
     return match reason {
         .cancelled => HttpError.of(.cancelled),
-        .deadline_exceeded => HttpError.with_detail(.timeout, "HTTP operation deadline exceeded"),
+        .deadline_exceeded => HttpError.with_detail(
+            .timeout,
+            "HTTP operation deadline exceeded"
+        ),
     };
 }
 
@@ -275,7 +278,8 @@ fn is_token_char(b: u8): bool {
     if ((b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)) {
         return true;
     }
-    return b == 33 || b == 35 || b == 36 || b == 37 || b == 38 || b == 39 || b == 42 || b == 43 || b == 45 || b == 46 || b == 94 || b == 95 || b == 96 || b == 124 || b == 126;
+    return b == 33 || b == 35 || b == 36 || b == 37 || b == 38 || b == 39 || b == 42 || b == 43 ||
+        b == 45 || b == 46 || b == 94 || b == 95 || b == 96 || b == 124 || b == 126;
 }
 
 /// Returns `true` if `name` is a valid non-empty RFC 9110 header token.
@@ -356,7 +360,7 @@ pub(pkg) fn append_h2_frame(
 fn dispose_header(header: Header) {
     let Header { name, value } = move header;
     if (is_sensitive_header(name.view())) {
-        discard SecretString.from_string(move value);
+        SecretString.from_string(move value);
     }
 }
 
@@ -468,7 +472,7 @@ pub fn Headers.get_all(self: &Self, name: StringView): ArrayList<String> {
         }
         i += 1;
     }
-    return move out;
+    return out;
 }
 
 /// Returns `true` if at least one header matches `name` (ASCII case-insensitive).
@@ -546,7 +550,9 @@ pub fn percent_decode(raw: Slice<u8>, plus_as_space: bool): String fails HttpErr
             let hi = raw[i + 1].hex_value();
             let lo = raw[i + 2].hex_value();
             if (hi == null || lo == null) {
-                return err(HttpError.with_detail(.invalid_uri, "invalid hex escape in URI"));
+                return err(
+                    HttpError.with_detail(.invalid_uri, "invalid hex escape in URI")
+                );
             }
             var decoded: u8 = 0;
             if let h = hi {
@@ -566,7 +572,7 @@ pub fn percent_decode(raw: Slice<u8>, plus_as_space: bool): String fails HttpErr
     }
     match String.from_utf8(move out) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => { // fallback: error translated to domain error type
             return err(HttpError.with_detail(.invalid_uri, "non-UTF-8 bytes in URI"));
@@ -575,7 +581,8 @@ pub fn percent_decode(raw: Slice<u8>, plus_as_space: bool): String fails HttpErr
 }
 
 fn is_unreserved(b: u8): bool {
-    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 || b == 46 || b == 95 || b == 126;
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 ||
+        b == 46 || b == 95 || b == 126;
 }
 
 fn append_percent_encoded(raw: StringView, out: &mut ArrayList<u8>) {
@@ -600,7 +607,7 @@ pub fn percent_encode(raw: StringView): String {
     append_percent_encoded(raw, &mut out);
     match String.from_utf8(move out) {
         ok(s) => {
-            return move s;
+            return s;
         },
         err(_) => {
             assert(false, "unreachable: percent_encode produces ASCII");
@@ -664,7 +671,7 @@ fn append_form_field(out: &mut ArrayList<u8>, key: StringView, value: StringView
 fn finish_form(out: ArrayList<u8>): String {
     match String.from_utf8(move out) {
         ok(s) => {
-            return move s;
+            return s;
         },
         err(_) => {
             assert(false, "unreachable: form_urlencode produces ASCII");
@@ -716,7 +723,9 @@ fn decode_path_segment(raw: Slice<u8>, out: &mut ArrayList<u8>) fails HttpError 
             if let l = raw[i + 2].hex_value() {
                 decoded = (h << 4) | l;
             } else {
-                return err(HttpError.with_detail(.invalid_uri, "invalid hex escape in URI"));
+                return err(
+                    HttpError.with_detail(.invalid_uri, "invalid hex escape in URI")
+                );
             }
         } else {
             return err(HttpError.with_detail(.invalid_uri, "invalid hex escape in URI"));
@@ -771,7 +780,7 @@ pub fn normalize_path(raw: Slice<u8>): String fails HttpError {
             let is_last = i == raw.len();
             if (seg_is(seg.as_slice(), "..")) {
                 if (!segs.is_empty()) {
-                    discard segs.pop();
+                    segs.pop();
                 }
                 trailing = is_last;
             } else if (seg.is_empty() || seg_is(seg.as_slice(), ".")) {
@@ -797,7 +806,7 @@ pub fn normalize_path(raw: Slice<u8>): String fails HttpError {
     }
     match String.from_utf8(move out) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => { // fallback: error translated to domain error type
             return err(HttpError.with_detail(.invalid_uri, "non-UTF-8 bytes in URI"));
@@ -982,7 +991,7 @@ pub fn Uri.query_all(self: &Self, key: StringView): ArrayList<String> {
         }
         i += 1;
     }
-    return move out;
+    return out;
 }
 
 /// Resource limits protecting the HTTP/1.1 server against slow/oversized inputs.

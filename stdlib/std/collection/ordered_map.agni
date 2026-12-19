@@ -176,7 +176,10 @@ fn read_v<K, V>(lp: LeafNode<K, V>*, i: usize): V {
     }
 }
 
-fn copy_keys<K, V>(
+fn copy_keys<
+    K,
+    V
+>(
     src_lp: LeafNode<K, V>*,
     src_i: usize,
     dst_lp: LeafNode<K, V>*,
@@ -196,7 +199,10 @@ fn copy_keys<K, V>(
     }
 }
 
-fn copy_vals<K, V>(
+fn copy_vals<
+    K,
+    V
+>(
     src_lp: LeafNode<K, V>*,
     src_i: usize,
     dst_lp: LeafNode<K, V>*,
@@ -216,7 +222,10 @@ fn copy_vals<K, V>(
     }
 }
 
-fn copy_edges<K, V>(
+fn copy_edges<
+    K,
+    V
+>(
     src_ip: InternalNode<K, V>*,
     src_i: usize,
     dst_ip: InternalNode<K, V>*,
@@ -243,13 +252,10 @@ fn set_child_parent<K, V>(child: u8*, child_h: u16, parent: u8*, idx: usize) {
     }
 }
 
-fn sync_children<K, V>(
-    ip: InternalNode<K, V>*,
-    node_raw: u8*,
-    height: u16,
-    from: usize,
-    to: usize
-) {
+fn sync_children<
+    K,
+    V
+>(ip: InternalNode<K, V>*, node_raw: u8*, height: u16, from: usize, to: usize) {
     let ch = height - 1;
     var j = from;
     while (j <= to) {
@@ -530,7 +536,10 @@ fn insert_nonfull<K, V>(
 
 /// Splits full `node` (`len == CAPACITY`) while inserting `(key, val, right_child)` at `idx`
 /// using pre-allocated `right_node` (`len = 5` on left, median returned, `len = 6` on right).
-fn split_node<K, V>(
+fn split_node<
+    K,
+    V
+>(
     node: u8*,
     height: u16,
     idx: usize,
@@ -608,7 +617,11 @@ struct InsertOutcome<V> {
 
 /// Inserts or replaces `(key, value)`; sets `old` on replacement and leaves the tree
 /// untouched when `AllocError` is returned.
-fn OrderedMap.try_insert_inner(self: &mut Self, key: K, value: V): InsertOutcome<V> fails AllocError {
+fn OrderedMap.try_insert_inner(
+    self: &mut Self,
+    key: K,
+    value: V
+): InsertOutcome<V> fails AllocError {
     if (self.root == null_ptr()) {
         let leaf = try alloc_leaf<K, V>(&self.alloc);
         let lp = leaf_of<K, V>(leaf, 0);
@@ -1097,10 +1110,10 @@ pub fn OrderedMap.clear(self: &mut Self) {
                 discard move dk;
                 discard move dv;
                 if (h > 0) {
-                    cur = leftmost_leaf<K, V>(
-                        (*internal_of<K, V>(cur)).edges[idx + 1],
-                        h - 1
-                    );
+                    cur = leftmost_leaf<
+                        K,
+                        V
+                    >((*internal_of<K, V>(cur)).edges[idx + 1], h - 1);
                     h = 0;
                     idx = 0;
                     continue;
@@ -1249,7 +1262,10 @@ pub ref struct OrderedMapEntry<K: ops::Eq + ops::Order, V> {
 /// Probes `self` once for `key` and returns an entry handle to inspect, insert, or modify.
 pub fn OrderedMap.entry(self: &mut Self, key: K): OrderedMapEntry<K, V> {
     if let pos = self.find_slot(&key) {
-        return OrderedMapEntry<K, V> {
+        return OrderedMapEntry<
+            K,
+            V
+        > {
             map: &mut *self,
             wanted: null,
             node: pos.0,
@@ -1258,7 +1274,10 @@ pub fn OrderedMap.entry(self: &mut Self, key: K): OrderedMapEntry<K, V> {
             occupied: true,
         };
     }
-    return OrderedMapEntry<K, V> {
+    return OrderedMapEntry<
+        K,
+        V
+    > {
         map: &mut *self,
         wanted: move key,
         node: null_ptr(),
@@ -1456,11 +1475,10 @@ fn OrderedMap.seek_lower(self: &Self, target: &K, inclusive: bool): Cursor {
     return Cursor { node: null_ptr(), idx: 0, height: 0, };
 }
 
-fn borrow_pair<K: ops::Eq + ops::Order, V>(
-    _map: &OrderedMap<K, V>,
-    lp: LeafNode<K, V>*,
-    idx: usize
-): (&K, &V) {
+fn borrow_pair<
+    K: ops::Eq + ops::Order,
+    V
+>(_map: &OrderedMap<K, V>, lp: LeafNode<K, V>*, idx: usize): (&K, &V) {
     /// SAFETY(raw-rw): `lp` is a live leaf/node inside `_map` and `idx < (*lp).len`, tying the returned loan to `_map`.
     unsafe {
         return (&*key_ptr(lp, idx), &*val_const_ptr(lp, idx));
@@ -1471,11 +1489,10 @@ struct IterToken {}
 
 type IterTokenPtr = IterToken*;
 
-fn borrow_pair_mut<K: ops::Eq + ops::Order, V>(
-    _token: &mut IterToken,
-    lp: LeafNode<K, V>*,
-    idx: usize
-): (&K, &mut V) {
+fn borrow_pair_mut<
+    K: ops::Eq + ops::Order,
+    V
+>(_token: &mut IterToken, lp: LeafNode<K, V>*, idx: usize): (&K, &mut V) {
     /// SAFETY(parts): `_token` is a unique ZST slice element yielded once per visited entry, giving disjoint `&mut V` loans.
     unsafe {
         return (&*key_ptr(lp, idx), &mut *val_ptr(lp, idx));
@@ -1495,9 +1512,17 @@ type OrderedMapIter.Item = (&K, &V);
 /// Returns an iterator yielding `(&K, &V)` pairs in ascending key order.
 pub fn OrderedMap.iter(self: &Self): OrderedMapIter<K, V> {
     if (self.root == null_ptr()) {
-        return OrderedMapIter<K, V> { map: &*self, node: null_ptr(), idx: 0, height: 0, };
+        return OrderedMapIter<K, V> {
+            map: &*self,
+            node: null_ptr(),
+            idx: 0,
+            height: 0,
+        };
     }
-    return OrderedMapIter<K, V> {
+    return OrderedMapIter<
+        K,
+        V
+    > {
         map: &*self,
         node: leftmost_leaf<K, V>(self.root, self.height),
         idx: 0,
@@ -1593,7 +1618,10 @@ pub fn OrderedMap.iter_mut(self: &mut Self): OrderedMapIterMut<K, V> {
     };
     /// SAFETY(parts): `IterToken` is zero-sized so `SliceMut` of `count` ZST tokens borrows `self` exclusively and splits disjoint tokens per step.
     unsafe {
-        return OrderedMapIterMut<K, V> {
+        return OrderedMapIterMut<
+            K,
+            V
+        > {
             rest: SliceMut.from_raw_parts_mut(
                 self,
                 memory_core::transmute<IterTokenPtr>(start),
@@ -1707,15 +1735,16 @@ type OrderedMapRange.Item = (&K, &V);
 
 /// Returns an ascending iterator yielding `(&K, &V)` for every key within `start`..`end`.
 /// Yields zero entries when `start > end` or the range is empty.
-pub fn OrderedMap.range(self: &Self, start: Bound<&K>, end: Bound<&K>): OrderedMapRange<K, V> from self, end {
+pub fn OrderedMap.range(
+    self: &Self,
+    start: Bound<&K>,
+    end: Bound<&K>
+): OrderedMapRange<K, V> from self, end {
     if (self.root == null_ptr()) {
-        return OrderedMapRange<K, V> {
-            map: &*self,
-            node: null_ptr(),
-            idx: 0,
-            height: 0,
-            end: move end,
-        };
+        return OrderedMapRange<
+            K,
+            V
+        > { map: &*self, node: null_ptr(), idx: 0, height: 0, end: move end, };
     }
     var cur = Cursor { node: null_ptr(), idx: 0, height: 0, };
     match start {
@@ -1733,7 +1762,10 @@ pub fn OrderedMap.range(self: &Self, start: Bound<&K>, end: Bound<&K>): OrderedM
             cur = self.seek_lower(k, false);
         },
     }
-    return OrderedMapRange<K, V> {
+    return OrderedMapRange<
+        K,
+        V
+    > {
         map: &*self,
         node: cur.node,
         idx: cur.idx,
@@ -1815,7 +1847,10 @@ pub fn OrderedMapDrain.next(self: &mut Self): (K, V)? {
                 let dk = read_k(lp, self.idx);
                 let dv = read_v(lp, self.idx);
                 if (self.h > 0) {
-                    self.cur = leftmost_leaf<K, V>(
+                    self.cur = leftmost_leaf<
+                        K,
+                        V
+                    >(
                         (*internal_of<K, V>(self.cur)).edges[self.idx + 1],
                         self.h - 1
                     );
@@ -1850,7 +1885,10 @@ drop fn OrderedMapDrain(self: &mut Self) {
                 discard move dk;
                 discard move dv;
                 if (self.h > 0) {
-                    self.cur = leftmost_leaf<K, V>(
+                    self.cur = leftmost_leaf<
+                        K,
+                        V
+                    >(
                         (*internal_of<K, V>(self.cur)).edges[self.idx + 1],
                         self.h - 1
                     );

@@ -192,7 +192,12 @@ pub fn trail_spaces(align: i64, width: u64): u64 {
 
 /// Formats `magnitude` in `radix` (`2`, `10`, `16`) backwards into `out` (`out.len() >= 64`)
 /// and returns the starting index in `out` (`out[start..out.len()]` is ASCII digits).
-pub fn write_uint_digits(magnitude: u64, radix: u64, upper: bool, out: SliceMut<u8>): usize {
+pub fn write_uint_digits(
+    magnitude: u64,
+    radix: u64,
+    upper: bool,
+    out: SliceMut<u8>
+): usize {
     var at: usize = out.len();
     var rest = magnitude;
     while (true) {
@@ -403,14 +408,22 @@ pub fn Buffer.write_f32(self: &mut Self, value: f32) fails FormatOverflow {
 /// even on the exact binary value (C `%.3f`, Rust `{:.3}`): `2.675` at 2 -> `"2.67"` (its
 /// exact value is 2.67499..), `0.125` at 2 -> `"0.12"`, `-0.001` at 2 -> `"-0.00"`. Whole or
 /// nothing, like `write`.
-pub fn Buffer.write_f64_fixed(self: &mut Self, value: f64, digits: u32) fails FormatOverflow {
+pub fn Buffer.write_f64_fixed(
+    self: &mut Self,
+    value: f64,
+    digits: u32
+) fails FormatOverflow {
     self.fmt_begin();
     self.fmt_float(value, 64, 0, 0x46, digits);
     return self.settle();
 }
 
 /// `write_f64_fixed` on the exact value of an `f32` (`0.1f32` at 9 -> `"0.100000001"`).
-pub fn Buffer.write_f32_fixed(self: &mut Self, value: f32, digits: u32) fails FormatOverflow {
+pub fn Buffer.write_f32_fixed(
+    self: &mut Self,
+    value: f32,
+    digits: u32
+) fails FormatOverflow {
     self.fmt_begin();
     self.fmt_float(value as f64, 32, 0, 0x46, digits);
     return self.settle();
@@ -517,7 +530,9 @@ fn Formatter.write_spaces(self: &mut Self, count: u64): bool {
         }
         /// SAFETY(pun): `PAD_SPACES` is ASCII spaces, so `0..chunk` is valid UTF-8 for `StringView`.
         unsafe {
-            let piece = StringView.from_utf8_unchecked(PAD_SPACES.bytes()[0..(chunk as usize)]);
+            let piece = StringView.from_utf8_unchecked(
+                PAD_SPACES.bytes()[0..(chunk as usize)]
+            );
             if (!self.write_str(piece)) {
                 return false;
             }
@@ -537,7 +552,9 @@ fn Formatter.write_zeros(self: &mut Self, count: u64): bool {
         }
         /// SAFETY(pun): `z_buf` contains only ASCII `'0'` bytes (`0x30`), valid UTF-8 for `StringView`.
         unsafe {
-            if (!self.write_str(StringView.from_utf8_unchecked((&z_buf)[0..(chunk as usize)]))) {
+            if (!self.write_str(
+                StringView.from_utf8_unchecked((&z_buf)[0..(chunk as usize)])
+            )) {
                 return false;
             }
         }
@@ -792,32 +809,48 @@ pub fn Formatter.write_char(self: &mut Self, value: char): bool {
 
 bool impl Display;
 /// Formats `self` (`true` / `false`).
-pub fn bool.fmt(self: &Self, out: &mut Formatter): bool { return out.write_bool(*self); }
+pub fn bool.fmt(self: &Self, out: &mut Formatter): bool {
+    return out.write_bool(*self);
+}
 
 char impl Display;
 /// Formats `self` as UTF-8.
-pub fn char.fmt(self: &Self, out: &mut Formatter): bool { return out.write_char(*self); }
+pub fn char.fmt(self: &Self, out: &mut Formatter): bool {
+    return out.write_char(*self);
+}
 
 i32 impl Display;
 /// Formats `self` in decimal.
-pub fn i32.fmt(self: &Self, out: &mut Formatter): bool { return out.write_i64(*self); }
+pub fn i32.fmt(self: &Self, out: &mut Formatter): bool {
+    return out.write_i64(*self);
+}
 
 i64 impl Display;
 /// Formats `self` in decimal.
-pub fn i64.fmt(self: &Self, out: &mut Formatter): bool { return out.write_i64(*self); }
+pub fn i64.fmt(self: &Self, out: &mut Formatter): bool {
+    return out.write_i64(*self);
+}
 
 u32 impl Display;
 /// Formats `self` in decimal.
-pub fn u32.fmt(self: &Self, out: &mut Formatter): bool { return out.write_u64(*self); }
+pub fn u32.fmt(self: &Self, out: &mut Formatter): bool {
+    return out.write_u64(*self);
+}
 
 u64 impl Display;
 /// Formats `self` in decimal.
-pub fn u64.fmt(self: &Self, out: &mut Formatter): bool { return out.write_u64(*self); }
+pub fn u64.fmt(self: &Self, out: &mut Formatter): bool {
+    return out.write_u64(*self);
+}
 
 usize impl Display;
 /// Formats `self` in decimal.
-pub fn usize.fmt(self: &Self, out: &mut Formatter): bool { return out.write_u64(*self as u64); }
+pub fn usize.fmt(self: &Self, out: &mut Formatter): bool {
+    return out.write_u64(*self as u64);
+}
 
 f64 impl Display;
 /// Formats `self` using shortest round-trip decimal.
-pub fn f64.fmt(self: &Self, out: &mut Formatter): bool { return out.write_f64(*self); }
+pub fn f64.fmt(self: &Self, out: &mut Formatter): bool {
+    return out.write_f64(*self);
+}

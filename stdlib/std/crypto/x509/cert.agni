@@ -41,7 +41,7 @@ pub(pkg) fn Certificate.from_raw(raw: awslc::X509*): Certificate {
     /// SAFETY(ffi): `raw` is a valid newly constructed `X509*`; `X509_get_extension_flags` initializes cached flags before sharing.
     unsafe {
         // Warm cached extension flags before this Certificate can be shared across threads.
-        discard awslc::X509_get_extension_flags(raw);
+        awslc::X509_get_extension_flags(raw);
         awslc::ERR_clear_error();
     }
     return Certificate { raw: raw };
@@ -137,7 +137,9 @@ pub fn Certificate.from_pem<ref T: Text>(pem_text: T): Certificate fails X509Err
 }
 
 /// Parses all `CERTIFICATE` PEM blocks from `pem_text` (up to `DEFAULT_MAX_BUNDLE_CERTS`).
-pub fn Certificate.from_pem_bundle<ref T: Text>(pem_text: T): ArrayList<Certificate> fails X509Error {
+pub fn Certificate.from_pem_bundle<ref T: Text>(
+    pem_text: T
+): ArrayList<Certificate> fails X509Error {
     let view = pem_text.view();
     if (view.byte_len() == 0) {
         return err(X509Error.invalid_pem);
@@ -180,7 +182,7 @@ pub fn Certificate.from_pem_bundle<ref T: Text>(pem_text: T): ArrayList<Certific
     if (certs.len() == 0) {
         return err(X509Error.invalid_pem);
     }
-    return ok(move certs);
+    return ok(certs);
 }
 
 /// Serializes the certificate as ASN.1 DER bytes.
@@ -213,7 +215,7 @@ pub fn Certificate.to_der(self: &Self): ArrayList<u8> fails X509Error {
                     i += 1;
                 }
                 awslc::OPENSSL_free(p.cast<void>());
-                return ok(move out);
+                return ok(out);
             }
         }
     }
@@ -225,7 +227,7 @@ pub fn Certificate.to_pem(self: &Self): String fails X509Error {
     let der = try self.to_der();
     match pem::encode("CERTIFICATE", der.as_slice()) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(e) => {
             return err(xsys::map_pem_error(e));
@@ -268,7 +270,7 @@ pub fn Certificate.serial_bytes(self: &Self): ArrayList<u8> fails X509Error {
                 var out = ArrayList<u8>.new();
                 if (dptr == null || dlen <= 0) {
                     out.push(0);
-                    return ok(move out);
+                    return ok(out);
                 }
                 if let p = dptr {
                     let n = dlen as usize; // ffi: checked > 0
@@ -283,7 +285,7 @@ pub fn Certificate.serial_bytes(self: &Self): ArrayList<u8> fails X509Error {
                         out.push(*p.add(i));
                         i += 1;
                     }
-                    return ok(move out);
+                    return ok(out);
                 }
             }
         }
@@ -351,7 +353,7 @@ pub fn Certificate.san_dns_names(self: &Self): ArrayList<String> fails X509Error
             }
         }
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// Returns all IPv4 and IPv6 addresses in the Subject Alternative Name (`SAN`) extension.
@@ -380,7 +382,7 @@ pub fn Certificate.san_ip_addrs(self: &Self): ArrayList<IpAddr> fails X509Error 
             }
         }
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// True if the certificate has `BasicConstraints` with `CA:TRUE`.
@@ -402,12 +404,14 @@ pub fn Certificate.fingerprint_sha256(self: &Self): u8[32] fails X509Error {
     unsafe {
         if let x = self.raw {
             var out_len: c_uint = 0;
-            if (awslc::X509_digest(
-                x.cast_const(),
-                awslc::EVP_sha256(),
-                &raw mut digest[0],
-                &raw mut out_len
-            ) == 1 && out_len == 32) {
+            if (
+                awslc::X509_digest(
+                    x.cast_const(),
+                    awslc::EVP_sha256(),
+                    &raw mut digest[0],
+                    &raw mut out_len
+                ) == 1 && out_len == 32
+            ) {
                 return ok(digest);
             }
             awslc::ERR_clear_error();

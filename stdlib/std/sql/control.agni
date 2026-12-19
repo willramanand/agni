@@ -76,7 +76,6 @@ pub struct QueryControl {
 /// SQLite connections with a query timeout or bound context: while 0, statement steps skip arming.
 static SQLITE_TIMEOUTS: Atomic<u32> = Atomic.new(0);
 
-
 /// A new control with nothing registered.
 pub fn QueryControl.new(): AtomicShared<QueryControl> {
     return AtomicShared<QueryControl>.new(
@@ -291,7 +290,7 @@ pub unsafe fn QueryControl.begin_odbc_call(
     if (fire_now) {
         /// SAFETY(ffi): `stmt` is the active `SQLHSTMT` in this call and `cancel_fn` is `SQLCancel`.
         unsafe {
-            discard cancel_fn(stmt);
+            cancel_fn(stmt);
         }
     }
 }
@@ -368,7 +367,7 @@ pub fn QueryControl.cancel(self: &Self) {
         if (t.odbc_stmt != 0 && t.odbc_cancel != 0) {
             self.cancel_sent.store(1);
             let f = memory::transmute<OdbcCancelFn>(t.odbc_cancel);
-            discard f(memory::transmute<void*?>(t.odbc_stmt));
+            f(memory::transmute<void*?>(t.odbc_stmt));
         }
         if (t.wire_wait != 0 && t.wire_wake != 0) {
             self.cancel_sent.store(1);

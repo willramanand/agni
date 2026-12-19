@@ -131,7 +131,7 @@ fn make_cstr(text: StringView): ArrayList<u8>? {
         i += 1;
     }
     out.push(0);
-    return move out;
+    return out;
 }
 
 fn port_to_cstr(port: u16): ArrayList<u8> {
@@ -155,7 +155,7 @@ fn port_to_cstr(port: u16): ArrayList<u8> {
         out.push(digits[count]);
     }
     out.push(0);
-    return move out;
+    return out;
 }
 
 fn clamp_timeout_ms(d: Duration): u64 {
@@ -481,7 +481,7 @@ fn win_set_nonblocking_raw(
             armed.store(1);
             return ok();
         }
-        discard wsa_event_select(sock, 0, 0);
+        wsa_event_select(sock, 0, 0);
         armed.store(0);
         var nb: u32 = 0;
         if (wsa_ioctlsocket(sock, WIN_FIONBIO, &raw mut nb) != 0) {
@@ -637,13 +637,24 @@ extern C fn sys_setsockopt(
 ): c_int;
 @target::family("posix")
 @link::name("getsockopt")
-extern C fn sys_getsockopt(fd: c_int, level: c_int, opt: c_int, val: u8*?, len: u32*?): c_int;
+extern C fn sys_getsockopt(
+    fd: c_int,
+    level: c_int,
+    opt: c_int,
+    val: u8*?,
+    len: u32*?
+): c_int;
 @target::family("posix")
 @link::name("recv")
 extern C fn sys_recv(fd: c_int, buf: u8*?, len: c_size, flags: c_int): c_ptrdiff;
 @target::family("posix")
 @link::name("send")
-extern C fn sys_send(fd: c_int, buf: (const u8*)?, len: c_size, flags: c_int): c_ptrdiff;
+extern C fn sys_send(
+    fd: c_int,
+    buf: (const u8*)?,
+    len: c_size,
+    flags: c_int
+): c_ptrdiff;
 @target::family("posix")
 @link::name("shutdown")
 extern C fn sys_shutdown(fd: c_int, how: c_int): c_int;
@@ -671,7 +682,7 @@ fn posix_configure_tcp(fd: c_int, nodelay: bool) fails io_error::IoError {
         }
     }
     if (nodelay) {
-        discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_TCP, POSIX_TCP_NODELAY, 1);
+        posix_set_sockopt_i32(fd, POSIX_IPPROTO_TCP, POSIX_TCP_NODELAY, 1);
     }
     return ok();
 }
@@ -703,7 +714,13 @@ fn posix_set_timeout_opt(fd: c_int, opt: c_int, timeout: Duration?) fails io_err
         var tv = PosixTimeval { tv_sec: sec, tv_usec: usec };
         /// SAFETY(ffi): `fd` is live and `tv` is a 16-byte Linux `timeval` passed to `setsockopt`.
         unsafe {
-            if (sys_setsockopt(fd, POSIX_SOL_SOCKET, opt, (&raw tv).cast<u8>(), 16) != 0) {
+            if (sys_setsockopt(
+                fd,
+                POSIX_SOL_SOCKET,
+                opt,
+                (&raw tv).cast<u8>(),
+                16
+            ) != 0) {
                 return err(io_error::IoError.from_os(posix_errno()));
             }
         }
@@ -714,7 +731,13 @@ fn posix_set_timeout_opt(fd: c_int, opt: c_int, timeout: Duration?) fails io_err
         var tv = PosixTimeval { tv_sec: sec, tv_usec: usec as i32, _pad: 0 };
         /// SAFETY(ffi): `fd` is live and `tv` is a 16-byte macOS `timeval` passed to `setsockopt`.
         unsafe {
-            if (sys_setsockopt(fd, POSIX_SOL_SOCKET, opt, (&raw tv).cast<u8>(), 16) != 0) {
+            if (sys_setsockopt(
+                fd,
+                POSIX_SOL_SOCKET,
+                opt,
+                (&raw tv).cast<u8>(),
+                16
+            ) != 0) {
                 return err(io_error::IoError.from_os(posix_errno()));
             }
         }
@@ -746,7 +769,10 @@ fn posix_get_so_error(fd: c_int): i32 {
 /// Resolves a hostname or literal IP address and `port` into candidate TCP `SocketAddr` values.
 ///
 /// @fails Returns `io::IoError` if `host` is invalid or resolution fails.
-pub fn resolve_host(host: StringView, port: u16): ArrayList<SocketAddr> fails io_error::IoError {
+pub fn resolve_host(
+    host: StringView,
+    port: u16
+): ArrayList<SocketAddr> fails io_error::IoError {
     if (host.byte_len() == 0) {
         return err(io_error::IoError { kind: .invalid_input, code: 0 });
     }
@@ -799,7 +825,7 @@ pub fn resolve_host(host: StringView, port: u16): ArrayList<SocketAddr> fails io
         if (out.len() == 0) {
             return err(io_error::IoError { kind: .not_found, code: 0 });
         }
-        return ok(move out);
+        return ok(out);
     }
     @target::family("posix") {
         var hints = memory_core::c_zeroed<PosixAddrInfo>();
@@ -841,7 +867,7 @@ pub fn resolve_host(host: StringView, port: u16): ArrayList<SocketAddr> fails io
         if (out.len() == 0) {
             return err(io_error::IoError { kind: .not_found, code: 0 });
         }
-        return ok(move out);
+        return ok(out);
     }
 }
 
@@ -873,8 +899,8 @@ drop fn TcpListener(self: &mut TcpListener) {
     if (self.sock != WIN_INVALID_SOCKET) {
         /// SAFETY(ffi): `self.sock != WIN_INVALID_SOCKET` and `TcpListener` exclusively owns the socket handle on drop.
         unsafe {
-            discard wsa_event_select(self.sock, 0, 0);
-            discard wsa_closesocket(self.sock);
+            wsa_event_select(self.sock, 0, 0);
+            wsa_closesocket(self.sock);
         }
         self.sock = WIN_INVALID_SOCKET;
     }
@@ -890,7 +916,10 @@ pub fn TcpListener.bind(addr: SocketAddr): Self fails io_error::IoError {
 /// Binds a TCP listener to `addr` configured with `options`.
 ///
 /// @fails Returns `io::IoError` if socket creation, binding, or listening fails.
-pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails io_error::IoError {
+pub fn TcpListener.bind_with(
+    addr: SocketAddr,
+    options: TcpOptions
+): Self fails io_error::IoError {
     let is_v6 = addr.ip.is_v6();
     var backlog = options.backlog;
     if (backlog <= 0) {
@@ -923,7 +952,7 @@ pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails 
                 event = wsa_create_event();
                 if (event == 0) {
                     err_code = wsa_get_last_error();
-                    discard wsa_closesocket(sock);
+                    wsa_closesocket(sock);
                 }
             }
         }
@@ -936,21 +965,21 @@ pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails 
             if (options.dual_stack) {
                 v6only = 0;
             }
-            discard win_set_sockopt_i32(sock, WIN_IPPROTO_IPV6, WIN_IPV6_V6ONLY, v6only);
+            win_set_sockopt_i32(sock, WIN_IPPROTO_IPV6, WIN_IPV6_V6ONLY, v6only);
         }
         if (options.reuse_addr) {
-            discard win_set_sockopt_i32(sock, WIN_SOL_SOCKET, WIN_SO_REUSEADDR, 1);
+            win_set_sockopt_i32(sock, WIN_SOL_SOCKET, WIN_SO_REUSEADDR, 1);
         }
         /// SAFETY(ffi): `sock` is live; `&raw sa.data[0]` holds `salen` initialized `sockaddr` bytes for `bind` and `listen`.
         unsafe {
             if (wsa_bind(sock, &raw sa.data[0], salen) != 0) {
                 let code = wsa_get_last_error();
-                discard wsa_closesocket(sock);
+                wsa_closesocket(sock);
                 return err(io_error::IoError.from_os(code));
             }
             if (wsa_listen(sock, backlog) != 0) {
                 let code = wsa_get_last_error();
-                discard wsa_closesocket(sock);
+                wsa_closesocket(sock);
                 return err(io_error::IoError.from_os(code));
             }
         }
@@ -967,7 +996,7 @@ pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails 
                 err(e) => {
                     /// SAFETY(ffi): `sock` is an owned socket handle closed on `win_set_nonblocking_raw` failure.
                     unsafe {
-                        discard wsa_closesocket(sock);
+                        wsa_closesocket(sock);
                     }
                     return err(e);
                 },
@@ -1003,10 +1032,10 @@ pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails 
             if (options.dual_stack) {
                 v6only = 0;
             }
-            discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_V6ONLY, v6only);
+            posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_V6ONLY, v6only);
         }
         if (options.reuse_addr) {
-            discard posix_set_sockopt_i32(fd, POSIX_SOL_SOCKET, POSIX_SO_REUSEADDR, 1);
+            posix_set_sockopt_i32(fd, POSIX_SOL_SOCKET, POSIX_SO_REUSEADDR, 1);
         }
         /// SAFETY(ffi): `fd` is owned by `handle` and `&raw sa.data[0]` holds `salen` initialized `sockaddr` bytes for `bind` and `listen`.
         unsafe {
@@ -1113,13 +1142,13 @@ pub fn TcpListener.accept(self: &Self): (TcpStream, SocketAddr) fails io_error::
             event = wsa_create_event();
             if (event == 0) {
                 let code = wsa_get_last_error();
-                discard wsa_closesocket(client);
+                wsa_closesocket(client);
                 return err(io_error::IoError.from_os(code));
             }
         }
         var wh = win_adopt(event);
         if (self.nodelay) {
-            discard win_set_sockopt_i32(client, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, 1);
+            win_set_sockopt_i32(client, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, 1);
         }
         let peer = read_sockaddr(&sa, addr_len, self.dual_stack);
         let client_v6 = peer.ip.is_v6();
@@ -1137,7 +1166,7 @@ pub fn TcpListener.accept(self: &Self): (TcpStream, SocketAddr) fails io_error::
             err(e) => {
                 /// SAFETY(ffi): `client` is an owned accepted socket handle closed on `win_set_nonblocking_raw` failure.
                 unsafe {
-                    discard wsa_closesocket(client);
+                    wsa_closesocket(client);
                 }
                 return err(e);
             },
@@ -1171,7 +1200,10 @@ pub fn TcpListener.readable(self: &Self): TcpListenerReadable {
 /// passes (`timed_out`), or `ctx` is cancelled from any thread (`cancelled`).
 ///
 /// @fails Returns `io::IoError` if polling the listening socket fails or the wake object cannot be created.
-pub fn TcpListener.wait_readable(self: &Self, ctx: &Context): wait::WaitOutcome fails io_error::IoError {
+pub fn TcpListener.wait_readable(
+    self: &Self,
+    ctx: &Context
+): wait::WaitOutcome fails io_error::IoError {
     return net_wait::wait(self.raw_socket(), .readable, ctx);
 }
 
@@ -1205,7 +1237,10 @@ fn listener_is_ready(l: &TcpListener): bool fails io_error::IoError {
 }
 
 /// Polls listener readiness; registers the underlying wait handle with `cx`'s reactor if pending.
-pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?> {
+pub fn TcpListenerReadable.poll(
+    self: &mut Self,
+    cx: &mut task::Cx
+): task::Poll<io_error::IoError?> {
     match listener_is_ready(self.listener) {
         ok(ready_now) => {
             if (ready_now) {
@@ -1235,7 +1270,7 @@ pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<
         }
         /// SAFETY(ffi): `self.listener.wait_event` is a valid Winsock manual-reset event handle.
         unsafe {
-            discard wsa_reset_event(self.listener.wait_event.as_raw());
+            wsa_reset_event(self.listener.wait_event.as_raw());
         }
         match listener_is_ready(self.listener) {
             ok(ready_after) => {
@@ -1306,20 +1341,20 @@ fn stream_abort_hook(data: usize) {
         let sock = (*p).sock;
         @target::os("windows") {
             if (sock != WIN_INVALID_SOCKET) {
-                discard win_cancel_io_ex(sock, null);
-                discard wsa_shutdown(sock, 2);
+                win_cancel_io_ex(sock, null);
+                wsa_shutdown(sock, 2);
             }
         }
         @target::os("linux") {
             let fd = sock as c_int;
             if (fd >= 0) {
-                discard sys_shutdown(fd, 2);
+                sys_shutdown(fd, 2);
             }
         }
         @target::os("macos") {
             let fd = sock as c_int;
             if (fd >= 0) {
-                discard sys_shutdown(fd, 2);
+                sys_shutdown(fd, 2);
             }
         }
     }
@@ -1428,8 +1463,8 @@ drop fn TcpStream(self: &mut TcpStream) {
     if (self.sock != WIN_INVALID_SOCKET) {
         /// SAFETY(ffi): `clear_abort_hook()` has already detached/joined any cancel callback before closing `self.sock`.
         unsafe {
-            discard wsa_event_select(self.sock, 0, 0);
-            discard wsa_closesocket(self.sock);
+            wsa_event_select(self.sock, 0, 0);
+            wsa_closesocket(self.sock);
         }
         self.sock = WIN_INVALID_SOCKET;
     }
@@ -1472,7 +1507,10 @@ const MIN_ATTEMPT_MS: u64 = 2000;
 ///
 /// @fails Returns the last attempt's `io::IoError`; `cancelled` / `timed_out` once `ctx` is done;
 /// `invalid_input` if `addrs` is empty.
-pub fn TcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): Self fails io_error::IoError {
+pub fn TcpStream.connect_addrs(
+    ctx: &Context,
+    addrs: Slice<SocketAddr>
+): Self fails io_error::IoError {
     if (addrs.len() == 0) {
         return err(io_error::IoError { kind: .invalid_input, code: 0 });
     }
@@ -1495,7 +1533,7 @@ pub fn TcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): Self fa
         }
         match TcpStream.connect(&attempt, addrs[i]) {
             ok(s) => {
-                return ok(move s);
+                return ok(s);
             },
             err(e) => {
                 last_err = e;
@@ -1515,7 +1553,11 @@ pub fn TcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): Self fa
 ///
 /// @fails Returns `io::IoError` if DNS resolution fails or every address fails; `cancelled` /
 /// `timed_out` once `ctx` is done.
-pub fn TcpStream.connect_host(ctx: &Context, host: StringView, port: u16): Self fails io_error::IoError {
+pub fn TcpStream.connect_host(
+    ctx: &Context,
+    host: StringView,
+    port: u16
+): Self fails io_error::IoError {
     try ctx.check();
     let addrs = try resolve_host(host, port);
     try ctx.check();
@@ -1552,7 +1594,7 @@ fn connect_blocking(addr: SocketAddr): TcpStream fails io_error::IoError {
                 event = wsa_create_event();
                 if (event == 0) {
                     err_code = wsa_get_last_error();
-                    discard wsa_closesocket(sock);
+                    wsa_closesocket(sock);
                 }
             }
         }
@@ -1561,17 +1603,17 @@ fn connect_blocking(addr: SocketAddr): TcpStream fails io_error::IoError {
         }
         var wh = win_adopt(event);
         if (is_v6) {
-            discard win_set_sockopt_i32(sock, WIN_IPPROTO_IPV6, WIN_IPV6_V6ONLY, 0);
+            win_set_sockopt_i32(sock, WIN_IPPROTO_IPV6, WIN_IPV6_V6ONLY, 0);
         }
         /// SAFETY(ffi): `sock` is live and `&raw sa.data[0]` holds `salen` initialized `sockaddr` bytes for `connect`.
         unsafe {
             if (wsa_connect(sock, &raw sa.data[0], salen) != 0) {
                 let code = wsa_get_last_error();
-                discard wsa_closesocket(sock);
+                wsa_closesocket(sock);
                 return err(io_error::IoError.from_os(code));
             }
         }
-        discard win_set_sockopt_i32(sock, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, 1);
+        win_set_sockopt_i32(sock, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, 1);
         return ok(
             new_win_tcp_stream(sock, move wh, Atomic.new(0 as u32), is_v6, false, false)
         );
@@ -1585,7 +1627,7 @@ fn connect_blocking(addr: SocketAddr): TcpStream fails io_error::IoError {
         let fd = handle.as_raw();
         try posix_configure_tcp(fd, false);
         if (is_v6) {
-            discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_V6ONLY, 0);
+            posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_V6ONLY, 0);
         }
         while (true) {
             var rc: c_int = 0;
@@ -1601,7 +1643,7 @@ fn connect_blocking(addr: SocketAddr): TcpStream fails io_error::IoError {
                 return err(io_error::IoError.from_os(code));
             }
         }
-        discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_TCP, POSIX_TCP_NODELAY, 1);
+        posix_set_sockopt_i32(fd, POSIX_IPPROTO_TCP, POSIX_TCP_NODELAY, 1);
         return ok(new_posix_tcp_stream(move handle, is_v6, false, false));
     }
 }
@@ -1646,7 +1688,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io_error::IoErr
                 event = wsa_create_event();
                 if (event == 0) {
                     err_code = wsa_get_last_error();
-                    discard wsa_closesocket(sock);
+                    wsa_closesocket(sock);
                 }
             }
         }
@@ -1655,7 +1697,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io_error::IoErr
         }
         var wh = win_adopt(event);
         if (is_v6) {
-            discard win_set_sockopt_i32(sock, WIN_IPPROTO_IPV6, WIN_IPV6_V6ONLY, 0);
+            win_set_sockopt_i32(sock, WIN_IPPROTO_IPV6, WIN_IPV6_V6ONLY, 0);
         }
         var nb: u32 = 1;
         var imm = false;
@@ -1663,7 +1705,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io_error::IoErr
         unsafe {
             if (wsa_ioctlsocket(sock, WIN_FIONBIO, &raw mut nb) != 0) {
                 let code = wsa_get_last_error();
-                discard wsa_closesocket(sock);
+                wsa_closesocket(sock);
                 return err(io_error::IoError.from_os(code));
             }
             if (wsa_connect(sock, &raw sa.data[0], salen) == 0) {
@@ -1671,7 +1713,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io_error::IoErr
             } else {
                 let code = wsa_get_last_error();
                 if (code != WIN_WSAEWOULDBLOCK) {
-                    discard wsa_closesocket(sock);
+                    wsa_closesocket(sock);
                     return err(io_error::IoError.from_os(code));
                 }
             }
@@ -1690,7 +1732,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io_error::IoErr
             if let e = fail {
                 /// SAFETY(ffi): `sock` is an owned socket handle closed on connect wait failure.
                 unsafe {
-                    discard wsa_closesocket(sock);
+                    wsa_closesocket(sock);
                 }
                 return err(e);
             }
@@ -1698,7 +1740,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io_error::IoErr
             if (so_err != 0) {
                 /// SAFETY(ffi): `sock` is an owned socket handle closed on `SO_ERROR` failure.
                 unsafe {
-                    discard wsa_closesocket(sock);
+                    wsa_closesocket(sock);
                 }
                 return err(io_error::IoError.from_os(so_err));
             }
@@ -1708,11 +1750,11 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io_error::IoErr
         unsafe {
             if (wsa_ioctlsocket(sock, WIN_FIONBIO, &raw mut blk) != 0) {
                 let code = wsa_get_last_error();
-                discard wsa_closesocket(sock);
+                wsa_closesocket(sock);
                 return err(io_error::IoError.from_os(code));
             }
         }
-        discard win_set_sockopt_i32(sock, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, 1);
+        win_set_sockopt_i32(sock, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, 1);
         return ok(
             new_win_tcp_stream(sock, move wh, Atomic.new(0 as u32), is_v6, false, false)
         );
@@ -1726,7 +1768,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io_error::IoErr
         let fd = handle.as_raw();
         try posix_configure_tcp(fd, false);
         if (is_v6) {
-            discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_V6ONLY, 0);
+            posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_V6ONLY, 0);
         }
         var imm = false;
         /// SAFETY(ffi): `fd` is owned by `handle` and `&raw sa.data[0]` holds `salen` initialized `sockaddr` bytes for non-blocking `connect`.
@@ -1751,7 +1793,7 @@ fn connect_ctx(ctx: &Context, addr: SocketAddr): TcpStream fails io_error::IoErr
             }
         }
         try posix_set_nonblocking_fd(fd, false);
-        discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_TCP, POSIX_TCP_NODELAY, 1);
+        posix_set_sockopt_i32(fd, POSIX_IPPROTO_TCP, POSIX_TCP_NODELAY, 1);
         return ok(new_posix_tcp_stream(move handle, is_v6, false, false));
     }
 }
@@ -1858,7 +1900,11 @@ pub fn TcpStream.set_nodelay(self: &Self, nodelay: bool) fails io_error::IoError
     }
 }
 
-fn TcpStream.apply_timeout_os(self: &Self, is_read: bool, timeout: Duration?) fails io_error::IoError {
+fn TcpStream.apply_timeout_os(
+    self: &Self,
+    is_read: bool,
+    timeout: Duration?
+) fails io_error::IoError {
     @target::os("windows") {
         let opt = if (is_read) { WIN_SO_RCVTIMEO } else { WIN_SO_SNDTIMEO };
         return win_set_timeout_opt(self.sock, opt, timeout);
@@ -2360,7 +2406,10 @@ fn stream_is_readable(s: &TcpStream): bool fails io_error::IoError {
 }
 
 /// Polls stream readability; registers the underlying wait handle with `cx`'s reactor if pending.
-pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?> {
+pub fn TcpReadable.poll(
+    self: &mut Self,
+    cx: &mut task::Cx
+): task::Poll<io_error::IoError?> {
     match stream_is_readable(self.stream) {
         ok(ready_now) => {
             if (ready_now) {
@@ -2390,7 +2439,7 @@ pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error
         }
         /// SAFETY(ffi): `self.stream.wait_event` is a valid Winsock manual-reset event handle.
         unsafe {
-            discard wsa_reset_event(self.stream.wait_event.as_raw());
+            wsa_reset_event(self.stream.wait_event.as_raw());
         }
         match stream_is_readable(self.stream) {
             ok(ready_after) => {
@@ -2443,7 +2492,9 @@ pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error
 
 /// Accepts an incoming TCP connection in non-blocking mode (`FIONBIO` / `O_NONBLOCK`),
 /// without arming `WSAEventSelect` on the accepted socket.
-pub(pkg) fn TcpListener.accept_nonblocking(self: &Self): (TcpStream, SocketAddr) fails io_error::IoError {
+pub(pkg) fn TcpListener.accept_nonblocking(
+    self: &Self
+): (TcpStream, SocketAddr) fails io_error::IoError {
     var sa = memory_core::c_zeroed<SockAddrRaw>();
     @target::os("windows") {
         var addr_len: c_int = 28;
@@ -2465,23 +2516,23 @@ pub(pkg) fn TcpListener.accept_nonblocking(self: &Self): (TcpStream, SocketAddr)
             event = wsa_create_event();
             if (event == 0) {
                 let code = wsa_get_last_error();
-                discard wsa_closesocket(client);
+                wsa_closesocket(client);
                 return err(io_error::IoError.from_os(code));
             }
         }
         var wh = win_adopt(event);
         if (self.nodelay) {
-            discard win_set_sockopt_i32(client, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, 1);
+            win_set_sockopt_i32(client, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, 1);
         }
         let peer = read_sockaddr(&sa, addr_len, self.dual_stack);
         let client_v6 = peer.ip.is_v6();
         var nb: u32 = 1;
         /// SAFETY(ffi): `client` is live; detaches event select and enables `FIONBIO` non-blocking mode, closing `client` on error.
         unsafe {
-            discard wsa_event_select(client, 0, 0);
+            wsa_event_select(client, 0, 0);
             if (wsa_ioctlsocket(client, WIN_FIONBIO, &raw mut nb) != 0) {
                 let code = wsa_get_last_error();
-                discard wsa_closesocket(client);
+                wsa_closesocket(client);
                 return err(io_error::IoError.from_os(code));
             }
         }
@@ -2526,7 +2577,7 @@ drop fn PendingConnect(self: &mut PendingConnect) {
     if (self.sock != WIN_INVALID_SOCKET) {
         /// SAFETY(ffi): `self.sock != WIN_INVALID_SOCKET` and `PendingConnect` exclusively owns the socket handle on drop.
         unsafe {
-            discard wsa_closesocket(self.sock);
+            wsa_closesocket(self.sock);
         }
         self.sock = WIN_INVALID_SOCKET;
     }
@@ -2562,7 +2613,7 @@ pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io_erro
                 event = wsa_create_event();
                 if (event == 0) {
                     err_code = wsa_get_last_error();
-                    discard wsa_closesocket(sock);
+                    wsa_closesocket(sock);
                 }
             }
         }
@@ -2571,7 +2622,7 @@ pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io_erro
         }
         var wh = win_adopt(event);
         if (is_v6) {
-            discard win_set_sockopt_i32(sock, WIN_IPPROTO_IPV6, WIN_IPV6_V6ONLY, 0);
+            win_set_sockopt_i32(sock, WIN_IPPROTO_IPV6, WIN_IPV6_V6ONLY, 0);
         }
         var nb: u32 = 1;
         var imm = false;
@@ -2579,7 +2630,7 @@ pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io_erro
         unsafe {
             if (wsa_ioctlsocket(sock, WIN_FIONBIO, &raw mut nb) != 0) {
                 let code = wsa_get_last_error();
-                discard wsa_closesocket(sock);
+                wsa_closesocket(sock);
                 return err(io_error::IoError.from_os(code));
             }
             if (wsa_connect(sock, &raw sa.data[0], salen) == 0) {
@@ -2587,7 +2638,7 @@ pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io_erro
             } else {
                 let code = wsa_get_last_error();
                 if (code != WIN_WSAEWOULDBLOCK) {
-                    discard wsa_closesocket(sock);
+                    wsa_closesocket(sock);
                     return err(io_error::IoError.from_os(code));
                 }
             }
@@ -2605,7 +2656,7 @@ pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io_erro
         let fd = handle.as_raw();
         try posix_configure_tcp(fd, false);
         if (is_v6) {
-            discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_V6ONLY, 0);
+            posix_set_sockopt_i32(fd, POSIX_IPPROTO_IPV6, POSIX_IPV6_V6ONLY, 0);
         }
         var imm = false;
         /// SAFETY(ffi): `fd` is owned by `handle` and `&raw sa.data[0]` holds `salen` initialized `sockaddr` bytes for non-blocking `connect`.
@@ -2649,7 +2700,10 @@ pub(pkg) fn PendingConnect.poll_ready(self: &mut Self): bool fails io_error::IoE
     return self.poll_connect_ms(0);
 }
 
-fn PendingConnect.poll_connect_ms(self: &mut Self, timeout_ms: i32): bool fails io_error::IoError {
+fn PendingConnect.poll_connect_ms(
+    self: &mut Self,
+    timeout_ms: i32
+): bool fails io_error::IoError {
     @target::os("windows") {
         var pfd = WsaPollFd { fd: self.sock, events: WIN_POLLWRNORM, revents: 0 };
         var rc: c_int = 0;
@@ -2720,7 +2774,7 @@ pub(pkg) fn PendingConnect.into_stream(self: &mut Self): TcpStream fails io_erro
         }
         let sock = memory_core::replace(&mut self.sock, WIN_INVALID_SOCKET);
         let wh_opt = memory_core::replace(&mut self.wait_event, null);
-        discard win_set_sockopt_i32(sock, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, 1);
+        win_set_sockopt_i32(sock, WIN_IPPROTO_TCP, WIN_TCP_NODELAY, 1);
         if let wh = move wh_opt {
             return ok(
                 new_win_tcp_stream(
@@ -2735,7 +2789,7 @@ pub(pkg) fn PendingConnect.into_stream(self: &mut Self): TcpStream fails io_erro
         }
         /// SAFETY(ffi): `sock` is an owned socket handle closed on `SO_ERROR` failure.
         unsafe {
-            discard wsa_closesocket(sock);
+            wsa_closesocket(sock);
         }
         return err(io_error::IoError { kind: .other, code: 0 });
     }
@@ -2749,7 +2803,7 @@ pub(pkg) fn PendingConnect.into_stream(self: &mut Self): TcpStream fails io_erro
                     return err(io_error::IoError.from_os(so_err));
                 }
             }
-            discard posix_set_sockopt_i32(fd, POSIX_IPPROTO_TCP, POSIX_TCP_NODELAY, 1);
+            posix_set_sockopt_i32(fd, POSIX_IPPROTO_TCP, POSIX_TCP_NODELAY, 1);
             return ok(new_posix_tcp_stream(move handle, self.is_v6, false, true));
         }
         return err(io_error::IoError { kind: .invalid_input, code: 0 });

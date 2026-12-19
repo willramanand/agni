@@ -765,7 +765,12 @@ fn write_with<ref W: Write>(
         i += 640;
     }
     if (i < src.len()) {
-        let written = encode_into_slice(src[i..src.len()], &mut buf, alphabet, padded);
+        let written = encode_into_slice(
+            src[i..src.len()],
+            &mut buf,
+            alphabet,
+            padded
+        );
         try write_all(w, (&buf)[0..written]);
     }
     return ok();
@@ -992,7 +997,11 @@ fn decode_into_slice(
     return ok(j);
 }
 
-fn decode_with(src: StringView, table: Slice<u8>, padded: bool): ArrayList<u8> fails Base32Error {
+fn decode_with(
+    src: StringView,
+    table: Slice<u8>,
+    padded: bool
+): ArrayList<u8> fails Base32Error {
     if (src.is_empty()) {
         return ok(ArrayList<u8>.new());
     }

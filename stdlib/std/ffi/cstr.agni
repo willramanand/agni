@@ -64,7 +64,11 @@ pub fn CStr.bytes(self: Self): Slice<u8> {
 ///     }
 ///     return 1;
 /// }
-pub unsafe fn CStr.from_ptr_bounded<ref A>(anchor: &A, ptr: const c_char*, max_len: usize): CStr? {
+pub unsafe fn CStr.from_ptr_bounded<ref A>(
+    anchor: &A,
+    ptr: const c_char*,
+    max_len: usize
+): CStr? {
     let bytes: const u8* = ptr.cast<u8>();
     var n: usize = 0;
     /// SAFETY(raw-rw): Caller guarantees `ptr` is readable up to NUL or `max_len` bytes under `anchor` lifetime.

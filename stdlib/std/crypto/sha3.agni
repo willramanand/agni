@@ -71,7 +71,11 @@ pub fn Sha3_256.update(self: &mut Self, bytes: Slice<u8>) {
     /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `EVP_DigestUpdate`.
     unsafe {
         assert(
-            sys::EVP_DigestUpdate(&raw mut self.ctx, data_ptr(bytes), bytes.len()) == 1,
+            sys::EVP_DigestUpdate(
+                &raw mut self.ctx,
+                data_ptr(bytes),
+                bytes.len()
+            ) == 1,
             "SHA3-256 update failed"
         );
     }
@@ -95,7 +99,11 @@ pub fn Sha3_256.finish(self: &mut Self): u8[32] {
     /// SAFETY(ffi): `out` has 32 writable bytes matching SHA3-256 digest length for `EVP_DigestFinal_ex`.
     unsafe {
         assert(
-            sys::EVP_DigestFinal_ex(&raw mut self.ctx, &raw mut out[0], &raw mut out_len) == 1,
+            sys::EVP_DigestFinal_ex(
+                &raw mut self.ctx,
+                &raw mut out[0],
+                &raw mut out_len
+            ) == 1,
             "SHA3-256 final failed"
         );
     }
@@ -163,7 +171,11 @@ pub fn Sha3_512.update(self: &mut Self, bytes: Slice<u8>) {
     /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `EVP_DigestUpdate`.
     unsafe {
         assert(
-            sys::EVP_DigestUpdate(&raw mut self.ctx, data_ptr(bytes), bytes.len()) == 1,
+            sys::EVP_DigestUpdate(
+                &raw mut self.ctx,
+                data_ptr(bytes),
+                bytes.len()
+            ) == 1,
             "SHA3-512 update failed"
         );
     }
@@ -187,7 +199,11 @@ pub fn Sha3_512.finish(self: &mut Self): u8[64] {
     /// SAFETY(ffi): `out` has 64 writable bytes matching SHA3-512 digest length for `EVP_DigestFinal_ex`.
     unsafe {
         assert(
-            sys::EVP_DigestFinal_ex(&raw mut self.ctx, &raw mut out[0], &raw mut out_len) == 1,
+            sys::EVP_DigestFinal_ex(
+                &raw mut self.ctx,
+                &raw mut out[0],
+                &raw mut out_len
+            ) == 1,
             "SHA3-512 final failed"
         );
     }
@@ -255,7 +271,11 @@ pub fn Shake128.update(self: &mut Self, bytes: Slice<u8>) {
     /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `EVP_DigestUpdate`.
     unsafe {
         assert(
-            sys::EVP_DigestUpdate(&raw mut self.ctx, data_ptr(bytes), bytes.len()) == 1,
+            sys::EVP_DigestUpdate(
+                &raw mut self.ctx,
+                data_ptr(bytes),
+                bytes.len()
+            ) == 1,
             "SHAKE128 update failed"
         );
     }
@@ -281,7 +301,11 @@ pub fn Shake128.finish_xof(self: &mut Self, out: SliceMut<u8>) {
     /// SAFETY(ffi): `out.len() > 0` ensures `&raw mut out[0]` is a valid writable `out.len()`-byte buffer for `EVP_DigestFinalXOF` (SHAKE128).
     unsafe {
         assert(
-            sys::EVP_DigestFinalXOF(&raw mut self.ctx, &raw mut out[0], out.len()) == 1,
+            sys::EVP_DigestFinalXOF(
+                &raw mut self.ctx,
+                &raw mut out[0],
+                out.len()
+            ) == 1,
             "SHAKE128 final failed"
         );
     }
@@ -333,7 +357,11 @@ pub fn Shake256.update(self: &mut Self, bytes: Slice<u8>) {
     /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `EVP_DigestUpdate`.
     unsafe {
         assert(
-            sys::EVP_DigestUpdate(&raw mut self.ctx, data_ptr(bytes), bytes.len()) == 1,
+            sys::EVP_DigestUpdate(
+                &raw mut self.ctx,
+                data_ptr(bytes),
+                bytes.len()
+            ) == 1,
             "SHAKE256 update failed"
         );
     }
@@ -359,7 +387,11 @@ pub fn Shake256.finish_xof(self: &mut Self, out: SliceMut<u8>) {
     /// SAFETY(ffi): `out.len() > 0` ensures `&raw mut out[0]` is a valid writable `out.len()`-byte buffer for `EVP_DigestFinalXOF` (SHAKE256).
     unsafe {
         assert(
-            sys::EVP_DigestFinalXOF(&raw mut self.ctx, &raw mut out[0], out.len()) == 1,
+            sys::EVP_DigestFinalXOF(
+                &raw mut self.ctx,
+                &raw mut out[0],
+                out.len()
+            ) == 1,
             "SHAKE256 final failed"
         );
     }

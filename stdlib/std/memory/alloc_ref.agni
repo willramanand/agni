@@ -41,7 +41,12 @@ unsafe fn ByShared.free(self: &Self, block: u8*, layout: Layout) {
     }
 }
 
-unsafe fn ByShared.realloc(self: &Self, block: u8*, old: Layout, new_size: usize): u8* fails AllocError {
+unsafe fn ByShared.realloc(
+    self: &Self,
+    block: u8*,
+    old: Layout,
+    new_size: usize
+): u8* fails AllocError {
     /// SAFETY(alloc): Caller guarantees `block` and `old` match a live allocation from `self.inner`.
     unsafe {
         return self.inner.get().realloc(block, old, new_size);
@@ -175,7 +180,12 @@ pub unsafe fn AllocRef.free(self: &Self, block: u8*, layout: Layout) {
 }
 
 /// `Heap.realloc`, or the shared allocator's `realloc`.
-pub unsafe fn AllocRef.realloc(self: &Self, block: u8*, old: Layout, new_size: usize): u8* fails AllocError {
+pub unsafe fn AllocRef.realloc(
+    self: &Self,
+    block: u8*,
+    old: Layout,
+    new_size: usize
+): u8* fails AllocError {
     /// SAFETY(alloc): Caller guarantees `block`/`old` came from this allocator and are live.
     unsafe {
         if (self.is_heap()) {
@@ -183,11 +193,9 @@ pub unsafe fn AllocRef.realloc(self: &Self, block: u8*, old: Layout, new_size: u
             return heap.realloc(block, old, new_size);
         }
         let held = self.word;
-        return memory::transmute<DynAllocator>(self.erased(&raw held)).realloc(
-            block,
-            old,
-            new_size
-        );
+        return memory::transmute<DynAllocator>(
+            self.erased(&raw held)
+        ).realloc(block, old, new_size);
     }
 }
 

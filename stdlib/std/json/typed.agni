@@ -105,7 +105,7 @@ fn decode_string_owned(s: Str, r: &Reader): String fails Error {
     if let v = s.view() {
         match String.try_from(v) {
             ok(out) => {
-                return ok(move out);
+                return ok(out);
             },
             err(_ae) => { // fallback: error translated to domain error type
                 return err(r.error_at_token(.out_of_memory));
@@ -127,7 +127,7 @@ fn decode_string_owned(s: Str, r: &Reader): String fails Error {
     buf.truncate(decoded_len);
     match String.from_utf8(move buf) {
         ok(out) => {
-            return ok(move out);
+            return ok(out);
         },
         err(_ue) => { // fallback: error translated to domain error type
             return err(r.error_at_token(.invalid_utf8));
@@ -135,7 +135,11 @@ fn decode_string_owned(s: Str, r: &Reader): String fails Error {
     }
 }
 
-fn decode_str_view(s: Str, buf: &mut ArrayList<u8>, r: &Reader): StringView fails Error from s, buf {
+fn decode_str_view(
+    s: Str,
+    buf: &mut ArrayList<u8>,
+    r: &Reader
+): StringView fails Error from s, buf {
     if let v = s.view() {
         return ok(v);
     }
@@ -201,7 +205,10 @@ pub interface Decode {
             !meta::has_hidden<Self>(),
             "derived Decode needs every field pub or @meta::fields(\"all\")"
         );
-        static_assert(!serial::unsupported<Self>(SERIAL), "json honors @serial::{Rename, Skip, Default, DenyUnknown} only");
+        static_assert(
+            !serial::unsupported<Self>(SERIAL),
+            "json honors @serial::{Rename, Skip, Default, DenyUnknown} only"
+        );
         // Defense in depth: a hidden field would stay uninitialized in the decoded value.
         if (meta::has_hidden<Self>()) {
             return err(r.error_at_token(.type_mismatch));
@@ -348,7 +355,9 @@ pub interface Decode {
                             fp.write(move v);
                         }
                         seen.set(f.index());
-                    } else if (f.has<serial::Skip>() || f.has<serial::Default>() || F.is_optional_json()) {
+                    } else if (
+                        f.has<serial::Skip>() || f.has<serial::Default>() || F.is_optional_json()
+                    ) {
                         match F.default_json(&*r) {
                             ok(v) => {
                                 /// SAFETY(init): Initializes missing/skipped `f.offset()` slot inside `Uninit<Self>` via `default_json` before marking `seen`.
@@ -410,12 +419,16 @@ pub interface Encode {
             !meta::has_hidden<Self>(),
             "derived Encode needs every field pub or @meta::fields(\"all\")"
         );
-        static_assert(!serial::unsupported<Self>(SERIAL), "json honors @serial::{Rename, Skip, Default, DenyUnknown} only");
+        static_assert(
+            !serial::unsupported<Self>(SERIAL),
+            "json honors @serial::{Rename, Skip, Default, DenyUnknown} only"
+        );
         try w.begin_object();
         const for <F: Encode>(f in meta::fields<Self>()) {
             if (!f.has<serial::Skip>()) {
                 let val = f.get(self);
-                if (!((*val).should_skip_json() || (f.has<SkipIfNull>() && (*val).is_null_json()))) {
+                if (!((*val).should_skip_json() ||
+                    (f.has<SkipIfNull>() && (*val).is_null_json()))) {
                     var wire_name = f.name();
                     if let m = f.annotation<serial::Rename>() {
                         wire_name = m.name;
@@ -701,7 +714,7 @@ pub fn array_list::ArrayList<T: Decode>.decode_json(r: &mut Reader): Self fails 
     while (true) {
         let next_tok = try r.peek();
         if (next_tok == .end_array) {
-            discard try r.next();
+            try r.next();
             break;
         }
         try r.note_item();
@@ -713,7 +726,7 @@ pub fn array_list::ArrayList<T: Decode>.decode_json(r: &mut Reader): Self fails 
             },
         }
     }
-    return ok(move out);
+    return ok(out);
 }
 
 array_list::ArrayList<T: Encode> impl Encode;
@@ -742,11 +755,11 @@ pub fn Option<T: Decode>.default_json(r: &Reader): Self fails Error {
 pub fn Option<T: Decode>.decode_json(r: &mut Reader): Self fails Error {
     let next_tok = try r.peek();
     if (next_tok == .null_value) {
-        discard try r.next();
+        try r.next();
         return ok(null);
     }
     let val = try T.decode_json(r);
-    return ok(move val);
+    return ok(val);
 }
 
 Option<T: Encode> impl Encode;
@@ -774,7 +787,7 @@ pub interface JsonKey {
 std::string::String impl JsonKey;
 /// Converts an owned JSON object key `String` into `String` without copying.
 pub fn std::string::String.from_json_key(key: String): String {
-    return move key;
+    return key;
 }
 /// Borrows this `String` as a `StringView` JSON object key.
 pub fn std::string::String.as_json_key(self: &Self): StringView {
@@ -783,12 +796,18 @@ pub fn std::string::String.as_json_key(self: &Self): StringView {
 
 hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode> impl Decode;
 /// Returns an empty map when a `@serial::Default` / `@serial::Skip` map field is absent.
-pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode>.default_json(r: &Reader): Self fails Error {
+pub fn hash_map::Map<
+    K: hash::Hash + ops::Eq + JsonKey,
+    V: Decode
+>.default_json(r: &Reader): Self fails Error {
     discard r;
     return ok(hash_map::Map<K, V>.new());
 }
 /// Decodes a JSON object into a `Map<K, V>`, honoring `Options.duplicates`.
-pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode>.decode_json(r: &mut Reader): Self fails Error {
+pub fn hash_map::Map<
+    K: hash::Hash + ops::Eq + JsonKey,
+    V: Decode
+>.decode_json(r: &mut Reader): Self fails Error {
     let open = try r.next();
     if (open != .begin_object) {
         return err(r.error_at_token(.type_mismatch));
@@ -818,15 +837,15 @@ pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode>.decode_json(r
             },
         }
     }
-    return ok(move out);
+    return ok(out);
 }
 
 hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Encode> impl Encode;
 /// Writes a `Map<K, V>` as a JSON object.
-pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Encode>.encode_json(
-    self: &Self,
-    w: &mut Writer
-): void fails Error {
+pub fn hash_map::Map<
+    K: hash::Hash + ops::Eq + JsonKey,
+    V: Encode
+>.encode_json(self: &Self, w: &mut Writer): void fails Error {
     try w.begin_object();
     for (kv in self.iter()) {
         try w.key_view(kv.key.as_json_key());
@@ -837,16 +856,18 @@ pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Encode>.encode_json(
 
 ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Decode> impl Decode;
 /// Returns an empty ordered map when a `@serial::Default` / `@serial::Skip` map field is absent.
-pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Decode>.default_json(
-    r: &Reader
-): Self fails Error {
+pub fn ordered_map::OrderedMap<
+    K: ops::Eq + ops::Order + JsonKey,
+    V: Decode
+>.default_json(r: &Reader): Self fails Error {
     discard r;
     return ok(ordered_map::OrderedMap<K, V>.new());
 }
 /// Decodes a JSON object into an `OrderedMap<K, V>`, honoring `Options.duplicates`.
-pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Decode>.decode_json(
-    r: &mut Reader
-): Self fails Error {
+pub fn ordered_map::OrderedMap<
+    K: ops::Eq + ops::Order + JsonKey,
+    V: Decode
+>.decode_json(r: &mut Reader): Self fails Error {
     let open = try r.next();
     if (open != .begin_object) {
         return err(r.error_at_token(.type_mismatch));
@@ -876,15 +897,15 @@ pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Decode>.dec
             },
         }
     }
-    return ok(move out);
+    return ok(out);
 }
 
 ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Encode> impl Encode;
 /// Writes an `OrderedMap<K, V>` as a JSON object in ascending key order.
-pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Encode>.encode_json(
-    self: &Self,
-    w: &mut Writer
-): void fails Error {
+pub fn ordered_map::OrderedMap<
+    K: ops::Eq + ops::Order + JsonKey,
+    V: Encode
+>.encode_json(self: &Self, w: &mut Writer): void fails Error {
     try w.begin_object();
     for (kv in self.iter()) {
         try w.key_view((*kv.0).as_json_key());
@@ -1102,7 +1123,7 @@ pub fn Patch.as_ref(self: &Self): &T? {
 /// Consumes `self`, returning the inner value if present or `null` for `absent` / `null_value`.
 pub fn Patch.into_option(self: Self): T? {
     return match move self {
-        .value { value } => move value,
+        .value { value } => value,
         _ => null,
     };
 }
@@ -1110,8 +1131,8 @@ pub fn Patch.into_option(self: Self): T? {
 /// Returns the inner value if present, otherwise `fallback`.
 pub fn Patch.unwrap_or(self: Self, fallback: T): T {
     return match move self {
-        .value { value } => move value,
-        _ => move fallback,
+        .value { value } => value,
+        _ => fallback,
     };
 }
 
@@ -1142,7 +1163,7 @@ pub fn Patch<T: Decode>.default_json(r: &Reader): Self fails Error {
 pub fn Patch<T: Decode>.decode_json(r: &mut Reader): Self fails Error {
     let next_tok = try r.peek();
     if (next_tok == .null_value) {
-        discard try r.next();
+        try r.next();
         return ok(Patch<T>.null_value);
     }
     let val = try T.decode_json(r);
@@ -1170,7 +1191,10 @@ pub fn Patch<T: Encode>.encode_json(self: &Self, w: &mut Writer) fails Error {
 /// and payload variants become single-key objects (`{"variant":{...}}`), honoring `@serial::{Rename, Skip}`,
 /// `@json::Rename`, and `@json::SkipIfNull`.
 pub fn encode_enum<E: meta::Enum>(value: &E, w: &mut Writer) fails Error {
-    static_assert(!serial::unsupported_enum<E>(SERIAL), "json honors @serial::{Rename, Skip, Default, DenyUnknown} only");
+    static_assert(
+        !serial::unsupported_enum<E>(SERIAL),
+        "json honors @serial::{Rename, Skip, Default, DenyUnknown} only"
+    );
     const for (v in meta::variants<E>()) {
         if (v.is(value)) {
             var vname = v.name();
@@ -1195,7 +1219,8 @@ pub fn encode_enum<E: meta::Enum>(value: &E, w: &mut Writer) fails Error {
             const for <F: Encode>(f in v.fields()) {
                 if (!f.has<serial::Skip>()) {
                     if let pf = f.get_in(value) {
-                        if (!((*pf).should_skip_json() || (f.has<SkipIfNull>() && (*pf).is_null_json()))) {
+                        if (!((*pf).should_skip_json() ||
+                            (f.has<SkipIfNull>() && (*pf).is_null_json()))) {
                             var fname = f.name();
                             if let fm = f.annotation<serial::Rename>() {
                                 fname = fm.name;
@@ -1234,7 +1259,7 @@ pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails Err
     if (tail != .end) {
         return err(r.error_at_token(.trailing_content));
     }
-    return ok(move val);
+    return ok(val);
 }
 
 /// Decodes `T` from a `StringView` (or string literal) using custom `options`.
@@ -1266,7 +1291,7 @@ pub fn encode_with<T: Encode>(value: &T, format: Format): String fails Error {
     try encode_to(value, &mut sink, format);
     match String.from_utf8((move sink).into_bytes()) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_ue) => { // fallback: error translated to domain error type
             return err(Error.from_kind(.writer_state));

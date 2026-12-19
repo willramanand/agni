@@ -171,7 +171,7 @@ pub fn SqlError.for_column<ref T: Text>(kind: SqlErrorKind, column: T): Self {
     e.detail.push_str(": ");
     e.detail.push_str(column.view());
     e.column = String.from(column.view());
-    return move e;
+    return e;
 }
 
 /// Classifies a SQLite extended result code (`sqlite3_extended_errcode`).
@@ -355,7 +355,10 @@ pub fn odbc_cause(sqlstate: StringView, native: i32): SqlCause {
         if (mssql == .unique_violation || mssql == .not_null_violation) {
             return mssql;
         }
-        if (mysql == .unique_violation || mysql == .foreign_key_violation || mysql == .not_null_violation) {
+        if (
+            mysql == .unique_violation || mysql == .foreign_key_violation ||
+                mysql == .not_null_violation
+        ) {
             return mysql;
         }
         return s;
@@ -394,7 +397,7 @@ pub fn SqlError.server(
     if (e.cause == .other) {
         e.cause = native_cause(dialect, code);
     }
-    return move e;
+    return e;
 }
 
 /// Human-readable description for `$"{e}"` interpolation and `main fails SqlError`.
@@ -430,7 +433,8 @@ pub fn SqlError.is_unique_violation(self: &Self): bool {
 /// True for any integrity constraint violation (unique, foreign key, not null, check, other).
 pub fn SqlError.is_constraint_violation(self: &Self): bool {
     let c = self.cause;
-    return c == .unique_violation || c == .foreign_key_violation || c == .not_null_violation || c == .check_violation || c == .constraint_violation;
+    return c == .unique_violation || c == .foreign_key_violation || c == .not_null_violation ||
+        c == .check_violation || c == .constraint_violation;
 }
 
 /// True when the same work may succeed if retried from the start of the transaction: lock
@@ -438,7 +442,8 @@ pub fn SqlError.is_constraint_violation(self: &Self): bool {
 /// Connection loss is not retryable on the same connection.
 pub fn SqlError.is_retryable(self: &Self): bool {
     let c = self.cause;
-    return c == .busy || c == .locked || c == .deadlock || c == .serialization_failure || c == .timeout;
+    return c == .busy || c == .locked || c == .deadlock || c == .serialization_failure ||
+        c == .timeout;
 }
 
 /// True when the connection that produced this error is no longer usable.
@@ -448,7 +453,10 @@ pub fn SqlError.is_connection_lost(self: &Self): bool {
 
 /// Structural equality on `SqlError`.
 pub fn SqlError.eq(self: &Self, other: &Self): bool {
-    if (self.kind != other.kind || self.code != other.code || self.extended_code != other.extended_code || self.cause != other.cause) {
+    if (
+        self.kind != other.kind || self.code != other.code ||
+            self.extended_code != other.extended_code || self.cause != other.cause
+    ) {
         return false;
     }
     if (!sqlstate_eq(self.sqlstate, other.sqlstate)) {

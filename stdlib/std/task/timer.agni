@@ -30,9 +30,9 @@ pub fn Sleep.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::
         return task::Poll<io_error::IoError?>.ready { value: r.to_io_error() };
     }
     let now = Instant.now();
-    let at = self.deadline ?? (now.checked_add(self.span) ?? Instant.from_nanos(
-        18446744073709551615
-    ));
+    let at = self.deadline ?? (now.checked_add(
+        self.span
+    ) ?? Instant.from_nanos(18446744073709551615));
     self.deadline = at;
     if (at <= now) {
         return task::Poll<io_error::IoError?>.ready { value: null };

@@ -96,7 +96,7 @@ pub fn Secret.generate(): Secret fails CryptoError {
     unsafe {
         sys::OPENSSL_cleanse((&raw mut raw[0]).cast<void>(), 32);
     }
-    return ok(move s);
+    return ok(s);
 }
 
 /// Derives the corresponding 32-byte X25519 public key.

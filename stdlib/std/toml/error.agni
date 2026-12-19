@@ -210,7 +210,10 @@ pub fn Error.from_io(io: IoError): Self {
 
 /// Equality check for `Error`.
 pub fn Error.eq(self: &Self, other: &Self): bool {
-    if (self.kind != other.kind || self.line != other.line || self.column != other.column || self.offset != other.offset) {
+    if (
+        self.kind != other.kind || self.line != other.line || self.column != other.column ||
+            self.offset != other.offset
+    ) {
         return false;
     }
     if let ea = &self.io {

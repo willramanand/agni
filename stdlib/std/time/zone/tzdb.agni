@@ -288,7 +288,9 @@ fn copy_path(p: &Path): Path {
 }
 
 fn load_confined_from_dir(root_dir: StringView, id: StringView): LoadedZone? fails ZonedError {
-    if (!validate_zone_id(id) || root_dir.bytes().len() == 0 || has_nul_byte(root_dir.bytes())) {
+    if (
+        !validate_zone_id(id) || root_dir.bytes().len() == 0 || has_nul_byte(root_dir.bytes())
+    ) {
         return err(.unknown_zone);
     }
     let root_canon = match fs::canonical(root_dir) {
@@ -361,7 +363,9 @@ pub(pkg) fn load_system_zone(id: StringView): LoadedZone fails ZonedError {
 /// Loads `id` via `TZDIR` (if set), embedded compact IANA snapshot, or `/usr/share/zoneinfo`.
 pub(pkg) fn load_zone_by_id(id: StringView): LoadedZone fails ZonedError {
     if (id == "UTC" || id == "Z") {
-        return ok(LoadedZone { id_str: String.from("UTC"), fixed_offset: 0, tzif: null });
+        return ok(
+            LoadedZone { id_str: String.from("UTC"), fixed_offset: 0, tzif: null }
+        );
     }
     if (!validate_zone_id(id)) {
         return err(.unknown_zone);
@@ -506,7 +510,7 @@ pub(pkg) fn load_local_zone(): LoadedZone {
                         if (validate_zone_id(spec)) {
                             match load_zone_by_id(spec) {
                                 ok(lz) => {
-                                    return move lz;
+                                    return lz;
                                 },
                                 err(_) => {},
                             }

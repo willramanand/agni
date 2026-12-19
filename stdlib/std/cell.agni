@@ -39,7 +39,7 @@ pub fn Cell.replace(self: &Self, value: T): T {
         let p = self.inner.get_ptr();
         let old = p.read();
         p.write(move value);
-        return move old;
+        return old;
     }
 }
 
@@ -62,6 +62,6 @@ pub fn Cell.into_inner(self: Self): T {
     unsafe {
         let value = self.inner.get_ptr().read();
         memory::forget(move self);
-        return move value;
+        return value;
     }
 }

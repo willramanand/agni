@@ -56,28 +56,35 @@ pub fn WsServerConfig.new(): Self {
 /// Appends a supported WebSocket subprotocol token.
 pub fn WsServerConfig.with_subprotocol(self: Self, proto: StringView): Self fails WsError {
     if (!is_rfc_token(proto)) {
-        return err(WsError.with_detail(.invalid_header, "invalid WebSocket subprotocol token"));
+        return err(
+            WsError.with_detail(.invalid_header, "invalid WebSocket subprotocol token")
+        );
     }
     var next = move self;
     next.subprotocols.push(String.from(proto));
-    return ok(move next);
+    return ok(next);
 }
 
 /// Replaces supported WebSocket subprotocols after validating every RFC 9110 token.
-pub fn WsServerConfig.with_subprotocols(self: Self, protos: Slice<StringView>): Self fails WsError {
+pub fn WsServerConfig.with_subprotocols(
+    self: Self,
+    protos: Slice<StringView>
+): Self fails WsError {
     var list = ArrayList<String>.new();
     list.reserve(protos.len());
     var i: usize = 0;
     while (i < protos.len()) {
         if (!is_rfc_token(protos[i])) {
-            return err(WsError.with_detail(.invalid_header, "invalid WebSocket subprotocol token"));
+            return err(
+                WsError.with_detail(.invalid_header, "invalid WebSocket subprotocol token")
+            );
         }
         list.push(String.from(protos[i]));
         i += 1;
     }
     var next = move self;
     next.subprotocols = move list;
-    return ok(move next);
+    return ok(next);
 }
 
 /// Restricts accepted upgrades to requests carrying a matching `Origin` header.
@@ -87,7 +94,7 @@ pub fn WsServerConfig.with_allowed_origin(self: Self, origin: StringView): Self 
     }
     var next = move self;
     next.allowed_origins.push(String.from(origin));
-    return ok(move next);
+    return ok(next);
 }
 
 /// Appends a validated custom header to include on accepted upgrade responses.
@@ -101,31 +108,33 @@ pub fn WsServerConfig.with_header(
     match next.extra_headers.append(name, value) {
         ok() => {},
         err(_) => {
-            return err(WsError.with_detail(.invalid_header, "invalid WebSocket response header"));
+            return err(
+                WsError.with_detail(.invalid_header, "invalid WebSocket response header")
+            );
         },
     }
-    return ok(move next);
+    return ok(next);
 }
 
 /// Sets the maximum accepted incoming single-frame payload size in bytes.
 pub fn WsServerConfig.with_max_frame_bytes(self: Self, n: usize): Self {
     var next = move self;
     next.max_frame_bytes = n;
-    return move next;
+    return next;
 }
 
 /// Sets the maximum accepted reassembled incoming message size in bytes.
 pub fn WsServerConfig.with_max_message_bytes(self: Self, n: usize): Self {
     var next = move self;
     next.max_message_bytes = n;
-    return move next;
+    return next;
 }
 
 /// Sets the maximum continuation fragments permitted per incoming message.
 pub fn WsServerConfig.with_max_fragments(self: Self, n: usize): Self {
     var next = move self;
     next.max_fragments = n;
-    return move next;
+    return next;
 }
 
 /// Returns `true` if `req` appears to be an HTTP/1.1 WebSocket upgrade (`GET` + `Upgrade: websocket`
@@ -157,7 +166,9 @@ pub fn upgrade<F: FnMut(&mut WebSocket, &Context): void + Share + Transfer>(
     var si: usize = 0;
     while (si < config.subprotocols.len()) {
         if (!is_rfc_token(config.subprotocols[si].view())) {
-            return err(WsError.with_detail(.invalid_header, "invalid WebSocket subprotocol token"));
+            return err(
+                WsError.with_detail(.invalid_header, "invalid WebSocket subprotocol token")
+            );
         }
         si += 1;
     }
@@ -165,7 +176,9 @@ pub fn upgrade<F: FnMut(&mut WebSocket, &Context): void + Share + Transfer>(
     while (oi < config.allowed_origins.len()) {
         let ov = config.allowed_origins[oi].view();
         if (ov.byte_len() == 0 || !validate_ws_header_value(ov)) {
-            return err(WsError.with_detail(.invalid_header, "invalid allowed Origin value"));
+            return err(
+                WsError.with_detail(.invalid_header, "invalid allowed Origin value")
+            );
         }
         oi += 1;
     }
@@ -212,12 +225,18 @@ pub fn upgrade<F: FnMut(&mut WebSocket, &Context): void + Share + Transfer>(
         if let s = &chosen_sub {
             sub_clone = String.from((*s).view());
         }
-        var ws = WebSocket.from_upgrade_stream(stream, move sub_clone, max_frame, max_msg, max_frags);
+        var ws = WebSocket.from_upgrade_stream(
+            stream,
+            move sub_clone,
+            max_frame,
+            max_msg,
+            max_frags
+        );
         mut_handler(&mut ws, ctx);
     };
     var resp = Response.upgrade_transfer(status, move cb);
     resp.headers = move headers;
-    return ok(move resp);
+    return ok(resp);
 }
 
 /// Validates a WebSocket upgrade request and returns either the upgrade `Response` or a
@@ -230,18 +249,22 @@ pub fn upgrade_or_reject<F: FnMut(&mut WebSocket, &Context): void + Share + Tran
 ): Response {
     match upgrade(req, move config, move handler) {
         ok(resp) => {
-            return move resp;
+            return resp;
         },
         err(e) => {
             if (e.status_code == 426) {
                 var r = Response.problem(426, "Upgrade Required", e.description());
                 discard r.headers.set("Sec-WebSocket-Version", "13");
-                return move r;
+                return r;
             }
             if (e.status_code == 403) {
                 return Response.problem(403, "Forbidden", e.description());
             }
-            let st: u16 = if (e.status_code >= 400 && e.status_code < 600) { e.status_code } else { 400 };
+            let st: u16 = if (e.status_code >= 400 && e.status_code < 600) {
+                e.status_code
+            } else {
+                400
+            };
             return Response.problem(st, "Bad Request", e.description());
         },
     }

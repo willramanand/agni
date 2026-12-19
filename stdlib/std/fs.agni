@@ -138,7 +138,10 @@ fn create_view(path: PathView): File fails io_error::IoError {
 /// Opens `path` as `options` say. Combinations that cannot work fail `invalid_input` before any
 /// OS call: no access at all, `truncate` without `write` (or with `append`), `create` /
 /// `create_new` without `write` / `append`.
-pub fn File.open_with<ref P: PathLike>(path: P, options: &OpenOptions): File fails io_error::IoError {
+pub fn File.open_with<ref P: PathLike>(
+    path: P,
+    options: &OpenOptions
+): File fails io_error::IoError {
     return open_with_view(path.as_path_view(), options);
 }
 
@@ -182,7 +185,12 @@ fn open_with_view(path: PathView, options: &OpenOptions): File fails io_error::I
             if (options.create_new && kind_code) {
                 match stat_of(path, false) {
                     ok(_m) => {
-                        return err(io_error::IoError { kind: io_error::ErrorKind.already_exists, code: 0 });
+                        return err(
+                            io_error::IoError {
+                                kind: io_error::ErrorKind.already_exists,
+                                code: 0
+                            }
+                        );
                     },
                     err(_e) => {}, // fallback: keep the open error
                 }
@@ -191,7 +199,12 @@ fn open_with_view(path: PathView, options: &OpenOptions): File fails io_error::I
                 match stat_of(path, true) {
                     ok(m) => {
                         if (m.is_dir()) {
-                            return err(io_error::IoError { kind: io_error::ErrorKind.is_a_directory, code: 0 });
+                            return err(
+                                io_error::IoError {
+                                    kind: io_error::ErrorKind.is_a_directory,
+                                    code: 0
+                                }
+                            );
                         }
                         if (!m.is_file()) {
                             return err(invalid());
@@ -215,7 +228,9 @@ fn check_regular(file: &File) fails io_error::IoError {
         },
     };
     if (s.kind == sys::KIND_DIR) {
-        return err(io_error::IoError { kind: io_error::ErrorKind.is_a_directory, code: 0 });
+        return err(
+            io_error::IoError { kind: io_error::ErrorKind.is_a_directory, code: 0 }
+        );
     }
     if (s.kind != sys::KIND_FILE) {
         return err(invalid());
@@ -385,7 +400,10 @@ pub fn read_file<ref P: PathLike>(path: P): ArrayList<u8> fails io_error::IoErro
 
 /// The whole file, in a list made with `allocator`. Reads to end of file; on failure nothing
 /// partial is returned.
-pub fn read_file_in<ref P: PathLike>(path: P, allocator: AllocRef): ArrayList<u8> fails io_error::IoError {
+pub fn read_file_in<ref P: PathLike>(
+    path: P,
+    allocator: AllocRef
+): ArrayList<u8> fails io_error::IoError {
     return read_file_view(path.as_path_view(), move allocator);
 }
 
@@ -406,7 +424,9 @@ pub fn read_to_string<ref P: PathLike>(path: P): String fails io_error::IoError 
     let bytes = try read_file_view(path.as_path_view(), AllocRef.heap());
     return match String.from_utf8(move bytes) {
         ok(s) => ok(s),
-        err(_e) => err(io_error::IoError { kind: io_error::ErrorKind.invalid_data, code: 0 }),
+        err(_e) => err(
+            io_error::IoError { kind: io_error::ErrorKind.invalid_data, code: 0 }
+        ),
     };
 }
 
@@ -468,7 +488,9 @@ fn copy_view(from: PathView, to: PathView): u64 fails io_error::IoError {
     }
     let meta = try metadata_view(from);
     if (meta.is_dir()) {
-        return err(io_error::IoError { kind: io_error::ErrorKind.is_a_directory, code: 0 });
+        return err(
+            io_error::IoError { kind: io_error::ErrorKind.is_a_directory, code: 0 }
+        );
     }
     var src = try open_view(from);
     var dst = try create_view(to);
@@ -481,7 +503,9 @@ fn copy_view(from: PathView, to: PathView): u64 fails io_error::IoError {
                     return ok(total);
                 }
                 if (n > 65536) {
-                    return err(io_error::IoError { kind: io_error::ErrorKind.other, code: 0 });
+                    return err(
+                        io_error::IoError { kind: io_error::ErrorKind.other, code: 0 }
+                    );
                 }
                 try io_stream::write_all(&mut dst, buf[0..n]);
                 total += n as u64;
@@ -551,7 +575,13 @@ fn temp_beside(path: PathView, name: PathView, salt: u64): Path {
 
 // Gives the open `file` the permissions `mode` (when `keep_mode`), writes `bytes` to it,
 // flushes it to disk (when `durable`), then closes it (drop) before returning.
-fn fill(file: File, bytes: Slice<u8>, keep_mode: bool, mode: u32, durable: bool) fails io_error::IoError {
+fn fill(
+    file: File,
+    bytes: Slice<u8>,
+    keep_mode: bool,
+    mode: u32,
+    durable: bool
+) fails io_error::IoError {
     var f = move file;
     if (keep_mode) {
         // Best effort: a file system that refuses chmod / attribute changes (CIFS, FUSE, vfat:
@@ -611,11 +641,18 @@ pub fn write_atomic<ref P: PathLike>(path: P, bytes: Slice<u8>) fails io_error::
 /// durability: flushes the temporary file via `File.sync_all`, renames it over `path`
 /// (`MOVEFILE_WRITE_THROUGH` on Windows), and calls `sync_dir` on the parent directory (`.`
 /// for a bare filename). See `write_atomic` for naming, permission, and cleanup semantics.
-pub fn write_atomic_durable<ref P: PathLike>(path: P, bytes: Slice<u8>) fails io_error::IoError {
+pub fn write_atomic_durable<ref P: PathLike>(
+    path: P,
+    bytes: Slice<u8>
+) fails io_error::IoError {
     return write_atomic_impl(path.as_path_view(), bytes, true);
 }
 
-fn write_atomic_impl(path: PathView, bytes: Slice<u8>, durable: bool) fails io_error::IoError {
+fn write_atomic_impl(
+    path: PathView,
+    bytes: Slice<u8>,
+    durable: bool
+) fails io_error::IoError {
     try check_path(path);
     var name_end: usize = 0;
     if let name = path.file_name() {
@@ -660,7 +697,10 @@ fn write_atomic_impl(path: PathView, bytes: Slice<u8>, durable: bool) fails io_e
                 match renamed {
                     ok() => {
                         if (durable) {
-                            var dir = PathView.with_style_bytes(".".bytes(), path.style());
+                            var dir = PathView.with_style_bytes(
+                                ".".bytes(),
+                                path.style()
+                            );
                             if let parent = path.parent() {
                                 if (!parent.is_empty()) {
                                     dir = parent;
@@ -881,10 +921,10 @@ fn reserved_name(name: Slice<u8>): bool {
         end -= 1;
     }
     let stem = name[0..end];
-    if (same_ascii(stem, "con") || same_ascii(stem, "prn") || same_ascii(stem, "aux") || same_ascii(
-        stem,
-        "nul"
-    )) {
+    if (
+        same_ascii(stem, "con") || same_ascii(stem, "prn") || same_ascii(stem, "aux") ||
+            same_ascii(stem, "nul")
+    ) {
         return true;
     }
     if (stem.len() == 4 && stem[3] >= 48 && stem[3] <= 57) {
@@ -901,7 +941,10 @@ fn plain_names(rest: Slice<u8>): bool {
         if (i < rest.len() && rest[i] != 92) {
             let b = rest[i];
             // Win32 forbids these in names; `/` would become a separator.
-            if (b < 32 || b == 34 || b == 42 || b == 47 || b == 58 || b == 60 || b == 62 || b == 63 || b == 124) {
+            if (
+                b < 32 || b == 34 || b == 42 || b == 47 || b == 58 || b == 60 || b == 62 ||
+                    b == 63 || b == 124
+            ) {
                 return false;
             }
             continue;
@@ -927,7 +970,9 @@ fn simplify_verbatim(bytes: Slice<u8>): ArrayList<u8> {
     if (verbatim && n >= 7 && n - 4 < 260) {
         let rest = bytes[4..n];
         let letter = rest[0].is_ascii_alphabetic();
-        if (letter && rest[1] == 58 && rest[2] == 92 && plain_names(rest[3..rest.len()])) {
+        if (
+            letter && rest[1] == 58 && rest[2] == 92 && plain_names(rest[3..rest.len()])
+        ) {
             out.extend_from_slice(rest);
             return out;
         }
@@ -992,7 +1037,9 @@ fn absolute_of(path: PathView): Path fails io_error::IoError {
     var base = ArrayList<u8>.new();
     if (path.is_absolute()) {
         base.push(47);
-        if (bytes.len() >= 2 && bytes[1] == 47 && (bytes.len() == 2 || bytes[2] != 47)) {
+        if (
+            bytes.len() >= 2 && bytes[1] == 47 && (bytes.len() == 2 || bytes[2] != 47)
+        ) {
             base.push(47);
         }
     } else {
@@ -1020,7 +1067,7 @@ fn absolute_of(path: PathView): Path fails io_error::IoError {
             break;
         }
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// Creates the directory `path`; its parent must exist (`not_found` otherwise) and nothing may
@@ -1166,7 +1213,10 @@ fn read_link_view(path: PathView): Path fails io_error::IoError {
 }
 
 /// Creates a symbolic link at `link` pointing to `original` (intended for files).
-pub fn symlink_file<ref P: PathLike, ref Q: PathLike>(original: P, link: Q) fails io_error::IoError {
+pub fn symlink_file<
+    ref P: PathLike,
+    ref Q: PathLike
+>(original: P, link: Q) fails io_error::IoError {
     return symlink_file_view(original.as_path_view(), link.as_path_view());
 }
 
@@ -1184,7 +1234,10 @@ fn symlink_file_view(original: PathView, link: PathView) fails io_error::IoError
 }
 
 /// Creates a symbolic link at `link` pointing to `original` (intended for directories).
-pub fn symlink_dir<ref P: PathLike, ref Q: PathLike>(original: P, link: Q) fails io_error::IoError {
+pub fn symlink_dir<
+    ref P: PathLike,
+    ref Q: PathLike
+>(original: P, link: Q) fails io_error::IoError {
     return symlink_dir_view(original.as_path_view(), link.as_path_view());
 }
 
@@ -1246,7 +1299,9 @@ fn read_dir_view(path: PathView): ArrayList<DirEntry> fails io_error::IoError {
             match out.try_push(DirEntry { name: move name, kind: kind_from(k) }) {
                 ok() => {},
                 err(_e) => { // fallback: error translated to domain error type
-                    return err(io_error::IoError { kind: io_error::ErrorKind.out_of_memory, code: 0 });
+                    return err(
+                        io_error::IoError { kind: io_error::ErrorKind.out_of_memory, code: 0 }
+                    );
                 },
             }
         } else {

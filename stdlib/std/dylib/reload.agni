@@ -434,7 +434,10 @@ unsafe fn load_candidate<Api>(staged_dll: &Path): (Loaded<Api>, ReloadInfo) fail
             );
         }
         let expected_api = reflect::layout_id<Api>();
-        if (loaded_info.api_layout_hi != expected_api.hi || loaded_info.api_layout_lo != expected_api.lo) {
+        if (
+            loaded_info.api_layout_hi != expected_api.hi ||
+                loaded_info.api_layout_lo != expected_api.lo
+        ) {
             return err(
                 dylib_missing(staged_dll.as_bytes(), "Reloadable API table layout mismatch")
             );
@@ -516,7 +519,9 @@ pub fn Reloadable.info(self: &Self): ReloadInfo {
     return self.cur_info;
 }
 
-unsafe fn Reloadable.stage_next(self: &mut Self): (Loaded<Api>?, ReloadInfo?, ReloadOutcome?) fails DylibError {
+unsafe fn Reloadable.stage_next(
+    self: &mut Self
+): (Loaded<Api>?, ReloadInfo?, ReloadOutcome?) fails DylibError {
     var next_stamp = ArrayList<u8>.new();
     if let st = read_stamp(&self.stamp_path) {
         next_stamp = move st;
@@ -563,7 +568,9 @@ unsafe fn Reloadable.stage_next(self: &mut Self): (Loaded<Api>?, ReloadInfo?, Re
             );
         }
         let expected_api = reflect::layout_id<Api>();
-        if (next_info.api_layout_hi != expected_api.hi || next_info.api_layout_lo != expected_api.lo) {
+        if (
+            next_info.api_layout_hi != expected_api.hi || next_info.api_layout_lo != expected_api.lo
+        ) {
             return ok(
                 (
                     null,
@@ -595,7 +602,8 @@ pub unsafe fn Reloadable.poll(self: &mut Self): ReloadOutcome? fails DylibError 
         }
         if let nl = move maybe_loaded {
             if let ni = maybe_info {
-                let state_changed = ni.state_layout_hi != self.cur_info.state_layout_hi || ni.state_layout_lo != self.cur_info.state_layout_lo;
+                let state_changed = ni.state_layout_hi != self.cur_info.state_layout_hi ||
+                    ni.state_layout_lo != self.cur_info.state_layout_lo;
                 if (state_changed) {
                     var drop_nl = move nl;
                     self.retired.push(move drop_nl);
@@ -632,7 +640,8 @@ pub unsafe fn Reloadable.poll_migrating(
         if let nl = move maybe_loaded {
             if let ni = maybe_info {
                 var cand = move nl;
-                let state_changed = ni.state_layout_hi != self.cur_info.state_layout_hi || ni.state_layout_lo != self.cur_info.state_layout_lo;
+                let state_changed = ni.state_layout_hi != self.cur_info.state_layout_hi ||
+                    ni.state_layout_lo != self.cur_info.state_layout_lo;
                 if (state_changed) {
                     if (!migrate(
                         self.current.fns(),

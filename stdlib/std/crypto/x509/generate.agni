@@ -55,53 +55,56 @@ pub fn SelfSignedParams.defaults<ref T: Text>(common_name: T): SelfSignedParams 
 pub fn SelfSignedParams.with_dns<ref T: Text>(self: Self, name: T): SelfSignedParams {
     var next = move self;
     next.dns_names.push(String.from(name.view()));
-    return move next;
+    return next;
 }
 
 /// Appends a slice of DNS Subject Alternative Names.
-pub fn SelfSignedParams.with_dns_names(self: Self, names: Slice<StringView>): SelfSignedParams {
+pub fn SelfSignedParams.with_dns_names(
+    self: Self,
+    names: Slice<StringView>
+): SelfSignedParams {
     var next = move self;
     var i: usize = 0;
     while (i < names.len()) {
         next.dns_names.push(String.from(names[i]));
         i += 1;
     }
-    return move next;
+    return next;
 }
 
 /// Appends an IP Subject Alternative Name entry.
 pub fn SelfSignedParams.with_ip(self: Self, ip: IpAddr): SelfSignedParams {
     var next = move self;
     next.ip_addrs.push(ip);
-    return move next;
+    return next;
 }
 
 /// Sets `valid_for`.
 pub fn SelfSignedParams.with_valid_for(self: Self, valid_for: Duration): SelfSignedParams {
     var next = move self;
     next.valid_for = valid_for;
-    return move next;
+    return next;
 }
 
 /// Sets an explicit `notBefore` timestamp.
 pub fn SelfSignedParams.with_not_before(self: Self, not_before: SystemTime): SelfSignedParams {
     var next = move self;
     next.not_before = not_before;
-    return move next;
+    return next;
 }
 
 /// Sets whether `BasicConstraints` marks `CA:TRUE`.
 pub fn SelfSignedParams.with_is_ca(self: Self, is_ca: bool): SelfSignedParams {
     var next = move self;
     next.is_ca = is_ca;
-    return move next;
+    return next;
 }
 
 /// Sets the signing key algorithm (`.ecdsa_p256` or `.ed25519`).
 pub fn SelfSignedParams.with_key_algorithm(self: Self, alg: KeyAlgorithm): SelfSignedParams {
     var next = move self;
     next.key_algorithm = alg;
-    return move next;
+    return next;
 }
 
 /// Output of `generate_self_signed` and `generate_dev_cert`.
@@ -146,7 +149,10 @@ pub fn IssueParams.ca(valid_for: Duration, path_len: u32?): IssueParams {
     };
 }
 
-fn resolve_validity_window(not_before: SystemTime?, valid_for: Duration): (i64, i64) fails X509Error {
+fn resolve_validity_window(
+    not_before: SystemTime?,
+    valid_for: Duration
+): (i64, i64) fails X509Error {
     let dur_secs = valid_for.as_secs();
     if (dur_secs == 0 || dur_secs > 3153600000) {
         return err(X509Error.invalid_config);
@@ -278,13 +284,16 @@ pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509
         }
         if let x509 = raw_opt {
             if let pk = pkey_guard.ptr {
-                let ok_hdr = awslc::X509_set_version(x509, 2) == 1 && xsys::set_random_serial(x509) && awslc::ASN1_TIME_set_posix(
-                    awslc::X509_getm_notBefore(x509),
-                    nb_secs
-                ) != null && awslc::ASN1_TIME_set_posix(
-                    awslc::X509_getm_notAfter(x509),
-                    na_secs
-                ) != null && awslc::X509_set_pubkey(x509, pk) == 1;
+                let ok_hdr = awslc::X509_set_version(x509, 2) == 1 &&
+                    xsys::set_random_serial(x509) &&
+                    awslc::ASN1_TIME_set_posix(
+                        awslc::X509_getm_notBefore(x509),
+                        nb_secs
+                    ) != null &&
+                    awslc::ASN1_TIME_set_posix(
+                        awslc::X509_getm_notAfter(x509),
+                        na_secs
+                    ) != null && awslc::X509_set_pubkey(x509, pk) == 1;
                 if (!ok_hdr) {
                     awslc::X509_free(x509);
                     awslc::ERR_clear_error();
@@ -344,15 +353,22 @@ pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509
 
 /// Convenience one-call helper generating a self-signed ECDSA P-256 leaf certificate for `host`
 /// (automatically placing `host` in `ip_addrs` if it parses as an `IpAddr`, otherwise in `dns_names`).
-pub fn generate_dev_cert<ref T: Text>(host: T, valid_for: Duration): GeneratedCert fails X509Error {
+pub fn generate_dev_cert<ref T: Text>(
+    host: T,
+    valid_for: Duration
+): GeneratedCert fails X509Error {
     let host_view = host.view();
     match IpAddr.parse(host_view) {
         ok(ip) => {
-            let params = SelfSignedParams.defaults(host_view).with_valid_for(valid_for).with_ip(ip);
+            let params = SelfSignedParams.defaults(
+                host_view
+            ).with_valid_for(valid_for).with_ip(ip);
             return generate_self_signed(&params);
         },
         err(_) => {
-            let params = SelfSignedParams.defaults(host_view).with_valid_for(valid_for).with_dns(host_view);
+            let params = SelfSignedParams.defaults(
+                host_view
+            ).with_valid_for(valid_for).with_dns(host_view);
             return generate_self_signed(&params);
         },
     }
@@ -431,21 +447,19 @@ pub fn sign_csr<ref T: Text>(
                         let req_subj = awslc::X509_REQ_get_subject_name(req.cast_const());
                         let issuer_subj = awslc::X509_get_subject_name(issuer_x.cast_const());
                         let req_pk = awslc::X509_REQ_get0_pubkey(req.cast_const());
-                        let ok_hdr = awslc::X509_set_version(leaf, 2) == 1 && xsys::set_random_serial(
-                            leaf
-                        ) && awslc::ASN1_TIME_set_posix(
-                            awslc::X509_getm_notBefore(leaf),
-                            nb_secs
-                        ) != null && awslc::ASN1_TIME_set_posix(
-                            awslc::X509_getm_notAfter(leaf),
-                            na_secs
-                        ) != null && req_subj != null && issuer_subj != null && req_pk != null && awslc::X509_set_subject_name(
-                            leaf,
-                            req_subj
-                        ) == 1 && awslc::X509_set_issuer_name(leaf, issuer_subj) == 1 && awslc::X509_set_pubkey(
-                            leaf,
-                            req_pk
-                        ) == 1;
+                        let ok_hdr = awslc::X509_set_version(leaf, 2) == 1 &&
+                            xsys::set_random_serial(leaf) &&
+                            awslc::ASN1_TIME_set_posix(
+                                awslc::X509_getm_notBefore(leaf),
+                                nb_secs
+                            ) != null &&
+                            awslc::ASN1_TIME_set_posix(
+                                awslc::X509_getm_notAfter(leaf),
+                                na_secs
+                            ) != null && req_subj != null && issuer_subj != null &&
+                            req_pk != null && awslc::X509_set_subject_name(leaf, req_subj) == 1 &&
+                            awslc::X509_set_issuer_name(leaf, issuer_subj) == 1 &&
+                            awslc::X509_set_pubkey(leaf, req_pk) == 1;
                         if (!ok_hdr) {
                             awslc::X509_free(leaf);
                             awslc::ERR_clear_error();

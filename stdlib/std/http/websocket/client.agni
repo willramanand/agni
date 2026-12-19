@@ -77,28 +77,35 @@ pub fn WsClientConfig.new(): Self {
 /// Appends a single validated RFC 9110 subprotocol token to `Sec-WebSocket-Protocol`.
 pub fn WsClientConfig.with_subprotocol(self: Self, proto: StringView): Self fails WsError {
     if (!is_rfc_token(proto)) {
-        return err(WsError.with_detail(.invalid_header, "invalid WebSocket subprotocol token"));
+        return err(
+            WsError.with_detail(.invalid_header, "invalid WebSocket subprotocol token")
+        );
     }
     var next = move self;
     next.subprotocols.push(String.from(proto));
-    return ok(move next);
+    return ok(next);
 }
 
 /// Sets the offered `Sec-WebSocket-Protocol` list after validating every RFC 9110 token.
-pub fn WsClientConfig.with_subprotocols(self: Self, protos: Slice<StringView>): Self fails WsError {
+pub fn WsClientConfig.with_subprotocols(
+    self: Self,
+    protos: Slice<StringView>
+): Self fails WsError {
     var list = ArrayList<String>.new();
     list.reserve(protos.len());
     var i: usize = 0;
     while (i < protos.len()) {
         if (!is_rfc_token(protos[i])) {
-            return err(WsError.with_detail(.invalid_header, "invalid WebSocket subprotocol token"));
+            return err(
+                WsError.with_detail(.invalid_header, "invalid WebSocket subprotocol token")
+            );
         }
         list.push(String.from(protos[i]));
         i += 1;
     }
     var next = move self;
     next.subprotocols = move list;
-    return ok(move next);
+    return ok(next);
 }
 
 /// Sets the `Origin` header sent on the opening WebSocket handshake.
@@ -108,7 +115,7 @@ pub fn WsClientConfig.with_origin(self: Self, origin: StringView): Self fails Ws
     }
     var next = move self;
     next.origin = String.from(origin);
-    return ok(move next);
+    return ok(next);
 }
 
 /// Appends a validated custom handshake header (`Host`, `Connection`, `Upgrade`, `Sec-WebSocket-*`,
@@ -123,59 +130,61 @@ pub fn WsClientConfig.with_header(
     match next.extra_headers.append(name, value) {
         ok() => {},
         err(_) => {
-            return err(WsError.with_detail(.invalid_header, "invalid WebSocket handshake header"));
+            return err(
+                WsError.with_detail(.invalid_header, "invalid WebSocket handshake header")
+            );
         },
     }
-    return ok(move next);
+    return ok(next);
 }
 
 /// Sets the TLS configuration used when dialing `wss://` endpoints.
 pub fn WsClientConfig.with_tls_config(self: Self, tls: tls::ClientConfig): Self {
     var next = move self;
     next.tls = move tls;
-    return move next;
+    return next;
 }
 
 /// Sets the ALPN negotiation strategy for `wss://` connections.
 pub fn WsClientConfig.with_alpn(self: Self, mode: WsAlpnMode): Self {
     var next = move self;
     next.alpn = mode;
-    return move next;
+    return next;
 }
 
 /// Sets the TCP connection establishment timeout.
 pub fn WsClientConfig.with_connect_timeout(self: Self, d: Duration): Self {
     var next = move self;
     next.connect_timeout = d;
-    return move next;
+    return next;
 }
 
 /// Sets the WebSocket opening handshake timeout.
 pub fn WsClientConfig.with_handshake_timeout(self: Self, d: Duration): Self {
     var next = move self;
     next.handshake_timeout = d;
-    return move next;
+    return next;
 }
 
 /// Sets the maximum accepted incoming single-frame payload size in bytes.
 pub fn WsClientConfig.with_max_frame_bytes(self: Self, n: usize): Self {
     var next = move self;
     next.max_frame_bytes = n;
-    return move next;
+    return next;
 }
 
 /// Sets the maximum accepted reassembled incoming message size in bytes.
 pub fn WsClientConfig.with_max_message_bytes(self: Self, n: usize): Self {
     var next = move self;
     next.max_message_bytes = n;
-    return move next;
+    return next;
 }
 
 /// Sets the maximum continuation fragments permitted per incoming message.
 pub fn WsClientConfig.with_max_fragments(self: Self, n: usize): Self {
     var next = move self;
     next.max_fragments = n;
-    return move next;
+    return next;
 }
 
 /// Connects to a `ws://` or `wss://` endpoint with default settings, bounded by `ctx`.
@@ -184,24 +193,35 @@ pub fn connect(ctx: &Context, url: StringView): WebSocket fails WsError {
 }
 
 /// Connects to a `ws://` or `wss://` endpoint with explicit `config`, bounded by `ctx`.
-pub fn connect_with(ctx: &Context, url: StringView, config: WsClientConfig): WebSocket fails WsError {
+pub fn connect_with(
+    ctx: &Context,
+    url: StringView,
+    config: WsClientConfig
+): WebSocket fails WsError {
     var si: usize = 0;
     while (si < config.subprotocols.len()) {
         if (!is_rfc_token(config.subprotocols[si].view())) {
-            return err(WsError.with_detail(.invalid_header, "invalid WebSocket subprotocol token"));
+            return err(
+                WsError.with_detail(.invalid_header, "invalid WebSocket subprotocol token")
+            );
         }
         si += 1;
     }
     if let org = &config.origin {
         let ov = (*org).view();
         if (ov.byte_len() == 0 || !validate_ws_header_value(ov)) {
-            return err(WsError.with_detail(.invalid_header, "invalid WebSocket Origin header"));
+            return err(
+                WsError.with_detail(.invalid_header, "invalid WebSocket Origin header")
+            );
         }
     }
     let eh_chk = config.extra_headers.as_slice();
     var hi: usize = 0;
     while (hi < eh_chk.len()) {
-        try validate_extra_ws_header(eh_chk[hi].name.view(), eh_chk[hi].value.view());
+        try validate_extra_ws_header(
+            eh_chk[hi].name.view(),
+            eh_chk[hi].value.view()
+        );
         hi += 1;
     }
     let parsed = try parse_ws_url(url);
@@ -212,7 +232,10 @@ pub fn connect_with(ctx: &Context, url: StringView, config: WsClientConfig): Web
     if let o = &config.origin {
         origin_ref = o;
     }
-    let (transport, subproto) = try dial_client_transport(
+    let (
+        transport,
+        subproto
+    ) = try dial_client_transport(
         ctx,
         &parsed,
         config.alpn,
@@ -226,6 +249,12 @@ pub fn connect_with(ctx: &Context, url: StringView, config: WsClientConfig): Web
         config.max_header_count
     );
     return ok(
-        WebSocket.from_client_transport(move transport, move subproto, max_frame, max_msg, max_frags)
+        WebSocket.from_client_transport(
+            move transport,
+            move subproto,
+            max_frame,
+            max_msg,
+            max_frags
+        )
     );
 }

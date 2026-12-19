@@ -33,7 +33,12 @@ pub fn Base64Error.description(self: &Self): StringView {
     };
 }
 
-fn append_with(out: &mut ArrayList<u8>, src: Slice<u8>, alphabet: Slice<u8>, padded: bool) {
+fn append_with(
+    out: &mut ArrayList<u8>,
+    src: Slice<u8>,
+    alphabet: Slice<u8>,
+    padded: bool
+) {
     if (src.len() == 0) {
         return;
     }
@@ -81,7 +86,12 @@ fn append_with(out: &mut ArrayList<u8>, src: Slice<u8>, alphabet: Slice<u8>, pad
     }
 }
 
-fn encode_chunk_buf(dst: SliceMut<u8>, src: Slice<u8>, alphabet: Slice<u8>, padded: bool): usize {
+fn encode_chunk_buf(
+    dst: SliceMut<u8>,
+    src: Slice<u8>,
+    alphabet: Slice<u8>,
+    padded: bool
+): usize {
     var i: usize = 0;
     var j: usize = 0;
     while (i + 3 <= src.len()) {
@@ -123,7 +133,12 @@ fn encode_chunk_buf(dst: SliceMut<u8>, src: Slice<u8>, alphabet: Slice<u8>, padd
     return j;
 }
 
-fn append_str_with(out: &mut String, src: Slice<u8>, alphabet: Slice<u8>, padded: bool) {
+fn append_str_with(
+    out: &mut String,
+    src: Slice<u8>,
+    alphabet: Slice<u8>,
+    padded: bool
+) {
     if (src.len() == 0) {
         return;
     }
@@ -155,7 +170,7 @@ fn append_str_with(out: &mut String, src: Slice<u8>, alphabet: Slice<u8>, padded
 fn encode_with(src: Slice<u8>, alphabet: Slice<u8>, padded: bool): String {
     var out = String.new();
     append_str_with(&mut out, src, alphabet, padded);
-    return move out;
+    return out;
 }
 
 fn decode_char(b: u8, is_url: bool): u8? {
@@ -277,7 +292,7 @@ fn decode_with(src: StringView, is_url: bool, padded: bool): ArrayList<u8> fails
             out.push(((v1 & 0x0F) << 4) | (v2 >> 2));
         }
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// Encodes `src` using standard Base64 (RFC 4648 section 4) with `=` padding.

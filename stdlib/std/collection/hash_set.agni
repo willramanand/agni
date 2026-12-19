@@ -57,14 +57,14 @@ pub fn Set.using(allocator: AllocRef): Self {
 pub fn Set.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
     var s = Set<T>.using(move allocator);
     try s.try_reserve(cap);
-    return ok(move s);
+    return ok(s);
 }
 
 /// `try_with_capacity_in`; stops the program when the allocator fails (D830).
 pub fn Set.with_capacity_in(cap: usize, allocator: AllocRef): Self {
     var s = Set<T>.using(move allocator);
     s.reserve(cap);
-    return move s;
+    return s;
 }
 
 /// An empty set on the global heap pre-sized for at least `cap` elements without rebuilding.
@@ -143,7 +143,7 @@ pub fn Set.remove(self: &mut Self, value: &T): bool {
 /// Removes `value` and returns the stored one, or `null` when absent (Rust `take`).
 pub fn Set.take(self: &mut Self, value: &T): T? {
     if let entry = self.map.remove_entry(value) {
-        return move entry.key;
+        return entry.key;
     }
     return null;
 }
@@ -266,7 +266,10 @@ pub fn Set.union(self: &Self, other: &Set<T>): Union<T> from self, other {
 }
 
 /// The values in `self` or `other` but not both (lazy; Rust `symmetric_difference`).
-pub fn Set.symmetric_difference(self: &Self, other: &Set<T>): SymmetricDifference<T> from self, other {
+pub fn Set.symmetric_difference(
+    self: &Self,
+    other: &Set<T>
+): SymmetricDifference<T> from self, other {
     return SymmetricDifference<T> {
         pair: SetPair<T> { a: self, b: other },
         iter_a: self.iter(),
@@ -285,7 +288,7 @@ pub fn Set<T: ops::Clone>.union_set(self: &Self, other: &Self): Set<T> {
             out.insert(value.clone());
         }
     }
-    return move out;
+    return out;
 }
 
 /// Allocates a new set holding cloned elements present in both `self` and `other`.
@@ -294,7 +297,7 @@ pub fn Set<T: ops::Clone>.intersection_set(self: &Self, other: &Self): Set<T> {
     for (value in self.intersection(other)) {
         out.insert(value.clone());
     }
-    return move out;
+    return out;
 }
 
 /// Allocates a new set holding cloned elements of `self` not present in `other`.
@@ -303,7 +306,7 @@ pub fn Set<T: ops::Clone>.difference_set(self: &Self, other: &Self): Set<T> {
     for (value in self.difference(other)) {
         out.insert(value.clone());
     }
-    return move out;
+    return out;
 }
 
 /// Consumes `self` and builds an immutable `FrozenSet<T>`, returning `AllocError` if allocation
@@ -336,7 +339,7 @@ pub fn Set.try_freeze(self: Self): FrozenSet<T> fails AllocError {
             s.allocator().clone()
         );
         s.map.clear_without_drop();
-        return ok(move fs);
+        return ok(fs);
     }
 }
 
@@ -344,7 +347,7 @@ pub fn Set.try_freeze(self: Self): FrozenSet<T> fails AllocError {
 pub fn Set.freeze(self: Self): FrozenSet<T> {
     match (move self).try_freeze() {
         ok(fs) => {
-            return move fs;
+            return fs;
         },
         err(_) => { // non-fatal: fatal invariant abort handles failure directly
             while (true) {
@@ -377,7 +380,7 @@ type SetDrain.Item = T;
 pub fn SetDrain.next(self: &mut Self): T? {
     if let kv = self.inner.next() {
         let entry = move kv;
-        return move entry.key;
+        return entry.key;
     }
     return null;
 }

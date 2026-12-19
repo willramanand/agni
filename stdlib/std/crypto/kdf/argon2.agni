@@ -63,7 +63,8 @@ pub struct Params impl Eq, Copy {
 
 /// Equality check for `Params`.
 pub fn Params.Eq.eq(self: &Self, other: &Self): bool {
-    return self.m_cost_kib == other.m_cost_kib && self.t_cost == other.t_cost && self.p == other.p && self.threads == other.threads;
+    return self.m_cost_kib == other.m_cost_kib && self.t_cost == other.t_cost &&
+        self.p == other.p && self.threads == other.threads;
 }
 
 /// Creates Argon2 `Params` with multi-threaded lane execution enabled (`threads = true`).
@@ -185,7 +186,9 @@ fn argon2_impl(
     if (salt.len() < 8 || salt.len() > 0xFFFFFFFF) {
         return err(CryptoError.invalid_length);
     }
-    if (password.len() > 0xFFFFFFFF || secret.len() > 0xFFFFFFFF || data.len() > 0xFFFFFFFF) {
+    if (
+        password.len() > 0xFFFFFFFF || secret.len() > 0xFFFFFFFF || data.len() > 0xFFFFFFFF
+    ) {
         return err(CryptoError.invalid_length);
     }
     try params.validate();
@@ -255,7 +258,9 @@ pub fn argon2_using(
     out: SliceMut<u8>,
     allocator: AllocRef
 ) fails CryptoError {
-    if (out.len() < 4 || out.len() > 0xFFFFFFFF || salt.len() < 8 || salt.len() > 0xFFFFFFFF) {
+    if (
+        out.len() < 4 || out.len() > 0xFFFFFFFF || salt.len() < 8 || salt.len() > 0xFFFFFFFF
+    ) {
         return err(CryptoError.invalid_length);
     }
     try params.validate();

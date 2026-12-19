@@ -227,7 +227,12 @@ const POW10_F32: f32[11] = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e
 
 // Parses full decimal digits from validated `bytes` into BigInt, returning (dec, q10)
 // where value = dec * 10^q10 (exact up to MAX_BIGINT_DIGITS, plus sticky digit).
-fn parse_big_decimal(bytes: Slice<u8>, dig_start: usize, dig_end: usize, raw_exp: i32): (BigInt, i32) {
+fn parse_big_decimal(
+    bytes: Slice<u8>,
+    dig_start: usize,
+    dig_end: usize,
+    raw_exp: i32
+): (BigInt, i32) {
     var dec = BigInt.zero();
     var count: usize = 0;
     var frac_seen = false;
@@ -298,8 +303,8 @@ fn parse_big_decimal(bytes: Slice<u8>, dig_start: usize, dig_end: usize, raw_exp
         dec.mul_add_small(10, 5);
         kept_frac += 1;
     }
-    discard frac_seen;
-    discard frac_after_cap;
+    frac_seen;
+    frac_after_cap;
     let q = raw_exp + exp_adjust - kept_frac + int_extra;
     return (dec, q);
 }
@@ -770,7 +775,7 @@ fn mul_shift_64(m: u64, hi: u64, lo: u64, j: i32): u64 {
     if (sum_lo < h0) {
         sum_hi += 1;
     }
-    discard l0;
+    l0;
     // j > 64: extract starting from bit (j - 64) across (sum_hi : sum_lo)
     let shift = (j - 64) as u64;
     if (shift == 0) {
@@ -1265,7 +1270,6 @@ pub fn format_f64_fixed(value: f64, digits: usize, out: SliceMut<u8>): usize {
 pub fn format_f32_fixed(value: f32, digits: usize, out: SliceMut<u8>): usize {
     return format_f64_fixed(value as f64, digits, out);
 }
-
 
 const EM_POW5_HI: u64[651] = [
     0xeef453d6923bd65a,

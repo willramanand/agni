@@ -25,7 +25,7 @@ import std::http::websocket::frame::xor_mask_in_place;
 import std::http::websocket::transport::RawUpgradeAdapter;
 import std::http::websocket::transport::WsTransport;
 import std::http::message::UpgradeStream;
-import std::ops::Eq;
+
 import std::random::os as os_rand;
 import std::string::String;
 import std::string::StringView;
@@ -192,7 +192,7 @@ fn WebSocket.read_next_frame_capped(
                 },
                 err(e) => {
                     self.failed = true;
-                    return err(move e);
+                    return err(e);
                 },
             }
         }
@@ -245,7 +245,9 @@ fn WebSocket.read_next_frame_capped(
 
     var payload = ArrayList<u8>.with_capacity(plen);
     if (plen > 0) {
-        payload.extend_from_slice(self.rx_buf.as_slice()[self.rx_pos..(self.rx_pos + plen)]);
+        payload.extend_from_slice(
+            self.rx_buf.as_slice()[self.rx_pos..(self.rx_pos + plen)]
+        );
         self.rx_pos += plen;
         if (hdr.masked) {
             xor_mask_in_place(payload.as_mut_slice(), hdr.mask_key);
@@ -270,7 +272,9 @@ fn WebSocket.write_frame_raw(
         match os_rand::try_fill(&mut mk[..]) {
             ok() => {},
             err(_) => {
-                return err(WsError.with_detail(.io, "OS random source failed for frame mask"));
+                return err(
+                    WsError.with_detail(.io, "OS random source failed for frame mask")
+                );
             },
         }
         mask_key = mk;
@@ -327,7 +331,9 @@ fn parse_close_payload(payload: Slice<u8>): CloseFrame fails WsError {
     }
     let reason_bytes = payload[2..payload.len()];
     if (!validate_utf8(reason_bytes)) {
-        return err(WsError.with_detail(.invalid_utf8, "Close frame reason is not valid UTF-8"));
+        return err(
+            WsError.with_detail(.invalid_utf8, "Close frame reason is not valid UTF-8")
+        );
     }
     var rbuf = ArrayList<u8>.new();
     rbuf.extend_from_slice(reason_bytes);
@@ -421,7 +427,9 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
                     self.rx_pos = 0;
                     self.failed = true;
                 }
-                if (e.kind == .protocol || e.kind == .message_too_large || e.kind == .invalid_utf8) {
+                if (
+                    e.kind == .protocol || e.kind == .message_too_large || e.kind == .invalid_utf8
+                ) {
                     let close_code: u16 = match e.kind {
                         .message_too_large => 1009,
                         .invalid_utf8 => 1007,
@@ -430,7 +438,7 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
                     self.send_protocol_close_error(close_code, e.description());
                 }
                 self.transport.clear_upgrade_context();
-                return err(move e);
+                return err(e);
             },
         }
         if (frame_opt == null) {
@@ -445,7 +453,9 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
                         kind: .io,
                         status_code: 0,
                         io_kind: IoErrorKind.unexpected_eof,
-                        detail: String.from("unexpected EOF mid-fragment while reading WebSocket message"),
+                        detail: String.from(
+                            "unexpected EOF mid-fragment while reading WebSocket message"
+                        ),
                     }
                 );
             }
@@ -473,7 +483,7 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
                     ok() => {},
                     err(e) => {
                         self.transport.clear_upgrade_context();
-                        return err(move e);
+                        return err(e);
                     },
                 }
             }
@@ -490,7 +500,7 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
                     let code: u16 = if (e.kind == .invalid_utf8) { 1007 } else { 1002 };
                     self.send_protocol_close_error(code, e.description());
                     self.transport.clear_upgrade_context();
-                    return err(move e);
+                    return err(e);
                 },
             };
             self.close_recvd = true;
@@ -505,7 +515,9 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
                 self.failed = true;
                 self.send_protocol_close_error(1002, "unexpected continuation frame");
                 self.transport.clear_upgrade_context();
-                return err(WsError.with_detail(.protocol, "unexpected WebSocket continuation frame"));
+                return err(
+                    WsError.with_detail(.protocol, "unexpected WebSocket continuation frame")
+                );
             }
             frag_count += 1;
             if (frag_count > self.max_fragments) {
@@ -567,7 +579,10 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
             self.send_protocol_close_error(1002, "interleaved data frame during fragmentation");
             self.transport.clear_upgrade_context();
             return err(
-                WsError.with_detail(.protocol, "new data frame started before FIN on fragmented message")
+                WsError.with_detail(
+                    .protocol,
+                    "new data frame started before FIN on fragmented message"
+                )
             );
         }
         if (payload.len() > self.max_message_bytes) {
@@ -575,7 +590,10 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
             self.send_protocol_close_error(1009, "message too large");
             self.transport.clear_upgrade_context();
             return err(
-                WsError.with_detail(.message_too_large, "WebSocket message exceeds max_message_bytes")
+                WsError.with_detail(
+                    .message_too_large,
+                    "WebSocket message exceeds max_message_bytes"
+                )
             );
         }
         let is_txt = hdr.opcode == .text;
@@ -649,11 +667,15 @@ fn WebSocket.send_checked(
     }
     let res = self.write_frame_raw(true, opcode, payload);
     self.transport.clear_upgrade_context();
-    return move res;
+    return res;
 }
 
 /// Sends a complete WebSocket `Message` (Text or Binary).
-pub fn WebSocket.write_message(self: &mut Self, ctx: &Context, msg: &Message) fails WsError {
+pub fn WebSocket.write_message(
+    self: &mut Self,
+    ctx: &Context,
+    msg: &Message
+) fails WsError {
     return match msg {
         .text { data } => self.send_checked(ctx, .text, (*data).view().bytes()),
         .binary { data } => self.send_checked(ctx, .binary, (*data).as_slice()),
@@ -666,7 +688,11 @@ pub fn WebSocket.send_text(self: &mut Self, ctx: &Context, text: StringView) fai
 }
 
 /// Sends a binary WebSocket message.
-pub fn WebSocket.send_binary(self: &mut Self, ctx: &Context, data: Slice<u8>) fails WsError {
+pub fn WebSocket.send_binary(
+    self: &mut Self,
+    ctx: &Context,
+    data: Slice<u8>
+) fails WsError {
     return self.send_checked(ctx, .binary, data);
 }
 
@@ -722,14 +748,17 @@ pub fn WebSocket.close(
             ok() => {},
             err(e) => {
                 self.transport.clear_upgrade_context();
-                return err(move e);
+                return err(e);
             },
         }
     }
 
     var drained_frames: usize = 0;
     var drained_bytes: usize = 0;
-    while (!self.close_recvd && drained_frames < MAX_CLOSE_DRAIN_FRAMES && drained_bytes < MAX_CLOSE_DRAIN_BYTES) {
+    while (
+        !self.close_recvd && drained_frames < MAX_CLOSE_DRAIN_FRAMES &&
+            drained_bytes < MAX_CLOSE_DRAIN_BYTES
+    ) {
         if let r = (*ctx).reason() {
             self.transport.clear_upgrade_context();
             return err(WsError.from_reason(r));
@@ -754,7 +783,10 @@ pub fn WebSocket.close(
                                 self.peer_close = move cf;
                             },
                             err(_) => {
-                                self.peer_close = CloseFrame { code: null, reason: String.new() };
+                                self.peer_close = CloseFrame {
+                                    code: null,
+                                    reason: String.new()
+                                };
                             },
                         }
                         self.close_recvd = true;
@@ -779,7 +811,7 @@ pub fn WebSocket.close(
                     }
                 }
                 self.transport.clear_upgrade_context();
-                return err(move e);
+                return err(e);
             },
         }
     }
@@ -804,13 +836,16 @@ pub fn WebSocket.close_empty(self: &mut Self, ctx: &Context) fails WsError {
             ok() => {},
             err(e) => {
                 self.transport.clear_upgrade_context();
-                return err(move e);
+                return err(e);
             },
         }
     }
     var drained_frames: usize = 0;
     var drained_bytes: usize = 0;
-    while (!self.close_recvd && drained_frames < MAX_CLOSE_DRAIN_FRAMES && drained_bytes < MAX_CLOSE_DRAIN_BYTES) {
+    while (
+        !self.close_recvd && drained_frames < MAX_CLOSE_DRAIN_FRAMES &&
+            drained_bytes < MAX_CLOSE_DRAIN_BYTES
+    ) {
         if let r = (*ctx).reason() {
             self.transport.clear_upgrade_context();
             return err(WsError.from_reason(r));
@@ -835,7 +870,10 @@ pub fn WebSocket.close_empty(self: &mut Self, ctx: &Context) fails WsError {
                                 self.peer_close = move cf;
                             },
                             err(_) => {
-                                self.peer_close = CloseFrame { code: null, reason: String.new() };
+                                self.peer_close = CloseFrame {
+                                    code: null,
+                                    reason: String.new()
+                                };
                             },
                         }
                         self.close_recvd = true;
@@ -859,7 +897,7 @@ pub fn WebSocket.close_empty(self: &mut Self, ctx: &Context) fails WsError {
                     }
                 }
                 self.transport.clear_upgrade_context();
-                return err(move e);
+                return err(e);
             },
         }
     }

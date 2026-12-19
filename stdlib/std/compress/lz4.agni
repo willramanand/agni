@@ -121,7 +121,11 @@ fn classify_frame_error(code: sys::LZ4F_errorCode_t): CompressError {
                 if (b.len() >= 8) {
                     var i: usize = 0;
                     while (i + 8 <= b.len()) {
-                        if (b[i] == 67 && b[i + 1] == 104 && b[i + 2] == 101 && b[i + 3] == 99 && b[i + 4] == 107 && b[i + 5] == 115 && b[i + 6] == 117 && b[i + 7] == 109) {
+                        if (
+                            b[i] == 67 && b[i + 1] == 104 && b[i + 2] == 101 && b[i + 3] == 99 &&
+                                b[i + 4] == 107 && b[i + 5] == 115 && b[i + 6] == 117 &&
+                                b[i + 7] == 109
+                        ) {
                             return CompressError.checksum_mismatch;
                         }
                         i += 1;
@@ -150,7 +154,11 @@ pub fn compress_bound(len: usize): usize {
 }
 
 /// Compresses `src` as a single LZ4 block into `dst`, returning the number of bytes written.
-pub fn compress(src: Slice<u8>, dst: SliceMut<u8>, level: Level): usize fails CompressError {
+pub fn compress(
+    src: Slice<u8>,
+    dst: SliceMut<u8>,
+    level: Level
+): usize fails CompressError {
     if (src.len() > (sys::LZ4_MAX_INPUT_SIZE as usize)) {
         return err(CompressError.limit_exceeded);
     }
@@ -195,7 +203,11 @@ pub fn compress(src: Slice<u8>, dst: SliceMut<u8>, level: Level): usize fails Co
 }
 
 /// Compresses `src` as a single LZ4 block, appending the output bytes onto `out`.
-pub fn compress_to(src: Slice<u8>, out: &mut ArrayList<u8>, level: Level) fails CompressError {
+pub fn compress_to(
+    src: Slice<u8>,
+    out: &mut ArrayList<u8>,
+    level: Level
+) fails CompressError {
     let bound = compress_bound(src.len());
     if (bound == 0) {
         return err(CompressError.limit_exceeded);
@@ -235,7 +247,12 @@ pub fn decompress(src: Slice<u8>, dst: SliceMut<u8>): usize fails CompressError 
         if (dst.len() > 0) {
             dp = (&raw mut dst[0]).cast<c_char>();
         }
-        let n = sys::LZ4_decompress_safe(sp, dp, src.len() as c_int, dst.len() as c_int); // ffi: range checked for C ABI / wire boundary
+        let n = sys::LZ4_decompress_safe(
+            sp,
+            dp,
+            src.len() as c_int, // Checked against LZ4_MAX_INPUT_SIZE above.
+            dst.len() as c_int // Checked against the signed 32-bit limit above.
+        );
         if (n < 0) {
             return err(CompressError.corrupt);
         }
@@ -257,10 +274,10 @@ drop fn StreamEncoder(self: &mut StreamEncoder) {
     /// SAFETY(ffi): Frees owned LZ4 fast/HC stream handles once on `StreamEncoder` drop.
     unsafe {
         if let s = self.fast_stream {
-            discard sys::LZ4_freeStream(s);
+            sys::LZ4_freeStream(s);
         }
         if let hc = self.hc_stream {
-            discard sys::LZ4_freeStreamHC(hc);
+            sys::LZ4_freeStreamHC(hc);
         }
     }
 }
@@ -291,8 +308,8 @@ pub fn StreamEncoder.new(level: Level, dictionary: Slice<u8>): Self fails Compre
                 let st = sys::LZ4_createStream();
                 if let ptr = st {
                     if (dictionary.len() > 0) {
-                        discard sys::LZ4_loadDict(ptr, dp, dlen);
-                        discard sys::LZ4_saveDict(ptr, db_ptr, RING_HISTORY as c_int);
+                        sys::LZ4_loadDict(ptr, dp, dlen);
+                        sys::LZ4_saveDict(ptr, db_ptr, RING_HISTORY as c_int);
                     }
                     return ok(
                         StreamEncoder {
@@ -315,8 +332,8 @@ pub fn StreamEncoder.new(level: Level, dictionary: Slice<u8>): Self fails Compre
                 if let ptr = hc {
                     sys::LZ4_resetStreamHC_fast(ptr, lvl);
                     if (dictionary.len() > 0) {
-                        discard sys::LZ4_loadDictHC(ptr, dp, dlen);
-                        discard sys::LZ4_saveDictHC(ptr, db_ptr, RING_HISTORY as c_int);
+                        sys::LZ4_loadDictHC(ptr, dp, dlen);
+                        sys::LZ4_saveDictHC(ptr, db_ptr, RING_HISTORY as c_int);
                     }
                     return ok(
                         StreamEncoder {
@@ -336,7 +353,11 @@ pub fn StreamEncoder.new(level: Level, dictionary: Slice<u8>): Self fails Compre
 }
 
 /// Compresses the next linked block `src` into `dst`, returning the compressed byte count.
-pub fn StreamEncoder.compress(self: &mut Self, src: Slice<u8>, dst: SliceMut<u8>): usize fails CompressError {
+pub fn StreamEncoder.compress(
+    self: &mut Self,
+    src: Slice<u8>,
+    dst: SliceMut<u8>
+): usize fails CompressError {
     if (src.len() > (sys::LZ4_MAX_INPUT_SIZE as usize)) {
         return err(CompressError.limit_exceeded);
     }
@@ -368,7 +389,7 @@ pub fn StreamEncoder.compress(self: &mut Self, src: Slice<u8>, dst: SliceMut<u8>
                 if (n <= 0) {
                     return err(CompressError.output_too_small);
                 }
-                discard sys::LZ4_saveDictHC(ptr, db_ptr, RING_HISTORY as c_int);
+                sys::LZ4_saveDictHC(ptr, db_ptr, RING_HISTORY as c_int);
                 return ok(n as usize); // ffi: range checked for C ABI / wire boundary
             }
         } else {
@@ -384,7 +405,7 @@ pub fn StreamEncoder.compress(self: &mut Self, src: Slice<u8>, dst: SliceMut<u8>
                 if (n <= 0) {
                     return err(CompressError.output_too_small);
                 }
-                discard sys::LZ4_saveDict(ptr, db_ptr, RING_HISTORY as c_int);
+                sys::LZ4_saveDict(ptr, db_ptr, RING_HISTORY as c_int);
                 return ok(n as usize); // ffi: range checked for C ABI / wire boundary
             }
         }
@@ -403,7 +424,7 @@ drop fn StreamDecoder(self: &mut StreamDecoder) {
     /// SAFETY(ffi): Frees owned `LZ4_streamDecode_t` context once on `StreamDecoder` drop.
     unsafe {
         if let ptr = self.stream {
-            discard sys::LZ4_freeStreamDecode(ptr);
+            sys::LZ4_freeStreamDecode(ptr);
         }
     }
 }
@@ -436,7 +457,7 @@ pub fn StreamDecoder.new(dictionary: Slice<u8>): Self fails CompressError {
         let dec = sys::LZ4_createStreamDecode();
         if let ptr = dec {
             let hp = (&raw history.as_slice()[0]).cast<c_char>();
-            discard sys::LZ4_setStreamDecode(ptr, hp, hlen as c_int); // ffi: range checked for C ABI / wire boundary
+            sys::LZ4_setStreamDecode(ptr, hp, hlen as c_int); // ffi: range checked for C ABI / wire boundary
             return ok(StreamDecoder { stream: ptr, history: move history, hist_len: hlen, });
         }
     }
@@ -444,7 +465,11 @@ pub fn StreamDecoder.new(dictionary: Slice<u8>): Self fails CompressError {
 }
 
 /// Decompresses the next linked block `src` into `dst`, returning the uncompressed byte count.
-pub fn StreamDecoder.decompress(self: &mut Self, src: Slice<u8>, dst: SliceMut<u8>): usize fails CompressError {
+pub fn StreamDecoder.decompress(
+    self: &mut Self,
+    src: Slice<u8>,
+    dst: SliceMut<u8>
+): usize fails CompressError {
     if (src.len() > (sys::LZ4_MAX_INPUT_SIZE as usize) || dst.len() > 2147483647) {
         return err(CompressError.limit_exceeded);
     }
@@ -453,7 +478,7 @@ pub fn StreamDecoder.decompress(self: &mut Self, src: Slice<u8>, dst: SliceMut<u
     unsafe {
         if let ptr = self.stream {
             let hp = (&raw self.history.as_slice()[0]).cast<c_char>();
-            discard sys::LZ4_setStreamDecode(ptr, hp, self.hist_len as c_int); // ffi: range checked for C ABI / wire boundary
+            sys::LZ4_setStreamDecode(ptr, hp, self.hist_len as c_int); // ffi: range checked for C ABI / wire boundary
             var sp = (&raw dummy).cast<c_char>();
             if (src.len() > 0) {
                 sp = (&raw src[0]).cast<c_char>();
@@ -510,7 +535,7 @@ drop fn DctxGuard(self: &mut DctxGuard) {
     /// SAFETY(ffi): Frees temporary `LZ4F_dctx` handle once when `DctxGuard` drops.
     unsafe {
         if let p = self.ptr {
-            discard sys::LZ4F_freeDecompressionContext(p);
+            sys::LZ4F_freeDecompressionContext(p);
         }
     }
 }
@@ -553,7 +578,11 @@ pub fn compress_frame_to(
 
 /// Decompresses an LZ4 frame (or concatenated frames) in `src`, appending output onto `out`
 /// while enforcing `limits.max_output` before allocating.
-pub fn decompress_frame_to(src: Slice<u8>, out: &mut ArrayList<u8>, limits: Limits) fails CompressError {
+pub fn decompress_frame_to(
+    src: Slice<u8>,
+    out: &mut ArrayList<u8>,
+    limits: Limits
+) fails CompressError {
     if (src.len() == 0) {
         return err(CompressError.corrupt);
     }
@@ -677,7 +706,7 @@ drop fn FrameWriter(self: &mut Self) {
     /// SAFETY(ffi): Frees owned `LZ4F_cctx` handle once in `FrameWriter` destructor.
     unsafe {
         if let p = self.cctx {
-            discard sys::LZ4F_freeCompressionContext(p);
+            sys::LZ4F_freeCompressionContext(p);
         }
     }
 }
@@ -736,7 +765,7 @@ pub fn FrameWriter.new(inner: W, options: FrameOptions): Self fails CompressErro
             }
         }
     }
-    return ok(move w);
+    return ok(w);
 }
 
 fn FrameWriter.write_compressed(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
@@ -916,7 +945,7 @@ pub fn FrameWriter.into_inner(self: Self): W fails CompressError {
     /// SAFETY(raw-rw): Frees `cctx`, reads `me.inner` out once, and moves `me` into `Uninit` to skip drop.
     unsafe {
         if let p = me.cctx {
-            discard sys::LZ4F_freeCompressionContext(p);
+            sys::LZ4F_freeCompressionContext(p);
             me.cctx = null;
         }
         var spent = memory::Uninit<FrameWriter<W>>.new();
@@ -924,7 +953,7 @@ pub fn FrameWriter.into_inner(self: Self): W fails CompressError {
         let out_buf = (&raw me.out_buf).read();
         spent.write(move me);
         discard move out_buf;
-        return ok(move inner);
+        return ok(inner);
     }
 }
 
@@ -947,7 +976,7 @@ drop fn FrameReader(self: &mut Self) {
     /// SAFETY(ffi): Frees owned `LZ4F_dctx` handle once in `FrameReader` destructor.
     unsafe {
         if let p = self.dctx {
-            discard sys::LZ4F_freeDecompressionContext(p);
+            sys::LZ4F_freeDecompressionContext(p);
         }
     }
 }
@@ -1175,7 +1204,7 @@ pub fn FrameReader.into_inner(self: Self): R {
     /// SAFETY(raw-rw): Frees `dctx`, reads `me.inner` out once, and places `me` into `Uninit` without running destructor.
     unsafe {
         if let p = me.dctx {
-            discard sys::LZ4F_freeDecompressionContext(p);
+            sys::LZ4F_freeDecompressionContext(p);
             me.dctx = null;
         }
         var spent = memory::Uninit<FrameReader<R>>.new();
@@ -1183,6 +1212,6 @@ pub fn FrameReader.into_inner(self: Self): R {
         let in_buf = (&raw me.in_buf).read();
         spent.write(move me);
         discard move in_buf;
-        return move inner;
+        return inner;
     }
 }

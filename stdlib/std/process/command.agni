@@ -79,7 +79,8 @@ fn ends_with_ci4(slice: Slice<u8>, a: u8, b: u8, c: u8, d: u8): bool {
     if (n < 4) {
         return false;
     }
-    return slice[n - 4].to_ascii_lowercase() == a && slice[n - 3].to_ascii_lowercase() == b && slice[n - 2].to_ascii_lowercase() == c && slice[n - 1].to_ascii_lowercase() == d;
+    return slice[n - 4].to_ascii_lowercase() == a && slice[n - 3].to_ascii_lowercase() == b &&
+        slice[n - 2].to_ascii_lowercase() == c && slice[n - 1].to_ascii_lowercase() == d;
 }
 
 fn validate_windows_program(bytes: Slice<u8>): bool {
@@ -121,13 +122,8 @@ fn validate_windows_program(bytes: Slice<u8>): bool {
         return false;
     }
     let trimmed = fname[0..end];
-    return ends_with_ci4(trimmed, b'.', b'e', b'x', b'e') || ends_with_ci4(
-        trimmed,
-        b'.',
-        b'c',
-        b'o',
-        b'm'
-    );
+    return ends_with_ci4(trimmed, b'.', b'e', b'x', b'e') ||
+        ends_with_ci4(trimmed, b'.', b'c', b'o', b'm');
 }
 
 /// Starts a `Command` targeting `program` literally (no shell, no implicit PATH search).
@@ -259,9 +255,16 @@ pub fn Command.start(self: &Self): Child fails io_error::IoError {
     return self.start_with_modes(self.in_mode, self.out_mode, self.err_mode);
 }
 
-fn Command.start_with_modes(self: &Self, in_m: Stdio, out_m: Stdio, err_m: Stdio): Child fails io_error::IoError {
+fn Command.start_with_modes(
+    self: &Self,
+    in_m: Stdio,
+    out_m: Stdio,
+    err_m: Stdio
+): Child fails io_error::IoError {
     let prog_bytes = self.program.as_bytes();
-    if (prog_bytes.len() == 0 || has_nul(prog_bytes) || !sys::os_bytes_ok(prog_bytes)) {
+    if (
+        prog_bytes.len() == 0 || has_nul(prog_bytes) || !sys::os_bytes_ok(prog_bytes)
+    ) {
         return err(invalid_input());
     }
     for (i in 0..self.args.len()) {
@@ -273,9 +276,10 @@ fn Command.start_with_modes(self: &Self, in_m: Stdio, out_m: Stdio, err_m: Stdio
     for (i in 0..self.env_keys.len()) {
         let kb = self.env_keys[i].as_bytes();
         let vb = self.env_vals[i].as_bytes();
-        if (kb.len() == 0 || has_nul(kb) || has_nul(vb) || !sys::os_bytes_ok(kb) || !sys::os_bytes_ok(
-            vb
-        )) {
+        if (
+            kb.len() == 0 || has_nul(kb) || has_nul(vb) || !sys::os_bytes_ok(kb) ||
+                !sys::os_bytes_ok(vb)
+        ) {
             return err(invalid_input());
         }
         for (j in 1..kb.len()) {
@@ -543,7 +547,9 @@ pub fn find_program<ref T: Text>(name: T): Path? fails io_error::IoError {
 }
 
 fn find_program_view(name_bytes: Slice<u8>): Path? fails io_error::IoError {
-    if (name_bytes.len() == 0 || has_nul(name_bytes) || !sys::os_bytes_ok(name_bytes)) {
+    if (
+        name_bytes.len() == 0 || has_nul(name_bytes) || !sys::os_bytes_ok(name_bytes)
+    ) {
         return err(invalid_input());
     }
     for (i in 0..name_bytes.len()) {

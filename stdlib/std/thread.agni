@@ -191,7 +191,10 @@ fn launch_void<F: FnOnce(): void + Transfer>(
     name: Slice<u8>,
     stack: usize
 ): VoidJoinHandle fails i32 {
-    let bytes = block_of(memory_core::size_of<VoidPacket>(), memory_core::align_of<VoidPacket>());
+    let bytes = block_of(
+        memory_core::size_of<VoidPacket>(),
+        memory_core::align_of<VoidPacket>()
+    );
     let packet = new_void_packet(bytes);
     let run: own FnOnce(): void = new fn [move f, move packet]() {
         f();
@@ -300,11 +303,10 @@ fn new_packet<linear R: Owned>(bytes: u8*): Packet<R>* {
 
 /// Starts a thread running `f` with a `stack`-byte stack, named `name` (none when empty;
 /// NUL-free, checked by the caller); the OS error when it refuses (nothing leaks).
-fn launch<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(
-    f: F,
-    name: Slice<u8>,
-    stack: usize
-): JoinHandle<R> fails i32 {
+fn launch<
+    linear R: Owned + Transfer,
+    F: FnOnce(): R + Transfer
+>(f: F, name: Slice<u8>, stack: usize): JoinHandle<R> fails i32 {
     let bytes = block_of(
         memory_core::size_of<Packet<R>>(),
         memory_core::align_of<Packet<R>>()
@@ -375,7 +377,11 @@ fn launch_job(run: own FnOnce(): void, name: Slice<u8>, stack: usize): usize fai
             // The child never ran: take the job back (dropping the closure drops what it
             // owns; the caller lets go of its packet).
             let job = block.read();
-            memory_core::free(spot, memory_core::size_of<Job>(), memory_core::align_of<Job>());
+            memory_core::free(
+                spot,
+                memory_core::size_of<Job>(),
+                memory_core::align_of<Job>()
+            );
             if let copy = job.name {
                 memory_core::free(copy, job.name_len, 1);
             }
@@ -391,7 +397,7 @@ fn launch_job(run: own FnOnce(): void, name: Slice<u8>, stack: usize): usize fai
 pub fn start<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(f: F): JoinHandle<R> {
     match launch<R, F>(move f, "".bytes(), STACK_SIZE) {
         ok(handle) => {
-            return move handle;
+            return handle;
         },
         err(_code) => {}, // fallback: error translated to domain error type
     }
@@ -403,7 +409,7 @@ pub fn start<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(f: F): JoinH
 pub fn start_void<F: FnOnce(): void + Transfer>(f: F): VoidJoinHandle {
     match launch_void<F>(move f, "".bytes(), STACK_SIZE) {
         ok(handle) => {
-            return move handle;
+            return handle;
         },
         err(_code) => {}, // fallback: error translated to domain error type
     }
@@ -450,7 +456,7 @@ pub fn JoinHandle.join(self: Self): R {
     }
     release(packet);
     if let value = move taken {
-        return move value;
+        return value;
     }
     assert(false, "thread::join: the thread left no result");
     while (true) {}
@@ -529,7 +535,7 @@ pub fn Builder.name<ref T: Text>(self: Self, name: T): Builder {
         settings.label.push(bytes[i]);
         i += 1;
     }
-    return move settings;
+    return settings;
 }
 
 /// The thread's stack, in bytes: at least 64 KiB (0 included), rounded up to a 16 KiB
@@ -537,7 +543,7 @@ pub fn Builder.name<ref T: Text>(self: Self, name: T): Builder {
 pub fn Builder.stack_size(self: Self, bytes: usize): Builder {
     var settings = move self;
     settings.stack = bytes;
-    return move settings;
+    return settings;
 }
 
 fn Builder.validate_label(self: &Builder): Slice<u8> fails io_error::IoError {
@@ -545,7 +551,9 @@ fn Builder.validate_label(self: &Builder): Slice<u8> fails io_error::IoError {
     var i: usize = 0;
     while (i < label.len()) {
         if (label[i] == 0) {
-            return err(io_error::IoError { kind: io_error::ErrorKind.invalid_input, code: 0 });
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind.invalid_input, code: 0 }
+            );
         }
         i += 1;
     }
@@ -553,11 +561,14 @@ fn Builder.validate_label(self: &Builder): Slice<u8> fails io_error::IoError {
 }
 
 /// Runs `f` on a new thread with these settings; the OS error when it cannot start one.
-pub fn Builder.start<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(self: Self, f: F): JoinHandle<R> fails io_error::IoError {
+pub fn Builder.start<
+    linear R: Owned + Transfer,
+    F: FnOnce(): R + Transfer
+>(self: Self, f: F): JoinHandle<R> fails io_error::IoError {
     let label = try self.validate_label();
     match launch<R, F>(move f, label, self.stack) {
         ok(handle) => {
-            return ok(move handle);
+            return ok(handle);
         },
         err(code) => {
             return err(io_error::IoError.from_os(code));
@@ -566,11 +577,14 @@ pub fn Builder.start<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(self
 }
 
 /// Runs a void-returning `f` on a new thread with these settings; the OS error when it cannot start one.
-pub fn Builder.start_void<F: FnOnce(): void + Transfer>(self: Self, f: F): VoidJoinHandle fails io_error::IoError {
+pub fn Builder.start_void<F: FnOnce(): void + Transfer>(
+    self: Self,
+    f: F
+): VoidJoinHandle fails io_error::IoError {
     let label = try self.validate_label();
     match launch_void<F>(move f, label, self.stack) {
         ok(handle) => {
-            return ok(move handle);
+            return ok(handle);
         },
         err(code) => {
             return err(io_error::IoError.from_os(code));
@@ -609,7 +623,7 @@ pub fn scope<linear R, F: FnOnce(&Scope): R>(f: F): R {
     let s = Scope { running: Atomic<u32>.new(0) };
     let result = f(&s);
     s.wait_all();
-    return move result;
+    return result;
 }
 
 /// Blocks until no thread of the scope is running: a futex wait on the count (R8.4, replaces
@@ -631,7 +645,10 @@ fn Scope.wait_all(self: &Self) {
 /// Runs `f` on a new thread of this scope (unnamed, 2 MiB stack); it may borrow what lives
 /// outside the scope body (see `scope`). Panics when the OS cannot start a thread.
 @runtime::lang_item("scoped_spawn")
-pub fn Scope.start<linear R: Owned + Transfer, ref F: FnOnce(): R + Transfer>(self: &Self, f: F): JoinHandle<R> {
+pub fn Scope.start<
+    linear R: Owned + Transfer,
+    ref F: FnOnce(): R + Transfer
+>(self: &Self, f: F): JoinHandle<R> {
     let bytes = block_of(
         memory_core::size_of<Packet<R>>(),
         memory_core::align_of<Packet<R>>()
@@ -657,7 +674,11 @@ pub fn Scope.start<linear R: Owned + Transfer, ref F: FnOnce(): R + Transfer>(se
                 &raw mut taken,
                 1
             );
-            memory_core::free(cell, memory_core::size_of<F?>(), memory_core::align_of<F?>());
+            memory_core::free(
+                cell,
+                memory_core::size_of<F?>(),
+                memory_core::align_of<F?>()
+            );
         }
         if let g = move taken {
             finish(packet, g());
@@ -722,7 +743,7 @@ pub fn MainThread.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R {
     unsafe {
         let result = f(&mut *self.value.get_ptr());
         self.busy.store_explicit(0, .relaxed);
-        return move result;
+        return result;
     }
 }
 

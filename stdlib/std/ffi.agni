@@ -159,7 +159,10 @@ pub fn CString.try_from_in<ref T: Text>(text: T, allocator: AllocRef): Self fail
     return c_string_try_from_in_view(text.view(), move allocator);
 }
 
-fn c_string_try_from_in_view(text: StringView, allocator: AllocRef): CString fails CStringError {
+fn c_string_try_from_in_view(
+    text: StringView,
+    allocator: AllocRef
+): CString fails CStringError {
     let bytes = text.bytes();
     if let _at = nul_position(bytes) {
         return err(CStringError.interior_nul);
@@ -233,7 +236,10 @@ pub fn WString.try_from_in<ref T: Text>(text: T, allocator: AllocRef): Self fail
     return w_string_try_from_in_view(text.view(), move allocator);
 }
 
-fn w_string_try_from_in_view(text: StringView, allocator: AllocRef): WString fails CStringError {
+fn w_string_try_from_in_view(
+    text: StringView,
+    allocator: AllocRef
+): WString fails CStringError {
     if let _at = nul_position(text.bytes()) {
         return err(CStringError.interior_nul);
     }

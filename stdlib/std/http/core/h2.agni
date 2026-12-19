@@ -222,7 +222,7 @@ unsafe fn string_from_ptr(ptr: (const u8*)?, len: usize): String? {
         }
     }
     return match String.from_utf8(move out) {
-        ok(s) => move s,
+        ok(s) => s,
         err(_) => null,
     };
 }
@@ -252,7 +252,7 @@ extern C fn core_on_begin_headers(
     frame: (const nghttp2::nghttp2_frame*)?,
     user_data: void*?
 ): c_int {
-    discard session;
+    session;
     if let sp = state_from_user(user_data) {
         if let fp = frame {
             /// SAFETY(raw-rw): `sp` (`CoreState*`) and `fp` (`const nghttp2_frame*`) are live for callback.
@@ -292,8 +292,8 @@ extern C fn core_on_header(
     flags: u8,
     user_data: void*?
 ): c_int {
-    discard session;
-    discard flags;
+    session;
+    flags;
     if let sp = state_from_user(user_data) {
         if let fp = frame {
             /// SAFETY(raw-rw): `sp`, `fp`, `(name, namelen)`, `(value, valuelen)` are valid for `core_on_header`.
@@ -303,7 +303,10 @@ extern C fn core_on_header(
                     return 0;
                 }
                 let sid = (*fp).hd.stream_id;
-                let idx = if let found = find_inflight_idx(&st.streams, sid) {
+                let idx = if let found = find_inflight_idx(
+                    &st.streams,
+                    sid
+                ) {
                     found
                 } else {
                     return 0;
@@ -316,19 +319,28 @@ extern C fn core_on_header(
                 let vlen = valuelen as usize;
                 s.header_count += 1;
                 s.header_bytes += nlen + vlen;
-                if (s.header_count > st.limits.max_header_count || s.header_bytes > st.limits.max_header_bytes) {
+                if (
+                    s.header_count > st.limits.max_header_count ||
+                        s.header_bytes > st.limits.max_header_bytes
+                ) {
                     s.err_status = 431;
                     s.err_detail = String.from("HTTP/2 headers exceed limits");
                     return 0;
                 }
-                let nm = if let ok_n = string_from_ptr(name, nlen) {
+                let nm = if let ok_n = string_from_ptr(
+                    name,
+                    nlen
+                ) {
                     move ok_n
                 } else {
                     s.err_status = 400;
                     s.err_detail = String.from("invalid UTF-8 header name");
                     return 0;
                 };
-                let vl = if let ok_v = string_from_ptr(value, vlen) {
+                let vl = if let ok_v = string_from_ptr(
+                    value,
+                    vlen
+                ) {
                     move ok_v
                 } else {
                     s.err_status = 400;
@@ -391,8 +403,8 @@ extern C fn core_on_data_chunk_recv(
     len: c_size,
     user_data: void*?
 ): c_int {
-    discard session;
-    discard flags;
+    session;
+    flags;
     if let sp = state_from_user(user_data) {
         /// SAFETY(raw-rw): `sp` is live `CoreState*` and `(data, len)` is valid slice for callback.
         unsafe {
@@ -418,7 +430,7 @@ extern C fn core_on_frame_recv(
     frame: (const nghttp2::nghttp2_frame*)?,
     user_data: void*?
 ): c_int {
-    discard session;
+    session;
     if let sp = state_from_user(user_data) {
         if let fp = frame {
             /// SAFETY(raw-rw): `sp` and `fp` are live for `core_on_frame_recv`.
@@ -439,7 +451,8 @@ extern C fn core_on_frame_recv(
                             return 0;
                         }
                         var s = st.streams.swap_remove(idx);
-                        let is_trailer = s.err_status == 0 && !s.saw_method && !s.saw_status && !s.saw_scheme && end_stream;
+                        let is_trailer = s.err_status == 0 && !s.saw_method && !s.saw_status &&
+                            !s.saw_scheme && end_stream;
                         if (is_trailer) {
                             st.data_events.push_back(
                                 H2DataEvent {
@@ -453,8 +466,12 @@ extern C fn core_on_frame_recv(
                         if (st.role == .server && s.err_status == 0) {
                             if (!s.saw_method || !s.saw_scheme) {
                                 s.err_status = 400;
-                                s.err_detail = String.from("missing HTTP/2 required pseudo-headers");
-                            } else if (s.scheme.view() != "http" && s.scheme.view() != "https") {
+                                s.err_detail = String.from(
+                                    "missing HTTP/2 required pseudo-headers"
+                                );
+                            } else if (
+                                s.scheme.view() != "http" && s.scheme.view() != "https"
+                            ) {
                                 s.err_status = 400;
                                 s.err_detail = String.from("invalid HTTP/2 :scheme");
                             } else if (st.is_secure && s.scheme.view() != "https") {
@@ -462,10 +479,14 @@ extern C fn core_on_frame_recv(
                                 s.err_detail = String.from("insecure :scheme on TLS connection");
                             } else if (!st.is_secure && s.scheme.view() != "http") {
                                 s.err_status = 400;
-                                s.err_detail = String.from("https :scheme on cleartext connection");
+                                s.err_detail = String.from(
+                                    "https :scheme on cleartext connection"
+                                );
                             }
                         }
-                        if (st.aggregate_response_fields && !end_stream && s.err_status == 0) {
+                        if (
+                            st.aggregate_response_fields && !end_stream && s.err_status == 0
+                        ) {
                             // The final head moves to the caller. Carry only its charges into
                             // the next field section. Stream close also clears this slot on
                             // DATA END_STREAM, reset or cancellation without trailers.
@@ -500,7 +521,9 @@ extern C fn core_on_frame_recv(
                     }
                     return 0;
                 }
-                if (ftype == nghttp2::nghttp2_frame_type.NGHTTP2_DATA.raw() && end_stream) {
+                if (
+                    ftype == nghttp2::nghttp2_frame_type.NGHTTP2_DATA.raw() && end_stream
+                ) {
                     st.data_events.push_back(
                         H2DataEvent {
                             stream_id: sid,
@@ -521,18 +544,20 @@ extern C fn core_on_stream_close(
     error_code: u32,
     user_data: void*?
 ): c_int {
-    discard session;
+    session;
     if let sp = state_from_user(user_data) {
         /// SAFETY(raw-rw): `sp` is live `CoreState*` for `core_on_stream_close`.
         unsafe {
             let st = &mut *sp;
             if let idx = find_inflight_idx(&st.streams, stream_id) {
-                discard st.streams.swap_remove(idx);
+                st.streams.swap_remove(idx);
             }
             if let tx_idx = find_tx_idx(&st.tx_queues, stream_id) {
-                discard st.tx_queues.swap_remove(tx_idx);
+                st.tx_queues.swap_remove(tx_idx);
             }
-            st.closed_events.push_back(H2ClosedEvent { stream_id: stream_id, error_code: error_code });
+            st.closed_events.push_back(
+                H2ClosedEvent { stream_id: stream_id, error_code: error_code }
+            );
         }
     }
     return 0;
@@ -547,9 +572,9 @@ extern C fn core_data_read_cb(
     source: nghttp2::nghttp2_data_source*?,
     user_data: void*?
 ): nghttp2::nghttp2_ssize {
-    discard session;
-    discard stream_id;
-    discard user_data;
+    session;
+    stream_id;
+    user_data;
     if (source == null || data_flags == null) {
         return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
     }
@@ -587,10 +612,17 @@ extern C fn core_data_read_cb(
                 if ((*tx).off >= (*tx).buf.len()) {
                     (*tx).buf.clear();
                     (*tx).off = 0;
-                } else if ((*tx).off >= 32768 && (*tx).off * 2 >= (*tx).buf.len()) {
+                } else if (
+                    (*tx).off >= 32768 && (*tx).off * 2 >= (*tx).buf.len()
+                ) {
                     let len = (*tx).buf.len();
                     let rem = len - (*tx).off;
-                    slice::copy_within((*tx).buf.as_mut_slice(), (*tx).off, len, 0);
+                    slice::copy_within(
+                        (*tx).buf.as_mut_slice(),
+                        (*tx).off,
+                        len,
+                        0
+                    );
                     (*tx).buf.truncate(rem);
                     (*tx).off = 0;
                 }
@@ -627,14 +659,29 @@ fn init_session(role: H2Role, cfg: H2Config): H2SessionCore fails HttpError {
     var cbs: nghttp2::nghttp2_session_callbacks*? = null;
     /// SAFETY(ffi): allocates `nghttp2_session_callbacks*`, registers callbacks, and frees on error.
     unsafe {
-        if (nghttp2::nghttp2_session_callbacks_new((&raw mut cbs).cast<nghttp2::nghttp2_session_callbacks*>()) != 0 || cbs == null) {
-            return err(HttpError.with_detail(.protocol, "nghttp2_session_callbacks_new failed"));
+        if (
+            nghttp2::nghttp2_session_callbacks_new(
+                (&raw mut cbs).cast<nghttp2::nghttp2_session_callbacks*>()
+            ) != 0 || cbs == null
+        ) {
+            return err(
+                HttpError.with_detail(.protocol, "nghttp2_session_callbacks_new failed")
+            );
         }
-        nghttp2::nghttp2_session_callbacks_set_on_begin_headers_callback(cbs, core_on_begin_headers);
+        nghttp2::nghttp2_session_callbacks_set_on_begin_headers_callback(
+            cbs,
+            core_on_begin_headers
+        );
         nghttp2::nghttp2_session_callbacks_set_on_header_callback(cbs, core_on_header);
-        nghttp2::nghttp2_session_callbacks_set_on_data_chunk_recv_callback(cbs, core_on_data_chunk_recv);
+        nghttp2::nghttp2_session_callbacks_set_on_data_chunk_recv_callback(
+            cbs,
+            core_on_data_chunk_recv
+        );
         nghttp2::nghttp2_session_callbacks_set_on_frame_recv_callback(cbs, core_on_frame_recv);
-        nghttp2::nghttp2_session_callbacks_set_on_stream_close_callback(cbs, core_on_stream_close);
+        nghttp2::nghttp2_session_callbacks_set_on_stream_close_callback(
+            cbs,
+            core_on_stream_close
+        );
     }
 
     var state = new CoreState {
@@ -660,7 +707,9 @@ fn init_session(role: H2Role, cfg: H2Config): H2SessionCore fails HttpError {
     /// SAFETY(ffi): creates `nghttp2_session*` cleanly and frees temporary option/callback structs.
     unsafe {
         var opt: nghttp2::nghttp2_option*? = null;
-        if (nghttp2::nghttp2_option_new((&raw mut opt).cast<nghttp2::nghttp2_option*>()) != 0) {
+        if (nghttp2::nghttp2_option_new(
+            (&raw mut opt).cast<nghttp2::nghttp2_option*>()
+        ) != 0) {
             nghttp2::nghttp2_session_callbacks_del(cbs);
             return err(HttpError.with_detail(.protocol, "nghttp2_option_new failed"));
         }
@@ -691,7 +740,9 @@ fn init_session(role: H2Role, cfg: H2Config): H2SessionCore fails HttpError {
         nghttp2::nghttp2_option_del(opt);
         nghttp2::nghttp2_session_callbacks_del(cbs);
         if (rc != 0 || session == null) {
-            return err(HttpError.with_detail(.protocol, "failed to create nghttp2 session"));
+            return err(
+                HttpError.with_detail(.protocol, "failed to create nghttp2 session")
+            );
         }
     }
 
@@ -724,13 +775,13 @@ fn init_session(role: H2Role, cfg: H2Config): H2SessionCore fails HttpError {
         ];
         /// SAFETY(ffi): `session` is live and `settings` holds 4 valid entries.
         unsafe {
-            discard nghttp2::nghttp2_submit_settings(
+            nghttp2::nghttp2_submit_settings(
                 session,
                 nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8,
                 &raw settings[0],
                 4 as c_size
             );
-            discard nghttp2::nghttp2_session_set_local_window_size(
+            nghttp2::nghttp2_session_set_local_window_size(
                 session,
                 nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8,
                 0,
@@ -750,13 +801,13 @@ fn init_session(role: H2Role, cfg: H2Config): H2SessionCore fails HttpError {
         ];
         /// SAFETY(ffi): `session` is live and `settings` holds 2 valid entries.
         unsafe {
-            discard nghttp2::nghttp2_submit_settings(
+            nghttp2::nghttp2_submit_settings(
                 session,
                 nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8,
                 &raw settings[0],
                 2 as c_size
             );
-            discard nghttp2::nghttp2_session_set_local_window_size(
+            nghttp2::nghttp2_session_set_local_window_size(
                 session,
                 nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8,
                 0,
@@ -794,7 +845,11 @@ pub fn H2SessionCore.feed(self: &mut Self, bytes: Slice<u8>): usize fails HttpEr
     var n: nghttp2::nghttp2_ssize = 0;
     /// SAFETY(ffi): `self.session` is live and `bytes` provides `bytes.len()` valid bytes for `mem_recv2`.
     unsafe {
-        n = nghttp2::nghttp2_session_mem_recv2(self.session, &raw bytes[0], bytes.len() as c_size);
+        n = nghttp2::nghttp2_session_mem_recv2(
+            self.session,
+            &raw bytes[0],
+            bytes.len() as c_size
+        );
     }
     if (n < 0) {
         return err(HttpError.with_detail(.protocol, "HTTP/2 frame decode failed"));
@@ -827,7 +882,10 @@ pub(pkg) fn H2SessionCore.drain_request_tx(
         var n: nghttp2::nghttp2_ssize = 0;
         /// SAFETY(ffi): `self.session` is live; `mem_send2` returns internal slice valid until next session call.
         unsafe {
-            n = nghttp2::nghttp2_session_mem_send2(self.session, (&raw mut ptr).cast<const u8*>());
+            n = nghttp2::nghttp2_session_mem_send2(
+                self.session,
+                (&raw mut ptr).cast<const u8*>()
+            );
         }
         if (n < 0) {
             return err(HttpError.with_detail(.protocol, "HTTP/2 frame serialize failed"));
@@ -894,7 +952,7 @@ pub fn H2SessionCore.consume_recv(self: &mut Self, stream_id: i32, len: usize) {
     }
     /// SAFETY(ffi): `self.session` is live; `len` passed to `nghttp2_session_consume`.
     unsafe {
-        discard nghttp2::nghttp2_session_consume(self.session, stream_id, len as c_size);
+        nghttp2::nghttp2_session_consume(self.session, stream_id, len as c_size);
     }
 }
 
@@ -906,8 +964,16 @@ fn make_nv(name: StringView, val: StringView): nghttp2::nghttp2_nv {
     /// SAFETY(raw-rw): Borrowed inputs stay live through nghttp2_submit_*2.
     /// NO_INDEX preserves the library's copy. H2_EMPTY_BYTE handles empty values.
     unsafe {
-        n_ptr = if (ns.len() > 0) { (&raw ns[0]).cast_mut() } else { (&raw H2_EMPTY_BYTE).cast_mut() };
-        v_ptr = if (vs.len() > 0) { (&raw vs[0]).cast_mut() } else { (&raw H2_EMPTY_BYTE).cast_mut() };
+        n_ptr = if (ns.len() > 0) {
+            (&raw ns[0]).cast_mut()
+        } else {
+            (&raw H2_EMPTY_BYTE).cast_mut()
+        };
+        v_ptr = if (vs.len() > 0) {
+            (&raw vs[0]).cast_mut()
+        } else {
+            (&raw H2_EMPTY_BYTE).cast_mut()
+        };
     }
     return nghttp2::nghttp2_nv {
         name: n_ptr,
@@ -936,7 +1002,7 @@ fn status_u16_str(code: u16): String {
         out.push(d[len]);
     }
     return match String.from_utf8(move out) {
-        ok(s) => move s,
+        ok(s) => s,
         err(_) => String.from("200"),
     };
 }
@@ -951,8 +1017,10 @@ fn append_regular_headers(
     while (i < hs.len()) {
         let low = hs[i].name.view().to_ascii_lowercase();
         let lv = low.view();
-        if (lv != "connection" && lv != "keep-alive" && lv != "proxy-connection" &&
-            lv != "transfer-encoding" && lv != "upgrade" && lv != "te") {
+        if (
+            lv != "connection" && lv != "keep-alive" && lv != "proxy-connection" &&
+                lv != "transfer-encoding" && lv != "upgrade" && lv != "te"
+        ) {
             let idx = dst_names.len();
             dst_names.push(move low);
             nva.push(make_nv(dst_names[idx].view(), hs[i].value.view()));
@@ -1001,7 +1069,9 @@ pub fn H2SessionCore.submit_response(
     end_stream: bool
 ) fails HttpError {
     if (find_tx_idx(&(*self.state).tx_queues, stream_id) != null) {
-        return err(HttpError.with_detail(.protocol, "duplicate submit_response for stream"));
+        return err(
+            HttpError.with_detail(.protocol, "duplicate submit_response for stream")
+        );
     }
     let status_text = status_u16_str(status);
     var names = ArrayList<String>.with_capacity(headers.len());
@@ -1015,17 +1085,29 @@ pub fn H2SessionCore.submit_response(
         /// SAFETY(ffi): `self.session` is live; `nva` is valid for synchronous `nghttp2_submit_response2`.
         unsafe {
             let nvs = nva.as_slice();
-            rc = nghttp2::nghttp2_submit_response2(self.session, stream_id, &raw nvs[0], nvs.len(), null);
+            rc = nghttp2::nghttp2_submit_response2(
+                self.session,
+                stream_id,
+                &raw nvs[0],
+                nvs.len(),
+                null
+            );
         }
     } else {
         var prd = attach_stream_tx(&mut *self.state, stream_id, body, end_stream);
         /// SAFETY(ffi): `self.session` is live; `nva` and `&raw prd` (`StreamTx`) stay valid across call.
         unsafe {
             let nvs = nva.as_slice();
-            rc = nghttp2::nghttp2_submit_response2(self.session, stream_id, &raw nvs[0], nvs.len(), &raw prd);
+            rc = nghttp2::nghttp2_submit_response2(
+                self.session,
+                stream_id,
+                &raw nvs[0],
+                nvs.len(),
+                &raw prd
+            );
         }
         if (rc != 0) {
-            discard (*self.state).tx_queues.pop();
+            (*self.state).tx_queues.pop();
         }
     }
     if (rc != 0) {
@@ -1070,7 +1152,9 @@ pub fn H2SessionCore.write_stream_data(
         }
         return ok(data.len());
     }
-    return err(HttpError.with_detail(.protocol, "write_stream_data on closed or header-only stream"));
+    return err(
+        HttpError.with_detail(.protocol, "write_stream_data on closed or header-only stream")
+    );
 }
 
 /// Submits a client request on the HTTP/2 session and returns the allocated `stream_id`.
@@ -1098,7 +1182,14 @@ pub fn H2SessionCore.submit_request(
         /// SAFETY(ffi): `self.session` is live; `nva` is valid for `nghttp2_submit_request2`.
         unsafe {
             let nvs = nva.as_slice();
-            sid = nghttp2::nghttp2_submit_request2(self.session, null, &raw nvs[0], nvs.len(), null, null);
+            sid = nghttp2::nghttp2_submit_request2(
+                self.session,
+                null,
+                &raw nvs[0],
+                nvs.len(),
+                null,
+                null
+            );
         }
     } else {
         // Reserve StreamTx with temporary id, then patch stream_id returned by submit_request2.
@@ -1106,10 +1197,17 @@ pub fn H2SessionCore.submit_request(
         /// SAFETY(ffi): `self.session` is live; `nva` and `&raw prd` valid for `nghttp2_submit_request2`.
         unsafe {
             let nvs = nva.as_slice();
-            sid = nghttp2::nghttp2_submit_request2(self.session, null, &raw nvs[0], nvs.len(), &raw prd, null);
+            sid = nghttp2::nghttp2_submit_request2(
+                self.session,
+                null,
+                &raw nvs[0],
+                nvs.len(),
+                &raw prd,
+                null
+            );
         }
         if (sid < 0) {
-            discard (*self.state).tx_queues.pop();
+            (*self.state).tx_queues.pop();
         } else {
             let last_i = (*self.state).tx_queues.len() - 1;
             let sl = (*self.state).tx_queues.as_mut_slice();
@@ -1126,7 +1224,11 @@ pub fn H2SessionCore.submit_request(
 }
 
 /// Queues an HTTP/2 `GOAWAY` frame for graceful connection drain.
-pub fn H2SessionCore.submit_goaway(self: &mut Self, last_stream_id: i32, error_code: u32) fails HttpError {
+pub fn H2SessionCore.submit_goaway(
+    self: &mut Self,
+    last_stream_id: i32,
+    error_code: u32
+) fails HttpError {
     var rc: c_int = 0;
     /// SAFETY(ffi): `self.session` is live; submits `GOAWAY` without opaque debug payload.
     unsafe {
@@ -1146,7 +1248,11 @@ pub fn H2SessionCore.submit_goaway(self: &mut Self, last_stream_id: i32, error_c
 }
 
 /// Queues an HTTP/2 `RST_STREAM` frame for stream `stream_id`.
-pub fn H2SessionCore.submit_rst_stream(self: &mut Self, stream_id: i32, error_code: u32) fails HttpError {
+pub fn H2SessionCore.submit_rst_stream(
+    self: &mut Self,
+    stream_id: i32,
+    error_code: u32
+) fails HttpError {
     var rc: c_int = 0;
     /// SAFETY(ffi): `self.session` is live `nghttp2_session*`.
     unsafe {

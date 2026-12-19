@@ -51,7 +51,8 @@ pub struct ScryptParams impl Eq, Copy {
 
 /// Equality check for `ScryptParams`.
 pub fn ScryptParams.Eq.eq(self: &Self, other: &Self): bool {
-    return self.log_n == other.log_n && self.r == other.r && self.p == other.p && self.max_mem == other.max_mem;
+    return self.log_n == other.log_n && self.r == other.r && self.p == other.p &&
+        self.max_mem == other.max_mem;
 }
 
 /// Creates scrypt parameters with AWS-LC's default 32 MiB (`33554432` byte) memory cap.
@@ -71,7 +72,10 @@ pub fn scrypt(
     params: ScryptParams,
     out: SliceMut<u8>
 ) fails CryptoError {
-    if (params.log_n == 0 || params.log_n > 31 || params.r == 0 || params.p == 0 || params.max_mem == 0) {
+    if (
+        params.log_n == 0 || params.log_n > 31 || params.r == 0 || params.p == 0 ||
+            params.max_mem == 0
+    ) {
         return err(CryptoError.params_out_of_range);
     }
     if (out.len() == 0) {

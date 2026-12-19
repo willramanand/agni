@@ -118,7 +118,11 @@ pub fn install(config: CrashConfig): CrashGuard fails io_error::IoError {
 }
 
 /// Writes an on-demand crash dump/report to `dir` and prunes older entries past `keep_last`.
-pub fn dump_now<ref P: PathLike>(dir: P, kind: DumpKind, keep_last: u32) fails io_error::IoError {
+pub fn dump_now<ref P: PathLike>(
+    dir: P,
+    kind: DumpKind,
+    keep_last: u32
+) fails io_error::IoError {
     return dump_now_view(dir.as_path_view(), kind, keep_last);
 }
 

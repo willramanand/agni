@@ -69,7 +69,7 @@ pub fn CsrParams.defaults<ref T: Text>(common_name: T): CsrParams {
 pub fn CsrParams.with_dns<ref T: Text>(self: Self, name: T): CsrParams {
     var next = move self;
     next.dns_names.push(String.from(name.view()));
-    return move next;
+    return next;
 }
 
 /// Appends a slice of DNS Subject Alternative Names.
@@ -80,21 +80,21 @@ pub fn CsrParams.with_dns_names(self: Self, names: Slice<StringView>): CsrParams
         next.dns_names.push(String.from(names[i]));
         i += 1;
     }
-    return move next;
+    return next;
 }
 
 /// Appends an IP Subject Alternative Name entry.
 pub fn CsrParams.with_ip(self: Self, ip: IpAddr): CsrParams {
     var next = move self;
     next.ip_addrs.push(ip);
-    return move next;
+    return next;
 }
 
 /// Sets the signing key algorithm (`.ecdsa_p256` or `.ed25519`).
 pub fn CsrParams.with_key_algorithm(self: Self, alg: KeyAlgorithm): CsrParams {
     var next = move self;
     next.key_algorithm = alg;
-    return move next;
+    return next;
 }
 
 /// Output of `Csr.generate`: the parsed `Csr`, RFC 7468 CSR PEM, and PKCS#8 private key PEM.
@@ -130,7 +130,10 @@ pub fn Csr.generate(params: &CsrParams): GeneratedCsr fails X509Error {
         }
         if let r = req.raw {
             if let pk = pkey_guard.ptr {
-                if (awslc::X509_REQ_set_version(r, 0) != 1 || awslc::X509_REQ_set_pubkey(r, pk) != 1) {
+                if (
+                    awslc::X509_REQ_set_version(r, 0) != 1 ||
+                        awslc::X509_REQ_set_pubkey(r, pk) != 1
+                ) {
                     awslc::ERR_clear_error();
                     return err(X509Error.invalid_key);
                 }
@@ -308,7 +311,7 @@ pub fn Csr.to_der(self: &Self): ArrayList<u8> fails X509Error {
                     i += 1;
                 }
                 awslc::OPENSSL_free(p.cast<void>());
-                return ok(move out);
+                return ok(out);
             }
         }
     }
@@ -320,7 +323,7 @@ pub fn Csr.to_pem(self: &Self): String fails X509Error {
     let der = try self.to_der();
     match pem::encode("CERTIFICATE REQUEST", der.as_slice()) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(e) => {
             return err(xsys::map_pem_error(e));
@@ -429,7 +432,7 @@ pub fn Csr.san_dns_names(self: &Self): ArrayList<String> fails X509Error {
     if let r = self.raw {
         try collect_csr_sans(r, true, &mut out, false, &mut dummy_ips);
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// Returns all IPv4 and IPv6 addresses requested in the CSR's Subject Alternative Name (`SAN`) extension.
@@ -439,5 +442,5 @@ pub fn Csr.san_ip_addrs(self: &Self): ArrayList<IpAddr> fails X509Error {
     if let r = self.raw {
         try collect_csr_sans(r, false, &mut dummy_dns, true, &mut out);
     }
-    return ok(move out);
+    return ok(out);
 }

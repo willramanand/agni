@@ -55,7 +55,12 @@ extern C fn CreateFileW(
     template: c_size
 ): c_size;
 extern C fn CloseHandle(handle: c_size): c_int;
-extern C fn SetFilePointerEx(handle: c_size, distance: i64, new_pointer: i64*, method: u32): c_int;
+extern C fn SetFilePointerEx(
+    handle: c_size,
+    distance: i64,
+    new_pointer: i64*,
+    method: u32
+): c_int;
 extern C fn FlushFileBuffers(handle: c_size): c_int;
 extern C fn SetEndOfFile(handle: c_size): c_int;
 extern C fn DeviceIoControl(
@@ -68,7 +73,11 @@ extern C fn DeviceIoControl(
     returned: u32*,
     overlapped: u8*?
 ): c_int;
-extern C fn CreateSymbolicLinkW(link_name: const u16*, target_name: const u16*, flags: u32): u8;
+extern C fn CreateSymbolicLinkW(
+    link_name: const u16*,
+    target_name: const u16*,
+    flags: u32
+): u8;
 extern C fn DeleteFileW(name: const u16*): c_int;
 extern C fn MoveFileExW(from: const u16*, to: const u16*, flags: u32): c_int;
 extern C fn QueryPerformanceCounter(count: i64*): c_int;
@@ -92,9 +101,24 @@ extern C fn GetFileInformationByHandleEx(
     info: u8*,
     size: u32
 ): c_int;
-extern C fn SetFileInformationByHandle(handle: c_size, class: c_int, info: u8*, size: u32): c_int;
-extern C fn GetFinalPathNameByHandleW(handle: c_size, buffer: u16*, size: u32, flags: u32): u32;
-extern C fn GetFullPathNameW(name: const u16*, size: u32, buffer: u16*, file_part: c_size): u32;
+extern C fn SetFileInformationByHandle(
+    handle: c_size,
+    class: c_int,
+    info: u8*,
+    size: u32
+): c_int;
+extern C fn GetFinalPathNameByHandleW(
+    handle: c_size,
+    buffer: u16*,
+    size: u32,
+    flags: u32
+): u32;
+extern C fn GetFullPathNameW(
+    name: const u16*,
+    size: u32,
+    buffer: u16*,
+    file_part: c_size
+): u32;
 extern C fn CreateDirectoryW(name: const u16*, security: c_size): c_int;
 extern C fn RemoveDirectoryW(name: const u16*): c_int;
 extern C fn FindFirstFileW(name: const u16*, data: u8*): c_size;
@@ -463,7 +487,9 @@ pub(pkg) fn env_vars(
             if (!hidden && eq_seen && k16.len() > 0) {
                 var k8 = ArrayList<u8>.new();
                 var v8 = ArrayList<u8>.new();
-                if (!put_wtf8(k16.as_slice(), &mut k8) || !put_wtf8(v16.as_slice(), &mut v8)) {
+                if (
+                    !put_wtf8(k16.as_slice(), &mut k8) || !put_wtf8(v16.as_slice(), &mut v8)
+                ) {
                     failed = NO_MEMORY;
                     break;
                 }
@@ -605,10 +631,8 @@ fn wide_path(path: Slice<u8>, out: &mut ArrayList<u16>): bool {
     let bytes = normal.as_bytes();
     if (unc) {
         // `\\server\share\..` -> `\\?\UNC\server\share\..`
-        return put_wide("\\\\?\\UNC".bytes(), out) && put_wide(
-            bytes[1..bytes.len()],
-            out
-        );
+        return put_wide("\\\\?\\UNC".bytes(), out) &&
+            put_wide(bytes[1..bytes.len()], out);
     }
     return put_wide("\\\\?\\".bytes(), out) && put_wide(bytes, out);
 }
@@ -1299,7 +1323,8 @@ pub(pkg) fn read_dir(
             }
             units.push(unit);
         }
-        let dots = units.len() == 1 && units[0] == 46 || units.len() == 2 && units[0] == 46 && units[1] == 46;
+        let dots = units.len() == 1 && units[0] == 46 || units.len() == 2 && units[0] == 46 &&
+            units[1] == 46;
         if (!dots) {
             var bytes = ArrayList<u8>.new();
             if (!put_wtf8(units.as_slice(), &mut bytes)) {
@@ -1407,7 +1432,8 @@ fn is_unc_prefix_u16(u: Slice<u16>): bool {
     if (u.len() < 4) {
         return false;
     }
-    return (u[0] == 85 || u[0] == 117) && (u[1] == 78 || u[1] == 110) && (u[2] == 67 || u[2] == 99) && u[3] == 92;
+    return (u[0] == 85 || u[0] == 117) && (u[1] == 78 || u[1] == 110) &&
+        (u[2] == 67 || u[2] == 99) && u[3] == 92;
 }
 
 /// Seeks file `handle` (`whence`: 0=start, 1=current, 2=end) by `offset` and returns the new
@@ -1579,7 +1605,10 @@ pub(pkg) fn read_link(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
     }
     let sub_off = le16(v, 8) as usize;
     let sub_len = le16(v, 10) as usize;
-    if ((sub_off % 2) != 0 || (sub_len % 2) != 0 || sub_off > ret_len - path_base || sub_len > ret_len - path_base - sub_off) {
+    if (
+        (sub_off % 2) != 0 || (sub_len % 2) != 0 || sub_off > ret_len - path_base ||
+            sub_len > ret_len - path_base - sub_off
+    ) {
         return err(win32_code(ERROR_INVALID_REPARSE_DATA));
     }
     let unit_count = sub_len / 2;
@@ -1739,7 +1768,11 @@ pub(pkg) type ThreadStart = extern C fn(void*): u32;
 
 /// Starts an OS thread running `start(parameter)` with a `stack`-byte stack (reserved); the
 /// handle, or the Win32 error when the OS refuses (no memory, too many threads).
-pub(pkg) fn thread_create(start: ThreadStart, parameter: void*, stack: usize): usize fails i32 {
+pub(pkg) fn thread_create(
+    start: ThreadStart,
+    parameter: void*,
+    stack: usize
+): usize fails i32 {
     var handle: c_size = 0;
     var code: u32 = 0;
     /// SAFETY(ffi): `start` and `parameter` satisfy caller contract (`std::thread` keeps `parameter` alive until started).
@@ -2184,7 +2217,11 @@ pub(pkg) fn error_text(code: u32, out: &mut ArrayList<u8>) {
 /// only; an absolute path (`absolute`) with its dependencies from its own directory and
 /// System32. Never the current directory or PATH (LoadLibraryExW search flags, D-C68). On
 /// failure the Win32 error code, its text appended to `message`.
-pub(pkg) fn dylib_open(name: Slice<u8>, absolute: bool, message: &mut ArrayList<u8>): usize fails i32 {
+pub(pkg) fn dylib_open(
+    name: Slice<u8>,
+    absolute: bool,
+    message: &mut ArrayList<u8>
+): usize fails i32 {
     // LoadLibraryExW wants `\` separators in a path.
     var fixed = ArrayList<u8>.new();
     for (i in 0..name.len()) {
@@ -2232,7 +2269,11 @@ pub(pkg) fn dylib_open(name: Slice<u8>, absolute: bool, message: &mut ArrayList<
 
 /// The address of export `name` (NUL-terminated bytes) in the DLL `handle`, or null with the
 /// OS text appended to `message`.
-pub(pkg) fn dylib_symbol(handle: usize, name: Slice<u8>, message: &mut ArrayList<u8>): u8*? {
+pub(pkg) fn dylib_symbol(
+    handle: usize,
+    name: Slice<u8>,
+    message: &mut ArrayList<u8>
+): u8*? {
     var found: u8*? = null;
     var code: u32 = 0;
     /// SAFETY(ffi): `handle` is a live DLL handle and `name` is NUL-terminated ASCII for `GetProcAddress`.
@@ -2291,7 +2332,12 @@ pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
 }
 
 // R9 step 2: the std::task reactor's wake sources (docs/history.md#async section 2.3).
-extern C fn CreateEventW(attributes: c_size, manual: c_int, initial: c_int, name: c_size): c_size;
+extern C fn CreateEventW(
+    attributes: c_size,
+    manual: c_int,
+    initial: c_int,
+    name: c_size
+): c_size;
 extern C fn SetEvent(event: c_size): c_int;
 extern C fn WaitForMultipleObjectsEx(
     count: u32,
@@ -2516,7 +2562,6 @@ pub(pkg) fn process_cpu_nanos(): u64 {
     return (k + u) * 100;
 }
 
-
 /// Snapshot of Windows `DYNAMIC_TIME_ZONE_INFORMATION` for `TimeZone.local()`.
 pub(pkg) struct DynamicTzInfo impl Copy {
     /// Standard UTC offset in seconds (east positive).
@@ -2613,7 +2658,9 @@ pub(pkg) fn dynamic_timezone_info(key_name_out: &mut ArrayList<u8>): DynamicTzIn
     let dst_min = read_u16_from_u32(slice, 152 + 10);
     let dst_sec = read_u16_from_u32(slice, 152 + 12);
 
-    let has_dst = !disabled && rc != 0 && std_year == 0 && dst_year == 0 && std_month >= 1 && std_month <= 12 && dst_month >= 1 && dst_month <= 12 && std_week >= 1 && std_week <= 5 && dst_week >= 1 && dst_week <= 5 && std_dow <= 6 && dst_dow <= 6;
+    let has_dst = !disabled && rc != 0 && std_year == 0 && dst_year == 0 && std_month >= 1 &&
+        std_month <= 12 && dst_month >= 1 && dst_month <= 12 && std_week >= 1 && std_week <= 5 &&
+        dst_week >= 1 && dst_week <= 5 && std_dow <= 6 && dst_dow <= 6;
 
     return DynamicTzInfo {
         std_offset_secs: std_off,
@@ -2916,10 +2963,13 @@ fn build_env_block(
     }
     for (i in 1..n) {
         var j = i;
-        while (j > 0 && env_key_cmp(
-            pairs[order[j - 1]].key.as_slice(),
-            pairs[order[j]].key.as_slice()
-        ) > 0) {
+        while (
+            j > 0 &&
+                env_key_cmp(
+                    pairs[order[j - 1]].key.as_slice(),
+                    pairs[order[j]].key.as_slice()
+                ) > 0
+        ) {
             let tmp = order[j - 1];
             order[j - 1] = order[j];
             order[j] = tmp;
@@ -3076,7 +3126,12 @@ pub(pkg) fn spawn_process(
             unsafe {
                 let attr_ptr = attr_buf.as_mut_slice().as_mut_ptr().cast<u8>();
                 attr_addr = attr_ptr.expose_provenance();
-                ok_init = InitializeProcThreadAttributeList(attr_ptr, 1, 0, &raw mut list_size);
+                ok_init = InitializeProcThreadAttributeList(
+                    attr_ptr,
+                    1,
+                    0,
+                    &raw mut list_size
+                );
                 if (ok_init != 0) {
                     ok_upd = UpdateProcThreadAttribute(
                         attr_ptr,
@@ -3300,7 +3355,11 @@ fn push_u64_hex_u16(v: u64, out: &mut ArrayList<u16>) {
 }
 
 /// Creates a uniquely-named local pipe pair (`parent` overlapped, `child` inheritable).
-pub(pkg) fn create_pipe_pair(child_writes: bool, seq: u64, rand_bits: u64): PipePair fails i32 {
+pub(pkg) fn create_pipe_pair(
+    child_writes: bool,
+    seq: u64,
+    rand_bits: u64
+): PipePair fails i32 {
     var name = ArrayList<u16>.new();
     if (!put_wide("\\\\.\\pipe\\crux-".bytes(), &mut name)) {
         return err(NO_MEMORY);
@@ -3606,8 +3665,8 @@ fn cancel_pipe_read(handle: usize, ol: SliceMut<u8>) {
     /// SAFETY(ffi): `handle` and `ol` identify this pending read. The caller keeps the
     /// event, buffer and `ol` alive until the blocking completion check returns.
     unsafe {
-        discard CancelIoEx(handle, ol.as_mut_ptr());
-        discard GetOverlappedResult(handle, ol.as_mut_ptr(), &raw mut got, 1);
+        CancelIoEx(handle, ol.as_mut_ptr());
+        GetOverlappedResult(handle, ol.as_mut_ptr(), &raw mut got, 1);
     }
 }
 

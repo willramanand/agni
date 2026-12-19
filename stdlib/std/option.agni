@@ -20,15 +20,15 @@ pub fn Option.is_none(self: &Self): bool {
 /// Rust `Option::unwrap_or`).
 pub fn Option.unwrap_or(self: Self, default: T): T {
     if let value = move self {
-        return move value;
+        return value;
     }
-    return move default;
+    return default;
 }
 
 /// Returns the contained value or computes it from `f()` (Rust `Option::unwrap_or_else`).
 pub fn Option.unwrap_or_else<F: FnOnce(): T>(self: Self, f: F): T {
     if let value = move self {
-        return move value;
+        return value;
     }
     return f();
 }
@@ -36,7 +36,7 @@ pub fn Option.unwrap_or_else<F: FnOnce(): T>(self: Self, f: F): T {
 /// Returns the contained value or panics (`P0009`) when `self` is `null` (Rust `Option::expect`).
 pub fn Option.expect(self: Self, message: StringView): T {
     if let value = move self {
-        return move value;
+        return value;
     }
     discard message;
     while (true) {
@@ -57,7 +57,7 @@ pub fn Option.map<U, F: FnOnce(T): U>(self: Self, f: F): U? {
 pub fn Option.and_then<U, F: FnOnce(T): U?>(self: Self, f: F): U? {
     if let value = move self {
         let next = f(move value);
-        return move next;
+        return next;
     }
     return null;
 }
@@ -66,10 +66,10 @@ pub fn Option.and_then<U, F: FnOnce(T): U?>(self: Self, f: F): U? {
 /// `Option::or_else`).
 pub fn Option.or_else<F: FnOnce(): T?>(self: Self, f: F): T? {
     if let value = move self {
-        return move value;
+        return value;
     }
     let fallback = f();
-    return move fallback;
+    return fallback;
 }
 
 /// Returns `self` if it holds a value and `predicate(&value)` is `true`, otherwise returns `null`
@@ -77,7 +77,7 @@ pub fn Option.or_else<F: FnOnce(): T?>(self: Self, f: F): T? {
 pub fn Option.filter<F: FnOnce(&T): bool>(self: Self, predicate: F): T? {
     if let value = move self {
         if (predicate(&value)) {
-            return move value;
+            return value;
         }
     }
     return null;
@@ -88,16 +88,16 @@ pub fn Option.filter<F: FnOnce(&T): bool>(self: Self, predicate: F): T? {
 /// `let v = try find(id).ok_or(LoadError.missing);` (manual 09 shows the FFI case).
 pub fn Option.ok_or<E>(self: Self, error: E): T fails E {
     if let value = move self {
-        return ok(move value);
+        return ok(value);
     }
-    return err(move error);
+    return err(error);
 }
 
 /// `ok(value)` when `self` holds one, else `err(f())` (`f` runs only when `self` is `null`,
 /// Rust `Option::ok_or_else`).
 pub fn Option.ok_or_else<E, F: FnOnce(): E>(self: Self, f: F): T fails E {
     if let value = move self {
-        return ok(move value);
+        return ok(value);
     }
     return err(f());
 }

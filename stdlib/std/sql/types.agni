@@ -127,10 +127,10 @@ pub struct Date impl Eq, Copy {
 /// A validated date.
 /// @fails SqlError `invalid_argument` for a year outside `1..=9999` or a day not in the month.
 pub fn Date.new(year: i32, month: u8, day: u8): Date fails SqlError {
-    if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > days_in_month(
-        year,
-        month
-    )) {
+    if (
+        year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 ||
+            day > days_in_month(year, month)
+    ) {
         return err(bad_value("invalid date"));
     }
     return ok(Date { year: year, month: month, day: day });
@@ -225,7 +225,8 @@ pub fn Time.new(hour: u8, minute: u8, second: u8, nanosecond: u32): Time fails S
 
 /// Field-wise equality.
 pub fn Time.eq(self: &Self, other: &Self): bool {
-    return self.hour == other.hour && self.minute == other.minute && self.second == other.second && self.nanosecond == other.nanosecond;
+    return self.hour == other.hour && self.minute == other.minute && self.second == other.second &&
+        self.nanosecond == other.nanosecond;
 }
 
 fn parse_time_at(c: &mut Cursor): Time fails SqlError {
@@ -440,7 +441,7 @@ pub fn Timestamp.to_text(self: &Self): String {
 pub fn parse_decimal(text: StringView): Decimal fails SqlError {
     match Decimal.parse(text) {
         ok(d) => {
-            return ok(move d);
+            return ok(d);
         },
         err(e) => {
             return err(bad_text(e.description()));

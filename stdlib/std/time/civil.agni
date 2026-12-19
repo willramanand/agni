@@ -257,7 +257,11 @@ pub(pkg) fn parse_fixed_digits(bytes: Slice<u8>, pos: &mut usize, count: usize):
 }
 
 /// Parses a 2-digit field followed by `sep` (if `sep != 0`).
-pub(pkg) fn parse_u8_field(bytes: Slice<u8>, pos: &mut usize, sep: u8): u8 fails TimeParseError {
+pub(pkg) fn parse_u8_field(
+    bytes: Slice<u8>,
+    pos: &mut usize,
+    sep: u8
+): u8 fails TimeParseError {
     if let val = parse_fixed_digits(bytes, pos, 2) {
         if (sep != 0) {
             if (*pos >= bytes.len() || bytes[*pos] != sep) {
@@ -281,7 +285,10 @@ pub(pkg) struct ParsedYmd impl Copy {
 }
 
 /// Parses `YYYY-MM-DD` digits at `*pos`.
-pub(pkg) fn parse_ymd_fields(bytes: Slice<u8>, pos: &mut usize): ParsedYmd fails TimeParseError {
+pub(pkg) fn parse_ymd_fields(
+    bytes: Slice<u8>,
+    pos: &mut usize
+): ParsedYmd fails TimeParseError {
     var year: i32 = 0;
     if let y = parse_fixed_digits(bytes, pos, 4) {
         year = y as i32; // bounded: 4 decimal digits 0..=9999
@@ -310,7 +317,10 @@ pub(pkg) struct ParsedHms impl Copy {
 }
 
 /// Parses `HH:MM:SS[.frac]` digits at `*pos`.
-pub(pkg) fn parse_hms_fields(bytes: Slice<u8>, pos: &mut usize): ParsedHms fails TimeParseError {
+pub(pkg) fn parse_hms_fields(
+    bytes: Slice<u8>,
+    pos: &mut usize
+): ParsedHms fails TimeParseError {
     let hour = try parse_u8_field(bytes, pos, b':');
     let minute = try parse_u8_field(bytes, pos, b':');
     let second = try parse_u8_field(bytes, pos, 0);
@@ -340,7 +350,7 @@ pub(pkg) fn parse_hms_fields(bytes: Slice<u8>, pos: &mut usize): ParsedHms fails
 
 fn bytes_to_string(out: ArrayList<u8>): String {
     return match String.from_utf8(move out) {
-        ok(s) => move s,
+        ok(s) => s,
         err(_) => String.new(),
     };
 }
@@ -384,7 +394,9 @@ pub fn UtcOffset.from_hm(hours: i8, minutes: i8): UtcOffset? {
 ///
 /// All non-zero components must share the same sign; returns `null` on out-of-range or mixed signs.
 pub fn UtcOffset.from_hms(hours: i8, minutes: i8, seconds: i8): UtcOffset? {
-    if (hours < -23 || hours > 23 || minutes < -59 || minutes > 59 || seconds < -59 || seconds > 59) {
+    if (
+        hours < -23 || hours > 23 || minutes < -59 || minutes > 59 || seconds < -59 || seconds > 59
+    ) {
         return null;
     }
     let has_pos = hours > 0 || minutes > 0 || seconds > 0;
@@ -458,7 +470,10 @@ pub fn UtcOffset.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes the canonical representation to an `io::Write` sink.
-pub fn UtcOffset.write_to<ref W: io_stream::Write>(self: &Self, out: &mut W): void fails io_error::IoError {
+pub fn UtcOffset.write_to<ref W: io_stream::Write>(
+    self: &Self,
+    out: &mut W
+): void fails io_error::IoError {
     var buf = ArrayList<u8>.with_capacity(9);
     push_offset_bytes(&mut buf, self.seconds, true);
     return io_stream::write_all(out, buf.as_slice());
@@ -752,7 +767,10 @@ pub fn Date.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes ISO-8601 `YYYY-MM-DD` to an `io::Write` sink.
-pub fn Date.write_to<ref W: io_stream::Write>(self: &Self, out: &mut W): void fails io_error::IoError {
+pub fn Date.write_to<ref W: io_stream::Write>(
+    self: &Self,
+    out: &mut W
+): void fails io_error::IoError {
     var buf = ArrayList<u8>.with_capacity(12);
     push_date_bytes(&mut buf, self);
     return io_stream::write_all(out, buf.as_slice());
@@ -784,7 +802,8 @@ pub fn Date.parse_str(text: StringView): Date fails TimeParseError {
 
 /// Equality check between two dates.
 pub fn Date.eq(self: &Self, other: &Date): bool {
-    return self.year_val == other.year_val && self.month_val == other.month_val && self.day_val == other.day_val;
+    return self.year_val == other.year_val && self.month_val == other.month_val &&
+        self.day_val == other.day_val;
 }
 
 /// Chronological ordering comparison between two dates.
@@ -937,7 +956,10 @@ pub fn TimeOfDay.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes ISO-8601 `HH:MM:SS[.f]` to an `io::Write` sink.
-pub fn TimeOfDay.write_to<ref W: io_stream::Write>(self: &Self, out: &mut W): void fails io_error::IoError {
+pub fn TimeOfDay.write_to<ref W: io_stream::Write>(
+    self: &Self,
+    out: &mut W
+): void fails io_error::IoError {
     var buf = ArrayList<u8>.with_capacity(18);
     push_time_bytes(&mut buf, self);
     return io_stream::write_all(out, buf.as_slice());
@@ -966,7 +988,8 @@ pub fn TimeOfDay.parse_str(text: StringView): TimeOfDay fails TimeParseError {
 
 /// Equality check between two times of day.
 pub fn TimeOfDay.eq(self: &Self, other: &TimeOfDay): bool {
-    return self.hour_val == other.hour_val && self.minute_val == other.minute_val && self.second_val == other.second_val && self.nanosecond_val == other.nanosecond_val;
+    return self.hour_val == other.hour_val && self.minute_val == other.minute_val &&
+        self.second_val == other.second_val && self.nanosecond_val == other.nanosecond_val;
 }
 
 /// Chronological ordering comparison within a day.
@@ -1118,7 +1141,11 @@ pub fn LocalDateTime.to_unix_secs_with_offset(self: &Self, offset: UtcOffset): i
 }
 
 /// Converts Unix seconds + nanoseconds at fixed `offset` to a `LocalDateTime`.
-pub fn LocalDateTime.from_unix_secs_with_offset(secs: i64, nanos: u32, offset: UtcOffset,): LocalDateTime? {
+pub fn LocalDateTime.from_unix_secs_with_offset(
+    secs: i64,
+    nanos: u32,
+    offset: UtcOffset,
+): LocalDateTime? {
     let off = offset.seconds as i64;
     if (off > 0 && secs > 9223372036854775807 - off) {
         return null;
@@ -1223,7 +1250,10 @@ pub fn LocalDateTime.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes ISO-8601 `YYYY-MM-DDTHH:MM:SS[.f]` to an `io::Write` sink.
-pub fn LocalDateTime.write_to<ref W: io_stream::Write>(self: &Self, out: &mut W): void fails io_error::IoError {
+pub fn LocalDateTime.write_to<ref W: io_stream::Write>(
+    self: &Self,
+    out: &mut W
+): void fails io_error::IoError {
     var buf = ArrayList<u8>.with_capacity(30);
     push_local_bytes(&mut buf, self);
     return io_stream::write_all(out, buf.as_slice());

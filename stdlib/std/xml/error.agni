@@ -36,8 +36,7 @@ pub fn Options.default(): Self {
 
 /// Equality check for `Options`.
 pub fn Options.eq(self: &Self, other: &Self): bool {
-    return self.limits == other.limits &&
-        self.max_attributes == other.max_attributes &&
+    return self.limits == other.limits && self.max_attributes == other.max_attributes &&
         self.max_name_bytes == other.max_name_bytes &&
         self.allow_empty_doctype == other.allow_empty_doctype &&
         self.ignore_whitespace_text == other.ignore_whitespace_text;
@@ -265,7 +264,10 @@ pub fn Error.from_io(io: IoError): Self {
 
 /// Equality check for `Error`.
 pub fn Error.eq(self: &Self, other: &Self): bool {
-    if (self.kind != other.kind || self.line != other.line || self.column != other.column || self.offset != other.offset) {
+    if (
+        self.kind != other.kind || self.line != other.line || self.column != other.column ||
+            self.offset != other.offset
+    ) {
         return false;
     }
     if let ea = &self.io {

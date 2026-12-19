@@ -147,7 +147,10 @@ struct H2ServerUpgradeStream impl UpgradeStream {
     ctx: Context;
 }
 
-fn H2ServerUpgradeStream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+fn H2ServerUpgradeStream.read_upgraded(
+    self: &mut Self,
+    buf: SliceMut<u8>
+): usize fails IoError {
     if (buf.len() == 0) {
         return ok(0);
     }
@@ -193,7 +196,10 @@ fn H2ServerUpgradeStream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usiz
                     st.rx_off = 0;
                 }
                 st.rx_to_consume += want;
-                if (st.rx_to_consume >= H2_CONSUME_WAKE_THRESHOLD || st.rx_buf.len() - st.rx_off == 0) {
+                if (
+                    st.rx_to_consume >= H2_CONSUME_WAKE_THRESHOLD ||
+                        st.rx_buf.len() - st.rx_off == 0
+                ) {
                     wake_io = true;
                 }
                 copied = want;
@@ -209,7 +215,7 @@ fn H2ServerUpgradeStream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usiz
                 if (rem == Duration.from_nanos(0)) {
                     return err(IoError { kind: .timed_out, code: 0 });
                 }
-                discard ch.rx_cv.wait_timeout(&mut g, rem);
+                ch.rx_cv.wait_timeout(&mut g, rem);
             } else {
                 ch.rx_cv.wait(&mut g);
             }
@@ -221,7 +227,10 @@ fn H2ServerUpgradeStream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usiz
     return ok(copied);
 }
 
-fn H2ServerUpgradeStream.write_upgraded(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+fn H2ServerUpgradeStream.write_upgraded(
+    self: &mut Self,
+    bytes: Slice<u8>
+): usize fails IoError {
     if (bytes.len() == 0) {
         return ok(0);
     }
@@ -258,7 +267,7 @@ fn H2ServerUpgradeStream.write_upgraded(self: &mut Self, bytes: Slice<u8>): usiz
                 if (rem == Duration.from_nanos(0)) {
                     return err(IoError { kind: .timed_out, code: 0 });
                 }
-                discard ch.tx_cv.wait_timeout(&mut g, rem);
+                ch.tx_cv.wait_timeout(&mut g, rem);
             } else {
                 ch.tx_cv.wait(&mut g);
             }
@@ -421,7 +430,7 @@ unsafe fn string_from_c_slice(ptr: (const u8*)?, len: usize): String? {
         }
     }
     return match String.from_utf8(move out) {
-        ok(s) => move s,
+        ok(s) => s,
         err(_) => null, // fallback: error mapped to sentinel return status
     };
 }
@@ -492,7 +501,7 @@ fn remove_upgraded_stream(
                 }
                 /// SAFETY(ffi): `session` is live `nghttp2_session*` and `inc` is bounded to `<= i32::MAX`.
                 unsafe {
-                    discard nghttp2::nghttp2_submit_window_update(
+                    nghttp2::nghttp2_submit_window_update(
                         session,
                         nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8, // ffi: range checked for C ABI / wire boundary
                         0,
@@ -505,7 +514,10 @@ fn remove_upgraded_stream(
     }
 }
 
-fn pump_upgraded_streams(session: nghttp2::nghttp2_session*?, state: &mut H2ConnState): bool {
+fn pump_upgraded_streams(
+    session: nghttp2::nghttp2_session*?,
+    state: &mut H2ConnState
+): bool {
     var did_work = false;
     var i: usize = 0;
     while (i < state.upgraded.len()) {
@@ -525,7 +537,10 @@ fn pump_upgraded_streams(session: nghttp2::nghttp2_session*?, state: &mut H2Conn
                 do_resume = true;
                 st.needs_resume = false;
             }
-            if (st.worker_done && !st.rst_queued && (st.tx_closed || (!st.tx_eof && st.tx_buf.len() == st.tx_off))) {
+            if (
+                st.worker_done && !st.rst_queued &&
+                    (st.tx_closed || (!st.tx_eof && st.tx_buf.len() == st.tx_off))
+            ) {
                 st.tx_closed = true;
                 st.tx_eof = true;
                 st.rst_queued = true;
@@ -542,7 +557,7 @@ fn pump_upgraded_streams(session: nghttp2::nghttp2_session*?, state: &mut H2Conn
             did_work = true;
             /// SAFETY(ffi): `session` is live `nghttp2_session*` and `consume_delta > 0` for stream `sid`.
             unsafe {
-                discard nghttp2::nghttp2_session_consume(session, sid, consume_delta as c_size);
+                nghttp2::nghttp2_session_consume(session, sid, consume_delta as c_size);
             }
         }
         if (do_resume) {
@@ -554,7 +569,7 @@ fn pump_upgraded_streams(session: nghttp2::nghttp2_session*?, state: &mut H2Conn
                     unsafe {
                         let bp = &raw *state.outbound_bodies[obi];
                         (*bp.cast_mut()).deferred = false;
-                        discard nghttp2::nghttp2_session_resume_data(session, sid);
+                        nghttp2::nghttp2_session_resume_data(session, sid);
                     }
                     break;
                 }
@@ -565,7 +580,7 @@ fn pump_upgraded_streams(session: nghttp2::nghttp2_session*?, state: &mut H2Conn
             did_work = true;
             /// SAFETY(ffi): `session` is live `nghttp2_session*` submitting `NGHTTP2_CANCEL` for stream `sid`.
             unsafe {
-                discard nghttp2::nghttp2_submit_rst_stream(
+                nghttp2::nghttp2_submit_rst_stream(
                     session,
                     nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8, // ffi: range checked for C ABI / wire boundary
                     sid,
@@ -585,7 +600,7 @@ fn reap_finished_upgrade_threads(state: &mut H2ConnState) {
             let entry = state.upgrade_threads.swap_remove(i);
             let H2UpgradeThreadEntry { handle, finished } = move entry;
             discard move finished;
-            discard (move handle).join();
+            (move handle).join();
         } else {
             i += 1;
         }
@@ -596,7 +611,7 @@ fn remove_outbound_body(state: &mut H2ConnState, stream_id: i32) {
     var i: usize = 0;
     while (i < state.outbound_bodies.len()) {
         if ((*state.outbound_bodies[i]).stream_id == stream_id) {
-            discard state.outbound_bodies.swap_remove(i);
+            state.outbound_bodies.swap_remove(i);
             return;
         }
         i += 1;
@@ -615,7 +630,7 @@ fn resume_deferred_bodies(session: nghttp2::nghttp2_session*?, state: &mut H2Con
                 // Same raw-pointer access the nghttp2 read callback uses for this body.
                 let bp = &raw *state.outbound_bodies[i];
                 (*bp.cast_mut()).deferred = false;
-                discard nghttp2::nghttp2_session_resume_data(session, sid);
+                nghttp2::nghttp2_session_resume_data(session, sid);
             }
         }
         i += 1;
@@ -681,7 +696,9 @@ fn finalize_stream_internal(state: &mut H2ConnState, idx: usize, extended_connec
         );
         return;
     }
-    if (!st.saw_method || !st.saw_scheme || !st.saw_path || st.path_str.is_empty()) {
+    if (
+        !st.saw_method || !st.saw_scheme || !st.saw_path || st.path_str.is_empty()
+    ) {
         state.completed.push(
             H2ReadyRequest {
                 stream_id: st.stream_id,
@@ -775,14 +792,17 @@ extern C fn h2_on_begin_headers(
     frame: (const nghttp2::nghttp2_frame*)?,
     user_data: void*?
 ): c_int {
-    discard session;
+    session;
     if let sp = state_from_user(user_data) {
         if let fp = frame {
             /// SAFETY(raw-rw): `sp` (`H2ConnState*`) and `fp` (`const nghttp2_frame*`) are live for the `h2_on_begin_headers` callback.
             unsafe {
                 let ftype = (*fp).hd.type_ as c_uint;
                 let cat = (*fp).headers.cat.raw();
-                if (ftype == nghttp2::nghttp2_frame_type.NGHTTP2_HEADERS.raw() && cat == nghttp2::nghttp2_headers_category.NGHTTP2_HCAT_REQUEST.raw()) {
+                if (
+                    ftype == nghttp2::nghttp2_frame_type.NGHTTP2_HEADERS.raw() &&
+                        cat == nghttp2::nghttp2_headers_category.NGHTTP2_HCAT_REQUEST.raw()
+                ) {
                     let state = &mut *sp;
                     let sid = (*fp).hd.stream_id;
                     if (find_stream_index(&state.streams, sid) == null) {
@@ -805,15 +825,18 @@ extern C fn h2_on_header(
     flags: u8,
     user_data: void*?
 ): c_int {
-    discard session;
-    discard flags;
+    session;
+    flags;
     if let sp = state_from_user(user_data) {
         if let fp = frame {
             /// SAFETY(raw-rw): `sp` (`H2ConnState*`) and `fp` (`const nghttp2_frame*`) are live; `(name, namelen)` and `(value, valuelen)` are valid callback slices.
             unsafe {
                 let ftype = (*fp).hd.type_ as c_uint;
                 let cat = (*fp).headers.cat.raw();
-                if (ftype != nghttp2::nghttp2_frame_type.NGHTTP2_HEADERS.raw() || cat != nghttp2::nghttp2_headers_category.NGHTTP2_HCAT_REQUEST.raw()) {
+                if (
+                    ftype != nghttp2::nghttp2_frame_type.NGHTTP2_HEADERS.raw() ||
+                        cat != nghttp2::nghttp2_headers_category.NGHTTP2_HCAT_REQUEST.raw()
+                ) {
                     return 0;
                 }
                 let state = &mut *sp;
@@ -834,7 +857,10 @@ extern C fn h2_on_header(
                 let vlen = valuelen as usize;
                 st.header_count += 1;
                 st.header_bytes += nlen + vlen;
-                if (st.header_count > state.limits.max_header_count || st.header_bytes > state.limits.max_header_bytes) {
+                if (
+                    st.header_count > state.limits.max_header_count ||
+                        st.header_bytes > state.limits.max_header_bytes
+                ) {
                     fail_stream(st, 431, "HTTP/2 request header fields exceed limits");
                     return 0;
                 }
@@ -891,7 +917,9 @@ extern C fn h2_on_header(
                         }
                         st.authority_str = move vl;
                     } else if (nm_v == ":protocol") {
-                        if (st.saw_protocol || vl.is_empty() || !is_valid_header_value(vl_v)) {
+                        if (
+                            st.saw_protocol || vl.is_empty() || !is_valid_header_value(vl_v)
+                        ) {
                             fail_stream(st, 400, "Invalid or duplicate :protocol pseudo-header");
                             return 0;
                         }
@@ -903,17 +931,20 @@ extern C fn h2_on_header(
                     return 0;
                 }
                 st.saw_regular_header = true;
-                if (has_uppercase_ascii(nm_v) || !is_valid_header_name(nm_v) || !is_valid_header_value(
-                    vl_v
-                )) {
+                if (
+                    has_uppercase_ascii(nm_v) || !is_valid_header_name(nm_v) ||
+                        !is_valid_header_value(vl_v)
+                ) {
                     fail_stream(st, 400, "Invalid HTTP/2 header name or value");
                     return 0;
                 }
-                if (nm_v.eq_ignore_ascii_case("connection")
-                    || nm_v.eq_ignore_ascii_case("keep-alive")
-                    || nm_v.eq_ignore_ascii_case("proxy-connection")
-                    || nm_v.eq_ignore_ascii_case("transfer-encoding")
-                    || nm_v.eq_ignore_ascii_case("upgrade")) {
+                if (
+                    nm_v.eq_ignore_ascii_case("connection") ||
+                        nm_v.eq_ignore_ascii_case("keep-alive") ||
+                        nm_v.eq_ignore_ascii_case("proxy-connection") ||
+                        nm_v.eq_ignore_ascii_case("transfer-encoding") ||
+                        nm_v.eq_ignore_ascii_case("upgrade")
+                ) {
                     fail_stream(st, 400, "Connection-specific header forbidden in HTTP/2");
                     return 0;
                 }
@@ -932,7 +963,7 @@ extern C fn h2_on_data_chunk_recv(
     len: c_size,
     user_data: void*?
 ): c_int {
-    discard flags;
+    flags;
     if let sp = state_from_user(user_data) {
         /// SAFETY(raw-rw): `sp` (`H2ConnState*`) is live and `(data, len)` points into `nghttp2` input buffer bounded by `H2_MAX_UPGRADE_RX_BYTES`.
         unsafe {
@@ -964,7 +995,7 @@ extern C fn h2_on_data_chunk_recv(
                 }
                 return 0;
             }
-            discard nghttp2::nghttp2_session_consume(session, stream_id, len);
+            nghttp2::nghttp2_session_consume(session, stream_id, len);
             if let idx = find_stream_index(&state.streams, stream_id) {
                 let st = &mut state.streams[idx];
                 if (st.err_status != 0) {
@@ -995,7 +1026,7 @@ extern C fn h2_on_frame_recv(
     frame: (const nghttp2::nghttp2_frame*)?,
     user_data: void*?
 ): c_int {
-    discard session;
+    session;
     if let sp = state_from_user(user_data) {
         if let fp = frame {
             /// SAFETY(raw-rw): `sp` (`H2ConnState*`) and `fp` (`const nghttp2_frame*`) are live for the `h2_on_frame_recv` callback.
@@ -1006,7 +1037,8 @@ extern C fn h2_on_frame_recv(
                 let sid = (*fp).hd.stream_id;
                 let end_stream = (flags & nghttp2::nghttp2_flag.NGHTTP2_FLAG_END_STREAM.raw()) != 0;
                 let end_headers = (flags & nghttp2::nghttp2_flag.NGHTTP2_FLAG_END_HEADERS.raw()) != 0;
-                let is_req_headers = ftype == nghttp2::nghttp2_frame_type.NGHTTP2_HEADERS.raw() && (*fp).headers.cat.raw() == nghttp2::nghttp2_headers_category.NGHTTP2_HCAT_REQUEST.raw();
+                let is_req_headers = ftype == nghttp2::nghttp2_frame_type.NGHTTP2_HEADERS.raw() &&
+                    (*fp).headers.cat.raw() == nghttp2::nghttp2_headers_category.NGHTTP2_HCAT_REQUEST.raw();
                 let is_data = ftype == nghttp2::nghttp2_frame_type.NGHTTP2_DATA.raw();
                 if (end_stream) {
                     if let ui = find_upgraded_index(&state.upgraded, sid) {
@@ -1025,7 +1057,10 @@ extern C fn h2_on_frame_recv(
                     }
                 } else if (is_req_headers && end_headers) {
                     if let idx = find_stream_index(&state.streams, sid) {
-                        if (state.streams[idx].method_str.view() == "CONNECT" && state.streams[idx].saw_protocol) {
+                        if (
+                            state.streams[idx].method_str.view() == "CONNECT" &&
+                                state.streams[idx].saw_protocol
+                        ) {
                             finalize_stream_internal(state, idx, true);
                         }
                     }
@@ -1042,14 +1077,14 @@ extern C fn h2_on_stream_close(
     error_code: u32,
     user_data: void*?
 ): c_int {
-    discard session;
-    discard error_code;
+    session;
+    error_code;
     if let sp = state_from_user(user_data) {
         /// SAFETY(raw-rw): `sp` (`H2ConnState*`) and `session` are live for the `h2_on_stream_close` callback.
         unsafe {
             let state = &mut *sp;
             if let idx = find_stream_index(&state.streams, stream_id) {
-                discard state.streams.swap_remove(idx);
+                state.streams.swap_remove(idx);
             }
             remove_outbound_body(state, stream_id);
             remove_upgraded_stream(session, state, stream_id);
@@ -1058,7 +1093,7 @@ extern C fn h2_on_stream_close(
             var ci: usize = 0;
             while (ci < state.completed.len()) {
                 if (state.completed[ci].stream_id == stream_id) {
-                    discard state.completed.remove(ci);
+                    state.completed.remove(ci);
                 } else {
                     ci += 1;
                 }
@@ -1068,7 +1103,10 @@ extern C fn h2_on_stream_close(
     return 0;
 }
 
-fn next_stream_chunk(produce: &mut TransferChunkProducer, buf: &mut ArrayList<u8>): ChunkPoll {
+fn next_stream_chunk(
+    produce: &mut TransferChunkProducer,
+    buf: &mut ArrayList<u8>
+): ChunkPoll {
     return (*produce).next(buf);
 }
 
@@ -1279,9 +1317,9 @@ extern C fn h2_data_read_cb(
     source: nghttp2::nghttp2_data_source*?,
     user_data: void*?
 ): nghttp2::nghttp2_ssize {
-    discard session;
-    discard stream_id;
-    discard user_data;
+    session;
+    stream_id;
+    user_data;
     if (source == null || data_flags == null) {
         return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
     }
@@ -1349,11 +1387,9 @@ fn u64_to_string(v: u64): String {
 }
 
 fn is_forbidden_h2_resp_header(nm: StringView): bool {
-    return nm.eq_ignore_ascii_case("connection")
-        || nm.eq_ignore_ascii_case("keep-alive")
-        || nm.eq_ignore_ascii_case("proxy-connection")
-        || nm.eq_ignore_ascii_case("transfer-encoding")
-        || nm.eq_ignore_ascii_case("upgrade");
+    return nm.eq_ignore_ascii_case("connection") || nm.eq_ignore_ascii_case("keep-alive") ||
+        nm.eq_ignore_ascii_case("proxy-connection") ||
+        nm.eq_ignore_ascii_case("transfer-encoding") || nm.eq_ignore_ascii_case("upgrade");
 }
 
 fn make_nv(name: &String, value: &String): nghttp2::nghttp2_nv {
@@ -1379,7 +1415,11 @@ fn make_nv(name: &String, value: &String): nghttp2::nghttp2_nv {
     }
 }
 
-fn build_h2_response_headers(mut_resp: &Response, no_body_status: bool, is_upgrade: bool): (ArrayList<String>, ArrayList<String>) {
+fn build_h2_response_headers(
+    mut_resp: &Response,
+    no_body_status: bool,
+    is_upgrade: bool
+): (ArrayList<String>, ArrayList<String>) {
     var owned_names = ArrayList<String>.new();
     var owned_vals = ArrayList<String>.new();
     owned_names.push(String.from(":status"));
@@ -1392,21 +1432,23 @@ fn build_h2_response_headers(mut_resp: &Response, no_body_status: bool, is_upgra
     while (i < hdrs.len()) {
         let nm = hdrs[i].name.view();
         let vl = hdrs[i].value.view();
-        let skip_upgrade_ws_hdr = is_upgrade
-            && (nm.eq_ignore_ascii_case("sec-websocket-accept")
-                || nm.eq_ignore_ascii_case("sec-websocket-key")
-                || nm.eq_ignore_ascii_case("sec-websocket-version"));
-        if (!is_forbidden_h2_resp_header(nm)
-            && !skip_upgrade_ws_hdr
-            && !nm.eq_ignore_ascii_case("content-length")
-            && is_valid_header_name(nm)
-            && is_valid_header_value(vl)) {
+        let skip_upgrade_ws_hdr = is_upgrade &&
+            (nm.eq_ignore_ascii_case("sec-websocket-accept") ||
+                nm.eq_ignore_ascii_case("sec-websocket-key") ||
+                nm.eq_ignore_ascii_case("sec-websocket-version"));
+        if (
+            !is_forbidden_h2_resp_header(nm) && !skip_upgrade_ws_hdr &&
+                !nm.eq_ignore_ascii_case("content-length") && is_valid_header_name(nm) &&
+                is_valid_header_value(vl)
+        ) {
             if (nm.eq_ignore_ascii_case("date")) {
                 saw_date = true;
             }
             owned_names.push(ascii_lower_string(nm));
             owned_vals.push(String.from(vl));
-        } else if (!is_upgrade && nm.eq_ignore_ascii_case("content-length") && is_valid_header_value(vl)) {
+        } else if (
+            !is_upgrade && nm.eq_ignore_ascii_case("content-length") && is_valid_header_value(vl)
+        ) {
             owned_names.push(String.from("content-length"));
             owned_vals.push(String.from(vl));
             saw_content_len = true;
@@ -1450,7 +1492,9 @@ fn spawn_h2_upgrade_worker(
     let ch_c = ch_sh.clone();
     let done_flag = AtomicShared.new(Atomic<bool>.new(false));
     let done_w = done_flag.clone();
-    match thread::Builder.new().name("h2-ws").start(
+    match thread::Builder.new().name(
+        "h2-ws"
+    ).start(
         fn [move ch_c, move mut_cb, move shutdown_ctx, move done_w](): i32 {
             var us = H2ServerUpgradeStream {
                 chan: ch_c.clone(),
@@ -1509,7 +1553,7 @@ fn submit_h2_response<E: Fn(&ServerEvent): void>(
                 remove_upgraded_stream(session, state, stream_id);
                 /// SAFETY(ffi): `session` is live `nghttp2_session*` refusing upgraded stream `stream_id` via `NGHTTP2_REFUSED_STREAM`.
                 unsafe {
-                    discard nghttp2::nghttp2_submit_rst_stream(
+                    nghttp2::nghttp2_submit_rst_stream(
                         session,
                         nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8, // ffi: range checked for C ABI / wire boundary
                         stream_id,
@@ -1562,7 +1606,7 @@ fn submit_h2_response<E: Fn(&ServerEvent): void>(
             }
             if (rc != 0) {
                 release_h2_ws_slot();
-                discard state.outbound_bodies.pop();
+                state.outbound_bodies.pop();
                 remove_upgraded_stream(session, state, stream_id);
                 emit_h2_event(
                     on_event,
@@ -1597,7 +1641,8 @@ fn submit_h2_response<E: Fn(&ServerEvent): void>(
     } else {
         remove_upgraded_stream(session, state, stream_id);
     }
-    let no_body_status = mut_resp.status.code == 204 || mut_resp.status.code == 304 || (mut_resp.status.code >= 100 && mut_resp.status.code < 200);
+    let no_body_status = mut_resp.status.code == 204 || mut_resp.status.code == 304 ||
+        (mut_resp.status.code >= 100 && mut_resp.status.code < 200);
     let has_body = !is_head && !no_body_status && match &mut_resp.body {
         .empty => false,
         .bytes { data } => (*data).len() > 0,
@@ -1680,7 +1725,7 @@ fn submit_h2_response<E: Fn(&ServerEvent): void>(
         );
     }
     if (rc != 0) {
-        discard state.outbound_bodies.pop();
+        state.outbound_bodies.pop();
         emit_h2_event(
             on_event,
             state.remote_addr.view(),
@@ -1805,7 +1850,10 @@ fn flush_h2_send<S: io_stream::Write>(
     return result;
 }
 
-fn dispatch_h2_batch_seq<F: Fn(Request): Response, E: Fn(&ServerEvent): void>(
+fn dispatch_h2_batch_seq<
+    F: Fn(Request): Response,
+    E: Fn(&ServerEvent): void
+>(
     session: nghttp2::nghttp2_session*?,
     state: &mut H2ConnState,
     dispatch: &F,
@@ -1924,11 +1972,14 @@ fn h2_pool_submit<F: FnOnce(): void + Transfer>(task: F): bool {
             let rem = q.pending.len() - q.next_pending;
             var wi: usize = 0;
             while (wi < rem) {
-                q.pending[wi] = memory::replace(&mut q.pending[q.next_pending + wi], null);
+                q.pending[wi] = memory::replace(
+                    &mut q.pending[q.next_pending + wi],
+                    null
+                );
                 wi += 1;
             }
             while (q.pending.len() > rem) {
-                discard q.pending.pop();
+                q.pending.pop();
             }
             q.next_pending = 0;
         }
@@ -1948,7 +1999,7 @@ fn h2_pool_submit<F: FnOnce(): void + Transfer>(task: F): bool {
     pool.ready.notify_one();
     if (need_spawn) {
         let p_c = (*pool_sh).clone();
-        discard thread::start(
+        thread::start(
             fn [move p_c](): i32 {
                 return h2_worker_loop(move p_c);
             }
@@ -1975,9 +2026,12 @@ struct H2AsyncDone {
 
 const H2_FAST_WAIT_US: u64 = 500;
 
-fn dispatch_h2_batch_async<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response + Share + Transfer, R: Fn(
-    &mut S
-): bool, E: Fn(&ServerEvent): void>(
+fn dispatch_h2_batch_async<
+    S: io_stream::Read + io_stream::Write,
+    F: Fn(Request): Response + Share + Transfer,
+    R: Fn(&mut S): bool,
+    E: Fn(&ServerEvent): void
+>(
     session: nghttp2::nghttp2_session*?,
     state: &mut H2ConnState,
     stream: &mut S,
@@ -2002,7 +2056,7 @@ fn dispatch_h2_batch_async<S: io_stream::Read + io_stream::Write, F: Fn(Request)
                 discard move req;
                 /// SAFETY(ffi): `session` is live `nghttp2_session*` rejecting excess concurrent stream `sid` with `NGHTTP2_REFUSED_STREAM`.
                 unsafe {
-                    discard nghttp2::nghttp2_submit_rst_stream(
+                    nghttp2::nghttp2_submit_rst_stream(
                         session,
                         nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8, // ffi: range checked for C ABI / wire boundary
                         sid,
@@ -2039,7 +2093,7 @@ fn dispatch_h2_batch_async<S: io_stream::Read + io_stream::Write, F: Fn(Request)
                     (*done_sh).get().inflight.fetch_sub_wrapping_explicit(1, .acq_rel);
                     /// SAFETY(ffi): `session` is live `nghttp2_session*` rejecting unqueued stream `sid` with `NGHTTP2_REFUSED_STREAM`.
                     unsafe {
-                        discard nghttp2::nghttp2_submit_rst_stream(
+                        nghttp2::nghttp2_submit_rst_stream(
                             session,
                             nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8, // ffi: range checked for C ABI / wire boundary
                             sid,
@@ -2064,7 +2118,7 @@ fn dispatch_h2_batch_async<S: io_stream::Read + io_stream::Write, F: Fn(Request)
                 if (now >= dl) {
                     break;
                 }
-                discard st.ready.wait_timeout(&mut g, dl.duration_since(now));
+                st.ready.wait_timeout(&mut g, dl.duration_since(now));
             } else {
                 break;
             }
@@ -2109,7 +2163,7 @@ fn wait_h2_async_done(done_sh: &AtomicShared<H2AsyncDone>, timeout: Duration) {
     let st = (*done_sh).get();
     var g = st.items.lock();
     if (g.get().is_empty() && st.inflight.load_explicit(.acquire) > 0) {
-        discard st.ready.wait_timeout(&mut g, timeout);
+        st.ready.wait_timeout(&mut g, timeout);
     }
 }
 
@@ -2118,7 +2172,7 @@ fn submit_shutdown_goaway(session: nghttp2::nghttp2_session*?) {
     /// SAFETY(ffi): `session` is live `nghttp2_session*` for `nghttp2_session_get_last_proc_stream_id` and `nghttp2_submit_goaway`.
     unsafe {
         let last_id = nghttp2::nghttp2_session_get_last_proc_stream_id(session);
-        discard nghttp2::nghttp2_submit_goaway(
+        nghttp2::nghttp2_submit_goaway(
             session,
             nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8, // ffi: range checked for C ABI / wire boundary
             last_id,
@@ -2129,22 +2183,16 @@ fn submit_shutdown_goaway(session: nghttp2::nghttp2_session*?) {
     }
 }
 
-fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: Fn(&mut S): bool, D: FnMut(
-    nghttp2::nghttp2_session*?,
-    &mut H2ConnState,
-    &mut S,
-    &R,
-    &E
-): void, P: FnMut(nghttp2::nghttp2_session*?, &mut H2ConnState, &E): bool, W: FnMut(Duration): void, Q: FnMut(
-    &mut S,
-    bool,
-    bool,
-    bool,
-    bool,
-    bool,
-    Instant,
-    Instant?
-): bool, E: Fn(&ServerEvent): void>(
+fn serve_h2_conn_core<
+    S: io_stream::Read + io_stream::Write,
+    G: Fn(): bool,
+    R: Fn(&mut S): bool,
+    D: FnMut(nghttp2::nghttp2_session*?, &mut H2ConnState, &mut S, &R, &E): void,
+    P: FnMut(nghttp2::nghttp2_session*?, &mut H2ConnState, &E): bool,
+    W: FnMut(Duration): void,
+    Q: FnMut(&mut S, bool, bool, bool, bool, bool, Instant, Instant?): bool,
+    E: Fn(&ServerEvent): void
+>(
     stream: &mut S,
     limits: ServerLimits,
     remote_addr: StringView,
@@ -2176,7 +2224,10 @@ fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: F
             );
             return;
         }
-        nghttp2::nghttp2_session_callbacks_set_on_begin_headers_callback(cbs, h2_on_begin_headers);
+        nghttp2::nghttp2_session_callbacks_set_on_begin_headers_callback(
+            cbs,
+            h2_on_begin_headers
+        );
         nghttp2::nghttp2_session_callbacks_set_on_header_callback(cbs, h2_on_header);
         nghttp2::nghttp2_session_callbacks_set_on_data_chunk_recv_callback(
             cbs,
@@ -2210,7 +2261,9 @@ fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: F
     /// SAFETY(ffi): allocates `nghttp2_option*` and `nghttp2_session*` via `nghttp2_option_new`/`nghttp2_session_server_new2` and frees `opt`/`cbs` before returning.
     unsafe {
         var opt: nghttp2::nghttp2_option*? = null;
-        if (nghttp2::nghttp2_option_new((&raw mut opt).cast<nghttp2::nghttp2_option*>()) != 0) {
+        if (nghttp2::nghttp2_option_new(
+            (&raw mut opt).cast<nghttp2::nghttp2_option*>()
+        ) != 0) {
             nghttp2::nghttp2_session_callbacks_del(cbs);
             emit_h2_event(
                 &on_event,
@@ -2279,14 +2332,14 @@ fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: F
     ];
     /// SAFETY(ffi): `session` is live `nghttp2_session*` and `&raw settings[0]` points to 4 initialized `nghttp2_settings_entry` items.
     unsafe {
-        discard nghttp2::nghttp2_submit_settings(
+        nghttp2::nghttp2_submit_settings(
             session,
             nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8, // ffi: range checked for C ABI / wire boundary
             &raw settings[0],
             4 as c_size
         );
         // Connection window: one WINDOW_UPDATE on stream 0 after the SETTINGS frame.
-        discard nghttp2::nghttp2_session_set_local_window_size(
+        nghttp2::nghttp2_session_set_local_window_size(
             session,
             nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8, // ffi: range checked for C ABI / wire boundary
             0,
@@ -2323,7 +2376,7 @@ fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: F
         }
 
         let async_inflight = drain_fn(session, &mut *state, &on_event);
-        discard pump_upgraded_streams(session, &mut *state);
+        pump_upgraded_streams(session, &mut *state);
         reap_finished_upgrade_threads(&mut *state);
         resume_deferred_bodies(session, &mut *state);
         var flush_failed = false;
@@ -2384,7 +2437,10 @@ fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: F
             last_activity,
             drain_deadline
         )) {
-            if (!goaway_sent && !is_shutdown() && !more_out && !inflight && !deferred && last_activity.elapsed() >= limits.read_timeout) {
+            if (
+                !goaway_sent && !is_shutdown() && !more_out && !inflight && !deferred &&
+                    last_activity.elapsed() >= limits.read_timeout
+            ) {
                 emit_h2_event(
                     &on_event,
                     remote_addr,
@@ -2406,7 +2462,10 @@ fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: F
                 thread::sleep(Duration.from_millis(1));
                 continue;
             }
-            if (!goaway_sent && !is_shutdown() && !more_out && last_activity.elapsed() >= limits.read_timeout) {
+            if (
+                !goaway_sent && !is_shutdown() && !more_out &&
+                    last_activity.elapsed() >= limits.read_timeout
+            ) {
                 emit_h2_event(
                     &on_event,
                     remote_addr,
@@ -2499,9 +2558,11 @@ fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: F
                 // pending: the probe may report a partial TLS record (or a non-data record such as
                 // KeyUpdate) as input, so the read waits a slice for nothing; write timeouts bound a
                 // peer that stops reading.
-                if (!goaway_sent && !is_shutdown() && !more_out && !inflight && !has_deferred_body(
-                    &*state
-                ) && last_activity.elapsed() >= limits.read_timeout) {
+                if (
+                    !goaway_sent && !is_shutdown() && !more_out && !inflight &&
+                        !has_deferred_body(&*state) &&
+                        last_activity.elapsed() >= limits.read_timeout
+                ) {
                     emit_h2_event(
                         &on_event,
                         remote_addr,
@@ -2533,10 +2594,10 @@ fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: F
         if let entry = (*state).upgrade_threads.pop() {
             let H2UpgradeThreadEntry { handle, finished } = move entry;
             discard move finished;
-            discard (move handle).join();
+            (move handle).join();
         }
     }
-    discard flush_h2_send(session, stream, &mut out_buf);
+    flush_h2_send(session, stream, &mut out_buf);
     /// SAFETY(ffi): `session` is a non-null `nghttp2_session*` freed once before `state` drops.
     unsafe {
         nghttp2::nghttp2_session_del(session);
@@ -2555,9 +2616,12 @@ fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: F
 /// (e.g. `TcpStream.read_ready`, plus `TlsStream.has_buffered_input` over TLS). During a bulk
 /// send it lets peer frames (RST_STREAM, PING, WINDOW_UPDATE) in between bounded flushes; a probe
 /// that always says `false` defers them until the send stalls on flow control.
-pub fn serve_h2_conn<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response, G: Fn(): bool, R: Fn(
-    &mut S
-): bool>(
+pub fn serve_h2_conn<
+    S: io_stream::Read + io_stream::Write,
+    F: Fn(Request): Response,
+    G: Fn(): bool,
+    R: Fn(&mut S): bool
+>(
     stream: &mut S,
     limits: ServerLimits,
     remote_addr: StringView,
@@ -2578,9 +2642,13 @@ pub fn serve_h2_conn<S: io_stream::Read + io_stream::Write, F: Fn(Request): Resp
 
 /// Serves multiplexed HTTP/2 (`h2`) streams over `stream`, forwarding transport/protocol
 /// observability events to `on_event`.
-pub fn serve_h2_conn_with_events<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response, G: Fn(): bool, R: Fn(
-    &mut S
-): bool, E: Fn(&ServerEvent): void>(
+pub fn serve_h2_conn_with_events<
+    S: io_stream::Read + io_stream::Write,
+    F: Fn(Request): Response,
+    G: Fn(): bool,
+    R: Fn(&mut S): bool,
+    E: Fn(&ServerEvent): void
+>(
     stream: &mut S,
     limits: ServerLimits,
     remote_addr: StringView,
@@ -2604,7 +2672,11 @@ pub fn serve_h2_conn_with_events<S: io_stream::Read + io_stream::Write, F: Fn(Re
         ) {
             dispatch_h2_batch_seq(session, state, &dispatch, ev);
         },
-        fn(_session: nghttp2::nghttp2_session*?, _state: &mut H2ConnState, _ev: &E): bool {
+        fn(
+            _session: nghttp2::nghttp2_session*?,
+            _state: &mut H2ConnState,
+            _ev: &E
+        ): bool {
             return false;
         },
         fn(_timeout: Duration): void {},
@@ -2633,9 +2705,12 @@ pub fn serve_h2_conn_with_events<S: io_stream::Read + io_stream::Write, F: Fn(Re
 /// on `stream` so completed worker responses are drained and flushed promptly while the peer sends
 /// no further frames; `limits.read_timeout` still bounds idle connections when nothing is in flight.
 /// `input_ready` behaves as in `serve_h2_conn`.
-pub fn serve_h2_conn_shared<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(
-    &mut S
-): bool>(
+pub fn serve_h2_conn_shared<
+    S: io_stream::Read + io_stream::Write,
+    F: Fn(Request): Response + Share + Transfer,
+    G: Fn(): bool,
+    R: Fn(&mut S): bool
+>(
     stream: &mut S,
     limits: ServerLimits,
     remote_addr: StringView,
@@ -2655,9 +2730,13 @@ pub fn serve_h2_conn_shared<S: io_stream::Read + io_stream::Write, F: Fn(Request
 }
 
 /// Shared worker-pool HTTP/2 (`h2`) connection loop forwarding transport/protocol events to `on_event`.
-pub fn serve_h2_conn_shared_with_events<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(
-    &mut S
-): bool, E: Fn(&ServerEvent): void>(
+pub fn serve_h2_conn_shared_with_events<
+    S: io_stream::Read + io_stream::Write,
+    F: Fn(Request): Response + Share + Transfer,
+    G: Fn(): bool,
+    R: Fn(&mut S): bool,
+    E: Fn(&ServerEvent): void
+>(
     stream: &mut S,
     limits: ServerLimits,
     remote_addr: StringView,
@@ -2692,11 +2771,14 @@ pub fn serve_h2_conn_shared_with_events<S: io_stream::Read + io_stream::Write, F
 
 /// Std-internal shared worker-pool HTTP/2 (`h2`) connection loop woken by `waker` and gated by
 /// `wait_read` (eliminates short `read_timeout` polling in `std::http::server`).
-pub(pkg) fn serve_h2_conn_shared_with_poller<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(
-    &mut S
-): bool, Q: FnMut(&mut S, bool, bool, bool, bool, bool, Instant, Instant?): bool, E: Fn(
-    &ServerEvent
-): void>(
+pub(pkg) fn serve_h2_conn_shared_with_poller<
+    S: io_stream::Read + io_stream::Write,
+    F: Fn(Request): Response + Share + Transfer,
+    G: Fn(): bool,
+    R: Fn(&mut S): bool,
+    Q: FnMut(&mut S, bool, bool, bool, bool, bool, Instant, Instant?): bool,
+    E: Fn(&ServerEvent): void
+>(
     stream: &mut S,
     limits: ServerLimits,
     remote_addr: StringView,

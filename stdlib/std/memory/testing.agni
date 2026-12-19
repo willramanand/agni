@@ -75,7 +75,12 @@ pub unsafe fn Failing.free(self: &Self, block: u8*, layout: Layout) {
 }
 
 /// `inner.realloc`, unless this is the chosen request (then `block` stays live).
-pub unsafe fn Failing.realloc(self: &Self, block: u8*, old: Layout, new_size: usize): u8* fails AllocError {
+pub unsafe fn Failing.realloc(
+    self: &Self,
+    block: u8*,
+    old: Layout,
+    new_size: usize
+): u8* fails AllocError {
     if (self.take_turn()) {
         return err(AllocError.out_of_memory);
     }
@@ -171,7 +176,12 @@ pub unsafe fn Counting.free(self: &Self, block: u8*, layout: Layout) {
 }
 
 /// `inner.realloc`; a success moves the block's bytes from `old.size()` to `new_size`.
-pub unsafe fn Counting.realloc(self: &Self, block: u8*, old: Layout, new_size: usize): u8* fails AllocError {
+pub unsafe fn Counting.realloc(
+    self: &Self,
+    block: u8*,
+    old: Layout,
+    new_size: usize
+): u8* fails AllocError {
     /// SAFETY(alloc): Caller guarantees `block`/`old` match a live allocation from `self.wrapped` before counter update.
     unsafe {
         let moved = try self.wrapped.realloc(block, old, new_size);

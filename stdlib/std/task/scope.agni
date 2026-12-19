@@ -134,14 +134,17 @@ pub fn from_context(ctx: &context::Context): task::Scope {
             let typed = memory_core::transmute<DoneHookPtr>(buf);
             typed.write(move hook);
         }
-        return move sc;
+        return sc;
     }
     assert(false, "task::scope::from_context: hook allocation failed");
     return task::Scope.none();
 }
 
 /// Runs `op` to completion via `task::block_on_ctx` under a `Scope` bridged from `std::context::Context`.
-pub fn block_on_context<ref O: task::Operation>(ctx: &context::Context, var op: O): O.Output {
+pub fn block_on_context<ref O: task::Operation>(
+    ctx: &context::Context,
+    var op: O
+): O.Output {
     let sc = from_context(ctx);
     return task::block_on_ctx(&sc, move op);
 }

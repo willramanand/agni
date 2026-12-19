@@ -24,7 +24,11 @@ fn has_drive_prefix(bytes: Slice<u8>): bool {
     return bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
 }
 
-fn check_drive_prefix_segments(bytes: Slice<u8>, entry_index: usize, offset: u64) fails ArchiveError {
+fn check_drive_prefix_segments(
+    bytes: Slice<u8>,
+    entry_index: usize,
+    offset: u64
+) fails ArchiveError {
     var start: usize = 0;
     var i: usize = 0;
     while (i <= bytes.len()) {
@@ -43,7 +47,11 @@ fn path_without_verbatim(p: PathView): Path {
     @target::os("windows") {
         let b = p.as_bytes();
         // `\\?\UNC\server\share\...` -> `\\server\share\...`
-        if (b.len() >= 8 && b[0] == b'\\' && b[1] == b'\\' && b[2] == b'?' && b[3] == b'\\' && (b[4] == b'U' || b[4] == b'u') && (b[5] == b'N' || b[5] == b'n') && (b[6] == b'C' || b[6] == b'c') && b[7] == b'\\') {
+        if (
+            b.len() >= 8 && b[0] == b'\\' && b[1] == b'\\' && b[2] == b'?' && b[3] == b'\\' &&
+                (b[4] == b'U' || b[4] == b'u') && (b[5] == b'N' || b[5] == b'n') &&
+                (b[6] == b'C' || b[6] == b'c') && b[7] == b'\\'
+        ) {
             var out = ArrayList<u8>.new();
             out.push(b'\\');
             out.push(b'\\');
@@ -51,7 +59,10 @@ fn path_without_verbatim(p: PathView): Path {
             return PathView.windows_bytes(out.as_slice()).to_path();
         }
         // `\\?\C:\...` -> `C:\...`
-        if (b.len() >= 7 && b[0] == b'\\' && b[1] == b'\\' && b[2] == b'?' && b[3] == b'\\' && b[4].is_ascii_alphabetic() && b[5] == b':' && b[6] == b'\\') {
+        if (
+            b.len() >= 7 && b[0] == b'\\' && b[1] == b'\\' && b[2] == b'?' && b[3] == b'\\' &&
+                b[4].is_ascii_alphabetic() && b[5] == b':' && b[6] == b'\\'
+        ) {
             return PathView.windows_bytes(b[4..b.len()]).to_path();
         }
     }
@@ -64,7 +75,12 @@ fn canonical_within(candidate: PathView, canonical_root: PathView): bool {
     return a.view().starts_with(b.view());
 }
 
-fn check_common_raw(bytes: Slice<u8>, max_bytes: usize, entry_index: usize, offset: u64) fails ArchiveError {
+fn check_common_raw(
+    bytes: Slice<u8>,
+    max_bytes: usize,
+    entry_index: usize,
+    offset: u64
+) fails ArchiveError {
     if (max_bytes == 0) {
         return err(err_mod::make_error_at(.invalid_config, entry_index, offset));
     }
@@ -329,7 +345,11 @@ pub(pkg) fn resolve_confined_target(
             if (i > start) {
                 let is_last = (i == bytes.len());
                 let seg_bytes = bytes[start..i];
-                if (has_drive_prefix(seg_bytes) || (seg_bytes.len() == 2 && seg_bytes[0] == b'.' && seg_bytes[1] == b'.') || (seg_bytes.len() == 1 && seg_bytes[0] == b'.')) {
+                if (
+                    has_drive_prefix(seg_bytes) ||
+                        (seg_bytes.len() == 2 && seg_bytes[0] == b'.' && seg_bytes[1] == b'.') ||
+                        (seg_bytes.len() == 1 && seg_bytes[0] == b'.')
+                ) {
                     return err(
                         err_mod::make_error_at(.path_traversal, entry_index, offset)
                     );

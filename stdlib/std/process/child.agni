@@ -215,7 +215,10 @@ pub fn Child.wait_with_output(self: &mut Self): Output fails io_error::IoError {
 }
 
 /// Like `wait_with_output`, using `allocator` for both captured byte arrays.
-pub fn Child.wait_with_output_in(self: &mut Self, allocator: AllocRef): Output fails io_error::IoError {
+pub fn Child.wait_with_output_in(
+    self: &mut Self,
+    allocator: AllocRef
+): Output fails io_error::IoError {
     if (!self.has_out || !self.has_err || self.stdin_taken) {
         return err(io_error::IoError { kind: .invalid_input, code: 0 });
     }
@@ -399,7 +402,9 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChildOutco
             ok(r) => {
                 if (r == null) {
                     return task::Poll<ChildOutcome>.ready {
-                        value: .error { error: io_error::IoError { kind: .unsupported, code: 0 } },
+                        value: .error {
+                            error: io_error::IoError { kind: .unsupported, code: 0 }
+                        },
                     };
                 }
                 self.reg = move r;
@@ -421,7 +426,9 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChildOutco
                 },
                 err(_ec) => { // fallback: error translated to domain error type
                     return task::Poll<ChildOutcome>.ready {
-                        value: .error { error: io_error::IoError { kind: .unsupported, code: 0 } },
+                        value: .error {
+                            error: io_error::IoError { kind: .unsupported, code: 0 }
+                        },
                     };
                 },
             }
@@ -431,7 +438,9 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChildOutco
                 ok(r) => {
                     if (r == null) {
                         return task::Poll<ChildOutcome>.ready {
-                            value: .error { error: io_error::IoError { kind: .unsupported, code: 0 } },
+                            value: .error {
+                                error: io_error::IoError { kind: .unsupported, code: 0 }
+                            },
                         };
                     }
                     self.reg = move r;

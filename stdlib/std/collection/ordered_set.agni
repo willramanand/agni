@@ -101,7 +101,7 @@ pub fn OrderedSet.remove(self: &mut Self, value: &T): bool {
 pub fn OrderedSet.take(self: &mut Self, value: &T): T? {
     if let kv = self.map.remove_entry(value) {
         let pair = move kv;
-        return move pair.0;
+        return pair.0;
     }
     return null;
 }
@@ -110,7 +110,7 @@ pub fn OrderedSet.take(self: &mut Self, value: &T): T? {
 pub fn OrderedSet.pop_first(self: &mut Self): T? {
     if let kv = self.map.pop_first() {
         let pair = move kv;
-        return move pair.0;
+        return pair.0;
     }
     return null;
 }
@@ -119,7 +119,7 @@ pub fn OrderedSet.pop_first(self: &mut Self): T? {
 pub fn OrderedSet.pop_last(self: &mut Self): T? {
     if let kv = self.map.pop_last() {
         let pair = move kv;
-        return move pair.0;
+        return pair.0;
     }
     return null;
 }
@@ -202,7 +202,11 @@ pub ref struct OrderedSetRange<T: ops::Eq + ops::Order> impl iter::Iterator, Cop
 type OrderedSetRange.Item = &T;
 
 /// Returns an ascending iterator over stored elements matching `start`..`end`.
-pub fn OrderedSet.range(self: &Self, start: Bound<&T>, end: Bound<&T>): OrderedSetRange<T> from self, end {
+pub fn OrderedSet.range(
+    self: &Self,
+    start: Bound<&T>,
+    end: Bound<&T>
+): OrderedSetRange<T> from self, end {
     return OrderedSetRange<T> { inner: self.map.range(move start, move end) };
 }
 
@@ -230,7 +234,7 @@ pub fn OrderedSet.drain(self: &mut Self): OrderedSetDrain<T> {
 pub fn OrderedSetDrain.next(self: &mut Self): T? {
     if let kv = self.inner.next() {
         let pair = move kv;
-        return move pair.0;
+        return pair.0;
     }
     return null;
 }
@@ -258,10 +262,10 @@ pub fn OrderedSet.is_subset(self: &Self, other: &OrderedSet<T>): bool {
                     return false;
                 }
                 if (ord.is_eq()) {
-                    discard a.next();
-                    discard b.next();
+                    a.next();
+                    b.next();
                 } else {
-                    discard b.next();
+                    b.next();
                 }
             }
         }
@@ -291,9 +295,9 @@ pub fn OrderedSet.is_disjoint(self: &Self, other: &OrderedSet<T>): bool {
                     return false;
                 }
                 if (ord.is_lt()) {
-                    discard a.next();
+                    a.next();
                 } else {
-                    discard b.next();
+                    b.next();
                 }
             }
         }
@@ -310,7 +314,10 @@ pub ref struct OrderedSetIntersection<T: ops::Eq + ops::Order> impl iter::Iterat
 type OrderedSetIntersection.Item = &T;
 
 /// Returns a lazy zero-alloc intersection iterator (`self ∩ other`) in ascending order.
-pub fn OrderedSet.intersection(self: &Self, other: &OrderedSet<T>): OrderedSetIntersection<T> from self, other {
+pub fn OrderedSet.intersection(
+    self: &Self,
+    other: &OrderedSet<T>
+): OrderedSetIntersection<T> from self, other {
     return OrderedSetIntersection<T> { a: self.iter(), b: other.iter() };
 }
 
@@ -326,11 +333,11 @@ pub fn OrderedSetIntersection.next(self: &mut Self): &T? from self.a {
             if let kb = ob {
                 let ord = ops::compare<T>(ka, kb);
                 if (ord.is_lt()) {
-                    discard self.a.next();
+                    self.a.next();
                 } else if (ord.is_gt()) {
-                    discard self.b.next();
+                    self.b.next();
                 } else {
-                    discard self.b.next();
+                    self.b.next();
                     return self.a.next();
                 }
             }
@@ -348,7 +355,10 @@ pub ref struct OrderedSetDifference<T: ops::Eq + ops::Order> impl iter::Iterator
 type OrderedSetDifference.Item = &T;
 
 /// Returns a lazy zero-alloc difference iterator (`self \ other`) in ascending order.
-pub fn OrderedSet.difference(self: &Self, other: &OrderedSet<T>): OrderedSetDifference<T> from self, other {
+pub fn OrderedSet.difference(
+    self: &Self,
+    other: &OrderedSet<T>
+): OrderedSetDifference<T> from self, other {
     return OrderedSetDifference<T> { a: self.iter(), b: other.iter() };
 }
 
@@ -370,10 +380,10 @@ pub fn OrderedSetDifference.next(self: &mut Self): &T? from self.a {
                     return self.a.next();
                 }
                 if (ord.is_gt()) {
-                    discard self.b.next();
+                    self.b.next();
                 } else {
-                    discard self.a.next();
-                    discard self.b.next();
+                    self.a.next();
+                    self.b.next();
                 }
             }
         }
@@ -430,7 +440,7 @@ pub fn OrderedSetUnion.next(self: &mut Self): &T? from self.pair {
                 }
                 return null;
             }
-            discard self.b.next();
+            self.b.next();
             if let r = self.a.next() {
                 return borrow_from_pair(self.pair, &raw *r);
             }
@@ -457,7 +467,10 @@ pub ref struct OrderedSetSymmetricDifference<T: ops::Eq + ops::Order> impl iter:
 type OrderedSetSymmetricDifference.Item = &T;
 
 /// Returns a lazy zero-alloc symmetric-difference iterator (`self △ other`) in ascending order.
-pub fn OrderedSet.symmetric_difference(self: &Self, other: &OrderedSet<T>): OrderedSetSymmetricDifference<T> from self, other {
+pub fn OrderedSet.symmetric_difference(
+    self: &Self,
+    other: &OrderedSet<T>
+): OrderedSetSymmetricDifference<T> from self, other {
     return OrderedSetSymmetricDifference<T> {
         pair: OrderedSetPair<T> { first: self, second: other },
         a: self.iter(),
@@ -485,8 +498,8 @@ pub fn OrderedSetSymmetricDifference.next(self: &mut Self): &T? from self.pair {
                     }
                     return null;
                 }
-                discard self.a.next();
-                discard self.b.next();
+                self.a.next();
+                self.b.next();
             } else {
                 if let r = self.a.next() {
                     return borrow_from_pair(self.pair, &raw *r);

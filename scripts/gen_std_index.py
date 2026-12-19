@@ -33,8 +33,10 @@ def cell(text: str) -> str:
 def signature(lines: list[str], start: int) -> str:
     """The item head from `start`, joined to one line, up to its body / `;`."""
     parts = []
-    for line in lines[start:start + 12]:
-        text = line.strip()
+    for i in range(start, len(lines)):
+        text = lines[i].strip()
+        if i == start:
+            text = text.removeprefix("@codegen::inline ").lstrip()
         cut = len(text)
         for stop in (" {", " =>", ";"):
             at = text.find(stop)
@@ -44,7 +46,12 @@ def signature(lines: list[str], start: int) -> str:
         if cut < len(text) or text.endswith("{"):
             break
     head = " ".join(p for p in parts if p).rstrip("{").rstrip()
-    return re.sub(r"\(\s+", "(", re.sub(r"\s+", " ", head)).replace(", )", ")")
+    # A line break may fall inside either parameter list, or after a method
+    # name. Keep the index independent of the formatter's wrapping threshold.
+    head = re.sub(r"([(<])\s+", r"\1", re.sub(r"\s+", " ", head))
+    head = re.sub(r"\s+([)>])", r"\1", head)
+    head = re.sub(r"^(pub (?:unsafe )?fn [\w.:]+) \(", r"\1(", head)
+    return re.sub(r",\)(?=:|$| (?:fails|from)\b)", ")", head)
 
 
 def doc_line(lines: list[str], start: int) -> str:
@@ -145,7 +152,8 @@ def module_rows(path: Path):
             if found:
                 module = found.group(1)
             continue
-        found = KIND.match(line)
+        # The formatter puts @codegen::inline on its own line.
+        found = KIND.match(line.removeprefix("@codegen::inline "))
         if not found:
             continue
         kind = " ".join(found.group(1).split())

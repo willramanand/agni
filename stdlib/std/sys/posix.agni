@@ -1458,7 +1458,11 @@ pub(pkg) type ThreadStart = extern C fn(void*): void*?;
 
 /// Starts an OS thread running `start(parameter)` with a `stack`-byte stack (std::thread
 /// passes at least 64 KiB, a 16 KiB multiple); the handle, or the errno when the OS refuses.
-pub(pkg) fn thread_create(start: ThreadStart, parameter: void*, stack: usize): usize fails i32 {
+pub(pkg) fn thread_create(
+    start: ThreadStart,
+    parameter: void*,
+    stack: usize
+): usize fails i32 {
     var thread: c_size = 0;
     var code: c_int = 0;
     // `pthread_attr_t` is 56 bytes on glibc x86-64 and 64 on macOS: 64 aligned bytes fit both.
@@ -1946,7 +1950,11 @@ pub(pkg) fn dylib_search_path_safe(): bool {
 /// RTLD_LOCAL: a path (`absolute`) as written, a bare name by the dynamic loader's own search.
 /// On failure the dlerror text is appended to `message` (the code is always 0: dlopen sets no
 /// errno contract).
-pub(pkg) fn dylib_open(name: Slice<u8>, _absolute: bool, message: &mut ArrayList<u8>): usize fails i32 {
+pub(pkg) fn dylib_open(
+    name: Slice<u8>,
+    _absolute: bool,
+    message: &mut ArrayList<u8>
+): usize fails i32 {
     var cname = ArrayList<u8>.new();
     var named = match cname.try_extend_from_slice(name) {
         ok() => true,
@@ -1974,7 +1982,11 @@ pub(pkg) fn dylib_open(name: Slice<u8>, _absolute: bool, message: &mut ArrayList
 
 /// The address of symbol `name` (NUL-terminated bytes) in library `handle`, or null with the
 /// dlerror text appended to `message`. A symbol whose value is null reads as missing.
-pub(pkg) fn dylib_symbol(handle: usize, name: Slice<u8>, message: &mut ArrayList<u8>): u8*? {
+pub(pkg) fn dylib_symbol(
+    handle: usize,
+    name: Slice<u8>,
+    message: &mut ArrayList<u8>
+): u8*? {
     var found: u8*? = null;
     /// SAFETY(ffi): `handle` is a live `dlopen` handle and `name` is NUL-terminated for `dlerror`/`dlsym`.
     unsafe {
@@ -2104,7 +2116,12 @@ extern C fn eventfd(initial: c_uint, flags: c_int): c_int;
 @target::os("linux")
 extern C fn timerfd_create(clock: c_int, flags: c_int): c_int;
 @target::os("linux")
-extern C fn timerfd_settime(fd: c_int, flags: c_int, value: const i64*, old: c_size): c_int;
+extern C fn timerfd_settime(
+    fd: c_int,
+    flags: c_int,
+    value: const i64*,
+    old: c_size
+): c_int;
 
 const EPOLL_CLOEXEC: c_int = 524288;
 const EPOLL_CTL_ADD: c_int = 1;
@@ -2174,7 +2191,11 @@ pub(pkg) fn epoll_remove(epoll: usize, fd: usize) {
 
 /// Waits for watched descriptors: their tokens written to `tokens` (at most its length), the
 /// count, 0 when `millis` ran out (no limit at or past i32::MAX). EINTR counts as 0.
-pub(pkg) fn epoll_wait_tokens(epoll: usize, tokens: SliceMut<u64>, millis: u64): usize fails i32 {
+pub(pkg) fn epoll_wait_tokens(
+    epoll: usize,
+    tokens: SliceMut<u64>,
+    millis: u64
+): usize fails i32 {
     var limit: c_int = -1;
     if (millis < MAX_POLL_MILLIS) {
         limit = millis as c_int; // ffi: range checked for C ABI / wire boundary
@@ -2408,7 +2429,6 @@ pub(pkg) fn process_id(): u32 {
         return getpid() as u32; // ffi: a pid is positive
     }
 }
-
 
 // ---- Process spawn / wait / kill (RO.1, docs/history.md#vortex-mid-gaps) ----
 
@@ -2689,7 +2709,11 @@ pub(pkg) struct PipePair impl Copy {
 }
 
 /// Creates a close-on-exec POSIX pipe pair (`parent` and `child`).
-pub(pkg) fn create_pipe_pair(child_writes: bool, _seq: u64, _rand_bits: u64): PipePair fails i32 {
+pub(pkg) fn create_pipe_pair(
+    child_writes: bool,
+    _seq: u64,
+    _rand_bits: u64
+): PipePair fails i32 {
     var fds: c_int[2] = [-1, -1];
     var r: c_int = 0;
     /// SAFETY(ffi): `fds` is a live 2-`c_int` array writable by `crux_rt_pipe2`.
@@ -3160,13 +3184,7 @@ fn configure_unix_fd(fd: c_int) {
         var one: i32 = 1;
         /// SAFETY(ffi): `one` is a live 4-byte `i32` readable by `setsockopt(SO_NOSIGPIPE)` on open `fd`.
         unsafe {
-            discard setsockopt(
-                fd,
-                sock_sol_socket(),
-                0x1022,
-                (&raw one).cast<u8>(),
-                4
-            );
+            setsockopt(fd, sock_sol_socket(), 0x1022, (&raw one).cast<u8>(), 4);
         }
     }
 }
@@ -3213,7 +3231,13 @@ pub(pkg) fn unix_set_timeout(
         var tv = SockTimeval { tv_sec: tv_sec, tv_usec: tv_usec as i32, _pad: 0 };
         /// SAFETY(ffi): `tv` is a live 16-byte `SockTimeval` readable by `setsockopt` on `fd`.
         unsafe {
-            if (setsockopt(fd, sock_sol_socket(), opt, (&raw tv).cast<u8>(), 16) != 0) {
+            if (setsockopt(
+                fd,
+                sock_sol_socket(),
+                opt,
+                (&raw tv).cast<u8>(),
+                16
+            ) != 0) {
                 return err(errno());
             }
         }
@@ -3223,7 +3247,13 @@ pub(pkg) fn unix_set_timeout(
         var tv = SockTimeval { tv_sec: tv_sec, tv_usec: tv_usec };
         /// SAFETY(ffi): `tv` is a live 16-byte `SockTimeval` readable by `setsockopt` on `fd`.
         unsafe {
-            if (setsockopt(fd, sock_sol_socket(), opt, (&raw tv).cast<u8>(), 16) != 0) {
+            if (setsockopt(
+                fd,
+                sock_sol_socket(),
+                opt,
+                (&raw tv).cast<u8>(),
+                16
+            ) != 0) {
                 return err(errno());
             }
         }
@@ -3259,7 +3289,11 @@ fn accept_raw_unix(fd: c_int, addr: u8*?, addrlen: u32*?): c_int {
 }
 
 /// Creates, binds, and listens on an `AF_UNIX` `SOCK_STREAM` socket at `path`.
-pub(pkg) fn unix_bind_listen(path: Slice<u8>, backlog: i32, nonblocking: bool): i32 fails i32 {
+pub(pkg) fn unix_bind_listen(
+    path: Slice<u8>,
+    backlog: i32,
+    nonblocking: bool
+): i32 fails i32 {
     var sa = PosixSockAddrUn { data: [0; 110] };
     let salen = try fill_sockaddr_un(path, &mut sa);
     var fd: c_int = -1;
@@ -3300,7 +3334,11 @@ pub(pkg) fn unix_bind_listen(path: Slice<u8>, backlog: i32, nonblocking: bool): 
 }
 
 /// Accepts an incoming `AF_UNIX` connection on `fd` and writes peer path (if any) to `peer_out`.
-pub(pkg) fn unix_accept(fd: i32, nonblocking: bool, peer_out: &mut ArrayList<u8>): i32 fails i32 {
+pub(pkg) fn unix_accept(
+    fd: i32,
+    nonblocking: bool,
+    peer_out: &mut ArrayList<u8>
+): i32 fails i32 {
     var sa = PosixSockAddrUn { data: [0; 110] };
     var addr_len: u32 = 110;
     var client: c_int = -1;
@@ -3385,7 +3423,11 @@ const SOCK_DGRAM_LINUX: c_int = 2;
 /// close-on-exec socket: a filesystem path, or with `abstract_name` a Linux abstract-namespace
 /// name (`path` without the leading NUL). Fails with the errno.
 @target::os("linux")
-pub(pkg) fn unix_dgram_send_to(path: Slice<u8>, abstract_name: bool, bytes: Slice<u8>) fails i32 {
+pub(pkg) fn unix_dgram_send_to(
+    path: Slice<u8>,
+    abstract_name: bool,
+    bytes: Slice<u8>
+) fails i32 {
     var sa = PosixSockAddrUn { data: [0; 110] };
     var salen: u32 = 0;
     if (abstract_name) {
@@ -3441,7 +3483,7 @@ pub(pkg) fn unix_dgram_send_to(path: Slice<u8>, abstract_name: bool, bytes: Slic
     }
     /// SAFETY(ffi): `fd` is an owned datagram socket closed once before returning.
     unsafe {
-        discard close(fd);
+        close(fd);
     }
     if (code != 0) {
         return err(code);
@@ -3520,11 +3562,19 @@ pub(pkg) fn unix_connect_result(fd: i32): bool fails i32 {
     var slen: u32 = 4;
     /// SAFETY(ffi): `so_err` (4 bytes) and `slen` remain live across `getsockopt(SO_ERROR)` on `fd`.
     unsafe {
-        if (getsockopt(fd, sock_sol_socket(), sock_so_error(), (&raw mut so_err).cast<u8>(), &raw mut slen) != 0) {
+        if (getsockopt(
+            fd,
+            sock_sol_socket(),
+            sock_so_error(),
+            (&raw mut so_err).cast<u8>(),
+            &raw mut slen
+        ) != 0) {
             so_err = errno();
         }
     }
-    if (so_err == sock_eagain() || so_err == sock_einprogress() || so_err == sock_ealready()) {
+    if (
+        so_err == sock_eagain() || so_err == sock_einprogress() || so_err == sock_ealready()
+    ) {
         return ok(false);
     }
     if (so_err != 0) {

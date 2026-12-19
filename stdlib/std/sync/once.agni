@@ -99,7 +99,10 @@ pub fn Once.get_mut(self: &mut Self): (&mut T)? {
 /// The value: runs `f` to make it when no call has succeeded yet (other callers block
 /// meanwhile). When `f` fails, the cell stays empty so a later call can try again and any
 /// waiting callers wake up to try. Returns `&T` on success or `f`'s error.
-pub fn Once.get_or_try_init<E, F: FnOnce(): Result<T, E>>(self: &Self, f: F): &T fails E {
+pub fn Once.get_or_try_init<
+    E,
+    F: FnOnce(): Result<T, E>
+>(self: &Self, f: F): &T fails E {
     if (self.state.load_explicit(.acquire) == COMPLETE) {
         /// SAFETY(sync): `acquire` load observed `COMPLETE`, synchronizing the initialized `T`.
         unsafe {
@@ -122,7 +125,7 @@ pub fn Once.take(self: &mut Self): T? {
     /// SAFETY(init): `&mut Once<T>` exclusively moves initialized `T` out via `assume_init` after clearing `state`.
     unsafe {
         let value = (*self.value.get_ptr()).assume_init();
-        return move value;
+        return value;
     }
 }
 
@@ -130,7 +133,7 @@ pub fn Once.take(self: &mut Self): T? {
 pub fn Once.into_inner(self: Self): T? {
     var s = move self;
     let value = s.take();
-    return move value;
+    return value;
 }
 
 /// Stores `value` when the cell is empty and returns null; else gives `value` back. A value
@@ -140,7 +143,7 @@ pub fn Once.set(self: &Self, value: T): T? {
     while (true) {
         let state = self.state.load_explicit(.acquire);
         if (state == COMPLETE) {
-            return move value;
+            return value;
         }
         if (state == INCOMPLETE) {
             match self.state.compare_exchange_explicit(
@@ -166,7 +169,7 @@ pub fn Once.set(self: &Self, value: T): T? {
             self.wait_queued(state);
         }
     }
-    return move value;
+    return value;
 }
 
 /// Marks `RUNNING -> QUEUED` if needed and waits on the futex word.
@@ -256,7 +259,7 @@ fn Once.try_initialize<E, F: FnOnce(): Result<T, E>>(self: &Self, f: F) fails E 
                                 if (self.state.swap_explicit(INCOMPLETE, .release) == QUEUED) {
                                     sys::futex_wake_all(word);
                                 }
-                                return err(move e);
+                                return err(e);
                             },
                         }
                     }

@@ -185,7 +185,7 @@ fn Hooks.remove(self: &mut Self, slot: u32, gen: u32): Hook? {
     }
     self.slots[i].gen = self.slots[i].gen +% 1;
     self.free.push(slot);
-    return move taken;
+    return taken;
 }
 
 fn Hook.is_child(self: &Self): bool {
@@ -421,7 +421,7 @@ pub fn Context.wait(self: &Self, timeout: Duration?): Reason? {
                     // null only when the caller's own limit ended the wait.
                     return self.reason();
                 }
-                discard st.cv.wait_timeout(&mut guard, e.duration_since(now));
+                st.cv.wait_timeout(&mut guard, e.duration_since(now));
             } else {
                 st.cv.wait(&mut guard);
             }
@@ -617,7 +617,10 @@ drop fn DoneHook(self: &mut DoneHook) {
                 let me = thread::current_id().as_u64();
                 while (true) {
                     let hs = guard.get();
-                    if (hs.running_slot != self.slot || hs.running_gen != self.gen || hs.running_tid == me) {
+                    if (
+                        hs.running_slot != self.slot || hs.running_gen != self.gen ||
+                            hs.running_tid == me
+                    ) {
                         break;
                     }
                     st.cv.wait(&mut guard);

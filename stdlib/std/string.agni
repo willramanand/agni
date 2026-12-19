@@ -414,16 +414,22 @@ fn String.fmt_digits(
     if (sign != 0) {
         match self.bytes.try_push(sign) {
             ok() => {},
-            err(_) => { return false; },
+            err(_) => {
+                return false;
+            },
         }
     }
     match self.try_push_repeated(0x30, zeros) {
         ok() => {},
-        err(_) => { return false; },
+        err(_) => {
+            return false;
+        },
     }
     match self.bytes.try_extend_from_slice((&scratch)[at..64]) {
         ok() => {},
-        err(_) => { return false; },
+        err(_) => {
+            return false;
+        },
     }
     return match self.try_push_repeated(0x20, trail) {
         ok() => true,
@@ -432,7 +438,13 @@ fn String.fmt_digits(
 }
 
 /// Appends an unsigned integer hole (`D` / `X` / `x` / `B`).
-pub fn String.fmt_unsigned(self: &mut Self, value: u64, align: i64, spec: u8, digits: u64): bool {
+pub fn String.fmt_unsigned(
+    self: &mut Self,
+    value: u64,
+    align: i64,
+    spec: u8,
+    digits: u64
+): bool {
     if (spec == 0x58) {
         return self.fmt_digits(value, 0, 16, true, digits, align);
     }
@@ -446,7 +458,14 @@ pub fn String.fmt_unsigned(self: &mut Self, value: u64, align: i64, spec: u8, di
 }
 
 /// Appends a signed integer hole (`D` / `X` / `x` / `B`).
-pub fn String.fmt_signed(self: &mut Self, value: i64, bits: u64, align: i64, spec: u8, digits: u64): bool {
+pub fn String.fmt_signed(
+    self: &mut Self,
+    value: i64,
+    bits: u64,
+    align: i64,
+    spec: u8,
+    digits: u64
+): bool {
     if (value >= 0) {
         return self.fmt_unsigned(value as u64, align, spec, digits); // bounded: value range validated by invariant
     }
@@ -461,7 +480,14 @@ pub fn String.fmt_signed(self: &mut Self, value: i64, bits: u64, align: i64, spe
 }
 
 /// Appends a floating-point hole (`{v}` shortest round-trip or `{v:F[n]}` fixed).
-pub fn String.fmt_float(self: &mut Self, value: f64, bits: u64, align: i64, spec: u8, digits: u64): bool {
+pub fn String.fmt_float(
+    self: &mut Self,
+    value: f64,
+    bits: u64,
+    align: i64,
+    spec: u8,
+    digits: u64
+): bool {
     var special: u8[16] = [0; 16];
     let sp = fmt::special_text(value, &mut special[..]);
     if (sp != 0) {
@@ -820,7 +846,11 @@ pub fn Chars.next(self: &mut Self): char? {
 
 /// Returns a new `String` with every non-overlapping occurrence of `from` replaced by `to`
 /// (Rust `str::replace` semantics, including empty `from`), or `AllocError`.
-pub fn StringView.try_replace(self: Self, from: StringView, to: StringView): String fails AllocError {
+pub fn StringView.try_replace(
+    self: Self,
+    from: StringView,
+    to: StringView
+): String fails AllocError {
     var out = String.new();
     let bytes = self.bytes();
     let len = bytes.len();
@@ -1057,7 +1087,11 @@ pub fn StringView.parse<T: Parse>(self: Self): T fails T.Error {
 }
 
 // The magnitude of decimal `digits`, at most `limit` (overflow reported by `negative`).
-fn parse_magnitude(digits: Slice<u8>, limit: u64, negative: bool): u64 fails ParseIntError {
+fn parse_magnitude(
+    digits: Slice<u8>,
+    limit: u64,
+    negative: bool
+): u64 fails ParseIntError {
     if (digits.len() == 0) {
         return err(.invalid_digit);
     }

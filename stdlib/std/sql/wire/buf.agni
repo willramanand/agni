@@ -240,7 +240,11 @@ pub fn Reader.read_i64_le(self: &mut Self): i64 fails BufError {
 /// Reads a length prefix of `width` bytes (1, 2, 3, 4) in the given byte order, checks it
 /// against the bytes still unread, and returns the body that follows. On failure the cursor is
 /// restored to where it was before the prefix.
-pub fn Reader.read_prefixed(self: &mut Self, width: usize, big_endian: bool): Slice<u8> fails BufError from self.data {
+pub fn Reader.read_prefixed(
+    self: &mut Self,
+    width: usize,
+    big_endian: bool
+): Slice<u8> fails BufError from self.data {
     if (width < 1 || width > 4) {
         return err(BufError.malformed);
     }
@@ -679,7 +683,13 @@ pub fn WriteBuf.finish_len32_be(self: &mut Self, at: usize) fails BufError {
     return self.patch_u32_be(at, n as u32); // bounded: checked above
 }
 
-fn WriteBuf.patch(self: &mut Self, at: usize, v: u64, width: usize, big_endian: bool) fails BufError {
+fn WriteBuf.patch(
+    self: &mut Self,
+    at: usize,
+    v: u64,
+    width: usize,
+    big_endian: bool
+) fails BufError {
     if (at > self.data.len() || self.data.len() - at < width) {
         return err(BufError.out_of_bounds);
     }

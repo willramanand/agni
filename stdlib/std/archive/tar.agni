@@ -14,7 +14,7 @@ import std::archive::error::EntryKind;
 import std::archive::error::ExtractOptions;
 import std::archive::path as apath;
 import std::collection::array_list::ArrayList;
-import std::fs;
+
 import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::io::stream::Read;
@@ -57,7 +57,9 @@ pub struct TarEntry impl Eq {
 
 /// Equality check for `TarEntry`.
 pub fn TarEntry.Eq.eq(self: &Self, other: &Self): bool {
-    return self.name == other.name && self.link_name == other.link_name && self.kind == other.kind && self.size == other.size && self.mode == other.mode && self.mtime == other.mtime && self.uid == other.uid && self.gid == other.gid;
+    return self.name == other.name && self.link_name == other.link_name &&
+        self.kind == other.kind && self.size == other.size && self.mode == other.mode &&
+        self.mtime == other.mtime && self.uid == other.uid && self.gid == other.gid;
 }
 
 struct PaxOverrides {
@@ -145,7 +147,7 @@ pub fn TarReader.with_limits(inner: R, limits: ArchiveLimits): Self fails Archiv
     try err_mod::validate_limits(&limits);
     var r = TarReader<R>.new(move inner);
     r.lim = limits;
-    return ok(move r);
+    return ok(r);
 }
 
 /// Creates a `TarReader` borrowing `bytes` with `ArchiveLimits.defaults()`.
@@ -154,7 +156,10 @@ pub fn from_bytes(bytes: Slice<u8>): TarReader<SliceReader> {
 }
 
 /// Creates a `TarReader` borrowing `bytes` with validated `limits`.
-pub fn from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): TarReader<SliceReader> fails ArchiveError {
+pub fn from_bytes_with(
+    bytes: Slice<u8>,
+    limits: ArchiveLimits
+): TarReader<SliceReader> fails ArchiveError {
     return TarReader<SliceReader>.with_limits(SliceReader.new(bytes), limits);
 }
 
@@ -164,7 +169,10 @@ pub fn TarReader.from_bytes(bytes: Slice<u8>): TarReader<SliceReader> {
 }
 
 /// Creates a `TarReader` borrowing `bytes` with validated `limits`.
-pub fn TarReader.from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): TarReader<SliceReader> fails ArchiveError {
+pub fn TarReader.from_bytes_with(
+    bytes: Slice<u8>,
+    limits: ArchiveLimits
+): TarReader<SliceReader> fails ArchiveError {
     return TarReader<SliceReader>.with_limits(SliceReader.new(bytes), limits);
 }
 
@@ -190,7 +198,10 @@ fn TarReader.fail_sticky(self: &mut Self, e: ArchiveError): ArchiveError {
 
 // Reads up to `buf.len()` bytes into `buf`, returning 0 only at EOF, or failing on I/O error.
 // Note: if `allow_short_eof` is false and EOF happens mid-buffer, fails `.unexpected_eof`.
-fn TarReader.read_block_or_eof(self: &mut Self, buf: SliceMut<u8>): usize fails ArchiveError {
+fn TarReader.read_block_or_eof(
+    self: &mut Self,
+    buf: SliceMut<u8>
+): usize fails ArchiveError {
     var got: usize = 0;
     while (got < buf.len()) {
         match self.inner.read(buf[got..buf.len()]) {
@@ -338,7 +349,11 @@ fn parse_octal(field: Slice<u8>, entry_idx: usize, off: u64): u64 fails ArchiveE
     return ok(val);
 }
 
-fn parse_base256_u64(field: Slice<u8>, entry_idx: usize, off: u64): u64 fails ArchiveError {
+fn parse_base256_u64(
+    field: Slice<u8>,
+    entry_idx: usize,
+    off: u64
+): u64 fails ArchiveError {
     if (field.len() == 0) {
         return err(err_mod::make_error_at(.corrupt, entry_idx, off));
     }
@@ -359,7 +374,11 @@ fn parse_base256_u64(field: Slice<u8>, entry_idx: usize, off: u64): u64 fails Ar
     return ok(val);
 }
 
-fn parse_base256_i64(field: Slice<u8>, entry_idx: usize, off: u64): i64 fails ArchiveError {
+fn parse_base256_i64(
+    field: Slice<u8>,
+    entry_idx: usize,
+    off: u64
+): i64 fails ArchiveError {
     if (field.len() == 0) {
         return err(err_mod::make_error_at(.corrupt, entry_idx, off));
     }
@@ -414,7 +433,11 @@ fn cstr_slice(field: Slice<u8>): Slice<u8> {
     return field[0..i];
 }
 
-fn parse_decimal_u64(bytes: Slice<u8>, entry_idx: usize, off: u64): u64 fails ArchiveError {
+fn parse_decimal_u64(
+    bytes: Slice<u8>,
+    entry_idx: usize,
+    off: u64
+): u64 fails ArchiveError {
     if (bytes.len() == 0) {
         return err(err_mod::make_error_at(.corrupt, entry_idx, off));
     }
@@ -575,7 +598,12 @@ fn pad_to_512(size: u64): usize {
     return BLOCK_SIZE - rem;
 }
 
-fn TarReader.read_metadata_payload(self: &mut Self, size: u64, cap: usize, entry_off: u64): ArrayList<u8> fails ArchiveError {
+fn TarReader.read_metadata_payload(
+    self: &mut Self,
+    size: u64,
+    cap: usize,
+    entry_off: u64
+): ArrayList<u8> fails ArchiveError {
     if (size > (cap as u64)) {
         return err(
             self.fail_sticky(
@@ -609,7 +637,7 @@ fn TarReader.read_metadata_payload(self: &mut Self, size: u64, cap: usize, entry
     if (pad > 0) {
         try self.skip_exact_archive(pad as u64);
     }
-    return ok(move buf);
+    return ok(buf);
 }
 
 fn build_ustar_name(
@@ -619,7 +647,8 @@ fn build_ustar_name(
     off: u64
 ) fails ArchiveError {
     let name_part = cstr_slice(hdr[0..100]);
-    let is_ustar = hdr[257] == b'u' && hdr[258] == b's' && hdr[259] == b't' && hdr[260] == b'a' && hdr[261] == b'r' && hdr[262] == 0;
+    let is_ustar = hdr[257] == b'u' && hdr[258] == b's' && hdr[259] == b't' && hdr[260] == b'a' &&
+        hdr[261] == b'r' && hdr[262] == 0;
     if (is_ustar) {
         let prefix = cstr_slice(hdr[345..500]);
         if (prefix.len() > 0) {
@@ -718,7 +747,10 @@ pub fn TarReader.next_entry(self: &mut Self): TarEntry? fails ArchiveError {
                 );
             }
             var cap = self.lim.max_header_bytes;
-            if ((typeflag == b'L' || typeflag == b'K') && self.lim.max_path_bytes < self.lim.max_header_bytes) {
+            if (
+                (typeflag == b'L' || typeflag == b'K') &&
+                    self.lim.max_path_bytes < self.lim.max_header_bytes
+            ) {
                 cap = self.lim.max_path_bytes + 1;
             }
             let payload = try self.read_metadata_payload(raw_size, cap, hdr_off);
@@ -989,7 +1021,10 @@ pub fn TarReader.next_entry(self: &mut Self): TarEntry? fails ArchiveError {
             }
         }
 
-        if (self.total_bytes > self.lim.max_total_bytes || size > self.lim.max_entry_bytes || size > self.lim.max_total_bytes - self.total_bytes) {
+        if (
+            self.total_bytes > self.lim.max_total_bytes || size > self.lim.max_entry_bytes ||
+                size > self.lim.max_total_bytes - self.total_bytes
+        ) {
             return err(
                 self.fail_sticky(
                     err_mod::make_error_at(.limit_exceeded, self.entries_seen, hdr_off)
@@ -1058,14 +1093,14 @@ pub fn TarReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoEr
             ok(n) => {
                 if (n == 0) {
                     let e = IoError { kind: IoErrorKind.unexpected_eof, code: 0 };
-                    discard self.fail_sticky(
+                    self.fail_sticky(
                         err_mod::from_io_error(e, self.entries_seen, self.offset)
                     );
                     return err(e);
                 }
                 if (n > ask) {
                     let e = IoError { kind: IoErrorKind.other, code: 0 };
-                    discard self.fail_sticky(
+                    self.fail_sticky(
                         err_mod::from_io_error(e, self.entries_seen, self.offset)
                     );
                     return err(e);
@@ -1078,7 +1113,7 @@ pub fn TarReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoEr
                 match e.kind {
                     .interrupted => {},
                     _ => {
-                        discard self.fail_sticky(
+                        self.fail_sticky(
                             err_mod::from_io_error(e, self.entries_seen, self.offset)
                         );
                         return err(e);
@@ -1127,11 +1162,14 @@ pub fn TarReader.read_entry_bytes(self: &mut Self): ArrayList<u8> fails ArchiveE
         }
     }
     try self.finish_current_entry();
-    return ok(move out);
+    return ok(out);
 }
 
 /// Streams the entire remaining payload of the current TAR entry into `out`, returning bytes written.
-pub fn TarReader.read_entry_to<ref W: Write>(self: &mut Self, out: &mut W): u64 fails ArchiveError {
+pub fn TarReader.read_entry_to<ref W: Write>(
+    self: &mut Self,
+    out: &mut W
+): u64 fails ArchiveError {
     if let err_sticky = self.failed {
         return err(err_sticky);
     }
@@ -1185,7 +1223,10 @@ pub fn TarReader.extract_to_with<ref P: PathLike>(
         return err(err_sticky);
     }
     try err_mod::validate_limits(&opts.limits);
-    if (self.total_bytes > opts.limits.max_total_bytes || self.entries_seen > opts.limits.max_entries) {
+    if (
+        self.total_bytes > opts.limits.max_total_bytes ||
+            self.entries_seen > opts.limits.max_entries
+    ) {
         return err(
             self.fail_sticky(
                 err_mod::make_error_at(.limit_exceeded, self.entries_seen, self.offset)
@@ -1211,7 +1252,7 @@ pub fn TarReader.extract_to_with<ref P: PathLike>(
                         idx,
                         off
                     );
-                    discard try apath::resolve_confined_target(
+                    try apath::resolve_confined_target(
                         canonical_root.view(),
                         rel.view(),
                         true,
@@ -1233,7 +1274,12 @@ pub fn TarReader.extract_to_with<ref P: PathLike>(
                         idx,
                         off
                     );
-                    var f = try apath::create_confined_file(target.view(), &opts, idx, off);
+                    var f = try apath::create_confined_file(
+                        target.view(),
+                        &opts,
+                        idx,
+                        off
+                    );
                     var chunk: u8[IO_CHUNK] = [0; IO_CHUNK];
                     while (self.entry_remaining > 0) {
                         let got = match self.read(&mut chunk) {
@@ -1358,7 +1404,7 @@ pub fn writer_to(out: &mut Write): TarWriter<WriteRef> {
 
 /// Consumes the `TarWriter` and returns its underlying `Write` sink.
 pub fn TarWriter.into_inner(self: Self): W from self.inner {
-    return move self.inner;
+    return self.inner;
 }
 
 fn write_octal_field(dst: SliceMut<u8>, value: u64) {
@@ -1420,7 +1466,10 @@ fn split_ustar_path(path: Slice<u8>): usize? {
     var i: usize = 0;
     var best: usize? = null;
     while (i < path.len()) {
-        if (path[i] == b'/' && i > 0 && i <= 155 && (path.len() - i - 1) > 0 && (path.len() - i - 1) <= 100) {
+        if (
+            path[i] == b'/' && i > 0 && i <= 155 && (path.len() - i - 1) > 0 &&
+                (path.len() - i - 1) <= 100
+        ) {
             best = i;
         }
         i += 1;
@@ -1455,7 +1504,11 @@ fn push_decimal_str(out: &mut ArrayList<u8>, val: u64) fails ArchiveError {
     return ok();
 }
 
-fn append_pax_record(out: &mut ArrayList<u8>, key: StringView, value: Slice<u8>) fails ArchiveError {
+fn append_pax_record(
+    out: &mut ArrayList<u8>,
+    key: StringView,
+    value: Slice<u8>
+) fails ArchiveError {
     // Format: "<len> <key>=<value>\n" where <len> includes itself.
     let base_len = 1 + key.bytes().len() + 1 + value.len() + 1; // space + key + '=' + val + '\n'
     var digits: usize = 1;
@@ -1622,7 +1675,11 @@ fn TarWriter.write_header_block(
 }
 
 /// Writes a regular file entry with default mode `0o644` and `mtime = 0`.
-pub fn TarWriter.add_bytes(self: &mut Self, name: StringView, data: Slice<u8>) fails ArchiveError {
+pub fn TarWriter.add_bytes(
+    self: &mut Self,
+    name: StringView,
+    data: Slice<u8>
+) fails ArchiveError {
     return self.add_file_entry(name, data, 0x1A4, 0);
 }
 
@@ -1653,7 +1710,12 @@ pub fn TarWriter.add_dir(self: &mut Self, name: StringView) fails ArchiveError {
 }
 
 /// Writes a directory entry with explicit POSIX `mode` and Unix `mtime`.
-pub fn TarWriter.add_dir_with(self: &mut Self, name: StringView, mode: u32, mtime: i64) fails ArchiveError {
+pub fn TarWriter.add_dir_with(
+    self: &mut Self,
+    name: StringView,
+    mode: u32,
+    mtime: i64
+) fails ArchiveError {
     let nb = name.bytes();
     let empty_link: u8[0] = [];
     try self.write_header_block(nb, &empty_link, b'5', 0, mode, mtime);
@@ -1662,7 +1724,11 @@ pub fn TarWriter.add_dir_with(self: &mut Self, name: StringView, mode: u32, mtim
 }
 
 /// Writes a symbolic link entry `name` pointing to `target`.
-pub fn TarWriter.add_symlink(self: &mut Self, name: StringView, target: StringView) fails ArchiveError {
+pub fn TarWriter.add_symlink(
+    self: &mut Self,
+    name: StringView,
+    target: StringView
+) fails ArchiveError {
     let nb = name.bytes();
     let tb = target.bytes();
     if (tb.len() == 0) {

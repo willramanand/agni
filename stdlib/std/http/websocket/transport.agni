@@ -62,7 +62,10 @@ pub(pkg) fn RawUpgradeAdapter.from_ref(stream: &mut UpgradeStream): Self {
 
 /// Reads upgraded bytes into `buf` and returns the count.
 /// @fails The stream could not provide data.
-pub fn RawUpgradeAdapter.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+pub fn RawUpgradeAdapter.read_upgraded(
+    self: &mut Self,
+    buf: SliceMut<u8>
+): usize fails IoError {
     /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
@@ -72,7 +75,10 @@ pub fn RawUpgradeAdapter.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usiz
 
 /// Writes upgraded bytes and returns the number accepted.
 /// @fails The stream could not accept data.
-pub fn RawUpgradeAdapter.write_upgraded(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub fn RawUpgradeAdapter.write_upgraded(
+    self: &mut Self,
+    bytes: Slice<u8>
+): usize fails IoError {
     /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
@@ -137,7 +143,10 @@ pub struct WsClientH1TcpStream {
 
 /// Drains bytes buffered during the handshake before reading the stream. Returns the byte count.
 /// @fails Reading the underlying stream failed.
-pub fn WsClientH1TcpStream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+pub fn WsClientH1TcpStream.read_upgraded(
+    self: &mut Self,
+    buf: SliceMut<u8>
+): usize fails IoError {
     if (self.pos < self.pending.len()) {
         var avail = self.pending.len() - self.pos;
         if (avail > buf.len()) {
@@ -160,7 +169,10 @@ pub fn WsClientH1TcpStream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): us
 
 /// Writes upgraded bytes and returns the number accepted.
 /// @fails The stream could not accept data.
-pub fn WsClientH1TcpStream.write_upgraded(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub fn WsClientH1TcpStream.write_upgraded(
+    self: &mut Self,
+    bytes: Slice<u8>
+): usize fails IoError {
     return self.tcp.write(bytes);
 }
 
@@ -201,7 +213,10 @@ pub struct WsClientH1TlsStream {
 
 /// Drains bytes buffered during the handshake before reading the stream. Returns the byte count.
 /// @fails Reading the underlying stream failed.
-pub fn WsClientH1TlsStream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+pub fn WsClientH1TlsStream.read_upgraded(
+    self: &mut Self,
+    buf: SliceMut<u8>
+): usize fails IoError {
     if (self.pos < self.pending.len()) {
         var avail = self.pending.len() - self.pos;
         if (avail > buf.len()) {
@@ -224,7 +239,10 @@ pub fn WsClientH1TlsStream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): us
 
 /// Writes upgraded bytes and returns the number accepted.
 /// @fails The stream could not accept data.
-pub fn WsClientH1TlsStream.write_upgraded(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub fn WsClientH1TlsStream.write_upgraded(
+    self: &mut Self,
+    bytes: Slice<u8>
+): usize fails IoError {
     return self.tls.write(bytes);
 }
 
@@ -341,7 +359,7 @@ unsafe fn h2_ws_string_from_c_slice(ptr: (const u8*)?, len: usize): String? {
         }
     }
     return match String.from_utf8(move out) {
-        ok(s) => move s,
+        ok(s) => s,
         err(_) => null,
     };
 }
@@ -371,7 +389,7 @@ extern C fn h2_ws_cli_on_begin_headers(
     frame: (const nghttp2::nghttp2_frame*)?,
     user_data: void*?
 ): c_int {
-    discard session;
+    session;
     if let sp = h2_ws_state_from_user(user_data) {
         if let fp = frame {
             /// SAFETY(raw-rw): `sp` (`H2WsCliState*`) and `fp` (`const nghttp2_frame*`) are live for the `on_begin_headers` callback.
@@ -379,7 +397,10 @@ extern C fn h2_ws_cli_on_begin_headers(
                 let st = &mut *sp;
                 let ftype = (*fp).hd.type_ as c_uint;
                 let sid = (*fp).hd.stream_id;
-                if (ftype == nghttp2::nghttp2_frame_type.NGHTTP2_HEADERS.raw() && sid == st.stream_id && st.is_informational) {
+                if (
+                    ftype == nghttp2::nghttp2_frame_type.NGHTTP2_HEADERS.raw() &&
+                        sid == st.stream_id && st.is_informational
+                ) {
                     st.saw_status = false;
                     st.status_code = 0;
                     st.is_informational = false;
@@ -403,8 +424,8 @@ extern C fn h2_ws_cli_on_header(
     flags: u8,
     user_data: void*?
 ): c_int {
-    discard session;
-    discard flags;
+    session;
+    flags;
     if let sp = h2_ws_state_from_user(user_data) {
         if let fp = frame {
             /// SAFETY(raw-rw): `sp` (`H2WsCliState*`) and `fp` (`const nghttp2_frame*`) are live; `(name, namelen)` and `(value, valuelen)` are valid callback slices.
@@ -412,7 +433,10 @@ extern C fn h2_ws_cli_on_header(
                 let st = &mut *sp;
                 let ftype = (*fp).hd.type_ as c_uint;
                 let sid = (*fp).hd.stream_id;
-                if (ftype != nghttp2::nghttp2_frame_type.NGHTTP2_HEADERS.raw() || sid != st.stream_id) {
+                if (
+                    ftype != nghttp2::nghttp2_frame_type.NGHTTP2_HEADERS.raw() ||
+                        sid != st.stream_id
+                ) {
                     return 0;
                 }
                 if (st.err_kind != null) {
@@ -422,7 +446,9 @@ extern C fn h2_ws_cli_on_header(
                 let vlen = valuelen as usize;
                 st.header_count += 1;
                 st.header_bytes += nlen + vlen;
-                if (st.header_count > st.max_header_count || st.header_bytes > st.max_header_bytes) {
+                if (
+                    st.header_count > st.max_header_count || st.header_bytes > st.max_header_bytes
+                ) {
                     st.err_kind = .handshake_failed;
                     st.err_detail = String.from("HTTP/2 upgrade response headers exceed limit");
                     return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
@@ -483,8 +509,8 @@ extern C fn h2_ws_cli_on_data_chunk_recv(
     len: c_size,
     user_data: void*?
 ): c_int {
-    discard session;
-    discard flags;
+    session;
+    flags;
     if let sp = h2_ws_state_from_user(user_data) {
         /// SAFETY(raw-rw): `sp` (`H2WsCliState*`) is live and `(data, len)` points into `nghttp2` input buffer bounded by `H2_WS_MAX_RX_BYTES`.
         unsafe {
@@ -514,7 +540,7 @@ extern C fn h2_ws_cli_on_frame_recv(
     frame: (const nghttp2::nghttp2_frame*)?,
     user_data: void*?
 ): c_int {
-    discard session;
+    session;
     if let sp = h2_ws_state_from_user(user_data) {
         if let fp = frame {
             /// SAFETY(raw-rw): `sp` (`H2WsCliState*`) and `fp` (`const nghttp2_frame*`) are live for the `on_frame_recv` callback.
@@ -523,7 +549,10 @@ extern C fn h2_ws_cli_on_frame_recv(
                 let ftype = (*fp).hd.type_ as c_uint;
                 let flags = (*fp).hd.flags as c_uint;
                 let sid = (*fp).hd.stream_id;
-                if (ftype == nghttp2::nghttp2_frame_type.NGHTTP2_SETTINGS.raw() && (flags & nghttp2::nghttp2_flag.NGHTTP2_FLAG_ACK.raw()) == 0) {
+                if (
+                    ftype == nghttp2::nghttp2_frame_type.NGHTTP2_SETTINGS.raw() &&
+                        (flags & nghttp2::nghttp2_flag.NGHTTP2_FLAG_ACK.raw()) == 0
+                ) {
                     st.saw_remote_settings = true;
                     return 0;
                 }
@@ -560,7 +589,7 @@ extern C fn h2_ws_cli_on_stream_close(
     error_code: u32,
     user_data: void*?
 ): c_int {
-    discard session;
+    session;
     if let sp = h2_ws_state_from_user(user_data) {
         /// SAFETY(raw-rw): `sp` (`H2WsCliState*`) is live for the `on_stream_close` callback.
         unsafe {
@@ -587,9 +616,9 @@ extern C fn h2_ws_cli_data_read_cb(
     source: nghttp2::nghttp2_data_source*?,
     user_data: void*?
 ): nghttp2::nghttp2_ssize {
-    discard session;
-    discard stream_id;
-    discard user_data;
+    session;
+    stream_id;
+    user_data;
     if (source == null || data_flags == null) {
         return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
     }
@@ -746,14 +775,21 @@ fn WsClientH2Stream.consume_if_needed(self: &mut Self, force: bool) fails IoErro
     self.state.rx_to_consume = 0;
     /// SAFETY(ffi): `self.session` is live `nghttp2_session*` and `amt` is the consumed byte count on `self.state.stream_id`.
     unsafe {
-        discard nghttp2::nghttp2_session_consume(self.session, self.state.stream_id, amt as c_size);
+        nghttp2::nghttp2_session_consume(
+            self.session,
+            self.state.stream_id,
+            amt as c_size
+        );
     }
     return h2_ws_flush_send(self.session, &mut self.tls);
 }
 
 /// Reads upgraded bytes into `buf` and returns the count.
 /// @fails The stream could not provide data.
-pub fn WsClientH2Stream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+pub fn WsClientH2Stream.read_upgraded(
+    self: &mut Self,
+    buf: SliceMut<u8>
+): usize fails IoError {
     if (buf.len() == 0) {
         return ok(0);
     }
@@ -779,7 +815,9 @@ pub fn WsClientH2Stream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize
             if (empty_now) {
                 self.state.rx_buf.clear();
                 self.state.rx_off = 0;
-            } else if (self.state.rx_off > 32768 && self.state.rx_off * 2 >= self.state.rx_buf.len()) {
+            } else if (
+                self.state.rx_off > 32768 && self.state.rx_off * 2 >= self.state.rx_buf.len()
+            ) {
                 let rem = self.state.rx_buf.len() - self.state.rx_off;
                 var wi: usize = 0;
                 while (wi < rem) {
@@ -829,7 +867,10 @@ pub fn WsClientH2Stream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize
 
 /// Writes upgraded bytes and returns the number accepted.
 /// @fails The stream could not accept data.
-pub fn WsClientH2Stream.write_upgraded(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub fn WsClientH2Stream.write_upgraded(
+    self: &mut Self,
+    bytes: Slice<u8>
+): usize fails IoError {
     if (bytes.len() == 0) {
         return ok(0);
     }
@@ -853,7 +894,7 @@ pub fn WsClientH2Stream.write_upgraded(self: &mut Self, bytes: Slice<u8>): usize
         }
         /// SAFETY(ffi): `self.session` is live `nghttp2_session*` and `self.state.stream_id` is the active Extended CONNECT stream.
         unsafe {
-            discard nghttp2::nghttp2_session_resume_data(self.session, self.state.stream_id);
+            nghttp2::nghttp2_session_resume_data(self.session, self.state.stream_id);
         }
         match h2_ws_flush_send(self.session, &mut self.tls) {
             ok() => {},
@@ -918,7 +959,7 @@ pub fn WsClientH2Stream.close_write(self: &mut Self) fails IoError {
     self.state.tx_eof = true;
     /// SAFETY(ffi): `self.session` is live `nghttp2_session*` and `self.state.stream_id` is the active Extended CONNECT stream.
     unsafe {
-        discard nghttp2::nghttp2_session_resume_data(self.session, self.state.stream_id);
+        nghttp2::nghttp2_session_resume_data(self.session, self.state.stream_id);
     }
     try self.tls.get_mut().set_context(&self.ctx);
     let res = h2_ws_flush_send(self.session, &mut self.tls);
@@ -1016,7 +1057,9 @@ fn generate_sec_ws_key(): String fails WsError {
     match os_rand::try_fill(&mut rnd[..]) {
         ok() => {},
         err(_) => {
-            return err(WsError.with_detail(.io, "OS random source failed for Sec-WebSocket-Key"));
+            return err(
+                WsError.with_detail(.io, "OS random source failed for Sec-WebSocket-Key")
+            );
         },
     }
     return ok(base64::encode(&rnd));
@@ -1034,7 +1077,9 @@ fn serialize_h1_upgrade_request(
     out.extend_from_slice((*parsed).path_and_query.view().bytes());
     out.extend_from_slice(" HTTP/1.1\r\nHost: ".bytes());
     out.extend_from_slice((*parsed).authority.view().bytes());
-    out.extend_from_slice("\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ".bytes());
+    out.extend_from_slice(
+        "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ".bytes()
+    );
     out.extend_from_slice(client_key.bytes());
     out.extend_from_slice("\r\nSec-WebSocket-Version: 13\r\n".bytes());
     if (subprotocols.len() > 0) {
@@ -1064,7 +1109,7 @@ fn serialize_h1_upgrade_request(
         hi += 1;
     }
     out.extend_from_slice("\r\n".bytes());
-    return move out;
+    return out;
 }
 
 fn find_header_end(buf: Slice<u8>): usize? {
@@ -1084,22 +1129,36 @@ fn find_header_end(buf: Slice<u8>): usize? {
 fn parse_h1_status_line(line: Slice<u8>): u16 fails WsError {
     // Expect "HTTP/1.1 101..." (minimum 12 bytes: "HTTP/1.1 XXX")
     if (line.len() < 12) {
-        return err(WsError.with_detail(.handshake_failed, "malformed HTTP upgrade status line"));
+        return err(
+            WsError.with_detail(.handshake_failed, "malformed HTTP upgrade status line")
+        );
     }
-    if (line[0] != 72 || line[1] != 84 || line[2] != 84 || line[3] != 80 || line[4] != 47 || line[5] != 49 || line[6] != 46 || (line[7] != 49 && line[7] != 48) || line[8] != 32) {
-        return err(WsError.with_detail(.handshake_failed, "unsupported HTTP version in upgrade response"));
+    if (
+        line[0] != 72 || line[1] != 84 || line[2] != 84 || line[3] != 80 || line[4] != 47 ||
+            line[5] != 49 || line[6] != 46 || (line[7] != 49 && line[7] != 48) || line[8] != 32
+    ) {
+        return err(
+            WsError.with_detail(
+                .handshake_failed,
+                "unsupported HTTP version in upgrade response"
+            )
+        );
     }
     var code: u16 = 0;
     var i: usize = 9;
     while (i < 12) {
         if (line[i] < 48 || line[i] > 57) {
-            return err(WsError.with_detail(.handshake_failed, "invalid status code in upgrade response"));
+            return err(
+                WsError.with_detail(.handshake_failed, "invalid status code in upgrade response")
+            );
         }
         code = code * 10 + ((line[i] - 48) as u16);
         i += 1;
     }
     if (line.len() > 12 && line[12] != 32) {
-        return err(WsError.with_detail(.handshake_failed, "malformed HTTP upgrade status line"));
+        return err(
+            WsError.with_detail(.handshake_failed, "malformed HTTP upgrade status line")
+        );
     }
     return ok(code);
 }
@@ -1144,11 +1203,18 @@ fn parse_h1_response_head(
         if let ci = colon {
             c_idx = ci;
         } else {
-            return err(WsError.with_detail(.handshake_failed, "malformed header in upgrade response"));
+            return err(
+                WsError.with_detail(.handshake_failed, "malformed header in upgrade response")
+            );
         }
         count += 1;
         if (count > max_header_count) {
-            return err(WsError.with_detail(.handshake_failed, "upgrade response exceeded max_header_count"));
+            return err(
+                WsError.with_detail(
+                    .handshake_failed,
+                    "upgrade response exceeded max_header_count"
+                )
+            );
         }
         var name_b = ArrayList<u8>.new();
         name_b.extend_from_slice(line[0..c_idx]);
@@ -1165,19 +1231,25 @@ fn parse_h1_response_head(
         let nm = match String.from_utf8(move name_b) {
             ok(s) => move s,
             err(_) => {
-                return err(WsError.with_detail(.handshake_failed, "invalid header name bytes"));
+                return err(
+                    WsError.with_detail(.handshake_failed, "invalid header name bytes")
+                );
             },
         };
         let vl = match String.from_utf8(move val_b) {
             ok(s) => move s,
             err(_) => {
-                return err(WsError.with_detail(.handshake_failed, "invalid header value bytes"));
+                return err(
+                    WsError.with_detail(.handshake_failed, "invalid header value bytes")
+                );
             },
         };
         match headers.append(nm.view(), vl.view()) {
             ok() => {},
             err(_) => {
-                return err(WsError.with_detail(.handshake_failed, "invalid header in upgrade response"));
+                return err(
+                    WsError.with_detail(.handshake_failed, "invalid header in upgrade response")
+                );
             },
         }
         pos = next_crlf + 2;
@@ -1225,7 +1297,10 @@ fn perform_h1_handshake<S: io_stream::Read + io_stream::Write>(
         };
         if (n == 0) {
             return err(
-                WsError.with_detail(.handshake_failed, "unexpected EOF reading WebSocket upgrade response")
+                WsError.with_detail(
+                    .handshake_failed,
+                    "unexpected EOF reading WebSocket upgrade response"
+                )
             );
         }
         buf.extend_from_slice((&chunk)[0..n]);
@@ -1235,7 +1310,10 @@ fn perform_h1_handshake<S: io_stream::Read + io_stream::Write>(
         }
         if (buf.len() > max_header_bytes) {
             return err(
-                WsError.with_detail(.handshake_failed, "WebSocket upgrade response headers exceed limit")
+                WsError.with_detail(
+                    .handshake_failed,
+                    "WebSocket upgrade response headers exceed limit"
+                )
             );
         }
     }
@@ -1244,10 +1322,10 @@ fn perform_h1_handshake<S: io_stream::Read + io_stream::Write>(
     if let he = hdr_end_opt {
         hdr_end = he;
     }
-    let (status, resp_headers) = try parse_h1_response_head(
-        buf.as_slice()[0..hdr_end],
-        max_header_count
-    );
+    let (
+        status,
+        resp_headers
+    ) = try parse_h1_response_head(buf.as_slice()[0..hdr_end], max_header_count);
     let selected = try validate_client_h1_response(
         status,
         &resp_headers,
@@ -1347,7 +1425,9 @@ fn try_h2_extended_connect(
     /// SAFETY(ffi): allocates `nghttp2_option*` and `nghttp2_session*` via `nghttp2_option_new`/`nghttp2_session_client_new2` and frees `opt`/`cbs` on exit.
     unsafe {
         var opt: nghttp2::nghttp2_option*? = null;
-        if (nghttp2::nghttp2_option_new((&raw mut opt).cast<nghttp2::nghttp2_option*>()) != 0) {
+        if (nghttp2::nghttp2_option_new(
+            (&raw mut opt).cast<nghttp2::nghttp2_option*>()
+        ) != 0) {
             nghttp2::nghttp2_session_callbacks_del(cbs);
             return err(WsError.with_detail(.http2, "nghttp2_option_new failed"));
         }
@@ -1392,13 +1472,13 @@ fn try_h2_extended_connect(
     ];
     /// SAFETY(ffi): `h2_stream.session` is live `nghttp2_session*` and `&raw settings[0]` points to 2 initialized `nghttp2_settings_entry` items.
     unsafe {
-        discard nghttp2::nghttp2_submit_settings(
+        nghttp2::nghttp2_submit_settings(
             h2_stream.session,
             nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8,
             &raw settings[0],
             2 as c_size
         );
-        discard nghttp2::nghttp2_session_set_local_window_size(
+        nghttp2::nghttp2_session_set_local_window_size(
             h2_stream.session,
             nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8,
             0,
@@ -1421,7 +1501,10 @@ fn try_h2_extended_connect(
             ok(got) => {
                 if (!got) {
                     return err(
-                        WsError.with_detail(.http2, "peer closed connection before HTTP/2 SETTINGS")
+                        WsError.with_detail(
+                            .http2,
+                            "peer closed connection before HTTP/2 SETTINGS"
+                        )
                     );
                 }
             },
@@ -1533,21 +1616,28 @@ fn try_h2_extended_connect(
         );
     }
     if (sid < 0) {
-        return err(WsError.with_detail(.http2, "nghttp2_submit_request2 failed for Extended CONNECT"));
+        return err(
+            WsError.with_detail(.http2, "nghttp2_submit_request2 failed for Extended CONNECT")
+        );
     }
     h2_stream.state.stream_id = sid;
 
     while (!h2_stream.state.saw_final_headers) {
         if (h2_stream.state.err_kind != null) {
             return err(
-                WsError.with_detail(WsErrorKind.handshake_failed, h2_stream.state.err_detail.view())
+                WsError.with_detail(
+                    WsErrorKind.handshake_failed,
+                    h2_stream.state.err_detail.view()
+                )
             );
         }
         if (h2_stream.state.saw_rst || h2_stream.state.stream_closed) {
             if (h2_stream.state.saw_status) {
                 break;
             }
-            return err(WsError.with_detail(.http2, "Extended CONNECT stream closed before response"));
+            return err(
+                WsError.with_detail(.http2, "Extended CONNECT stream closed before response")
+            );
         }
         if let r = (*hs_ctx).reason() {
             return err(WsError.from_reason(r));
@@ -1561,7 +1651,12 @@ fn try_h2_extended_connect(
         match h2_ws_pump_recv(h2_stream.session, &mut h2_stream.tls) {
             ok(got) => {
                 if (!got) {
-                    return err(WsError.with_detail(.http2, "peer closed before Extended CONNECT response"));
+                    return err(
+                        WsError.with_detail(
+                            .http2,
+                            "peer closed before Extended CONNECT response"
+                        )
+                    );
                 }
             },
             err(re) => {
@@ -1571,7 +1666,12 @@ fn try_h2_extended_connect(
     }
 
     if (!h2_stream.state.saw_status) {
-        return err(WsError.with_detail(.handshake_failed, "missing :status on Extended CONNECT response"));
+        return err(
+            WsError.with_detail(
+                .handshake_failed,
+                "missing :status on Extended CONNECT response"
+            )
+        );
     }
     let chosen_sub = try validate_client_h2_response(
         h2_stream.state.status_code,
@@ -1633,7 +1733,7 @@ fn tls_handshake_with_ctx(
     if let ts = move tls_s_opt {
         var tls_s = move ts;
         tls_s.get_mut().clear_context();
-        return ok(move tls_s);
+        return ok(tls_s);
     }
     return err(WsError.with_detail(.tls, "TLS handshake produced empty stream"));
 }
@@ -1677,7 +1777,10 @@ pub fn dial_client_transport(
                 return err(WsError.from_io(e));
             },
         }
-        let (sub_proto, pending) = try perform_h1_handshake(
+        let (
+            sub_proto,
+            pending
+        ) = try perform_h1_handshake(
             &mut tcp,
             &hs_ctx,
             parsed,
@@ -1691,7 +1794,11 @@ pub fn dial_client_transport(
         return ok(
             (
                 WsTransport.h1_tcp {
-                    stream: WsClientH1TcpStream { tcp: move tcp, pending: move pending, pos: 0 },
+                    stream: WsClientH1TcpStream {
+                        tcp: move tcp,
+                        pending: move pending,
+                        pos: 0
+                    },
                 },
                 move sub_proto,
             )
@@ -1760,7 +1867,7 @@ pub fn dial_client_transport(
                 }
             },
             err(e) => {
-                return err(move e);
+                return err(e);
             },
         }
     } else {
@@ -1773,7 +1880,10 @@ pub fn dial_client_transport(
                 return err(WsError.from_io(e));
             },
         }
-        let (sub_proto, pending) = try perform_h1_handshake(
+        let (
+            sub_proto,
+            pending
+        ) = try perform_h1_handshake(
             &mut tls_s,
             &hs_ctx,
             parsed,
@@ -1787,7 +1897,11 @@ pub fn dial_client_transport(
         return ok(
             (
                 WsTransport.h1_tls {
-                    stream: WsClientH1TlsStream { tls: move tls_s, pending: move pending, pos: 0 },
+                    stream: WsClientH1TlsStream {
+                        tls: move tls_s,
+                        pending: move pending,
+                        pos: 0
+                    },
                 },
                 move sub_proto,
             )
@@ -1796,7 +1910,9 @@ pub fn dial_client_transport(
 
     // Fallback path: peer negotiated h2 without RFC 8441; reconnect with HTTP/1.1 ALPN.
     let alpn_fb: StringView[1] = ["http/1.1"];
-    let fb_base = tls::ClientConfig.new(move trust_copy).with_min_version(min_v).with_max_version(max_v);
+    let fb_base = tls::ClientConfig.new(
+        move trust_copy
+    ).with_min_version(min_v).with_max_version(max_v);
     let fb_cfg = match (move fb_base).with_alpn(&alpn_fb) {
         ok(c) => move c,
         err(te) => {
@@ -1816,7 +1932,10 @@ pub fn dial_client_transport(
             return err(WsError.from_io(e));
         },
     }
-    let (fb_sub, fb_pending) = try perform_h1_handshake(
+    let (
+        fb_sub,
+        fb_pending
+    ) = try perform_h1_handshake(
         &mut fb_tls,
         &hs_ctx,
         parsed,
@@ -1830,7 +1949,11 @@ pub fn dial_client_transport(
     return ok(
         (
             WsTransport.h1_tls {
-                stream: WsClientH1TlsStream { tls: move fb_tls, pending: move fb_pending, pos: 0 },
+                stream: WsClientH1TlsStream {
+                    tls: move fb_tls,
+                    pending: move fb_pending,
+                    pos: 0
+                },
             },
             move fb_sub,
         )

@@ -51,10 +51,8 @@ pub struct SrvRecord impl Eq {
 
 /// Equality check for `SrvRecord`.
 pub fn SrvRecord.Eq.eq(self: &Self, other: &Self): bool {
-    return self.priority == other.priority
-        && self.weight == other.weight
-        && self.port == other.port
-        && self.target == other.target;
+    return self.priority == other.priority && self.weight == other.weight &&
+        self.port == other.port && self.target == other.target;
 }
 
 /// Certification Authority Authorization (`CAA`) record data (RFC 6844 / RFC 8659).
@@ -193,10 +191,7 @@ fn read_u16_be(pkt: Slice<u8>, at: usize): u16 {
 }
 
 fn read_u32_be(pkt: Slice<u8>, at: usize): u32 {
-    return ((pkt[at] as u32) << 24)
-        | ((pkt[at + 1] as u32) << 16)
-        | ((pkt[at + 2] as u32) << 8)
-        | (pkt[at + 3] as u32);
+    return ((pkt[at] as u32) << 24) | ((pkt[at + 1] as u32) << 16) | ((pkt[at + 2] as u32) << 8) | (pkt[at + 3] as u32);
 }
 
 fn is_valid_input_byte(b: u8): bool {
@@ -227,7 +222,9 @@ pub fn normalize_name(name: StringView): String fails DnsError {
     }
     // Wire length is sum(1 + label_len) + 1 (trailing 0 root) = end + 2.
     if (end + 2 > MAX_NAME_WIRE_BYTES) {
-        return err(DnsError.with_detail(.invalid_name, "DNS domain name exceeds 255 wire octets"));
+        return err(
+            DnsError.with_detail(.invalid_name, "DNS domain name exceeds 255 wire octets")
+        );
     }
     var label_len: usize = 0;
     var i: usize = 0;
@@ -238,19 +235,25 @@ pub fn normalize_name(name: StringView): String fails DnsError {
                 return err(DnsError.with_detail(.invalid_name, "empty DNS label"));
             }
             if (label_len > MAX_LABEL_BYTES) {
-                return err(DnsError.with_detail(.invalid_name, "DNS label exceeds 63 octets"));
+                return err(
+                    DnsError.with_detail(.invalid_name, "DNS label exceeds 63 octets")
+                );
             }
             label_len = 0;
         } else {
             if (!is_valid_input_byte(b)) {
-                return err(DnsError.with_detail(.invalid_name, "invalid byte in DNS domain name"));
+                return err(
+                    DnsError.with_detail(.invalid_name, "invalid byte in DNS domain name")
+                );
             }
             label_len += 1;
         }
         i += 1;
     }
     if (label_len == 0 || label_len > MAX_LABEL_BYTES) {
-        return err(DnsError.with_detail(.invalid_name, "DNS label length out of bounds (1..=63)"));
+        return err(
+            DnsError.with_detail(.invalid_name, "DNS label length out of bounds (1..=63)")
+        );
     }
     return ok(String.from_utf8_lossy(raw[0..end]));
 }
@@ -316,7 +319,7 @@ pub fn encode_query(
         push_u32_be(&mut out, 0); // extended RCODE=0, EDNS version=0, flags=0
         push_u16_be(&mut out, 0); // RDLEN=0
     }
-    return ok(move out);
+    return ok(out);
 }
 
 fn decode_name(pkt: Slice<u8>, pos: &mut usize): String fails DnsError {
@@ -327,21 +330,35 @@ fn decode_name(pkt: Slice<u8>, pos: &mut usize): String fails DnsError {
     var out = ArrayList<u8>.new();
     while (true) {
         if (cur >= pkt.len()) {
-            return err(DnsError.with_detail(.malformed_packet, "truncated DNS domain name"));
+            return err(
+                DnsError.with_detail(.malformed_packet, "truncated DNS domain name")
+            );
         }
         let len_byte = pkt[cur];
         let tag = len_byte & 0xC0;
         if (tag == 0xC0) {
             if (cur + 1 >= pkt.len()) {
-                return err(DnsError.with_detail(.malformed_packet, "truncated DNS compression pointer"));
+                return err(
+                    DnsError.with_detail(.malformed_packet, "truncated DNS compression pointer")
+                );
             }
             let ptr = (((len_byte & 0x3F) as usize) << 8) | (pkt[cur + 1] as usize);
             if (ptr < 12 || ptr >= pkt.len()) {
-                return err(DnsError.with_detail(.malformed_packet, "out-of-bounds DNS compression pointer"));
+                return err(
+                    DnsError.with_detail(
+                        .malformed_packet,
+                        "out-of-bounds DNS compression pointer"
+                    )
+                );
             }
             hops += 1;
             if (hops > MAX_COMPRESSION_HOPS) {
-                return err(DnsError.with_detail(.malformed_packet, "DNS compression pointer hop limit exceeded"));
+                return err(
+                    DnsError.with_detail(
+                        .malformed_packet,
+                        "DNS compression pointer hop limit exceeded"
+                    )
+                );
             }
             if (!jumped) {
                 *pos = cur + 2;
@@ -351,13 +368,20 @@ fn decode_name(pkt: Slice<u8>, pos: &mut usize): String fails DnsError {
             continue;
         }
         if (tag != 0) {
-            return err(DnsError.with_detail(.malformed_packet, "invalid DNS label type bits"));
+            return err(
+                DnsError.with_detail(.malformed_packet, "invalid DNS label type bits")
+            );
         }
         let llen = (len_byte & 0x3F) as usize;
         if (llen == 0) {
             wire_bytes += 1;
             if (wire_bytes > MAX_NAME_WIRE_BYTES) {
-                return err(DnsError.with_detail(.malformed_packet, "decoded DNS name exceeds 255 octets"));
+                return err(
+                    DnsError.with_detail(
+                        .malformed_packet,
+                        "decoded DNS name exceeds 255 octets"
+                    )
+                );
             }
             if (!jumped) {
                 *pos = cur + 1;
@@ -366,7 +390,9 @@ fn decode_name(pkt: Slice<u8>, pos: &mut usize): String fails DnsError {
         }
         wire_bytes += 1 + llen;
         if (wire_bytes + 1 > MAX_NAME_WIRE_BYTES) {
-            return err(DnsError.with_detail(.malformed_packet, "decoded DNS name exceeds 255 octets"));
+            return err(
+                DnsError.with_detail(.malformed_packet, "decoded DNS name exceeds 255 octets")
+            );
         }
         if (cur + 1 + llen > pkt.len()) {
             return err(DnsError.with_detail(.malformed_packet, "truncated DNS label"));
@@ -378,7 +404,9 @@ fn decode_name(pkt: Slice<u8>, pos: &mut usize): String fails DnsError {
         while (i < llen) {
             let b = pkt[cur + 1 + i];
             if (b == 0 || b == 46 || b < 32 || b == 127) {
-                return err(DnsError.with_detail(.malformed_packet, "illegal octet inside DNS label"));
+                return err(
+                    DnsError.with_detail(.malformed_packet, "illegal octet inside DNS label")
+                );
             }
             out.push(b);
             i += 1;
@@ -390,10 +418,12 @@ fn decode_name(pkt: Slice<u8>, pos: &mut usize): String fails DnsError {
     }
     match String.from_utf8(move out) {
         ok(s) => {
-            return ok(move s);
+            return ok(s);
         },
         err(_) => {
-            return err(DnsError.with_detail(.malformed_packet, "non-UTF-8 bytes in DNS name"));
+            return err(
+                DnsError.with_detail(.malformed_packet, "non-UTF-8 bytes in DNS name")
+            );
         },
     }
 }
@@ -407,10 +437,12 @@ fn decode_rdata(
 ): RData fails DnsError {
     let rdata_end = rdata_start + rdlength;
     if (rclass != DNS_CLASS_IN) {
-        return ok(RData.unknown {
-            rtype: rtype_raw,
-            data: clone_bytes(pkt[rdata_start..rdata_end]),
-        });
+        return ok(
+            RData.unknown {
+                rtype: rtype_raw,
+                data: clone_bytes(pkt[rdata_start..rdata_end]),
+            }
+        );
     }
     let rt = RecordType.from_code(rtype_raw);
     match rt {
@@ -418,18 +450,22 @@ fn decode_rdata(
             if (rdlength != 4) {
                 return err(DnsError.with_detail(.malformed_packet, "invalid A RDLENGTH"));
             }
-            return ok(RData.a {
-                addr: Ipv4Addr.new(
-                    pkt[rdata_start],
-                    pkt[rdata_start + 1],
-                    pkt[rdata_start + 2],
-                    pkt[rdata_start + 3]
-                ),
-            });
+            return ok(
+                RData.a {
+                    addr: Ipv4Addr.new(
+                        pkt[rdata_start],
+                        pkt[rdata_start + 1],
+                        pkt[rdata_start + 2],
+                        pkt[rdata_start + 3]
+                    ),
+                }
+            );
         },
         .aaaa => {
             if (rdlength != 16) {
-                return err(DnsError.with_detail(.malformed_packet, "invalid AAAA RDLENGTH"));
+                return err(
+                    DnsError.with_detail(.malformed_packet, "invalid AAAA RDLENGTH")
+                );
             }
             var octets: u8[16] = [0; 16];
             var i: usize = 0;
@@ -443,7 +479,9 @@ fn decode_rdata(
             var cursor = rdata_start;
             var target = try decode_name(pkt, &mut cursor);
             if (cursor != rdata_end) {
-                return err(DnsError.with_detail(.malformed_packet, "trailing bytes in CNAME RDATA"));
+                return err(
+                    DnsError.with_detail(.malformed_packet, "trailing bytes in CNAME RDATA")
+                );
             }
             return ok(RData.cname { target: move target });
         },
@@ -451,7 +489,9 @@ fn decode_rdata(
             var cursor = rdata_start;
             var target = try decode_name(pkt, &mut cursor);
             if (cursor != rdata_end) {
-                return err(DnsError.with_detail(.malformed_packet, "trailing bytes in PTR RDATA"));
+                return err(
+                    DnsError.with_detail(.malformed_packet, "trailing bytes in PTR RDATA")
+                );
             }
             return ok(RData.ptr { target: move target });
         },
@@ -459,7 +499,9 @@ fn decode_rdata(
             var cursor = rdata_start;
             var target = try decode_name(pkt, &mut cursor);
             if (cursor != rdata_end) {
-                return err(DnsError.with_detail(.malformed_packet, "trailing bytes in NS RDATA"));
+                return err(
+                    DnsError.with_detail(.malformed_packet, "trailing bytes in NS RDATA")
+                );
             }
             return ok(RData.ns { target: move target });
         },
@@ -471,7 +513,9 @@ fn decode_rdata(
             var cursor = rdata_start + 2;
             var ex = try decode_name(pkt, &mut cursor);
             if (cursor != rdata_end) {
-                return err(DnsError.with_detail(.malformed_packet, "trailing bytes in MX RDATA"));
+                return err(
+                    DnsError.with_detail(.malformed_packet, "trailing bytes in MX RDATA")
+                );
             }
             return ok(RData.mx { value: MxRecord { preference: pref, exchange: move ex } });
         },
@@ -485,11 +529,20 @@ fn decode_rdata(
             var cursor = rdata_start + 6;
             var target = try decode_name(pkt, &mut cursor);
             if (cursor != rdata_end) {
-                return err(DnsError.with_detail(.malformed_packet, "trailing bytes in SRV RDATA"));
+                return err(
+                    DnsError.with_detail(.malformed_packet, "trailing bytes in SRV RDATA")
+                );
             }
-            return ok(RData.srv {
-                value: SrvRecord { priority: prio, weight: weight, port: port, target: move target },
-            });
+            return ok(
+                RData.srv {
+                    value: SrvRecord {
+                        priority: prio,
+                        weight: weight,
+                        port: port,
+                        target: move target
+                    },
+                }
+            );
         },
         .txt => {
             var chunks = ArrayList<ArrayList<u8>>.new();
@@ -498,7 +551,9 @@ fn decode_rdata(
                 let slen = pkt[cursor] as usize;
                 cursor += 1;
                 if (cursor + slen > rdata_end) {
-                    return err(DnsError.with_detail(.malformed_packet, "truncated TXT character-string"));
+                    return err(
+                        DnsError.with_detail(.malformed_packet, "truncated TXT character-string")
+                    );
                 }
                 chunks.push(clone_bytes(pkt[cursor..(cursor + slen)]));
                 cursor += slen;
@@ -512,7 +567,9 @@ fn decode_rdata(
             let flags = pkt[rdata_start];
             let tag_len = pkt[rdata_start + 1] as usize;
             if (tag_len == 0 || 2 + tag_len > rdlength) {
-                return err(DnsError.with_detail(.malformed_packet, "invalid CAA tag length"));
+                return err(
+                    DnsError.with_detail(.malformed_packet, "invalid CAA tag length")
+                );
             }
             var tag_bytes = ArrayList<u8>.new();
             tag_bytes.reserve(tag_len);
@@ -520,22 +577,28 @@ fn decode_rdata(
             while (i < tag_len) {
                 let tb = pkt[rdata_start + 2 + i];
                 if (!tb.is_ascii_alphanumeric()) {
-                    return err(DnsError.with_detail(.malformed_packet, "invalid character in CAA tag"));
+                    return err(
+                        DnsError.with_detail(.malformed_packet, "invalid character in CAA tag")
+                    );
                 }
                 tag_bytes.push(tb);
                 i += 1;
             }
             var tag = String.from_utf8_lossy(tag_bytes.as_slice());
             let val = clone_bytes(pkt[(rdata_start + 2 + tag_len)..rdata_end]);
-            return ok(RData.caa {
-                value: CaaRecord { flags: flags, tag: move tag, value: move val },
-            });
+            return ok(
+                RData.caa {
+                    value: CaaRecord { flags: flags, tag: move tag, value: move val },
+                }
+            );
         },
         .other { code: _ } => {
-            return ok(RData.unknown {
-                rtype: rtype_raw,
-                data: clone_bytes(pkt[rdata_start..rdata_end]),
-            });
+            return ok(
+                RData.unknown {
+                    rtype: rtype_raw,
+                    data: clone_bytes(pkt[rdata_start..rdata_end]),
+                }
+            );
         },
     }
 }
@@ -568,38 +631,54 @@ fn decode_rr_section(
         *pos += rdlength;
         if (rtype_raw == DNS_OPT_TYPE) {
             if (!is_additional) {
-                return err(DnsError.with_detail(.malformed_packet, "EDNS0 OPT RR outside additional section"));
+                return err(
+                    DnsError.with_detail(
+                        .malformed_packet,
+                        "EDNS0 OPT RR outside additional section"
+                    )
+                );
             }
             if (*seen_opt) {
-                return err(DnsError.with_detail(.malformed_packet, "duplicate EDNS0 OPT RR"));
+                return err(
+                    DnsError.with_detail(.malformed_packet, "duplicate EDNS0 OPT RR")
+                );
             }
             if (!(name == ".")) {
-                return err(DnsError.with_detail(.malformed_packet, "EDNS0 OPT RR owner must be root '.'"));
+                return err(
+                    DnsError.with_detail(
+                        .malformed_packet,
+                        "EDNS0 OPT RR owner must be root '.'"
+                    )
+                );
             }
             *seen_opt = true;
             // RFC 6891 §6.1.3: upper 8 bits of OPT TTL carry EXTENDED-RCODE.
             *ext_rcode_hi = ((ttl >> 24) & 0xFF) as u16;
             let raw_data = clone_bytes(pkt[rdata_start..(rdata_start + rdlength)]);
-            out.push(Record {
-                name: move name,
-                rtype: RecordType.from_code(rtype_raw),
-                rclass: rclass,
-                ttl: ttl,
-                rdata: RData.unknown { rtype: rtype_raw, data: move raw_data },
-            });
+            out.push(
+                Record {
+                    name: move name,
+                    rtype: RecordType.from_code(rtype_raw),
+                    rclass: rclass,
+                    ttl: ttl,
+                    rdata: RData.unknown { rtype: rtype_raw, data: move raw_data },
+                }
+            );
         } else {
             var rdata = try decode_rdata(pkt, rtype_raw, rclass, rdata_start, rdlength);
-            out.push(Record {
-                name: move name,
-                rtype: RecordType.from_code(rtype_raw),
-                rclass: rclass,
-                ttl: ttl,
-                rdata: move rdata,
-            });
+            out.push(
+                Record {
+                    name: move name,
+                    rtype: RecordType.from_code(rtype_raw),
+                    rclass: rclass,
+                    ttl: ttl,
+                    rdata: move rdata,
+                }
+            );
         }
         i += 1;
     }
-    return ok(move out);
+    return ok(out);
 }
 
 /// Decodes a DNS wire response packet into `Response`.
@@ -610,12 +689,16 @@ fn decode_rr_section(
 /// @fails Returns `DnsError` (`malformed_packet` or `limit_exceeded`).
 pub fn decode_response(pkt: Slice<u8>): Response fails DnsError {
     if (pkt.len() < 12) {
-        return err(DnsError.with_detail(.malformed_packet, "DNS packet shorter than 12-byte header"));
+        return err(
+            DnsError.with_detail(.malformed_packet, "DNS packet shorter than 12-byte header")
+        );
     }
     let id = read_u16_be(pkt, 0);
     let flags = read_u16_be(pkt, 2);
     if ((flags & 0x8000) == 0) {
-        return err(DnsError.with_detail(.malformed_packet, "DNS packet is not a response (QR=0)"));
+        return err(
+            DnsError.with_detail(.malformed_packet, "DNS packet is not a response (QR=0)")
+        );
     }
     let qdcount = read_u16_be(pkt, 4) as usize;
     let ancount = read_u16_be(pkt, 6) as usize;
@@ -625,7 +708,9 @@ pub fn decode_response(pkt: Slice<u8>): Response fails DnsError {
         return err(DnsError.with_detail(.malformed_packet, "DNS response QDCOUNT > 1"));
     }
     if (ancount + nscount + arcount > MAX_RR_COUNT) {
-        return err(DnsError.with_detail(.limit_exceeded, "DNS response RR count exceeds MAX_RR_COUNT"));
+        return err(
+            DnsError.with_detail(.limit_exceeded, "DNS response RR count exceeds MAX_RR_COUNT")
+        );
     }
     var pos: usize = 12;
     var questions = ArrayList<Question>.new();
@@ -644,22 +729,45 @@ pub fn decode_response(pkt: Slice<u8>): Response fails DnsError {
     }
     var seen_opt = false;
     var ext_rcode_hi: u16 = 0;
-    var answers = try decode_rr_section(pkt, &mut pos, ancount, false, &mut seen_opt, &mut ext_rcode_hi);
-    var authorities = try decode_rr_section(pkt, &mut pos, nscount, false, &mut seen_opt, &mut ext_rcode_hi);
-    var additionals = try decode_rr_section(pkt, &mut pos, arcount, true, &mut seen_opt, &mut ext_rcode_hi);
+    var answers = try decode_rr_section(
+        pkt,
+        &mut pos,
+        ancount,
+        false,
+        &mut seen_opt,
+        &mut ext_rcode_hi
+    );
+    var authorities = try decode_rr_section(
+        pkt,
+        &mut pos,
+        nscount,
+        false,
+        &mut seen_opt,
+        &mut ext_rcode_hi
+    );
+    var additionals = try decode_rr_section(
+        pkt,
+        &mut pos,
+        arcount,
+        true,
+        &mut seen_opt,
+        &mut ext_rcode_hi
+    );
     let rcode = (ext_rcode_hi << 4) | (flags & 0x000F);
-    return ok(Response {
-        id: id,
-        rcode: rcode,
-        authoritative: (flags & 0x0400) != 0,
-        truncated: (flags & 0x0200) != 0,
-        recursion_desired: (flags & 0x0100) != 0,
-        recursion_available: (flags & 0x0080) != 0,
-        questions: move questions,
-        answers: move answers,
-        authorities: move authorities,
-        additionals: move additionals,
-    });
+    return ok(
+        Response {
+            id: id,
+            rcode: rcode,
+            authoritative: (flags & 0x0400) != 0,
+            truncated: (flags & 0x0200) != 0,
+            recursion_desired: (flags & 0x0100) != 0,
+            recursion_available: (flags & 0x0080) != 0,
+            questions: move questions,
+            answers: move answers,
+            authorities: move authorities,
+            additionals: move additionals,
+        }
+    );
 }
 
 /// Checks that `resp` echoes `expected_id` and the original question `(qname_norm, qtype, IN)`.
@@ -676,9 +784,8 @@ pub(pkg) fn response_matches_query(
         return false;
     }
     let q = &resp.questions[0];
-    return q.qclass == DNS_CLASS_IN
-        && q.rtype == qtype
-        && q.name.view().eq_ignore_ascii_case(qname_norm);
+    return q.qclass == DNS_CLASS_IN && q.rtype == qtype &&
+        q.name.view().eq_ignore_ascii_case(qname_norm);
 }
 
 fn push_dec_u8_bytes(out: &mut ArrayList<u8>, v: u8) {

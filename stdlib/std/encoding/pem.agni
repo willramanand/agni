@@ -399,7 +399,9 @@ fn iter_view_with_limits(src: StringView, limits: Limits): PemIter fails PemErro
     if (src.byte_len() > limits.max_input_bytes) {
         return err(PemError.input_too_large);
     }
-    return ok(PemIter { src: src, pos: 0, blocks_seen: 0, limits: limits, done: false, });
+    return ok(
+        PemIter { src: src, pos: 0, blocks_seen: 0, limits: limits, done: false, }
+    );
 }
 
 /// Creates a `PemIter` over `src` using `Limits.defaults()`.
@@ -430,7 +432,10 @@ pub fn parse_with_limits<ref T: Text>(src: T, limits: Limits): PemBlock fails Pe
     return parse_view_with_limits(src.view(), limits);
 }
 
-fn parse_all_view_with_limits(src: StringView, limits: Limits): ArrayList<PemBlock> fails PemError {
+fn parse_all_view_with_limits(
+    src: StringView,
+    limits: Limits
+): ArrayList<PemBlock> fails PemError {
     var it = try iter_view_with_limits(src, limits);
     var blocks = ArrayList<PemBlock>.new();
     while (true) {
@@ -454,7 +459,10 @@ pub fn parse_all<ref T: Text>(src: T): ArrayList<PemBlock> fails PemError {
 }
 
 /// Parses all RFC 7468 PEM encapsulation blocks in `src` using explicit `limits`.
-pub fn parse_all_with_limits<ref T: Text>(src: T, limits: Limits): ArrayList<PemBlock> fails PemError {
+pub fn parse_all_with_limits<ref T: Text>(
+    src: T,
+    limits: Limits
+): ArrayList<PemBlock> fails PemError {
     return parse_all_view_with_limits(src.view(), limits);
 }
 
@@ -526,7 +534,11 @@ fn write_to_view(w: &mut Write, label: StringView, data: Slice<u8>) fails PemWri
 }
 
 /// Streams a single RFC 7468 PEM block (64-char Base64 lines, LF endings) to `w` without heap allocation.
-pub fn write_to<ref T: Text>(w: &mut Write, label: T, data: Slice<u8>) fails PemWriteError {
+pub fn write_to<ref T: Text>(
+    w: &mut Write,
+    label: T,
+    data: Slice<u8>
+) fails PemWriteError {
     return write_to_view(move w, label.view(), data);
 }
 
@@ -536,8 +548,12 @@ ref struct StringWrite impl Write {
 
 fn StringWrite.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     match self.out.try_push_utf8_lossy(bytes) {
-        ok() => { return ok(bytes.len()); },
-        err(_) => { return err(IoError { kind: IoErrorKind.out_of_memory, code: 0 }); },
+        ok() => {
+            return ok(bytes.len());
+        },
+        err(_) => {
+            return err(IoError { kind: IoErrorKind.out_of_memory, code: 0 });
+        },
     }
 }
 
@@ -560,11 +576,15 @@ fn encode_to_view(out: &mut String, label: StringView, data: Slice<u8>) fails Pe
     }
     match out.try_reserve(pem_estimated_bytes(lbl.len(), data.len())) {
         ok() => {},
-        err(_) => { return err(PemError.alloc_failed); },
+        err(_) => {
+            return err(PemError.alloc_failed);
+        },
     }
     var sink = StringWrite { out: move out };
     match write_to_view(&mut sink, label, data) {
-        ok() => { return ok(); },
+        ok() => {
+            return ok();
+        },
         err(e) => {
             return match e {
                 .pem { cause: pe } => err(pe),
@@ -586,6 +606,10 @@ pub fn encode<ref T: Text>(label: T, data: Slice<u8>): String fails PemError {
 }
 
 /// Encodes `data` as an RFC 7468 PEM block and appends it directly onto `out`.
-pub fn encode_to<ref T: Text>(out: &mut String, label: T, data: Slice<u8>) fails PemError {
+pub fn encode_to<ref T: Text>(
+    out: &mut String,
+    label: T,
+    data: Slice<u8>
+) fails PemError {
     return encode_to_view(out, label.view(), data);
 }

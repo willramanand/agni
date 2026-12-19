@@ -55,15 +55,22 @@ pub fn EventType.description(self: &Self): StringView {
     };
 }
 
-fn encode_wide_nul(text: StringView, allow_empty: bool): ArrayList<u16> fails io_error::IoError {
+fn encode_wide_nul(
+    text: StringView,
+    allow_empty: bool
+): ArrayList<u16> fails io_error::IoError {
     if (!allow_empty && text.byte_len() == 0) {
-        return err(io_error::IoError { kind: io_error::ErrorKind.invalid_input, code: 0 });
+        return err(
+            io_error::IoError { kind: io_error::ErrorKind.invalid_input, code: 0 }
+        );
     }
     let bytes = text.bytes();
     var i: usize = 0;
     while (i < bytes.len()) {
         if (bytes[i] == 0) {
-            return err(io_error::IoError { kind: io_error::ErrorKind.invalid_input, code: 0 });
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind.invalid_input, code: 0 }
+            );
         }
         i += 1;
     }
@@ -71,11 +78,13 @@ fn encode_wide_nul(text: StringView, allow_empty: bool): ArrayList<u16> fails io
     match utf16::from_wtf8(bytes, &mut wide) {
         ok() => {},
         err(_) => {
-            return err(io_error::IoError { kind: io_error::ErrorKind.invalid_input, code: 0 });
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind.invalid_input, code: 0 }
+            );
         },
     }
     wide.push(0);
-    return ok(move wide);
+    return ok(wide);
 }
 
 /// Owned handle to a registered Windows Event Log source (`DeregisterEventSource` on drop).
@@ -106,7 +115,12 @@ pub fn EventLog.open(source_name: StringView): Self fails io_error::IoError {
 /// Writes an event entry with `kind`, `event_id`, and `message` to the Windows Event Log via `ReportEventW`.
 ///
 /// @fails Returns `io::IoError` if `message` contains a NUL byte / invalid WTF-8 or `ReportEventW` fails.
-pub fn EventLog.report(self: &Self, kind: EventType, event_id: u32, message: StringView) fails io_error::IoError {
+pub fn EventLog.report(
+    self: &Self,
+    kind: EventType,
+    event_id: u32,
+    message: StringView
+) fails io_error::IoError {
     let wide = try encode_wide_nul(message, true);
     var ok_call: c_int = 0;
     var err_code: u32 = 0;
@@ -138,7 +152,7 @@ drop fn EventLog(self: &mut EventLog) {
     if (self.handle != 0) {
         /// SAFETY(ffi): Deregisters owned Win32 event source handle once on drop.
         unsafe {
-            discard DeregisterEventSource(self.handle);
+            DeregisterEventSource(self.handle);
         }
         self.handle = 0;
     }

@@ -104,7 +104,8 @@ pub fn Ipv4Addr.is_unspecified(self: &Self): bool {
 
 /// Equality check for IPv4 addresses.
 pub fn Ipv4Addr.Eq.eq(self: &Self, other: &Self): bool {
-    return self.bytes[0] == other.bytes[0] && self.bytes[1] == other.bytes[1] && self.bytes[2] == other.bytes[2] && self.bytes[3] == other.bytes[3];
+    return self.bytes[0] == other.bytes[0] && self.bytes[1] == other.bytes[1] &&
+        self.bytes[2] == other.bytes[2] && self.bytes[3] == other.bytes[3];
 }
 
 /// Feeds the 4 address octets into `state`.
@@ -208,7 +209,7 @@ pub fn Ipv4Addr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoE
 pub fn Ipv4Addr.to_string(self: &Self): String {
     var s = String.new();
     self.format_to(&mut s);
-    return move s;
+    return s;
 }
 
 /// An IPv6 address stored as 16 octets in network byte order.
@@ -217,7 +218,16 @@ pub struct Ipv6Addr impl Eq, Hash, Copy, Plain {
 }
 
 /// Constructs an IPv6 address from eight 16-bit segments.
-pub fn Ipv6Addr.new(a: u16, b: u16, c: u16, d: u16, e: u16, f: u16, g: u16, h: u16): Self {
+pub fn Ipv6Addr.new(
+    a: u16,
+    b: u16,
+    c: u16,
+    d: u16,
+    e: u16,
+    f: u16,
+    g: u16,
+    h: u16
+): Self {
     return Ipv6Addr {
         bytes: [
             ((a >> 8) & 0xFF) as u8,
@@ -438,7 +448,10 @@ fn ipv6_parse_view(text: StringView): Ipv6Addr fails AddrParseError {
     }
     var segs: u16[8] = [0; 8];
     if let split = ellipsis {
-        if ((split > 0 && raw[split - 1] == 58) || (split + 2 < raw.len() && raw[split + 2] == 58)) {
+        if (
+            (split > 0 && raw[split - 1] == 58) ||
+                (split + 2 < raw.len() && raw[split + 2] == 58)
+        ) {
             return err(AddrParseError.invalid_ip);
         }
         var front: u16[8] = [0; 8];
@@ -595,7 +608,7 @@ pub fn Ipv6Addr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoE
 pub fn Ipv6Addr.to_string(self: &Self): String {
     var s = String.new();
     self.format_to(&mut s);
-    return move s;
+    return s;
 }
 
 /// Version-agnostic IP address (`v4` or `v6`).
@@ -708,7 +721,7 @@ pub fn IpAddr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoErr
 pub fn IpAddr.to_string(self: &Self): String {
     var s = String.new();
     self.format_to(&mut s);
-    return move s;
+    return s;
 }
 
 /// IP socket address pairing `ip` and UDP/TCP `port`.
@@ -911,5 +924,5 @@ pub fn SocketAddr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails I
 pub fn SocketAddr.to_string(self: &Self): String {
     var s = String.new();
     self.format_to(&mut s);
-    return move s;
+    return s;
 }

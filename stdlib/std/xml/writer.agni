@@ -235,7 +235,10 @@ pub fn Writer.write_decl(
     encoding: StringView?,
     standalone: bool?
 ) fails Error {
-    if (self.has_decl || self.has_prolog_misc || self.has_root || self.in_start_tag || self.stack_ends.len() != 0) {
+    if (
+        self.has_decl || self.has_prolog_misc || self.has_root || self.in_start_tag ||
+            self.stack_ends.len() != 0
+    ) {
         return err(Error.from_kind(.writer_state));
     }
     if (!chars::is_valid_version_num(version)) {
@@ -331,7 +334,11 @@ pub fn Writer.attr_view(self: &mut Self, nv: StringView, vv: StringView) fails E
 }
 
 /// Appends an attribute `name="escaped_value"` to the currently open `start_element`.
-pub fn Writer.attr<ref K: Text, ref V: Text>(self: &mut Self, name: K, value: V) fails Error {
+pub fn Writer.attr<ref K: Text, ref V: Text>(
+    self: &mut Self,
+    name: K,
+    value: V
+) fails Error {
     return self.attr_view(name.view(), value.view());
 }
 
@@ -468,7 +475,10 @@ pub fn Writer.write_pi_view(self: &mut Self, tv: StringView, dv: StringView) fai
 }
 
 /// Writes a processing instruction `<?target data?>` (or `<?target?>` when `data` is empty).
-pub fn Writer.write_pi<ref K: Text, ref V: Text>(self: &mut Self, target: K, data: V) fails Error {
+pub fn Writer.write_pi<
+    ref K: Text,
+    ref V: Text
+>(self: &mut Self, target: K, data: V) fails Error {
     return self.write_pi_view(target.view(), data.view());
 }
 

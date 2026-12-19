@@ -136,7 +136,11 @@ pub struct AutoIncrement impl Copy {}
 
 /// Decodes an integer-backed fieldless enum from a SQL cell via its backing integer `I` and `from_raw`.
 /// @fails SqlError if the cell cannot decode to `I` or `from_raw(raw)` returns `null`.
-pub fn decode_enum<E, I: SqlDecode, F: Fn(I): E?>(val: &SqlValue, from_raw: F): E fails SqlError {
+pub fn decode_enum<
+    E,
+    I: SqlDecode,
+    F: Fn(I): E?
+>(val: &SqlValue, from_raw: F): E fails SqlError {
     let raw = try I.from_sql(val);
     if let parsed = from_raw(move raw) {
         return ok(parsed);
@@ -540,7 +544,10 @@ fn find_named_param(params: Slice<NamedParam>, name: Slice<u8>): usize? {
 /// occurrences clone the matching parameter; `@@sysvar` and bare `@` are left verbatim.
 /// @fails SqlError `invalid_argument` on embedded NUL, unterminated quote/comment, missing parameter,
 /// or parameter count exceeding 65535.
-pub fn bind_named<ref T: Text>(sql: T, params: Slice<NamedParam>): SqlStatement fails SqlError {
+pub fn bind_named<ref T: Text>(
+    sql: T,
+    params: Slice<NamedParam>
+): SqlStatement fails SqlError {
     let view = sql.view();
     let src = view.bytes();
     let n = src.len();
@@ -556,9 +563,8 @@ pub fn bind_named<ref T: Text>(sql: T, params: Slice<NamedParam>): SqlStatement 
     while (i < n) {
         let b = src[i];
         if (b == 39) {
-            let is_e = i > 0 && (src[i - 1] == b'E' || src[i - 1] == b'e') && (i == 1 || !is_sql_ident_byte(
-                src[i - 2]
-            ));
+            let is_e = i > 0 && (src[i - 1] == b'E' || src[i - 1] == b'e') &&
+                (i == 1 || !is_sql_ident_byte(src[i - 2]));
             if let end = skip_sql_quoted(src, i + 1, 39, is_e) {
                 i = end;
             } else {
@@ -1493,11 +1499,9 @@ pub fn i64.from_sql(val: &SqlValue): i64 fails SqlError {
         .bool_val { v } => ok(if (*v) { 1 } else { 0 }),
         .null_val => err(SqlError.of(.unexpected_null)),
         .f64_val { v: _ } => err(SqlError.of(.type_mismatch)),
-        .text_val { v } => text_signed_range(
-            v.view(),
-            -9223372036854775807 - 1,
-            9223372036854775807
-        ),
+        .text_val {
+            v
+        } => text_signed_range(v.view(), -9223372036854775807 - 1, 9223372036854775807),
         .bytes_val { v: _ } => err(SqlError.of(.type_mismatch)),
     };
 }
@@ -2051,7 +2055,10 @@ pub fn decode_row_take<T: meta::Record>(row: &mut Row): T fails SqlError {
 /// caches it across rows and executions. Fails only with `extra_column` (`@sql::DenyExtraColumns`)
 /// or `missing_column` for hidden fields, the checks `decode_row` makes before any field.
 /// @fails SqlError on a hidden field or a denied extra column.
-pub fn build_col_map<T: meta::Record>(header: &RowHeader, out: &mut ArrayList<usize>) fails SqlError {
+pub fn build_col_map<T: meta::Record>(
+    header: &RowHeader,
+    out: &mut ArrayList<usize>
+) fails SqlError {
     out.clear();
     if (meta::has_hidden<T>()) {
         return err(SqlError.of(.missing_column));
@@ -2108,7 +2115,10 @@ pub fn build_col_map<T: meta::Record>(header: &RowHeader, out: &mut ArrayList<us
 /// intermediate `Row`. Same errors as `decode_row` on the copied row, in field order; a partial
 /// prefix is dropped on failure. Every `map` entry is `NO_COL` or below `rd`'s column count.
 /// @fails SqlError on a missing / mistyped / NULL column.
-pub fn decode_reader_row<T: meta::Record>(rd: &ColReader, map: Slice<usize>): T fails SqlError {
+pub fn decode_reader_row<T: meta::Record>(
+    rd: &ColReader,
+    map: Slice<usize>
+): T fails SqlError {
     require_visible_fields<T>();
     var slot = memory::Uninit<T>.new();
     var init_count: usize = 0;

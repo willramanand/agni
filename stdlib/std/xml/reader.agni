@@ -131,12 +131,18 @@ pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader> {
 }
 
 /// Creates an XML `Reader` borrowing `src` with validated `options`.
-pub fn Reader.from_str_with(src: StringView, options: Options): Reader<SliceReader> fails Error {
+pub fn Reader.from_str_with(
+    src: StringView,
+    options: Options
+): Reader<SliceReader> fails Error {
     return Reader<SliceReader>.with_options(SliceReader.new(src.bytes()), options);
 }
 
 /// Creates an XML `Reader` borrowing `bytes` with validated `options`.
-pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: Options): Reader<SliceReader> fails Error {
+pub fn Reader.from_bytes_with(
+    bytes: Slice<u8>,
+    options: Options
+): Reader<SliceReader> fails Error {
     return Reader<SliceReader>.with_options(SliceReader.new(bytes), options);
 }
 
@@ -374,7 +380,10 @@ fn Reader.check_bom(self: &mut Self) fails Error {
 }
 
 // Consumes one UTF-8 scalar (either ASCII < 0x80 or 2..4 byte sequence) and checks validity.
-fn Reader.read_utf8_scalar_to(self: &mut Self, out: SliceMut<u8>): (u32, usize) fails Error {
+fn Reader.read_utf8_scalar_to(
+    self: &mut Self,
+    out: SliceMut<u8>
+): (u32, usize) fails Error {
     let b0 = try self.peek_or(.unexpected_end);
     if (b0 < 0x80) {
         try self.consume_byte();
@@ -955,7 +964,9 @@ fn Reader.read_comment(self: &mut Self): EventKind fails Error {
             var scan = scan_start;
             while (scan < scan_limit) {
                 let b = self.io_buf[scan];
-                if (b == b'-' || b == b'\r' || b >= 0x80 || (b < 0x20 && b != b'\t' && b != b'\n')) {
+                if (
+                    b == b'-' || b == b'\r' || b >= 0x80 || (b < 0x20 && b != b'\t' && b != b'\n')
+                ) {
                     break;
                 }
                 if (b == b'\n') {
@@ -983,7 +994,10 @@ fn Reader.read_comment(self: &mut Self): EventKind fails Error {
             }
             if (scan == scan_limit && bound < avail) {
                 let nb = self.io_buf[scan];
-                if (nb != b'-' && nb != b'\r' && nb < 0x80 && (nb >= 0x20 || nb == b'\t' || nb == b'\n')) {
+                if (
+                    nb != b'-' && nb != b'\r' && nb < 0x80 &&
+                        (nb >= 0x20 || nb == b'\t' || nb == b'\n')
+                ) {
                     if (self.cur_offset >= self.options.limits.max_input_bytes) {
                         return err(self.err_here(.input_too_large));
                     }
@@ -1061,7 +1075,9 @@ fn Reader.read_cdata(self: &mut Self): EventKind fails Error {
             var scan = scan_start;
             while (scan < scan_limit) {
                 let b = self.io_buf[scan];
-                if (b == b']' || b == b'\r' || b >= 0x80 || (b < 0x20 && b != b'\t' && b != b'\n')) {
+                if (
+                    b == b']' || b == b'\r' || b >= 0x80 || (b < 0x20 && b != b'\t' && b != b'\n')
+                ) {
                     break;
                 }
                 if (b == b'\n') {
@@ -1089,7 +1105,10 @@ fn Reader.read_cdata(self: &mut Self): EventKind fails Error {
             }
             if (scan == scan_limit && bound < avail) {
                 let nb = self.io_buf[scan];
-                if (nb != b']' && nb != b'\r' && nb < 0x80 && (nb >= 0x20 || nb == b'\t' || nb == b'\n')) {
+                if (
+                    nb != b']' && nb != b'\r' && nb < 0x80 &&
+                        (nb >= 0x20 || nb == b'\t' || nb == b'\n')
+                ) {
                     if (self.cur_offset >= self.options.limits.max_input_bytes) {
                         return err(self.err_here(.input_too_large));
                     }
@@ -1361,7 +1380,9 @@ fn Reader.read_pi(self: &mut Self, allow_xml_decl: bool): EventKind fails Error 
 }
 
 fn Reader.skip_doctype(self: &mut Self) fails Error {
-    if (!self.options.allow_empty_doctype || self.seen_doctype || self.phase >= PHASE_CONTENT) {
+    if (
+        !self.options.allow_empty_doctype || self.seen_doctype || self.phase >= PHASE_CONTENT
+    ) {
         return err(self.err_here(.dtd_forbidden));
     }
     self.seen_doctype = true;
@@ -1442,7 +1463,10 @@ fn Reader.read_text(self: &mut Self): EventKind? fails Error {
             var scan = scan_start;
             while (scan < scan_limit) {
                 let b = self.io_buf[scan];
-                if (b == b'<' || b == b'&' || b == b']' || b == b'>' || b == b'\r' || b >= 0x80 || (b < 0x20 && b != b'\t' && b != b'\n')) {
+                if (
+                    b == b'<' || b == b'&' || b == b']' || b == b'>' || b == b'\r' || b >= 0x80 ||
+                        (b < 0x20 && b != b'\t' && b != b'\n')
+                ) {
                     break;
                 }
                 if (b == b'\n') {
@@ -1471,7 +1495,10 @@ fn Reader.read_text(self: &mut Self): EventKind? fails Error {
             }
             if (scan == scan_limit && bound < avail) {
                 let nb = self.io_buf[scan];
-                if (nb != b'<' && nb != b'&' && nb != b']' && nb != b'>' && nb != b'\r' && nb < 0x80 && (nb >= 0x20 || nb == b'\t' || nb == b'\n')) {
+                if (
+                    nb != b'<' && nb != b'&' && nb != b']' && nb != b'>' && nb != b'\r' &&
+                        nb < 0x80 && (nb >= 0x20 || nb == b'\t' || nb == b'\n')
+                ) {
                     if (self.cur_offset >= self.options.limits.max_input_bytes) {
                         return err(self.err_here(.input_too_large));
                     }
@@ -1530,9 +1557,11 @@ fn Reader.read_text(self: &mut Self): EventKind? fails Error {
     if (has_non_ascii) {
         try chars::validate_xml_bytes(self.tok_buf.as_slice()[start..end]);
     }
-    if (end == start || (self.options.ignore_whitespace_text && chars::is_all_xml_ws(
-        self.tok_buf.as_slice()[start..end]
-    ))) {
+    if (
+        end == start ||
+            (self.options.ignore_whitespace_text &&
+                chars::is_all_xml_ws(self.tok_buf.as_slice()[start..end]))
+    ) {
         return ok(null);
     }
     self.text_start = start;
@@ -1705,7 +1734,12 @@ pub fn Reader.next_event(self: &mut Self): EventKind fails Error {
     }
 }
 
-fn clone_tok_string(bytes: Slice<u8>, line: u64, col: u64, offset: usize): String fails Error {
+fn clone_tok_string(
+    bytes: Slice<u8>,
+    line: u64,
+    col: u64,
+    offset: usize
+): String fails Error {
     var buf = ArrayList<u8>.new();
     match buf.try_extend_from_slice(bytes) {
         ok() => {},

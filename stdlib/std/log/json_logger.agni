@@ -164,7 +164,7 @@ fn format_json_line(level: Level, msg: StringView, fields: Slice<Field>): ArrayL
         i += 1;
     }
     out.extend_from_slice("}}\n".bytes());
-    return move out;
+    return out;
 }
 
 fn backup_path(base: StringView, index: usize): String {
@@ -334,7 +334,12 @@ pub fn JsonLogger.clone(self: &Self): Self {
 }
 
 /// Logs one structured JSON line when `level >= min_level`.
-pub fn JsonLogger.log(self: &Self, level: Level, msg: StringView, fields: Slice<Field>) {
+pub fn JsonLogger.log(
+    self: &Self,
+    level: Level,
+    msg: StringView,
+    fields: Slice<Field>
+) {
     let st = self.inner.get();
     if (level.raw() < st.min_level.raw()) {
         return;

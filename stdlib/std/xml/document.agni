@@ -57,13 +57,13 @@ struct DomAttr {
 
 struct DomNode {
     kind: NodeKind;
-    name: StrSpan;       // element name or PI target
-    text: StrSpan;       // text/cdata/comment content or PI data
+    name: StrSpan; // element name or PI target
+    text: StrSpan; // text/cdata/comment content or PI data
     attr_start: usize;
     attr_count: usize;
-    first_child: usize;  // 0 if none
+    first_child: usize; // 0 if none
     next_sibling: usize; // 0 if none
-    parent: usize;       // 0 for root
+    parent: usize; // 0 for root
 }
 
 /// Owned flat-arena XML 1.0 document (node table + attribute table + shared UTF-8 string pool).
@@ -109,7 +109,9 @@ fn slice_str(doc: &Document, sp: StrSpan): StringView {
     }
     /// SAFETY(pun): All spans in `doc.strings` were pushed from validated UTF-8 `Reader` strings.
     unsafe {
-        return StringView.from_utf8_unchecked(doc.strings.as_slice()[sp.start..sp.start + sp.len]);
+        return StringView.from_utf8_unchecked(
+            doc.strings.as_slice()[sp.start..sp.start + sp.len]
+        );
     }
 }
 
@@ -160,7 +162,9 @@ pub fn Elements.next(self: &mut Self): Element? from self.doc {
         let nd = self.doc.nodes[cur_idx];
         self.cur = nd.next_sibling;
         if (nd.kind == .element) {
-            if (self.filter.is_empty() || slice_str(self.doc, nd.name) == self.filter) {
+            if (
+                self.filter.is_empty() || slice_str(self.doc, nd.name) == self.filter
+            ) {
                 return Element { doc: self.doc, idx: cur_idx };
             }
         }
@@ -191,8 +195,10 @@ fn elems_equal(a: Element, b: Element): bool {
     while (ai < na.attr_count) {
         let aa = a.doc.attrs[na.attr_start + ai];
         let ab = b.doc.attrs[nb.attr_start + ai];
-        if (slice_str(a.doc, aa.name) != slice_str(b.doc, ab.name) ||
-            slice_str(a.doc, aa.val) != slice_str(b.doc, ab.val)) {
+        if (
+            slice_str(a.doc, aa.name) != slice_str(b.doc, ab.name) ||
+                slice_str(a.doc, aa.val) != slice_str(b.doc, ab.val)
+        ) {
             return false;
         }
         ai += 1;
@@ -206,12 +212,17 @@ fn elems_equal(a: Element, b: Element): bool {
             return false;
         }
         if (cna.kind == .element) {
-            if (!elems_equal(Element { doc: a.doc, idx: ca }, Element { doc: b.doc, idx: cb })) {
+            if (!elems_equal(
+                Element { doc: a.doc, idx: ca },
+                Element { doc: b.doc, idx: cb }
+            )) {
                 return false;
             }
         } else {
-            if (slice_str(a.doc, cna.name) != slice_str(b.doc, cnb.name) ||
-                slice_str(a.doc, cna.text) != slice_str(b.doc, cnb.text)) {
+            if (
+                slice_str(a.doc, cna.name) != slice_str(b.doc, cnb.name) ||
+                    slice_str(a.doc, cna.text) != slice_str(b.doc, cnb.text)
+            ) {
                 return false;
             }
         }
@@ -243,7 +254,11 @@ pub fn Element.attr(self: Self, name: StringView): StringView? from self.doc {
 /// Returns an iterator over attributes of this `Element` in document order.
 pub fn Element.attrs(self: Self): Attrs from self.doc {
     let nd = self.doc.nodes[self.idx];
-    return Attrs { doc: self.doc, cur: nd.attr_start, end: nd.attr_start + nd.attr_count };
+    return Attrs {
+        doc: self.doc,
+        cur: nd.attr_start,
+        end: nd.attr_start + nd.attr_count
+    };
 }
 
 /// Returns an iterator over direct child `Node`s of this `Element`.
@@ -253,7 +268,11 @@ pub fn Element.children(self: Self): Children from self.doc {
 
 /// Returns an iterator over direct child `Element`s named `name` (or all child elements when `name` is `""`).
 pub fn Element.elements(self: Self, name: StringView): Elements from self, name {
-    return Elements { doc: self.doc, cur: self.doc.nodes[self.idx].first_child, filter: name };
+    return Elements {
+        doc: self.doc,
+        cur: self.doc.nodes[self.idx].first_child,
+        filter: name
+    };
 }
 
 /// Returns the first direct child `Element` named `name`, or `null` if absent.
@@ -279,14 +298,20 @@ pub fn Element.text(self: Self): String fails Error {
             let s = slice_str(self.doc, nd.text).bytes();
             match out.try_extend_from_slice(s) {
                 ok() => {},
-                err(_) => { return err(Error.from_kind(.out_of_memory)); },
+                err(_) => {
+                    return err(Error.from_kind(.out_of_memory));
+                },
             }
         }
         cur = nd.next_sibling;
     }
     match String.from_utf8(move out) {
-        ok(st) => { return ok(st); },
-        err(_) => { return err(Error.from_kind(.invalid_utf8)); },
+        ok(st) => {
+            return ok(st);
+        },
+        err(_) => {
+            return err(Error.from_kind(.invalid_utf8));
+        },
     }
 }
 
@@ -358,15 +383,27 @@ pub fn Node.text(self: Self): String fails Error {
     var out = ArrayList<u8>.new();
     match out.try_extend_from_slice(slice_str(self.doc, nd.text).bytes()) {
         ok() => {},
-        err(_) => { return err(Error.from_kind(.out_of_memory)); },
+        err(_) => {
+            return err(Error.from_kind(.out_of_memory));
+        },
     }
     match String.from_utf8(move out) {
-        ok(st) => { return ok(st); },
-        err(_) => { return err(Error.from_kind(.invalid_utf8)); },
+        ok(st) => {
+            return ok(st);
+        },
+        err(_) => {
+            return err(Error.from_kind(.invalid_utf8));
+        },
     }
 }
 
-fn push_str(pool: &mut ArrayList<u8>, s: StringView, line: u64, col: u64, off: usize): StrSpan fails Error {
+fn push_str(
+    pool: &mut ArrayList<u8>,
+    s: StringView,
+    line: u64,
+    col: u64,
+    off: usize
+): StrSpan fails Error {
     let bytes = s.bytes();
     let start = pool.len();
     match pool.try_extend_from_slice(bytes) {
@@ -379,7 +416,12 @@ fn push_str(pool: &mut ArrayList<u8>, s: StringView, line: u64, col: u64, off: u
     }
 }
 
-fn link_child(nodes: &mut ArrayList<DomNode>, tails: &mut ArrayList<usize>, stack: &ArrayList<usize>, child_idx: usize) {
+fn link_child(
+    nodes: &mut ArrayList<DomNode>,
+    tails: &mut ArrayList<usize>,
+    stack: &ArrayList<usize>,
+    child_idx: usize
+) {
     if (stack.len() == 0) {
         return;
     }
@@ -399,7 +441,9 @@ fn link_child(nodes: &mut ArrayList<DomNode>, tails: &mut ArrayList<usize>, stac
 pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
     try err_mod::validate_options(options);
     if (bytes.len() > options.limits.max_input_bytes) {
-        return err(err_mod::make_err(.input_too_large, 1, 1, options.limits.max_input_bytes));
+        return err(
+            err_mod::make_err(.input_too_large, 1, 1, options.limits.max_input_bytes)
+        );
     }
     var r = try Reader<SliceReader>.from_bytes_with(bytes, *options);
     var doc = Document {
@@ -409,18 +453,22 @@ pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
         root_idx: 0,
     };
     let empty_sp = StrSpan { start: 0, len: 0 };
-    match doc.nodes.try_push(DomNode {
-        kind: .element,
-        name: empty_sp,
-        text: empty_sp,
-        attr_start: 0,
-        attr_count: 0,
-        first_child: 0,
-        next_sibling: 0,
-        parent: 0,
-    }) {
+    match doc.nodes.try_push(
+        DomNode {
+            kind: .element,
+            name: empty_sp,
+            text: empty_sp,
+            attr_start: 0,
+            attr_count: 0,
+            first_child: 0,
+            next_sibling: 0,
+            parent: 0,
+        }
+    ) {
         ok() => {},
-        err(_) => { return err(Error.from_kind(.out_of_memory)); },
+        err(_) => {
+            return err(Error.from_kind(.out_of_memory));
+        },
     }
 
     var stack = ArrayList<usize>.new();
@@ -443,34 +491,79 @@ pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
         if (k == .start_element) {
             node_count += 1;
             if (node_count > options.limits.max_items) {
-                return err(err_mod::make_err(.too_many_items, r.line(), r.column(), r.offset()));
+                return err(
+                    err_mod::make_err(
+                        .too_many_items,
+                        r.line(),
+                        r.column(),
+                        r.offset()
+                    )
+                );
             }
-            let nm_sp = try push_str(&mut doc.strings, r.name(), r.line(), r.column(), r.offset());
+            let nm_sp = try push_str(
+                &mut doc.strings,
+                r.name(),
+                r.line(),
+                r.column(),
+                r.offset()
+            );
             let attr_start = doc.attrs.len();
             let attr_cnt = r.attr_count();
             var ai: usize = 0;
             while (ai < attr_cnt) {
-                let an = try push_str(&mut doc.strings, r.attr_name(ai) ?? "", r.line(), r.column(), r.offset());
-                let av = try push_str(&mut doc.strings, r.attr_value(ai) ?? "", r.line(), r.column(), r.offset());
+                let an = try push_str(
+                    &mut doc.strings,
+                    r.attr_name(ai) ?? "",
+                    r.line(),
+                    r.column(),
+                    r.offset()
+                );
+                let av = try push_str(
+                    &mut doc.strings,
+                    r.attr_value(ai) ?? "",
+                    r.line(),
+                    r.column(),
+                    r.offset()
+                );
                 match doc.attrs.try_push(DomAttr { name: an, val: av }) {
                     ok() => {},
-                    err(_) => { return err(err_mod::make_err(.out_of_memory, r.line(), r.column(), r.offset())); },
+                    err(_) => {
+                        return err(
+                            err_mod::make_err(
+                                .out_of_memory,
+                                r.line(),
+                                r.column(),
+                                r.offset()
+                            )
+                        );
+                    },
                 }
                 ai += 1;
             }
             let idx = doc.nodes.len();
-            match doc.nodes.try_push(DomNode {
-                kind: .element,
-                name: nm_sp,
-                text: empty_sp,
-                attr_start: attr_start,
-                attr_count: attr_cnt,
-                first_child: 0,
-                next_sibling: 0,
-                parent: 0,
-            }) {
+            match doc.nodes.try_push(
+                DomNode {
+                    kind: .element,
+                    name: nm_sp,
+                    text: empty_sp,
+                    attr_start: attr_start,
+                    attr_count: attr_cnt,
+                    first_child: 0,
+                    next_sibling: 0,
+                    parent: 0,
+                }
+            ) {
                 ok() => {},
-                err(_) => { return err(err_mod::make_err(.out_of_memory, r.line(), r.column(), r.offset())); },
+                err(_) => {
+                    return err(
+                        err_mod::make_err(
+                            .out_of_memory,
+                            r.line(),
+                            r.column(),
+                            r.offset()
+                        )
+                    );
+                },
             }
             if (doc.root_idx == 0) {
                 doc.root_idx = idx;
@@ -479,11 +572,29 @@ pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
             }
             match stack.try_push(idx) {
                 ok() => {},
-                err(_) => { return err(err_mod::make_err(.out_of_memory, r.line(), r.column(), r.offset())); },
+                err(_) => {
+                    return err(
+                        err_mod::make_err(
+                            .out_of_memory,
+                            r.line(),
+                            r.column(),
+                            r.offset()
+                        )
+                    );
+                },
             }
             match tails.try_push(0) {
                 ok() => {},
-                err(_) => { return err(err_mod::make_err(.out_of_memory, r.line(), r.column(), r.offset())); },
+                err(_) => {
+                    return err(
+                        err_mod::make_err(
+                            .out_of_memory,
+                            r.line(),
+                            r.column(),
+                            r.offset()
+                        )
+                    );
+                },
             }
             continue;
         }
@@ -493,7 +604,14 @@ pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
         }
         node_count += 1;
         if (node_count > options.limits.max_items) {
-            return err(err_mod::make_err(.too_many_items, r.line(), r.column(), r.offset()));
+            return err(
+                err_mod::make_err(
+                    .too_many_items,
+                    r.line(),
+                    r.column(),
+                    r.offset()
+                )
+            );
         }
         let nk = if (k == .text) {
             NodeKind.text
@@ -505,24 +623,47 @@ pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
             NodeKind.processing_instruction
         };
         let nm_sp = if (nk == .processing_instruction) {
-            try push_str(&mut doc.strings, r.name(), r.line(), r.column(), r.offset())
+            try push_str(
+                &mut doc.strings,
+                r.name(),
+                r.line(),
+                r.column(),
+                r.offset()
+            )
         } else {
             empty_sp
         };
-        let txt_sp = try push_str(&mut doc.strings, r.text(), r.line(), r.column(), r.offset());
+        let txt_sp = try push_str(
+            &mut doc.strings,
+            r.text(),
+            r.line(),
+            r.column(),
+            r.offset()
+        );
         let idx = doc.nodes.len();
-        match doc.nodes.try_push(DomNode {
-            kind: nk,
-            name: nm_sp,
-            text: txt_sp,
-            attr_start: 0,
-            attr_count: 0,
-            first_child: 0,
-            next_sibling: 0,
-            parent: 0,
-        }) {
+        match doc.nodes.try_push(
+            DomNode {
+                kind: nk,
+                name: nm_sp,
+                text: txt_sp,
+                attr_start: 0,
+                attr_count: 0,
+                first_child: 0,
+                next_sibling: 0,
+                parent: 0,
+            }
+        ) {
             ok() => {},
-            err(_) => { return err(err_mod::make_err(.out_of_memory, r.line(), r.column(), r.offset())); },
+            err(_) => {
+                return err(
+                    err_mod::make_err(
+                        .out_of_memory,
+                        r.line(),
+                        r.column(),
+                        r.offset()
+                    )
+                );
+            },
         }
         link_child(&mut doc.nodes, &mut tails, &stack, idx);
     }
@@ -580,7 +721,11 @@ pub fn Document.to_string(self: &Self): String fails Error {
     var sink = ByteWriter.new();
     try write_document(&mut sink, self);
     match String.from_utf8((move sink).into_bytes()) {
-        ok(s) => { return ok(s); },
-        err(_) => { return err(Error.from_kind(.invalid_utf8)); },
+        ok(s) => {
+            return ok(s);
+        },
+        err(_) => {
+            return err(Error.from_kind(.invalid_utf8));
+        },
     }
 }

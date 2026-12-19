@@ -107,7 +107,10 @@ pub fn Md5.finish(self: &mut Self): u8[16] {
     /// SAFETY(ffi): `out` has 16 writable bytes and `&mut self.ctx` is an initialized `MD5_CTX` for `MD5_Final`.
     unsafe {
         assert(
-            sys::MD5_Final((&raw mut out[0]).cast<c_uchar>(), &raw mut self.ctx) == 1,
+            sys::MD5_Final(
+                (&raw mut out[0]).cast<c_uchar>(),
+                &raw mut self.ctx
+            ) == 1,
             "MD5_Final failed"
         );
     }
@@ -121,7 +124,7 @@ pub fn md5(bytes: Slice<u8>): u8[16] {
     /// SAFETY(ffi): `data_u8_ptr(bytes)` is valid for `bytes.len()` bytes and `out` has 16 writable bytes for `MD5`.
     unsafe {
         sys::CRYPTO_library_init();
-        discard sys::MD5(
+        sys::MD5(
             data_u8_ptr(bytes),
             bytes.len(),
             (&raw mut out[0]).cast<c_uchar>()
@@ -177,7 +180,10 @@ pub fn Sha1.finish(self: &mut Self): u8[20] {
     /// SAFETY(ffi): `out` has 20 writable bytes and `&mut self.ctx` is an initialized `SHA_CTX` for `SHA1_Final`.
     unsafe {
         assert(
-            sys::SHA1_Final((&raw mut out[0]).cast<c_uchar>(), &raw mut self.ctx) == 1,
+            sys::SHA1_Final(
+                (&raw mut out[0]).cast<c_uchar>(),
+                &raw mut self.ctx
+            ) == 1,
             "SHA1_Final failed"
         );
     }
@@ -191,7 +197,7 @@ pub fn sha1(bytes: Slice<u8>): u8[20] {
     /// SAFETY(ffi): `data_u8_ptr(bytes)` is valid for `bytes.len()` bytes and `out` has 20 writable bytes for `SHA1`.
     unsafe {
         sys::CRYPTO_library_init();
-        discard sys::SHA1(
+        sys::SHA1(
             data_u8_ptr(bytes),
             bytes.len(),
             (&raw mut out[0]).cast<c_uchar>()

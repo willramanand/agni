@@ -173,10 +173,15 @@ fn worker_loop(state: usize) {
 /// Creates an elastic blocking pool spawning at most `max_threads` worker threads (`>= 1`).
 pub fn Pool.new(max_threads: usize): Pool {
     let cap = if (max_threads > 0) { max_threads } else { 1 as usize };
-    let spot = block_of(memory_core::size_of<PoolState>(), memory_core::align_of<PoolState>());
+    let spot = block_of(
+        memory_core::size_of<PoolState>(),
+        memory_core::align_of<PoolState>()
+    );
     /// SAFETY(alloc): `spot` is sized for `PoolState` and initialized once via `write`.
     unsafe {
-        memory_core::transmute<StatePtr>(spot).write(
+        memory_core::transmute<StatePtr>(
+            spot
+        ).write(
             PoolState {
                 mu: Mutex<QueueInner>.new(
                     QueueInner {
@@ -230,7 +235,10 @@ pub fn Pool.active_threads(self: &Self): usize {
 
 /// Submits `f` to run on the blocking pool and returns an `Operation` producing its result.
 pub fn Pool.run<T: Transfer, F: FnOnce(): T + Transfer>(self: &Self, f: F): BlockingOp<T> {
-    let pkt_raw = block_of(memory_core::size_of<Packet<T>>(), memory_core::align_of<Packet<T>>());
+    let pkt_raw = block_of(
+        memory_core::size_of<Packet<T>>(),
+        memory_core::align_of<Packet<T>>()
+    );
     var pkt: Packet<T>* = pkt_raw.cast<Packet<T>>();
     /// SAFETY(alloc): `pkt` points to a fresh `Packet<T>` block initialized with `refs = 2`.
     unsafe {
@@ -269,7 +277,9 @@ pub fn Pool.run<T: Transfer, F: FnOnce(): T + Transfer>(self: &Self, f: F): Bloc
             if (inner.idle_threads > 0) {
                 (*pool).cv.notify_one();
             }
-            if (inner.pending.len() > inner.idle_threads && inner.active_threads < inner.max_threads) {
+            if (
+                inner.pending.len() > inner.idle_threads && inner.active_threads < inner.max_threads
+            ) {
                 inner.active_threads += 1;
                 spawn_worker = true;
             }
@@ -343,7 +353,10 @@ drop fn Pool(self: &mut Pool) {
             var guard = (*pool).mu.lock();
             let inner = guard.get_mut();
             inner.stop = true;
-            handles = memory_core::replace(&mut inner.threads, ArrayList<thread::JoinHandle<u8>>.new());
+            handles = memory_core::replace(
+                &mut inner.threads,
+                ArrayList<thread::JoinHandle<u8>>.new()
+            );
             (*pool).cv.notify_all();
         }
         while (true) {

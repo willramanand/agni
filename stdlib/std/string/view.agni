@@ -91,13 +91,11 @@ fn decode_scalar_at(bytes: Slice<u8>, at: usize): (u32, usize) {
         return (cp, 2);
     }
     if (b0 >= 0xE0 && b0 <= 0xEF && rem >= 3) {
-        let cp = (((b0 & 0x0F) as u32) << 12) | (((bytes[at + 1] & 0x3F) as u32) << 6) |
-            ((bytes[at + 2] & 0x3F) as u32);
+        let cp = (((b0 & 0x0F) as u32) << 12) | (((bytes[at + 1] & 0x3F) as u32) << 6) | ((bytes[at + 2] & 0x3F) as u32);
         return (cp, 3);
     }
     if (b0 >= 0xF0 && b0 <= 0xF4 && rem >= 4) {
-        let cp = (((b0 & 0x07) as u32) << 18) | (((bytes[at + 1] & 0x3F) as u32) << 12) |
-            (((bytes[at + 2] & 0x3F) as u32) << 6) | ((bytes[at + 3] & 0x3F) as u32);
+        let cp = (((b0 & 0x07) as u32) << 18) | (((bytes[at + 1] & 0x3F) as u32) << 12) | (((bytes[at + 2] & 0x3F) as u32) << 6) | ((bytes[at + 3] & 0x3F) as u32);
         return (cp, 4);
     }
     return (0, 0);
@@ -176,7 +174,9 @@ pub fn StringView.is_char_boundary(self: Self, index: usize): bool {
 pub fn StringView.get(self: Self, start: usize, end: usize): StringView? {
     let bytes = self.bytes();
     let len = bytes.len();
-    if (start > end || end > len || !self.is_char_boundary(start) || !self.is_char_boundary(end)) {
+    if (
+        start > end || end > len || !self.is_char_boundary(start) || !self.is_char_boundary(end)
+    ) {
         return null;
     }
     /// SAFETY(pun): Caller bounds check confirmed `start <= end <= len` on UTF-8 scalar boundaries.
@@ -387,7 +387,11 @@ pub fn StringView.rfind(self: Self, needle: StringView): usize? {
     return null;
 }
 
-fn StringView.split_at_match(self: Self, at: usize, sep_len: usize): (StringView, StringView) {
+fn StringView.split_at_match(
+    self: Self,
+    at: usize,
+    sep_len: usize
+): (StringView, StringView) {
     let bytes = self.bytes();
     let after = at + sep_len;
     /// SAFETY(pun): Pattern `find` guarantees `at` and `at + sep_len` are UTF-8 scalar boundaries.
@@ -442,4 +446,3 @@ pub fn StringView.contains_ignore_ascii_case(self: Self, needle: StringView): bo
     }
     return false;
 }
-

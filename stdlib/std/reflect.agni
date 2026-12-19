@@ -608,7 +608,7 @@ pub fn TypeMap.get_mut(self: &mut Self, id: TypeId): (&mut V)? {
         }
         if (s_state == TM_OCCUPIED && self.slots[idx].key == id) {
             if let v = &mut self.slots[idx].value {
-                return move v;
+                return v;
             }
             return null;
         }
@@ -656,7 +656,7 @@ pub fn TypeMap.insert(self: &mut Self, id: TypeId, value: V): V? {
         } else if (s_state == TM_OCCUPIED && self.slots[idx].key == id) {
             var prev: V? = move value;
             memory_core::swap(&mut self.slots[idx].value, &mut prev);
-            return move prev;
+            return prev;
         }
         idx = (idx + 1) & mask;
         step = step + 1;
@@ -692,7 +692,7 @@ pub fn TypeMap.remove(self: &mut Self, id: TypeId): V? {
             memory_core::swap(&mut self.slots[idx].value, &mut prev);
             self.slots[idx].state = TM_TOMBSTONE;
             self.count = self.count - 1;
-            return move prev;
+            return prev;
         }
         idx = (idx + 1) & mask;
         step = step + 1;

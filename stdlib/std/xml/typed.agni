@@ -86,9 +86,11 @@ pub const fn text_field_count<T: meta::Record>(): usize {
 /// Returns `true` when any field on `T` combines mutually exclusive `@xml::Attribute`, `@xml::Text`, or `@xml::Wrapper`.
 pub const fn has_conflicting_xml_annotations<T: meta::Record>(): bool {
     const for (f in meta::fields<T>()) {
-        if ((f.has<Attribute>() && f.has<Text>()) ||
-            (f.has<Attribute>() && f.has<Wrapper>()) ||
-            (f.has<Text>() && f.has<Wrapper>())) {
+        if (
+            (f.has<Attribute>() && f.has<Text>()) ||
+                (f.has<Attribute>() && f.has<Wrapper>()) ||
+                (f.has<Text>() && f.has<Wrapper>())
+        ) {
             return true;
         }
     }
@@ -166,13 +168,21 @@ struct FieldMask {
 
 fn FieldMask.new(field_count: usize): Self fails Error {
     if (field_count <= 256) {
-        return ok(FieldMask { inline_words: [0; 4], extra: ArrayList<u64>.new(), inline_only: true });
+        return ok(
+            FieldMask {
+                inline_words: [0; 4],
+                extra: ArrayList<u64>.new(),
+                inline_only: true
+            }
+        );
     }
     let words = (field_count + 63) / 64;
     var extra = ArrayList<u64>.new();
     match extra.try_resize_zeroed(words) {
         ok() => {
-            return ok(FieldMask { inline_words: [0; 4], extra: move extra, inline_only: false });
+            return ok(
+                FieldMask { inline_words: [0; 4], extra: move extra, inline_only: false }
+            );
         },
         err(_) => {
             return err(Error.from_kind(.out_of_memory));
@@ -248,16 +258,28 @@ pub interface Decode {
             !meta::has_hidden<Self>(),
             "derived xml::Decode needs every field pub or @meta::fields(\"all\")"
         );
-        static_assert(!serial::unsupported<Self>(SERIAL), "xml honors @serial::{Rename, Skip, Default, DenyUnknown} only");
-        static_assert(text_field_count<Self>() <= 1, "at most one @xml::Text field per struct");
-        static_assert(!has_conflicting_xml_annotations<Self>(), "xml field cannot combine @xml::Attribute, @xml::Text, or @xml::Wrapper");
+        static_assert(
+            !serial::unsupported<Self>(SERIAL),
+            "xml honors @serial::{Rename, Skip, Default, DenyUnknown} only"
+        );
+        static_assert(
+            text_field_count<Self>() <= 1,
+            "at most one @xml::Text field per struct"
+        );
+        static_assert(
+            !has_conflicting_xml_annotations<Self>(),
+            "xml field cannot combine @xml::Attribute, @xml::Text, or @xml::Wrapper"
+        );
         // P1: static_assert(!has_invalid_xml_names<Self>(), "invalid XML Name in xml struct mapping");
         if (meta::has_hidden<Self>()) {
             return err(r.err_here(.type_mismatch));
         }
 
         // Runtime defense-in-depth until P1 deferred static_assert lands:
-        if (text_field_count<Self>() > 1 || has_conflicting_xml_annotations<Self>() || has_invalid_xml_names<Self>()) {
+        if (
+            text_field_count<Self>() > 1 || has_conflicting_xml_annotations<Self>() ||
+                has_invalid_xml_names<Self>()
+        ) {
             return err(r.err_here(.invalid_name));
         }
 
@@ -289,7 +311,9 @@ pub interface Decode {
             if (!is_xmlns_attr(aname)) {
                 var matched = false;
                 const for <F: Decode>(f in meta::fields<Self>()) {
-                    if (!matched && !f.has<serial::Skip>() && f.has<Attribute>()) {
+                    if (
+                        !matched && !f.has<serial::Skip>() && f.has<Attribute>()
+                    ) {
                         var wire = f.name();
                         if let rn = f.annotation<serial::Rename>() {
                             wire = rn.name;
@@ -301,15 +325,21 @@ pub interface Decode {
                             matched = true;
                             if (!F.is_decode_scalar_xml()) {
                                 failed = r.err_here(.type_mismatch);
-                            } else if (F.is_numeric_xml() && trim_xml_ws(aval).byte_len() > max_num) {
+                            } else if (
+                                F.is_numeric_xml() && trim_xml_ws(aval).byte_len() > max_num
+                            ) {
                                 failed = r.err_here(.number_too_long);
                             } else {
                                 match F.decode_xml_text(aval) {
                                     ok(v) => {
                                         /// SAFETY(init): Initializes `f.offset()` slot inside `Uninit<Self>` from attribute text before marking `seen`.
                                         unsafe {
-                                            let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
-                                            let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                            let base = memory::transmute<BytePtr>(
+                                                slot.as_mut_ptr()
+                                            );
+                                            let fp = memory::transmute<FieldPtr<F>>(
+                                                base.add(f.offset())
+                                            );
                                             fp.write(move v);
                                         }
                                         seen.set(f.index());
@@ -335,8 +365,13 @@ pub interface Decode {
         while (failed == null) {
             var evk = std::xml::event::EventKind.eof;
             match r.next_event() {
-                ok(k) => { evk = k; },
-                err(e) => { failed = e; break; },
+                ok(k) => {
+                    evk = k;
+                },
+                err(e) => {
+                    failed = e;
+                    break;
+                },
             }
             if (evk == .end_element) {
                 break;
@@ -359,7 +394,10 @@ pub interface Decode {
                     }
                     match text_acc.try_extend_from_slice(tb) {
                         ok() => {},
-                        err(_) => { failed = r.err_here(.out_of_memory); break; },
+                        err(_) => {
+                            failed = r.err_here(.out_of_memory);
+                            break;
+                        },
                     }
                 } else if (!is_all_xml_ws(tv)) {
                     failed = r.err_here(.type_mismatch);
@@ -373,7 +411,10 @@ pub interface Decode {
                 {
                     let cname = r.name();
                     const for <F: Decode>(f in meta::fields<Self>()) {
-                        if (match_kind == 0 && !f.has<serial::Skip>() && !f.has<Attribute>() && !f.has<Text>()) {
+                        if (
+                            match_kind == 0 && !f.has<serial::Skip>() && !f.has<Attribute>() &&
+                                !f.has<Text>()
+                        ) {
                             var wire = f.name();
                             if let rn = f.annotation<serial::Rename>() {
                                 wire = rn.name;
@@ -416,8 +457,12 @@ pub interface Decode {
                                         ok(init_list) => {
                                             /// SAFETY(init): Initializes `ArrayList` slot before reading wrapped children.
                                             unsafe {
-                                                let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
-                                                let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                                let base = memory::transmute<BytePtr>(
+                                                    slot.as_mut_ptr()
+                                                );
+                                                let fp = memory::transmute<FieldPtr<F>>(
+                                                    base.add(f.offset())
+                                                );
                                                 fp.write(move init_list);
                                             }
                                             seen.set(f.index());
@@ -429,8 +474,13 @@ pub interface Decode {
                                     while (failed == null) {
                                         var wk = std::xml::event::EventKind.eof;
                                         match r.next_event() {
-                                            ok(k) => { wk = k; },
-                                            err(e) => { failed = e; break; },
+                                            ok(k) => {
+                                                wk = k;
+                                            },
+                                            err(e) => {
+                                                failed = e;
+                                                break;
+                                            },
                                         }
                                         if (wk == .end_element) {
                                             break;
@@ -453,11 +503,17 @@ pub interface Decode {
                                             if (r.name() == wire) {
                                                 /// SAFETY(init): `seen` guarantees `fp` points to initialized `F` in `slot`.
                                                 unsafe {
-                                                    let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
-                                                    let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                                    let base = memory::transmute<BytePtr>(
+                                                        slot.as_mut_ptr()
+                                                    );
+                                                    let fp = memory::transmute<FieldPtr<F>>(
+                                                        base.add(f.offset())
+                                                    );
                                                     match (*fp).decode_xml_append_item(r) {
                                                         ok() => {},
-                                                        err(e) => { failed = e; },
+                                                        err(e) => {
+                                                            failed = e;
+                                                        },
                                                     }
                                                 }
                                             } else if (deny_unknown) {
@@ -465,7 +521,9 @@ pub interface Decode {
                                             } else {
                                                 match r.skip_element() {
                                                     ok() => {},
-                                                    err(e) => { failed = e; },
+                                                    err(e) => {
+                                                        failed = e;
+                                                    },
                                                 }
                                             }
                                         }
@@ -480,8 +538,12 @@ pub interface Decode {
                                         ok(init_list) => {
                                             /// SAFETY(init): Initializes `ArrayList` slot before first item append.
                                             unsafe {
-                                                let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
-                                                let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                                let base = memory::transmute<BytePtr>(
+                                                    slot.as_mut_ptr()
+                                                );
+                                                let fp = memory::transmute<FieldPtr<F>>(
+                                                    base.add(f.offset())
+                                                );
                                                 fp.write(move init_list);
                                             }
                                             seen.set(f.index());
@@ -494,11 +556,17 @@ pub interface Decode {
                                 if (failed == null) {
                                     /// SAFETY(init): `seen` guarantees `fp` points to initialized `F` in `slot`.
                                     unsafe {
-                                        let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
-                                        let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                        let base = memory::transmute<BytePtr>(
+                                            slot.as_mut_ptr()
+                                        );
+                                        let fp = memory::transmute<FieldPtr<F>>(
+                                            base.add(f.offset())
+                                        );
                                         match (*fp).decode_xml_append_item(r) {
                                             ok() => {},
-                                            err(e) => { failed = e; },
+                                            err(e) => {
+                                                failed = e;
+                                            },
                                         }
                                     }
                                 }
@@ -509,8 +577,12 @@ pub interface Decode {
                                     ok(v) => {
                                         /// SAFETY(init): Initializes `f.offset()` slot inside `Uninit<Self>` before marking `seen`.
                                         unsafe {
-                                            let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
-                                            let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                            let base = memory::transmute<BytePtr>(
+                                                slot.as_mut_ptr()
+                                            );
+                                            let fp = memory::transmute<FieldPtr<F>>(
+                                                base.add(f.offset())
+                                            );
                                             fp.write(move v);
                                         }
                                         seen.set(f.index());
@@ -529,7 +601,9 @@ pub interface Decode {
                     } else {
                         match r.skip_element() {
                             ok() => {},
-                            err(e) => { failed = e; },
+                            err(e) => {
+                                failed = e;
+                            },
                         }
                     }
                 }
@@ -542,19 +616,29 @@ pub interface Decode {
                 ok(txt_str) => {
                     let txt_v = txt_str.view();
                     const for <F: Decode>(f in meta::fields<Self>()) {
-                        if (failed == null && !f.has<serial::Skip>() && f.has<Text>() &&
-                            (saw_text || !(f.has_default() || f.has<serial::Default>() || F.is_optional_xml()))) {
+                        if (
+                            failed == null && !f.has<serial::Skip>() && f.has<Text>() &&
+                                (saw_text ||
+                                    !(f.has_default() || f.has<serial::Default>() ||
+                                        F.is_optional_xml()))
+                        ) {
                             if (!F.is_decode_scalar_xml()) {
                                 failed = r.err_here(.type_mismatch);
-                            } else if (F.is_numeric_xml() && trim_xml_ws(txt_v).byte_len() > max_num) {
+                            } else if (
+                                F.is_numeric_xml() && trim_xml_ws(txt_v).byte_len() > max_num
+                            ) {
                                 failed = r.err_here(.number_too_long);
                             } else {
                                 match F.decode_xml_text(txt_v) {
                                     ok(v) => {
                                         /// SAFETY(init): Initializes `@xml::Text` field slot inside `Uninit<Self>` before marking `seen`.
                                         unsafe {
-                                            let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
-                                            let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                            let base = memory::transmute<BytePtr>(
+                                                slot.as_mut_ptr()
+                                            );
+                                            let fp = memory::transmute<FieldPtr<F>>(
+                                                base.add(f.offset())
+                                            );
                                             fp.write(move v);
                                         }
                                         seen.set(f.index());
@@ -586,13 +670,18 @@ pub interface Decode {
                             fp.write(move dv);
                         }
                         seen.set(f.index());
-                    } else if (f.has<serial::Skip>() || f.has<serial::Default>() || F.is_optional_xml() || F.is_repeated_xml()) {
+                    } else if (
+                        f.has<serial::Skip>() || f.has<serial::Default>() || F.is_optional_xml() ||
+                            F.is_repeated_xml()
+                    ) {
                         match F.default_xml(&*r) {
                             ok(dv) => {
                                 /// SAFETY(init): Initializes missing/skipped/repeated `f.offset()` slot before marking `seen`.
                                 unsafe {
                                     let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
-                                    let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                    let fp = memory::transmute<FieldPtr<F>>(
+                                        base.add(f.offset())
+                                    );
                                     fp.write(move dv);
                                 }
                                 seen.set(f.index());
@@ -653,22 +742,42 @@ pub interface Encode {
         var buf = ArrayList<u8>.new();
         try self.encode_xml_scalar(&mut buf);
         match String.from_utf8(move buf) {
-            ok(s) => { return w.write_text_view(s.view()); },
-            err(_) => { return err(Error.from_kind(.invalid_utf8)); },
+            ok(s) => {
+                return w.write_text_view(s.view());
+            },
+            err(_) => {
+                return err(Error.from_kind(.invalid_utf8));
+            },
         }
     }
 
     /// Writes `self` as an XML element named `elem_name`.
-    fn encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
+    fn encode_xml_element(
+        self: &Self,
+        w: &mut Writer<WriteRef>,
+        elem_name: StringView
+    ) fails Error {
         static_assert(
             !meta::has_hidden<Self>(),
             "derived xml::Encode needs every field pub or @meta::fields(\"all\")"
         );
-        static_assert(!serial::unsupported<Self>(SERIAL), "xml honors @serial::{Rename, Skip, Default, DenyUnknown} only");
-        static_assert(text_field_count<Self>() <= 1, "at most one @xml::Text field per struct");
-        static_assert(!has_conflicting_xml_annotations<Self>(), "xml field cannot combine @xml::Attribute, @xml::Text, or @xml::Wrapper");
+        static_assert(
+            !serial::unsupported<Self>(SERIAL),
+            "xml honors @serial::{Rename, Skip, Default, DenyUnknown} only"
+        );
+        static_assert(
+            text_field_count<Self>() <= 1,
+            "at most one @xml::Text field per struct"
+        );
+        static_assert(
+            !has_conflicting_xml_annotations<Self>(),
+            "xml field cannot combine @xml::Attribute, @xml::Text, or @xml::Wrapper"
+        );
         // P1: static_assert(!has_invalid_xml_names<Self>(), "invalid XML Name in xml struct mapping");
-        if (text_field_count<Self>() > 1 || has_conflicting_xml_annotations<Self>() || has_invalid_xml_names<Self>()) {
+        if (
+            text_field_count<Self>() > 1 || has_conflicting_xml_annotations<Self>() ||
+                has_invalid_xml_names<Self>()
+        ) {
             return err(Error.from_kind(.invalid_name));
         }
 
@@ -692,8 +801,12 @@ pub interface Encode {
                     var abuf = ArrayList<u8>.new();
                     try (*val).encode_xml_scalar(&mut abuf);
                     match String.from_utf8(move abuf) {
-                        ok(as_str) => { try w.attr_view(wire, as_str.view()); },
-                        err(_) => { return err(Error.from_kind(.invalid_utf8)); },
+                        ok(as_str) => {
+                            try w.attr_view(wire, as_str.view());
+                        },
+                        err(_) => {
+                            return err(Error.from_kind(.invalid_utf8));
+                        },
                     }
                 }
             }
@@ -734,8 +847,12 @@ pub interface Encode {
 
 fn push_bytes(out: &mut ArrayList<u8>, bytes: Slice<u8>) fails Error {
     match out.try_extend_from_slice(bytes) {
-        ok() => { return ok(); },
-        err(_) => { return err(Error.from_kind(.out_of_memory)); },
+        ok() => {
+            return ok();
+        },
+        err(_) => {
+            return err(Error.from_kind(.out_of_memory));
+        },
     }
 }
 
@@ -753,7 +870,9 @@ fn push_signed_i64(out: &mut ArrayList<u8>, value: i64) fails Error {
         at -= 1;
         scratch[at] = b'0' + ((mag % 10) as u8);
         mag = mag / 10;
-        if (mag == 0) { break; }
+        if (mag == 0) {
+            break;
+        }
     }
     if (neg) {
         at -= 1;
@@ -770,7 +889,9 @@ fn push_unsigned_u64(out: &mut ArrayList<u8>, value: u64) fails Error {
         at -= 1;
         scratch[at] = b'0' + ((mag % 10) as u8);
         mag = mag / 10;
-        if (mag == 0) { break; }
+        if (mag == 0) {
+            break;
+        }
     }
     return push_bytes(out, (&scratch)[at..24]);
 }
@@ -793,7 +914,11 @@ fn decode_scalar_element<T: Decode>(r: &mut Reader<SliceReader>): T fails Error 
     return T.decode_xml_text(raw.view());
 }
 
-fn encode_scalar_element<T: Encode>(val: &T, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
+fn encode_scalar_element<T: Encode>(
+    val: &T,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
     try w.start_element_view(elem_name);
     try val.encode_xml_text(w);
     return w.end_element();
@@ -801,257 +926,559 @@ fn encode_scalar_element<T: Encode>(val: &T, w: &mut Writer<WriteRef>, elem_name
 
 bool impl Decode, Encode;
 /// Returns `true`.
-pub fn bool.is_decode_scalar_xml(): bool { return true; }
+pub fn bool.is_decode_scalar_xml(): bool {
+    return true;
+}
 /// Returns `false`.
-pub fn bool.default_xml(r: &Reader<SliceReader>): bool fails Error { discard r; return ok(false); }
+pub fn bool.default_xml(r: &Reader<SliceReader>): bool fails Error {
+    discard r;
+    return ok(false);
+}
 /// Parses `"true"`/`"1"` or `"false"`/`"0"`.
 pub fn bool.decode_xml_text(text: StringView): bool fails Error {
     let t = trim_xml_ws(text);
-    if (t == "true" || t == "1") { return ok(true); }
-    if (t == "false" || t == "0") { return ok(false); }
+    if (t == "true" || t == "1") {
+        return ok(true);
+    }
+    if (t == "false" || t == "0") {
+        return ok(false);
+    }
     return err(Error.from_kind(.type_mismatch));
 }
 /// Decodes a `bool` element.
-pub fn bool.decode_xml_element(r: &mut Reader<SliceReader>): bool fails Error { return decode_scalar_element<bool>(r); }
+pub fn bool.decode_xml_element(r: &mut Reader<SliceReader>): bool fails Error {
+    return decode_scalar_element<bool>(r);
+}
 /// Returns `true`.
-pub fn bool.is_encode_scalar_xml(self: &Self): bool { return true; }
+pub fn bool.is_encode_scalar_xml(self: &Self): bool {
+    return true;
+}
 /// Formats `self` as `"true"` or `"false"`.
 pub fn bool.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_bytes(out, if (*self) { "true".bytes() } else { "false".bytes() });
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
-pub fn bool.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
+pub fn bool.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
     return encode_scalar_element(self, w, elem_name);
 }
 
 i8 impl Decode, Encode;
 /// Returns `true`.
-pub fn i8.is_decode_scalar_xml(): bool { return true; }
+pub fn i8.is_decode_scalar_xml(): bool {
+    return true;
+}
 /// Returns `true`.
-pub fn i8.is_numeric_xml(): bool { return true; }
+pub fn i8.is_numeric_xml(): bool {
+    return true;
+}
 /// Returns `0`.
-pub fn i8.default_xml(r: &Reader<SliceReader>): i8 fails Error { discard r; return ok(0); }
+pub fn i8.default_xml(r: &Reader<SliceReader>): i8 fails Error {
+    discard r;
+    return ok(0);
+}
 /// Parses an `i8` decimal integer.
 pub fn i8.decode_xml_text(text: StringView): i8 fails Error {
-    match trim_xml_ws(text).parse<i8>() { ok(v) => { return ok(v); }, err(e) => { return err(map_int_err(e)); }, }
+    match trim_xml_ws(text).parse<i8>() {
+        ok(v) => {
+            return ok(v);
+        },
+        err(e) => {
+            return err(map_int_err(e));
+        },
+    }
 }
 /// Decodes an `i8` element.
-pub fn i8.decode_xml_element(r: &mut Reader<SliceReader>): i8 fails Error { return decode_scalar_element<i8>(r); }
+pub fn i8.decode_xml_element(r: &mut Reader<SliceReader>): i8 fails Error {
+    return decode_scalar_element<i8>(r);
+}
 /// Returns `true`.
-pub fn i8.is_encode_scalar_xml(self: &Self): bool { return true; }
+pub fn i8.is_encode_scalar_xml(self: &Self): bool {
+    return true;
+}
 /// Formats `self` as decimal text.
-pub fn i8.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error { return push_signed_i64(out, (*self)); }
+pub fn i8.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
+    return push_signed_i64(out, (*self));
+}
 /// Encodes `self` as `<elem_name>...</elem_name>`.
-pub fn i8.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error { return encode_scalar_element(self, w, elem_name); }
+pub fn i8.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
+    return encode_scalar_element(self, w, elem_name);
+}
 
 i16 impl Decode, Encode;
 /// Returns `true`.
-pub fn i16.is_decode_scalar_xml(): bool { return true; }
+pub fn i16.is_decode_scalar_xml(): bool {
+    return true;
+}
 /// Returns `true`.
-pub fn i16.is_numeric_xml(): bool { return true; }
+pub fn i16.is_numeric_xml(): bool {
+    return true;
+}
 /// Returns `0`.
-pub fn i16.default_xml(r: &Reader<SliceReader>): i16 fails Error { discard r; return ok(0); }
+pub fn i16.default_xml(r: &Reader<SliceReader>): i16 fails Error {
+    discard r;
+    return ok(0);
+}
 /// Parses an `i16` decimal integer.
 pub fn i16.decode_xml_text(text: StringView): i16 fails Error {
-    match trim_xml_ws(text).parse<i16>() { ok(v) => { return ok(v); }, err(e) => { return err(map_int_err(e)); }, }
+    match trim_xml_ws(text).parse<i16>() {
+        ok(v) => {
+            return ok(v);
+        },
+        err(e) => {
+            return err(map_int_err(e));
+        },
+    }
 }
 /// Decodes an `i16` element.
-pub fn i16.decode_xml_element(r: &mut Reader<SliceReader>): i16 fails Error { return decode_scalar_element<i16>(r); }
+pub fn i16.decode_xml_element(r: &mut Reader<SliceReader>): i16 fails Error {
+    return decode_scalar_element<i16>(r);
+}
 /// Returns `true`.
-pub fn i16.is_encode_scalar_xml(self: &Self): bool { return true; }
+pub fn i16.is_encode_scalar_xml(self: &Self): bool {
+    return true;
+}
 /// Formats `self` as decimal text.
-pub fn i16.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error { return push_signed_i64(out, (*self)); }
+pub fn i16.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
+    return push_signed_i64(out, (*self));
+}
 /// Encodes `self` as `<elem_name>...</elem_name>`.
-pub fn i16.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error { return encode_scalar_element(self, w, elem_name); }
+pub fn i16.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
+    return encode_scalar_element(self, w, elem_name);
+}
 
 i32 impl Decode, Encode;
 /// Returns `true`.
-pub fn i32.is_decode_scalar_xml(): bool { return true; }
+pub fn i32.is_decode_scalar_xml(): bool {
+    return true;
+}
 /// Returns `true`.
-pub fn i32.is_numeric_xml(): bool { return true; }
+pub fn i32.is_numeric_xml(): bool {
+    return true;
+}
 /// Returns `0`.
-pub fn i32.default_xml(r: &Reader<SliceReader>): i32 fails Error { discard r; return ok(0); }
+pub fn i32.default_xml(r: &Reader<SliceReader>): i32 fails Error {
+    discard r;
+    return ok(0);
+}
 /// Parses an `i32` decimal integer.
 pub fn i32.decode_xml_text(text: StringView): i32 fails Error {
-    match trim_xml_ws(text).parse<i32>() { ok(v) => { return ok(v); }, err(e) => { return err(map_int_err(e)); }, }
+    match trim_xml_ws(text).parse<i32>() {
+        ok(v) => {
+            return ok(v);
+        },
+        err(e) => {
+            return err(map_int_err(e));
+        },
+    }
 }
 /// Decodes an `i32` element.
-pub fn i32.decode_xml_element(r: &mut Reader<SliceReader>): i32 fails Error { return decode_scalar_element<i32>(r); }
+pub fn i32.decode_xml_element(r: &mut Reader<SliceReader>): i32 fails Error {
+    return decode_scalar_element<i32>(r);
+}
 /// Returns `true`.
-pub fn i32.is_encode_scalar_xml(self: &Self): bool { return true; }
+pub fn i32.is_encode_scalar_xml(self: &Self): bool {
+    return true;
+}
 /// Formats `self` as decimal text.
-pub fn i32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error { return push_signed_i64(out, (*self)); }
+pub fn i32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
+    return push_signed_i64(out, (*self));
+}
 /// Encodes `self` as `<elem_name>...</elem_name>`.
-pub fn i32.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error { return encode_scalar_element(self, w, elem_name); }
+pub fn i32.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
+    return encode_scalar_element(self, w, elem_name);
+}
 
 i64 impl Decode, Encode;
 /// Returns `true`.
-pub fn i64.is_decode_scalar_xml(): bool { return true; }
+pub fn i64.is_decode_scalar_xml(): bool {
+    return true;
+}
 /// Returns `true`.
-pub fn i64.is_numeric_xml(): bool { return true; }
+pub fn i64.is_numeric_xml(): bool {
+    return true;
+}
 /// Returns `0`.
-pub fn i64.default_xml(r: &Reader<SliceReader>): i64 fails Error { discard r; return ok(0); }
+pub fn i64.default_xml(r: &Reader<SliceReader>): i64 fails Error {
+    discard r;
+    return ok(0);
+}
 /// Parses an `i64` decimal integer.
 pub fn i64.decode_xml_text(text: StringView): i64 fails Error {
-    match trim_xml_ws(text).parse<i64>() { ok(v) => { return ok(v); }, err(e) => { return err(map_int_err(e)); }, }
+    match trim_xml_ws(text).parse<i64>() {
+        ok(v) => {
+            return ok(v);
+        },
+        err(e) => {
+            return err(map_int_err(e));
+        },
+    }
 }
 /// Decodes an `i64` element.
-pub fn i64.decode_xml_element(r: &mut Reader<SliceReader>): i64 fails Error { return decode_scalar_element<i64>(r); }
+pub fn i64.decode_xml_element(r: &mut Reader<SliceReader>): i64 fails Error {
+    return decode_scalar_element<i64>(r);
+}
 /// Returns `true`.
-pub fn i64.is_encode_scalar_xml(self: &Self): bool { return true; }
+pub fn i64.is_encode_scalar_xml(self: &Self): bool {
+    return true;
+}
 /// Formats `self` as decimal text.
-pub fn i64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error { return push_signed_i64(out, *self); }
+pub fn i64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
+    return push_signed_i64(out, *self);
+}
 /// Encodes `self` as `<elem_name>...</elem_name>`.
-pub fn i64.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error { return encode_scalar_element(self, w, elem_name); }
+pub fn i64.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
+    return encode_scalar_element(self, w, elem_name);
+}
 
 isize impl Decode, Encode;
 /// Returns `true`.
-pub fn isize.is_decode_scalar_xml(): bool { return true; }
+pub fn isize.is_decode_scalar_xml(): bool {
+    return true;
+}
 /// Returns `true`.
-pub fn isize.is_numeric_xml(): bool { return true; }
+pub fn isize.is_numeric_xml(): bool {
+    return true;
+}
 /// Returns `0`.
-pub fn isize.default_xml(r: &Reader<SliceReader>): isize fails Error { discard r; return ok(0); }
+pub fn isize.default_xml(r: &Reader<SliceReader>): isize fails Error {
+    discard r;
+    return ok(0);
+}
 /// Parses an `isize` decimal integer.
 pub fn isize.decode_xml_text(text: StringView): isize fails Error {
-    match trim_xml_ws(text).parse<isize>() { ok(v) => { return ok(v); }, err(e) => { return err(map_int_err(e)); }, }
+    match trim_xml_ws(text).parse<isize>() {
+        ok(v) => {
+            return ok(v);
+        },
+        err(e) => {
+            return err(map_int_err(e));
+        },
+    }
 }
 /// Decodes an `isize` element.
-pub fn isize.decode_xml_element(r: &mut Reader<SliceReader>): isize fails Error { return decode_scalar_element<isize>(r); }
+pub fn isize.decode_xml_element(r: &mut Reader<SliceReader>): isize fails Error {
+    return decode_scalar_element<isize>(r);
+}
 /// Returns `true`.
-pub fn isize.is_encode_scalar_xml(self: &Self): bool { return true; }
+pub fn isize.is_encode_scalar_xml(self: &Self): bool {
+    return true;
+}
 /// Formats `self` as decimal text.
-pub fn isize.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error { return push_signed_i64(out, (*self) as i64); }
+pub fn isize.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
+    return push_signed_i64(out, (*self) as i64);
+}
 /// Encodes `self` as `<elem_name>...</elem_name>`.
-pub fn isize.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error { return encode_scalar_element(self, w, elem_name); }
+pub fn isize.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
+    return encode_scalar_element(self, w, elem_name);
+}
 
 u8 impl Decode, Encode;
 /// Returns `true`.
-pub fn u8.is_decode_scalar_xml(): bool { return true; }
+pub fn u8.is_decode_scalar_xml(): bool {
+    return true;
+}
 /// Returns `true`.
-pub fn u8.is_numeric_xml(): bool { return true; }
+pub fn u8.is_numeric_xml(): bool {
+    return true;
+}
 /// Returns `0`.
-pub fn u8.default_xml(r: &Reader<SliceReader>): u8 fails Error { discard r; return ok(0); }
+pub fn u8.default_xml(r: &Reader<SliceReader>): u8 fails Error {
+    discard r;
+    return ok(0);
+}
 /// Parses a `u8` decimal integer.
 pub fn u8.decode_xml_text(text: StringView): u8 fails Error {
-    match trim_xml_ws(text).parse<u8>() { ok(v) => { return ok(v); }, err(e) => { return err(map_int_err(e)); }, }
+    match trim_xml_ws(text).parse<u8>() {
+        ok(v) => {
+            return ok(v);
+        },
+        err(e) => {
+            return err(map_int_err(e));
+        },
+    }
 }
 /// Decodes a `u8` element.
-pub fn u8.decode_xml_element(r: &mut Reader<SliceReader>): u8 fails Error { return decode_scalar_element<u8>(r); }
+pub fn u8.decode_xml_element(r: &mut Reader<SliceReader>): u8 fails Error {
+    return decode_scalar_element<u8>(r);
+}
 /// Returns `true`.
-pub fn u8.is_encode_scalar_xml(self: &Self): bool { return true; }
+pub fn u8.is_encode_scalar_xml(self: &Self): bool {
+    return true;
+}
 /// Formats `self` as decimal text.
-pub fn u8.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error { return push_unsigned_u64(out, (*self)); }
+pub fn u8.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
+    return push_unsigned_u64(out, (*self));
+}
 /// Encodes `self` as `<elem_name>...</elem_name>`.
-pub fn u8.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error { return encode_scalar_element(self, w, elem_name); }
+pub fn u8.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
+    return encode_scalar_element(self, w, elem_name);
+}
 
 u16 impl Decode, Encode;
 /// Returns `true`.
-pub fn u16.is_decode_scalar_xml(): bool { return true; }
+pub fn u16.is_decode_scalar_xml(): bool {
+    return true;
+}
 /// Returns `true`.
-pub fn u16.is_numeric_xml(): bool { return true; }
+pub fn u16.is_numeric_xml(): bool {
+    return true;
+}
 /// Returns `0`.
-pub fn u16.default_xml(r: &Reader<SliceReader>): u16 fails Error { discard r; return ok(0); }
+pub fn u16.default_xml(r: &Reader<SliceReader>): u16 fails Error {
+    discard r;
+    return ok(0);
+}
 /// Parses a `u16` decimal integer.
 pub fn u16.decode_xml_text(text: StringView): u16 fails Error {
-    match trim_xml_ws(text).parse<u16>() { ok(v) => { return ok(v); }, err(e) => { return err(map_int_err(e)); }, }
+    match trim_xml_ws(text).parse<u16>() {
+        ok(v) => {
+            return ok(v);
+        },
+        err(e) => {
+            return err(map_int_err(e));
+        },
+    }
 }
 /// Decodes a `u16` element.
-pub fn u16.decode_xml_element(r: &mut Reader<SliceReader>): u16 fails Error { return decode_scalar_element<u16>(r); }
+pub fn u16.decode_xml_element(r: &mut Reader<SliceReader>): u16 fails Error {
+    return decode_scalar_element<u16>(r);
+}
 /// Returns `true`.
-pub fn u16.is_encode_scalar_xml(self: &Self): bool { return true; }
+pub fn u16.is_encode_scalar_xml(self: &Self): bool {
+    return true;
+}
 /// Formats `self` as decimal text.
-pub fn u16.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error { return push_unsigned_u64(out, (*self)); }
+pub fn u16.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
+    return push_unsigned_u64(out, (*self));
+}
 /// Encodes `self` as `<elem_name>...</elem_name>`.
-pub fn u16.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error { return encode_scalar_element(self, w, elem_name); }
+pub fn u16.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
+    return encode_scalar_element(self, w, elem_name);
+}
 
 u32 impl Decode, Encode;
 /// Returns `true`.
-pub fn u32.is_decode_scalar_xml(): bool { return true; }
+pub fn u32.is_decode_scalar_xml(): bool {
+    return true;
+}
 /// Returns `true`.
-pub fn u32.is_numeric_xml(): bool { return true; }
+pub fn u32.is_numeric_xml(): bool {
+    return true;
+}
 /// Returns `0`.
-pub fn u32.default_xml(r: &Reader<SliceReader>): u32 fails Error { discard r; return ok(0); }
+pub fn u32.default_xml(r: &Reader<SliceReader>): u32 fails Error {
+    discard r;
+    return ok(0);
+}
 /// Parses a `u32` decimal integer.
 pub fn u32.decode_xml_text(text: StringView): u32 fails Error {
-    match trim_xml_ws(text).parse<u32>() { ok(v) => { return ok(v); }, err(e) => { return err(map_int_err(e)); }, }
+    match trim_xml_ws(text).parse<u32>() {
+        ok(v) => {
+            return ok(v);
+        },
+        err(e) => {
+            return err(map_int_err(e));
+        },
+    }
 }
 /// Decodes a `u32` element.
-pub fn u32.decode_xml_element(r: &mut Reader<SliceReader>): u32 fails Error { return decode_scalar_element<u32>(r); }
+pub fn u32.decode_xml_element(r: &mut Reader<SliceReader>): u32 fails Error {
+    return decode_scalar_element<u32>(r);
+}
 /// Returns `true`.
-pub fn u32.is_encode_scalar_xml(self: &Self): bool { return true; }
+pub fn u32.is_encode_scalar_xml(self: &Self): bool {
+    return true;
+}
 /// Formats `self` as decimal text.
-pub fn u32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error { return push_unsigned_u64(out, (*self)); }
+pub fn u32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
+    return push_unsigned_u64(out, (*self));
+}
 /// Encodes `self` as `<elem_name>...</elem_name>`.
-pub fn u32.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error { return encode_scalar_element(self, w, elem_name); }
+pub fn u32.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
+    return encode_scalar_element(self, w, elem_name);
+}
 
 u64 impl Decode, Encode;
 /// Returns `true`.
-pub fn u64.is_decode_scalar_xml(): bool { return true; }
+pub fn u64.is_decode_scalar_xml(): bool {
+    return true;
+}
 /// Returns `true`.
-pub fn u64.is_numeric_xml(): bool { return true; }
+pub fn u64.is_numeric_xml(): bool {
+    return true;
+}
 /// Returns `0`.
-pub fn u64.default_xml(r: &Reader<SliceReader>): u64 fails Error { discard r; return ok(0); }
+pub fn u64.default_xml(r: &Reader<SliceReader>): u64 fails Error {
+    discard r;
+    return ok(0);
+}
 /// Parses a `u64` decimal integer.
 pub fn u64.decode_xml_text(text: StringView): u64 fails Error {
-    match trim_xml_ws(text).parse<u64>() { ok(v) => { return ok(v); }, err(e) => { return err(map_int_err(e)); }, }
+    match trim_xml_ws(text).parse<u64>() {
+        ok(v) => {
+            return ok(v);
+        },
+        err(e) => {
+            return err(map_int_err(e));
+        },
+    }
 }
 /// Decodes a `u64` element.
-pub fn u64.decode_xml_element(r: &mut Reader<SliceReader>): u64 fails Error { return decode_scalar_element<u64>(r); }
+pub fn u64.decode_xml_element(r: &mut Reader<SliceReader>): u64 fails Error {
+    return decode_scalar_element<u64>(r);
+}
 /// Returns `true`.
-pub fn u64.is_encode_scalar_xml(self: &Self): bool { return true; }
+pub fn u64.is_encode_scalar_xml(self: &Self): bool {
+    return true;
+}
 /// Formats `self` as decimal text.
-pub fn u64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error { return push_unsigned_u64(out, *self); }
+pub fn u64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
+    return push_unsigned_u64(out, *self);
+}
 /// Encodes `self` as `<elem_name>...</elem_name>`.
-pub fn u64.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error { return encode_scalar_element(self, w, elem_name); }
+pub fn u64.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
+    return encode_scalar_element(self, w, elem_name);
+}
 
 usize impl Decode, Encode;
 /// Returns `true`.
-pub fn usize.is_decode_scalar_xml(): bool { return true; }
+pub fn usize.is_decode_scalar_xml(): bool {
+    return true;
+}
 /// Returns `true`.
-pub fn usize.is_numeric_xml(): bool { return true; }
+pub fn usize.is_numeric_xml(): bool {
+    return true;
+}
 /// Returns `0`.
-pub fn usize.default_xml(r: &Reader<SliceReader>): usize fails Error { discard r; return ok(0); }
+pub fn usize.default_xml(r: &Reader<SliceReader>): usize fails Error {
+    discard r;
+    return ok(0);
+}
 /// Parses a `usize` decimal integer.
 pub fn usize.decode_xml_text(text: StringView): usize fails Error {
-    match trim_xml_ws(text).parse<usize>() { ok(v) => { return ok(v); }, err(e) => { return err(map_int_err(e)); }, }
+    match trim_xml_ws(text).parse<usize>() {
+        ok(v) => {
+            return ok(v);
+        },
+        err(e) => {
+            return err(map_int_err(e));
+        },
+    }
 }
 /// Decodes a `usize` element.
-pub fn usize.decode_xml_element(r: &mut Reader<SliceReader>): usize fails Error { return decode_scalar_element<usize>(r); }
+pub fn usize.decode_xml_element(r: &mut Reader<SliceReader>): usize fails Error {
+    return decode_scalar_element<usize>(r);
+}
 /// Returns `true`.
-pub fn usize.is_encode_scalar_xml(self: &Self): bool { return true; }
+pub fn usize.is_encode_scalar_xml(self: &Self): bool {
+    return true;
+}
 /// Formats `self` as decimal text.
-pub fn usize.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error { return push_unsigned_u64(out, (*self) as u64); }
+pub fn usize.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
+    return push_unsigned_u64(out, (*self) as u64);
+}
 /// Encodes `self` as `<elem_name>...</elem_name>`.
-pub fn usize.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error { return encode_scalar_element(self, w, elem_name); }
+pub fn usize.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
+    return encode_scalar_element(self, w, elem_name);
+}
 
 f32 impl Decode, Encode;
 /// Returns `true`.
-pub fn f32.is_decode_scalar_xml(): bool { return true; }
+pub fn f32.is_decode_scalar_xml(): bool {
+    return true;
+}
 /// Returns `true`.
-pub fn f32.is_numeric_xml(): bool { return true; }
+pub fn f32.is_numeric_xml(): bool {
+    return true;
+}
 /// Returns `0.0`.
-pub fn f32.default_xml(r: &Reader<SliceReader>): f32 fails Error { discard r; return ok(0.0); }
+pub fn f32.default_xml(r: &Reader<SliceReader>): f32 fails Error {
+    discard r;
+    return ok(0.0);
+}
 /// Parses an `f32` decimal floating-point number (including `INF`, `+INF`, `-INF`, `NaN`).
 pub fn f32.decode_xml_text(text: StringView): f32 fails Error {
     let t = trim_xml_ws(text);
-    if (t == "INF" || t == "+INF") { return ok(memory::bitcast<f32>(F32_POS_INF_BITS)); }
-    if (t == "-INF") { return ok(memory::bitcast<f32>(F32_NEG_INF_BITS)); }
-    if (t == "NaN") { return ok(memory::bitcast<f32>(F32_POS_NAN_BITS)); }
+    if (t == "INF" || t == "+INF") {
+        return ok(memory::bitcast<f32>(F32_POS_INF_BITS));
+    }
+    if (t == "-INF") {
+        return ok(memory::bitcast<f32>(F32_NEG_INF_BITS));
+    }
+    if (t == "NaN") {
+        return ok(memory::bitcast<f32>(F32_POS_NAN_BITS));
+    }
     match t.parse<f32>() {
-        ok(v) => { return ok(v); },
-        err(_) => { return err(Error.from_kind(.type_mismatch)); },
+        ok(v) => {
+            return ok(v);
+        },
+        err(_) => {
+            return err(Error.from_kind(.type_mismatch));
+        },
     }
 }
 /// Decodes an `f32` element.
-pub fn f32.decode_xml_element(r: &mut Reader<SliceReader>): f32 fails Error { return decode_scalar_element<f32>(r); }
+pub fn f32.decode_xml_element(r: &mut Reader<SliceReader>): f32 fails Error {
+    return decode_scalar_element<f32>(r);
+}
 /// Returns `true`.
-pub fn f32.is_encode_scalar_xml(self: &Self): bool { return true; }
+pub fn f32.is_encode_scalar_xml(self: &Self): bool {
+    return true;
+}
 /// Formats `self` as decimal text (or `INF`, `-INF`, `NaN`).
 pub fn f32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     let bits = memory::bitcast<u32>(*self);
     if ((bits & 0x7F800000) == 0x7F800000) {
-        if ((bits & 0x007FFFFF) != 0) { return push_bytes(out, b"NaN"); }
-        if ((bits & 0x80000000) != 0) { return push_bytes(out, b"-INF"); }
+        if ((bits & 0x007FFFFF) != 0) {
+            return push_bytes(out, b"NaN");
+        }
+        if ((bits & 0x80000000) != 0) {
+            return push_bytes(out, b"-INF");
+        }
         return push_bytes(out, b"INF");
     }
     var buf: u8[32] = [0; 32];
@@ -1059,36 +1486,67 @@ pub fn f32.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_bytes(out, (&buf)[0..n]);
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
-pub fn f32.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error { return encode_scalar_element(self, w, elem_name); }
+pub fn f32.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
+    return encode_scalar_element(self, w, elem_name);
+}
 
 f64 impl Decode, Encode;
 /// Returns `true`.
-pub fn f64.is_decode_scalar_xml(): bool { return true; }
+pub fn f64.is_decode_scalar_xml(): bool {
+    return true;
+}
 /// Returns `true`.
-pub fn f64.is_numeric_xml(): bool { return true; }
+pub fn f64.is_numeric_xml(): bool {
+    return true;
+}
 /// Returns `0.0`.
-pub fn f64.default_xml(r: &Reader<SliceReader>): f64 fails Error { discard r; return ok(0.0); }
+pub fn f64.default_xml(r: &Reader<SliceReader>): f64 fails Error {
+    discard r;
+    return ok(0.0);
+}
 /// Parses an `f64` decimal floating-point number (including `INF`, `+INF`, `-INF`, `NaN`).
 pub fn f64.decode_xml_text(text: StringView): f64 fails Error {
     let t = trim_xml_ws(text);
-    if (t == "INF" || t == "+INF") { return ok(memory::bitcast<f64>(F64_POS_INF_BITS)); }
-    if (t == "-INF") { return ok(memory::bitcast<f64>(F64_NEG_INF_BITS)); }
-    if (t == "NaN") { return ok(memory::bitcast<f64>(F64_POS_NAN_BITS)); }
+    if (t == "INF" || t == "+INF") {
+        return ok(memory::bitcast<f64>(F64_POS_INF_BITS));
+    }
+    if (t == "-INF") {
+        return ok(memory::bitcast<f64>(F64_NEG_INF_BITS));
+    }
+    if (t == "NaN") {
+        return ok(memory::bitcast<f64>(F64_POS_NAN_BITS));
+    }
     match t.parse<f64>() {
-        ok(v) => { return ok(v); },
-        err(_) => { return err(Error.from_kind(.type_mismatch)); },
+        ok(v) => {
+            return ok(v);
+        },
+        err(_) => {
+            return err(Error.from_kind(.type_mismatch));
+        },
     }
 }
 /// Decodes an `f64` element.
-pub fn f64.decode_xml_element(r: &mut Reader<SliceReader>): f64 fails Error { return decode_scalar_element<f64>(r); }
+pub fn f64.decode_xml_element(r: &mut Reader<SliceReader>): f64 fails Error {
+    return decode_scalar_element<f64>(r);
+}
 /// Returns `true`.
-pub fn f64.is_encode_scalar_xml(self: &Self): bool { return true; }
+pub fn f64.is_encode_scalar_xml(self: &Self): bool {
+    return true;
+}
 /// Formats `self` as decimal text (or `INF`, `-INF`, `NaN`).
 pub fn f64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     let bits = memory::bitcast<u64>(*self);
     if ((bits & 0x7FF0000000000000) == 0x7FF0000000000000) {
-        if ((bits & 0x000FFFFFFFFFFFFF) != 0) { return push_bytes(out, b"NaN"); }
-        if ((bits & 0x8000000000000000) != 0) { return push_bytes(out, b"-INF"); }
+        if ((bits & 0x000FFFFFFFFFFFFF) != 0) {
+            return push_bytes(out, b"NaN");
+        }
+        if ((bits & 0x8000000000000000) != 0) {
+            return push_bytes(out, b"-INF");
+        }
         return push_bytes(out, b"INF");
     }
     var buf: u8[32] = [0; 32];
@@ -1096,40 +1554,79 @@ pub fn f64.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
     return push_bytes(out, (&buf)[0..n]);
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
-pub fn f64.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error { return encode_scalar_element(self, w, elem_name); }
+pub fn f64.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
+    return encode_scalar_element(self, w, elem_name);
+}
 
 std::string::String impl Decode, Encode;
 /// Returns `true`.
-pub fn std::string::String.is_decode_scalar_xml(): bool { return true; }
+pub fn std::string::String.is_decode_scalar_xml(): bool {
+    return true;
+}
 /// Returns an empty `String`.
-pub fn std::string::String.default_xml(r: &Reader<SliceReader>): String fails Error { discard r; return ok(String.new()); }
+pub fn std::string::String.default_xml(r: &Reader<SliceReader>): String fails Error {
+    discard r;
+    return ok(String.new());
+}
 /// Copies `text` into an owned `String`.
 pub fn std::string::String.decode_xml_text(text: StringView): String fails Error {
     match String.try_from(text) {
-        ok(s) => { return ok(s); },
-        err(_) => { return err(Error.from_kind(.out_of_memory)); },
+        ok(s) => {
+            return ok(s);
+        },
+        err(_) => {
+            return err(Error.from_kind(.out_of_memory));
+        },
     }
 }
 /// Decodes an element's text into an owned `String`.
-pub fn std::string::String.decode_xml_element(r: &mut Reader<SliceReader>): String fails Error { return r.read_element_text(); }
+pub fn std::string::String.decode_xml_element(
+    r: &mut Reader<SliceReader>
+): String fails Error {
+    return r.read_element_text();
+}
 /// Returns `true`.
-pub fn std::string::String.is_encode_scalar_xml(self: &Self): bool { return true; }
+pub fn std::string::String.is_encode_scalar_xml(self: &Self): bool {
+    return true;
+}
 /// Appends `self`'s UTF-8 bytes into `out`.
-pub fn std::string::String.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error { return push_bytes(out, self.view().bytes()); }
+pub fn std::string::String.encode_xml_scalar(
+    self: &Self,
+    out: &mut ArrayList<u8>
+) fails Error {
+    return push_bytes(out, self.view().bytes());
+}
 /// Encodes `self` as `<elem_name>...</elem_name>`.
-pub fn std::string::String.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
+pub fn std::string::String.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
     return encode_scalar_element(self, w, elem_name);
 }
 
 Option<T: Decode> impl Decode;
 /// Returns `true`.
-pub fn Option<T: Decode>.is_optional_xml(): bool { return true; }
+pub fn Option<T: Decode>.is_optional_xml(): bool {
+    return true;
+}
 /// Delegates scalar-ness to `T`.
-pub fn Option<T: Decode>.is_decode_scalar_xml(): bool { return T.is_decode_scalar_xml(); }
+pub fn Option<T: Decode>.is_decode_scalar_xml(): bool {
+    return T.is_decode_scalar_xml();
+}
 /// Delegates numeric-ness to `T`.
-pub fn Option<T: Decode>.is_numeric_xml(): bool { return T.is_numeric_xml(); }
+pub fn Option<T: Decode>.is_numeric_xml(): bool {
+    return T.is_numeric_xml();
+}
 /// Returns `null`.
-pub fn Option<T: Decode>.default_xml(r: &Reader<SliceReader>): Self fails Error { discard r; return ok(null); }
+pub fn Option<T: Decode>.default_xml(r: &Reader<SliceReader>): Self fails Error {
+    discard r;
+    return ok(null);
+}
 /// Decodes `text` as `T` wrapped in `Option`.
 pub fn Option<T: Decode>.decode_xml_text(text: StringView): Self fails Error {
     let val = try T.decode_xml_text(text);
@@ -1144,51 +1641,83 @@ pub fn Option<T: Decode>.decode_xml_element(r: &mut Reader<SliceReader>): Self f
 Option<T: Encode> impl Encode;
 /// Returns `true` when `self` is `null`.
 pub fn Option<T: Encode>.is_null_xml(self: &Self): bool {
-    if let _inner = self { return false; }
+    if let _inner = self {
+        return false;
+    }
     return true;
 }
 /// Delegates scalar-ness to the inner value if present.
 pub fn Option<T: Encode>.is_encode_scalar_xml(self: &Self): bool {
-    if let inner = self { return inner.is_encode_scalar_xml(); }
+    if let inner = self {
+        return inner.is_encode_scalar_xml();
+    }
     return false;
 }
 /// Encodes the inner value if present; fails `.type_mismatch` on `null`.
-pub fn Option<T: Encode>.encode_xml_scalar(self: &Self, out: &mut ArrayList<u8>) fails Error {
-    if let inner = self { return inner.encode_xml_scalar(out); }
+pub fn Option<T: Encode>.encode_xml_scalar(
+    self: &Self,
+    out: &mut ArrayList<u8>
+) fails Error {
+    if let inner = self {
+        return inner.encode_xml_scalar(out);
+    }
     return err(Error.from_kind(.type_mismatch));
 }
 /// Encodes the inner value if present, or writes nothing for `null`.
-pub fn Option<T: Encode>.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
-    if let inner = self { return inner.encode_xml_element(w, elem_name); }
+pub fn Option<T: Encode>.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
+    if let inner = self {
+        return inner.encode_xml_element(w, elem_name);
+    }
     return ok();
 }
 
 collection_array_list::ArrayList<T: Decode> impl Decode;
 /// Returns `true`.
-pub fn collection_array_list::ArrayList<T: Decode>.is_repeated_xml(): bool { return true; }
+pub fn collection_array_list::ArrayList<T: Decode>.is_repeated_xml(): bool {
+    return true;
+}
 /// Returns an empty `ArrayList<T>`.
-pub fn collection_array_list::ArrayList<T: Decode>.default_xml(r: &Reader<SliceReader>): Self fails Error {
+pub fn collection_array_list::ArrayList<T: Decode>.default_xml(
+    r: &Reader<SliceReader>
+): Self fails Error {
     discard r;
     return ok(ArrayList<T>.new());
 }
 /// Decodes one repeated child element and appends it to `self`.
-pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_append_item(self: &mut Self, r: &mut Reader<SliceReader>) fails Error {
+pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_append_item(
+    self: &mut Self,
+    r: &mut Reader<SliceReader>
+) fails Error {
     try r.note_item();
     let item = try T.decode_xml_element(r);
     match self.try_push(move item) {
-        ok() => { return ok(); },
-        err(_) => { return err(r.err_here(.out_of_memory)); },
+        ok() => {
+            return ok();
+        },
+        err(_) => {
+            return err(r.err_here(.out_of_memory));
+        },
     }
 }
 /// Rejects single-element decoding on a repeated `ArrayList<T>`.
-pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_element(r: &mut Reader<SliceReader>): Self fails Error {
+pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_element(
+    r: &mut Reader<SliceReader>
+): Self fails Error {
     discard move r;
     return err(Error.from_kind(.type_mismatch));
 }
 
 collection_array_list::ArrayList<T: Encode> impl Encode;
 /// Encodes each element of `self` as a repeated `<elem_name>` element.
-pub fn collection_array_list::ArrayList<T: Encode>.encode_xml_element(self: &Self, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
+pub fn collection_array_list::ArrayList<T: Encode>.encode_xml_element(
+    self: &Self,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
     var i: usize = 0;
     while (i < self.len()) {
         try self[i].encode_xml_element(w, elem_name);
@@ -1200,8 +1729,15 @@ pub fn collection_array_list::ArrayList<T: Encode>.encode_xml_element(self: &Sel
 /// Serializes an enum value using `meta::variants<E>()`: unit variants become text content `<elem>variant</elem>`,
 /// and payload variants become `<elem><variant>...</variant></elem>`, honoring `@serial::{Rename, Skip}` and
 /// `@xml::{Rename, Attribute, Text, Wrapper}`.
-pub fn encode_enum<E: meta::Enum>(value: &E, w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
-    static_assert(!serial::unsupported_enum<E>(SERIAL), "xml honors @serial::{Rename, Skip, Default, DenyUnknown} only");
+pub fn encode_enum<E: meta::Enum>(
+    value: &E,
+    w: &mut Writer<WriteRef>,
+    elem_name: StringView
+) fails Error {
+    static_assert(
+        !serial::unsupported_enum<E>(SERIAL),
+        "xml honors @serial::{Rename, Skip, Default, DenyUnknown} only"
+    );
     const for (v in meta::variants<E>()) {
         if (v.is(value)) {
             var vname = v.name();
@@ -1231,13 +1767,21 @@ pub fn encode_enum<E: meta::Enum>(value: &E, w: &mut Writer<WriteRef>, elem_name
                                 return err(Error.from_kind(.type_mismatch));
                             }
                             var fname = f.name();
-                            if let fm = f.annotation<serial::Rename>() { fname = fm.name; }
-                            if let fm = f.annotation<Rename>() { fname = fm.name; }
+                            if let fm = f.annotation<serial::Rename>() {
+                                fname = fm.name;
+                            }
+                            if let fm = f.annotation<Rename>() {
+                                fname = fm.name;
+                            }
                             var abuf = ArrayList<u8>.new();
                             try (*pf).encode_xml_scalar(&mut abuf);
                             match String.from_utf8(move abuf) {
-                                ok(as_str) => { try w.attr_view(fname, as_str.view()); },
-                                err(_) => { return err(Error.from_kind(.invalid_utf8)); },
+                                ok(as_str) => {
+                                    try w.attr_view(fname, as_str.view());
+                                },
+                                err(_) => {
+                                    return err(Error.from_kind(.invalid_utf8));
+                                },
                             }
                         }
                     }
@@ -1251,8 +1795,12 @@ pub fn encode_enum<E: meta::Enum>(value: &E, w: &mut Writer<WriteRef>, elem_name
                                 try (*pf).encode_xml_text(w);
                             } else {
                                 var fname = f.name();
-                                if let fm = f.annotation<serial::Rename>() { fname = fm.name; }
-                                if let fm = f.annotation<Rename>() { fname = fm.name; }
+                                if let fm = f.annotation<serial::Rename>() {
+                                    fname = fm.name;
+                                }
+                                if let fm = f.annotation<Rename>() {
+                                    fname = fm.name;
+                                }
                                 if let wrap = f.annotation<Wrapper>() {
                                     try w.start_element_view(wrap.name);
                                     try (*pf).encode_xml_element(w, fname);
@@ -1290,7 +1838,9 @@ pub fn decode_element<T: Decode>(r: &mut Reader<SliceReader>): T fails Error {
 pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails Error {
     try err_mod::validate_options(options);
     if (bytes.len() > options.limits.max_input_bytes) {
-        return err(err_mod::make_err(.input_too_large, 1, 1, options.limits.max_input_bytes));
+        return err(
+            err_mod::make_err(.input_too_large, 1, 1, options.limits.max_input_bytes)
+        );
     }
     var r = try Reader<SliceReader>.from_bytes_with(bytes, *options);
     while (true) {
@@ -1340,7 +1890,11 @@ pub fn encode<T: Encode>(value: &T): String fails Error {
     var sink = ByteWriter.new();
     try encode_to(&mut sink, value);
     match String.from_utf8((move sink).into_bytes()) {
-        ok(s) => { return ok(s); },
-        err(_) => { return err(Error.from_kind(.invalid_utf8)); },
+        ok(s) => {
+            return ok(s);
+        },
+        err(_) => {
+            return err(Error.from_kind(.invalid_utf8));
+        },
     }
 }

@@ -91,7 +91,7 @@ drop fn BioGuard(self: &mut BioGuard) {
     /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `BIO_free`.
     unsafe {
         if let p = self.ptr {
-            discard awslc::BIO_free(p);
+            awslc::BIO_free(p);
             self.ptr = null;
         }
     }
@@ -246,7 +246,7 @@ pub(pkg) fn make_cstr(text: StringView): ArrayList<u8>? {
     out.reserve(raw.len() + 1);
     append_bytes(&mut out, raw);
     out.push(0);
-    return move out;
+    return out;
 }
 
 /// Validates Common Name length (`1..=253`) and absence of NUL bytes.
@@ -311,7 +311,10 @@ pub(pkg) fn is_valid_dns_san(name: StringView): bool {
 }
 
 /// Formats validated DNS and IP SANs into a NUL-terminated OpenSSL `subjectAltName` value string.
-pub(pkg) fn build_san_cstr_strings(dns_names: Slice<String>, ip_addrs: Slice<IpAddr>): ArrayList<u8>? fails X509Error {
+pub(pkg) fn build_san_cstr_strings(
+    dns_names: Slice<String>,
+    ip_addrs: Slice<IpAddr>
+): ArrayList<u8>? fails X509Error {
     if (dns_names.len() == 0 && ip_addrs.len() == 0) {
         return ok(null);
     }
@@ -347,7 +350,7 @@ pub(pkg) fn build_san_cstr_strings(dns_names: Slice<String>, ip_addrs: Slice<IpA
         j += 1;
     }
     san.push(0);
-    return ok(move san);
+    return ok(san);
 }
 
 /// Extracts the Common Name (`NID_commonName`) UTF-8 string from an `X509_NAME*`.
@@ -397,7 +400,7 @@ pub(pkg) fn extract_cn_from_name(name: awslc::X509_NAME*?): String? fails X509Er
                     awslc::OPENSSL_free(p.cast<void>());
                     match String.from_utf8(move bytes) {
                         ok(s) => {
-                            return ok(move s);
+                            return ok(s);
                         },
                         err(_) => {
                             return err(X509Error.invalid_der);
@@ -557,7 +560,7 @@ pub(pkg) fn export_mem_bio_string(bio: &mut BioGuard, cleanse: bool): String fai
                 }
                 match String.from_utf8(move bytes) {
                     ok(s) => {
-                        return ok(move s);
+                        return ok(s);
                     },
                     err(_) => {
                         return err(X509Error.invalid_pem);
@@ -626,7 +629,9 @@ pub(pkg) fn generate_ed25519_pkey(): PkeyGuard fails X509Error {
 }
 
 /// Selects the AWS-LC signing digest for `pkey` (`null` for Ed25519, `EVP_sha256()` for ECDSA/RSA).
-pub(pkg) fn signing_md_for_pkey(pkey: (const awslc::EVP_PKEY*)?): (const awslc::EVP_MD*)? fails X509Error {
+pub(pkg) fn signing_md_for_pkey(
+    pkey: (const awslc::EVP_PKEY*)?
+): (const awslc::EVP_MD*)? fails X509Error {
     /// SAFETY(ffi): `EVP_PKEY_id` inspects `pkey` and `EVP_sha256()` returns a static immutable `EVP_MD*`.
     unsafe {
         let kid = awslc::EVP_PKEY_id(pkey);
