@@ -372,6 +372,38 @@ class VeylProject(unittest.TestCase):
         self.assertIn("index unavailable", rejected["error"]["message"])
         self.assertFalse(index.exists())
 
+    def test_editor_refreshes_the_published_revision_and_respects_unsaved_files(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import test_lsp as rpc
+
+        path = self.root / "src/main.agni"
+        other = self.root / "src/another.agni"
+        consumer = CLIENT.replace("module main;", "module another;")
+        self.write(other, consumer)
+        self.agni("check")
+        first = self.current()
+        environment = {"AGNI_VEYL_SDK": str(self.root / "missing SDK"), "AGNI_DAEMON": "off"}
+        client = rpc.Client(self.root, environment, tool=AGNI)
+        self.addCleanup(client.stop)
+        client.initialize(folders=[self.root])
+        client.open(path, CLIENT)
+        self.assertFalse(rpc.errors(client.diagnostics(path)))
+        args = dict(textDocument={"uri": rpc.uri(path)},
+                    position=rpc.position(CLIENT, CLIENT.index("set_selected") + 6, False))
+
+        def declaration_line():
+            return client.result("textDocument/definition", args)["range"]["start"]["line"]
+
+        self.assertEqual(declaration_line(), 4)
+        self.write("ui/Settings.uix", SETTINGS.replace("@component", "// shifted\n@component"))
+        self.agni("check")
+        self.assertNotEqual(first["revision"], self.current()["revision"])
+        client.notify("textDocument/didSave", {"textDocument": args["textDocument"]})
+        self.assertEqual(declaration_line(), 5)
+        client.open(other, "// unsaved changes\n" + consumer)
+        rejected = client.request("textDocument/rename", {**args, "newName": "chosen"})
+        self.assertIn("reference changed", rejected["error"]["message"])
+
     def test_typed_views(self):
         self.write("src/main.agni", CLIENT.replace(
             "import std::io;", "import std::io;\nimport ui::views::{Query, Order, MAX_PAGE_ROWS};"
