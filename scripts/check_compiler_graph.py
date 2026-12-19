@@ -179,6 +179,70 @@ def check_platform(graph, owners):
         require(owners[path] == ["agni_platform"], f"{path} must belong only to agni_platform: {owners[path]}")
 
 
+def check_veyl(graph, owners, rows):
+    # The exporter is a file-driver feature in both executables. Only the
+    # installed CLI prepares projects. Editor queries consume published data.
+    groups = {
+        "agni_veyl_export": {"model_export.cc"},
+        "agni_veyl_cache": {"cache.cc", "manifest.cc"},
+        "agni_veyl_navigation": {"navigation.cc"},
+        "agni_veyl_project": {"project_build.cc", "deployment.cc"},
+        "agni_veyl_symbols": {"symbol_index.cc"},
+    }
+    expected = {f"src/integrations/veyl/{file}": [target]
+                for target, files in groups.items() for file in files}
+    integration = {row["current"] for row in rows if row["owner"] == "integrations/veyl"}
+    compare({path for path in owners if path in integration}, set(expected), "Veyl implementations")
+    for path, targets in expected.items():
+        require(owners.get(path) == targets, f"{path} must belong only to {targets[0]}")
+    for target in groups:
+        compare(set(graph[target]["sources"]), {p for p in expected if target in expected[p]},
+                f"{target} sources")
+
+    backend = {row["current"] for row in rows if row["owner"] == "backend/llvm"}
+    # The formatter has an order-only dependency on the bootstrap executable.
+    # Do not count it as a library of the project tool.
+    formatter = graph["agni_formatter_objects"]
+    linked = dict(graph, agni_formatter_objects={
+        **formatter, "dependencies": [d for d in formatter["dependencies"] if d != "agni_bootstrap"]})
+    for consumer, permitted in {
+        "agni": set(groups),
+        "agni_bootstrap": {"agni_veyl_export"},
+        "agni_compiler": set(),
+        "crux_codegen": set(),
+        "crux_frontend": set(),
+        "crux-cancel-tests": set(),
+        "crux_tool": {"agni_veyl_cache", "agni_veyl_navigation"},
+        "agni_veyl_navigation": {"agni_veyl_cache", "agni_veyl_navigation"},
+        "veyl-symbol-tests": {"agni_veyl_symbols"},
+    }.items():
+        reachable = closure(linked, consumer)
+        compare(reachable.intersection(groups), permitted, f"{consumer} Veyl dependencies")
+        frontend_only = consumer in {"crux_frontend", "crux-cancel-tests", "agni_veyl_navigation",
+                                     "veyl-symbol-tests"}
+        if frontend_only:
+            require(not reachable.intersection({"crux_codegen", "agni_compiler", "crux_tool"}),
+                    f"{consumer} reaches a backend or driver")
+        for target in reachable:
+            if frontend_only:
+                require(not backend.intersection(graph[target]["sources"]),
+                        f"{consumer} reaches LLVM via {target}")
+            for library in graph[target]["libraries"]:
+                name = library.replace("\\", "/").strip('"').split("/")[-1]
+                match = re.fullmatch(r"(?:-l:?)?(?:lib)?(agni_veyl_\w+|crux_codegen|llvm\w*)"
+                                     r"(?:\.(?:lib|a|so))?", name, re.I)
+                if match:
+                    key = match[1].lower()
+                    require(key in permitted if key.startswith("agni_veyl_") else not frontend_only,
+                            f"{consumer} links {name}")
+    for driver in ("agni", "agni_bootstrap"):
+        libraries = {item.replace("\\", "/").strip('"').split("/")[-1].lower()
+                     for item in graph[driver]["libraries"]}
+        require("agni_veyl_export" in graph[driver]["dependencies"] and
+                libraries.intersection({"agni_veyl_export.lib", "libagni_veyl_export.a"}),
+                f"{driver} missing exporter archive")
+
+
 def check_inventory(src, tests, rows, windows, owners, graph, identity):
     style_configs = {p for p in src if PurePosixPath(p).name == ".clang-format"}
     active = source_map(src - style_configs, rows, windows)
@@ -203,6 +267,7 @@ def audit(build, config, src, tests, rows, windows):
     owners, graph, generated = inspect_targets(targets, entries)
     check_boundaries(graph, paths["build"], config, windows)
     check_platform(graph, owners)
+    check_veyl(graph, owners, rows)
     check_generated(graph, paths, config, multi, windows)
     manifest = build / "generated/identity-inputs.txt"
     identity = set(manifest.read_text(encoding="utf-8").splitlines())

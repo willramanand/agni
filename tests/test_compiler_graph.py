@@ -24,6 +24,58 @@ def graph_fixture():
 
 
 class GraphTest(unittest.TestCase):
+    def test_veyl_dependencies(self):
+        def fixture():
+            graph = graph_fixture()
+            owners = {}
+            rows = [dict(current="src/codegen/lto.cpp", owner="backend/llvm")]
+            for name, files in {
+                "agni_veyl_export": ["model_export.cc"], "agni_veyl_cache": ["cache.cc", "manifest.cc"],
+                "agni_veyl_navigation": ["navigation.cc"], "agni_veyl_symbols": ["symbol_index.cc"],
+                "agni_veyl_project": ["deployment.cc", "project_build.cc"],
+                "crux_frontend": [], "crux-cancel-tests": [], "crux_codegen": [], "veyl-symbol-tests": [],
+            }.items():
+                sources = ["src/integrations/veyl/" + f for f in files]
+                graph[name] = dict(sources=sources, dependencies=[], libraries=[])
+                for path in sources:
+                    rows.append(dict(current=path, owner="integrations/veyl"))
+                    owners[path] = [name]
+            for node in graph.values():
+                node.setdefault("sources", [])
+            graph["agni_veyl_navigation"]["dependencies"].append("agni_veyl_cache")
+            graph["agni_compiler"]["dependencies"].append("crux_frontend")
+            graph["crux-cancel-tests"]["dependencies"].append("crux_frontend")
+            graph["veyl-symbol-tests"]["dependencies"].append("agni_veyl_symbols")
+            graph["crux_tool"]["dependencies"].extend(["agni_veyl_navigation", "agni_veyl_cache"])
+            graph["agni"]["dependencies"].extend(["agni_veyl_project", "agni_veyl_symbols"])
+            for driver in ("agni", "agni_bootstrap"):
+                graph[driver]["dependencies"].append("agni_veyl_export")
+                graph[driver]["libraries"].append("Release/agni_veyl_export.lib")
+            return graph, owners, rows
+
+        gate.check_veyl(*fixture())
+        for target, field, value in (
+                ("crux_frontend", "dependencies", "agni_veyl_export"),
+                ("crux-cancel-tests", "dependencies", "crux_codegen"),
+                ("crux_frontend", "sources", "src/codegen/lto.cpp"),
+                ("crux-cancel-tests", "libraries", "-l:libagni_veyl_export.a"),
+                ("crux-cancel-tests", "libraries", "C:/build/LLVM.lib"),
+                ("agni_veyl_navigation", "dependencies", "agni_veyl_project"),
+                ("crux_tool", "dependencies", "agni_veyl_project"),
+                ("agni_veyl_cache", "sources", "src/integrations/veyl/deployment.cc")):
+            graph, owners, rows = fixture()
+            graph[target][field].append(value)
+            with self.subTest(target=target, value=value), self.assertRaises(ValueError):
+                gate.check_veyl(graph, owners, rows)
+        graph, owners, rows = fixture()
+        graph["agni_bootstrap"]["libraries"].clear()
+        with self.assertRaisesRegex(ValueError, "missing exporter archive"):
+            gate.check_veyl(graph, owners, rows)
+        graph, owners, rows = fixture()
+        owners["src/integrations/veyl/navigation.cc"].append("crux_frontend")
+        with self.assertRaisesRegex(ValueError, "must belong only"):
+            gate.check_veyl(graph, owners, rows)
+
     def test_platform_boundary(self):
         def fixture():
             graph = graph_fixture()
