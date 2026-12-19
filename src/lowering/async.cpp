@@ -5,7 +5,7 @@
 // survives a suspension; each `let x = await child;` (async_transform made every await one) is a
 // resume state that polls the child and returns `pending` until it is ready. Dropping the frame
 // at any state drops exactly the slots whose flags are set (drop_async_frame).
-#include "lang_items.hpp"
+#include "language/lang_items.h"
 #include "lowering/api/options.h"
 #include "lowering/backend.hpp"
 #include "model/ast.h"

@@ -1,6 +1,6 @@
 #include "capability_graph.hpp"
 
-#include "capabilities.hpp"
+#include "language/capabilities.h"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/generic_param.h"

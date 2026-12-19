@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-#include "capabilities.hpp"
+#include "language/capabilities.h"
 #include "model/storage_layout.h"
 #include "model/type_name.h"
 

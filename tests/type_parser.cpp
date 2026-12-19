@@ -1,4 +1,4 @@
-#include "capabilities.hpp"
+#include "language/capabilities.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"

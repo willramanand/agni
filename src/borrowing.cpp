@@ -14,7 +14,7 @@
 #include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
 #include "hash.hpp"
-#include "lang_items.hpp"
+#include "language/lang_items.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/borrow_traits.h"

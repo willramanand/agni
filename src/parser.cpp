@@ -5,7 +5,7 @@
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
-#include "lang_items.hpp"
+#include "language/lang_items.h"
 #include "model/annotation.h"
 #include "model/arena.h"
 #include "model/ast.h"

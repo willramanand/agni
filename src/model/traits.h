@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_MODEL_TRAITS_H_
 #define AGNI_SRC_MODEL_TRAITS_H_
 
-#include "lang_items.hpp"
+#include "language/lang_items.h"
 
 namespace crux {
 

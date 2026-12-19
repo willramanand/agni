@@ -3,7 +3,7 @@
 #include "doc/doc_comment.hpp"
 #include "doc/model.hpp"
 #include "protocol/json_string.h"
-#include "qualified_member.hpp"
+#include "model/qualified_member.h"
 
 #include <algorithm>
 #include <sstream>

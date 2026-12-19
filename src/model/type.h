@@ -13,8 +13,8 @@
 #include <utility>
 #include <vector>
 
-#include "capabilities.hpp"
-#include "lang_items.hpp"
+#include "language/capabilities.h"
+#include "language/lang_items.h"
 #include "model/traits.h"
 #include "model/type_name.h"
 #include "source/span.h"
@@ -45,7 +45,7 @@ uint64_t type_flags_run(const TypeFlagsMemo& memo);
 struct Type {
   enum Form : uint8_t {
 #define CRUX_CAPABILITY(name, storage, leaf) name,
-#include "capabilities.def"
+#include "language/capabilities.inc"
 #undef CRUX_CAPABILITY
   } form = Named;
   // R4c c5 slice 5: the parser's `Self` substitution in an impl method (written
@@ -315,7 +315,7 @@ struct Type {
 };
 inline constexpr std::array storage_rules{
 #define CRUX_CAPABILITY(name, storage, leaf) StorageRule::storage,
-#include "capabilities.def"
+#include "language/capabilities.inc"
 #undef CRUX_CAPABILITY
 };
 static_assert(storage_rules.size() == Type::Tuple + 1);
@@ -325,7 +325,7 @@ inline constexpr StorageRule storage_rule(Type::Form form) {
 
 inline constexpr std::array cap_leaf_rules{
 #define CRUX_CAPABILITY(name, storage, leaf) CapLeafRule::leaf,
-#include "capabilities.def"
+#include "language/capabilities.inc"
 #undef CRUX_CAPABILITY
 };
 static_assert(cap_leaf_rules.size() == Type::Tuple + 1);

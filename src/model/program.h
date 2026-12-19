@@ -18,8 +18,8 @@
 
 #include "base/digest.h"
 #include "base/string_hash.h"
-#include "builtin_roles.hpp"
-#include "lang_items.hpp"
+#include "language/builtin_roles.h"
+#include "language/lang_items.h"
 #include "model/ast.h"
 #include "model/body_checks.h"
 #include "model/declarations.h"

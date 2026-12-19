@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-#include "capabilities.hpp"
+#include "language/capabilities.h"
 #include "model/annotation.h"
 #include "model/ast.h"
 #include "model/function.h"

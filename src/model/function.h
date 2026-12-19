@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "builtin_roles.hpp"
+#include "language/builtin_roles.h"
 #include "model/annotation.h"
 #include "model/ast.h"
 #include "model/generic_param.h"

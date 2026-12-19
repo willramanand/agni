@@ -6,7 +6,7 @@
 #include "diagnostic_render.hpp"
 #include "diagnostics/diagnostic.h"
 #include "import_insertion.hpp"
-#include "lang_items.hpp"
+#include "language/lang_items.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/function.h"
