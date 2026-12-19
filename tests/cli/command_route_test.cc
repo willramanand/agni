@@ -49,6 +49,8 @@ int main() {
   Check({"agni", "fmt"}, CommandRoute::kFormatter);
   Check({"agni", "explain"}, CommandRoute::kExplain);
   Check({"agni", "lsp"}, CommandRoute::kLanguageServer);
+  Check({"agni", "symbolize"}, CommandRoute::kSymbolize);
+  Check({"agni", "daemon"}, CommandRoute::kDaemon);
   Check({"agni", "bind-c"}, CommandRoute::kBindC);
   Check({"agni", "bind-c", "--vendor"}, CommandRoute::kProject);
   Check({"agni", "bind-c", "--header", "--vendor"}, CommandRoute::kBindC);

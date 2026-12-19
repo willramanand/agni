@@ -6,6 +6,7 @@
 #include "build_id.hpp"
 #include "c_source.hpp"
 #include "cli/project_request.h"
+#include "cli/relay.h"
 #include "cli_help.hpp"
 #include "codegen/pool.hpp"
 #include "compiler_identity.hpp"
@@ -57,8 +58,6 @@
 #include <string_view>
 #include <thread>
 #ifdef _WIN32
-#include <fcntl.h>
-#include <io.h>
 #include <process.h>
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -86,23 +85,6 @@ constexpr const char* executable_suffix = "";
 // output is buffered for the report. Past this, the report says program_output_truncated.
 // (Compiler output is captured whole; see capture_process.)
 constexpr size_t program_output_limit = size_t{4} * 1024 * 1024;
-// Writes captured child output to one of our streams. On Windows the stream is text mode (it
-// turns '\n' into CRLF) while the compiler already wrote CRLF through its own text-mode streams, so
-// a CR before '\n' is dropped here: each relayed line ends in exactly one CRLF, not `\r\r\n`.
-void relay(std::ostream& stream, const std::string& text) {
-#ifdef _WIN32
-    std::string lines;
-    lines.reserve(text.size());
-    for (size_t i = 0; i < text.size(); ++i) {
-        if (text[i] != '\r' || i + 1 >= text.size() || text[i + 1] != '\n') {
-            lines += text[i];
-        }
-    }
-    stream << lines;
-#else
-    stream << text;
-#endif
-}
 const char* const host = crux::host_target().name;
 // R6a.9e slice 3 (D791): the agni.lock row of one generated (or vendored) output: its bind-c
 // manifest (untrusted, bounded reader) names every header opened; only inputs under the package
@@ -1696,14 +1678,14 @@ struct Report {
         crux::progress::stop(); // the report never lands on the progress line
         if (!json) {
             if (code == 0 && migration.active && !migration.unified_diff.empty()) {
-                relay(std::cout, migration.unified_diff);
+                crux::cli::Relay(std::cout, migration.unified_diff);
             }
             if (compiler) {
                 // Preserve program stdout even for a nonzero child exit.
                 if (!program && (!quiet || code != 0)) {
-                    relay(std::cout, compiler->out);
+                    crux::cli::Relay(std::cout, compiler->out);
                 }
-                relay(std::cerr, compiler->err);
+                crux::cli::Relay(std::cerr, compiler->err);
             }
             const bool rich = style == crux::DiagnosticStyle::Rich;
             const auto p = crux::ansi_palette(color);
@@ -1718,8 +1700,8 @@ struct Report {
                 }
             }
             if (program) {
-                relay(std::cout, program->out);
-                relay(std::cerr, program->err);
+                crux::cli::Relay(std::cout, program->out);
+                crux::cli::Relay(std::cerr, program->err);
             }
             if (!diagnostic.empty()) {
                 if (rich || color) {
@@ -1999,8 +1981,8 @@ int run_unit_tests(Report& report, Compile& compile, bool& unit_tests, const fs:
         return built;
     }
     if (!report.json && report.compiler) {
-        relay(std::cout, report.compiler->out);
-        relay(std::cerr, report.compiler->err);
+        crux::cli::Relay(std::cout, report.compiler->out);
+        crux::cli::Relay(std::cerr, report.compiler->err);
     }
     report.compiler.reset();
     report.unit_ran = true;
@@ -2456,8 +2438,8 @@ int run_benchmarks(Report& report, Compile& compile, bool& bench_build, const fs
         return built;
     }
     if (!report.json && report.compiler) {
-        relay(std::cout, report.compiler->out);
-        relay(std::cerr, report.compiler->err);
+        crux::cli::Relay(std::cout, report.compiler->out);
+        crux::cli::Relay(std::cerr, report.compiler->err);
     }
     report.compiler.reset();
     const auto all = list_bench_entries(binary);
@@ -2620,9 +2602,6 @@ fs::path resolve_build_root(const fs::path& root, const std::string& cli_build_d
         return *manifest_build_dir;
     }
     return root / std::string(".agni") / "build";
-}
-bool current_build(const fs::path& compiler) {
-    return crux::compiler_has_identity(compiler, CRUX_BUILD_ID);
 }
 int run_clean_command(const fs::path& manifest, const std::string& cli_build_dir,
                       const Report& report) {
@@ -3675,172 +3654,6 @@ std::optional<InProcessHit> noop_in_process(
 int crux::cli::RunProject(const ProjectRequest& invocation) {
     const auto argc = static_cast<int>(invocation.arguments.size());
     const auto* argv = invocation.arguments.data();
-    if (argc > 1 && std::string_view(argv[1]) == "symbolize") {
-        // H1.6 (D85): `agni symbolize <exe> [<log>]` (log default stdin) -> symbolized log.
-        if (argc < 3 || argc > 4) {
-            std::cerr << "usage: " << crux::tool_name << " symbolize <exe> [<log>]\n";
-            return 2;
-        }
-        try {
-            // H1.6b (D524): the log is bounded (file or stdin), read in chunks up to the cap.
-            // Bytes in, bytes out: non-frame lines (CRLF included) pass through unchanged.
-#ifdef _WIN32
-            _setmode(_fileno(stdin), _O_BINARY);
-            _setmode(_fileno(stdout), _O_BINARY);
-#endif
-            std::string log;
-            std::ifstream file;
-            if (argc == 4) {
-                file.open(argv[3], std::ios::binary);
-                if (!file) {
-                    throw std::runtime_error(std::string("cannot read ") + argv[3]);
-                }
-            }
-            std::istream& in = argc == 4 ? static_cast<std::istream&>(file) : std::cin;
-            std::array<char, 65536> chunk{};
-            while (in) {
-                in.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                log.append(chunk.data(), static_cast<size_t>(in.gcount()));
-                if (log.size() > cp::symbolize_limits::log) {
-                    throw std::runtime_error(
-                        "log over " + std::to_string(cp::symbolize_limits::log >> 20) + " MiB");
-                }
-            }
-            std::string warning;
-            std::cout << cp::symbolize_log(fs::path(argv[2]), log, warning);
-            std::cout.flush();
-            if (!warning.empty()) {
-                std::cerr << crux::tool_name << ": warning: " << warning << '\n';
-            }
-            return 0;
-        } catch (const std::exception& error) {
-            std::cerr << crux::tool_name << ": error: " << error.what() << '\n';
-            return 1;
-        }
-    }
-    if (argc >= 2 && std::string_view(argv[1]) == "daemon") {
-        try {
-            const std::string sub = argc >= 3 ? std::string(argv[2]) : std::string();
-            if (sub != "status" && sub != "stop" && sub != "start") {
-                std::cerr << "usage: " << crux::tool_name
-                          << " daemon start [--idle-timeout=N] [--max-rss-mib=M] | status "
-                             "[--format json] | stop\n";
-                return 1;
-            }
-            const auto compiler = crux::ExecutablePath();
-            const bool sibling = current_build(compiler);
-            if (sub == "status") {
-                bool json = false;
-                for (int i = 3; i < argc; ++i) {
-                    const std::string_view arg(argv[i]);
-                    if ((arg == "--format" && i + 1 < argc &&
-                         std::string_view(argv[i + 1]) == "json") ||
-                        arg == "--json") {
-                        json = true;
-                    }
-                }
-                if (sibling) {
-                    const auto workers = crux::daemon_query_all_status(CRUX_BUILD_ID, compiler);
-                    if (json) {
-                        std::cout << crux::format_daemon_status_json(
-                            workers, CRUX_BUILD_ID,
-                            crux::daemon_endpoint_address(CRUX_BUILD_ID, compiler));
-                    } else {
-                        std::cout << crux::format_daemon_status_human(workers);
-                    }
-                    return workers.empty() ? 1 : 0;
-                }
-                std::vector<std::string> cmd{compiler.string(), "--daemon-status"};
-                for (int i = 3; i < argc; ++i) {
-                    cmd.emplace_back(argv[i]);
-                }
-                const auto res = crux::CaptureProcess(cmd);
-                relay(std::cout, res.out);
-                relay(std::cerr, res.err);
-                return res.exit_code;
-            }
-            if (sub == "stop") {
-                if (sibling) {
-                    const uint32_t stopped = crux::daemon_request_stop_all(CRUX_BUILD_ID, compiler);
-                    if (stopped == 0) {
-                        std::cout << "Daemon not running\n";
-                    } else if (stopped == 1) {
-                        std::cout << "Daemon stopped\n";
-                    } else {
-                        std::cout << "Daemon stopped (" << stopped << " workers)\n";
-                    }
-                    return 0;
-                }
-                const auto res = crux::CaptureProcess({compiler.string(), "--daemon-stop"});
-                relay(std::cout, res.out);
-                relay(std::cerr, res.err);
-                return res.exit_code;
-            }
-            // `agni daemon start [--idle-timeout=N] [--max-rss-mib=M]`
-            std::optional<uint64_t> idle_secs;
-            std::optional<uint64_t> max_rss_mib;
-            for (int i = 3; i < argc; ++i) {
-                const std::string_view arg(argv[i]);
-                if (arg.starts_with("--idle-timeout=")) {
-                    idle_secs = crux::parse_count(std::string(arg.substr(15)));
-                    if (!idle_secs) {
-                        std::cerr << crux::tool_name
-                                  << ": error: --idle-timeout takes a positive integer\n";
-                        return 1;
-                    }
-                } else if (arg.starts_with("--max-rss-mib=")) {
-                    max_rss_mib = crux::parse_count(std::string(arg.substr(14)));
-                    if (!max_rss_mib) {
-                        std::cerr << crux::tool_name
-                                  << ": error: --max-rss-mib takes a positive integer\n";
-                        return 1;
-                    }
-                } else {
-                    std::cerr << crux::tool_name << ": error: unknown daemon start option: " << arg
-                              << '\n';
-                    return 1;
-                }
-            }
-            if (sibling) {
-                if (!crux::daemon_start_detached(compiler, CRUX_BUILD_ID, idle_secs, max_rss_mib,
-                                                 0)) {
-                    std::cerr << crux::tool_name
-                              << ": error: compiler daemon did not become ready in time\n";
-                    return 1;
-                }
-                const auto workers = crux::daemon_query_all_status(CRUX_BUILD_ID, compiler);
-                std::cout << crux::format_daemon_status_human(workers);
-                return 0;
-            }
-            // Unverified pair: use the selected compiler's own management CLI.
-            auto check_running = [&]() {
-                return crux::CaptureProcess({compiler.string(), "--daemon-status"});
-            };
-            if (auto st = check_running(); st.exit_code == 0) {
-                relay(std::cout, st.out);
-                return 0;
-            }
-            if (!crux::daemon_spawn_server_process(compiler, idle_secs, max_rss_mib, 0)) {
-                std::cerr << crux::tool_name << ": error: failed to start compiler daemon\n";
-                return 1;
-            }
-            const auto deadline =
-                std::chrono::steady_clock::now() + std::chrono::milliseconds(3000);
-            while (std::chrono::steady_clock::now() < deadline) {
-                if (auto st = check_running(); st.exit_code == 0) {
-                    relay(std::cout, st.out);
-                    return 0;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            }
-            std::cerr << crux::tool_name
-                      << ": error: compiler daemon did not become ready in time\n";
-            return 1;
-        } catch (const std::exception& error) {
-            std::cerr << crux::tool_name << ": error: " << error.what() << '\n';
-            return 1;
-        }
-    }
     const crux::progress::Session progress_session; // every exit clears the progress line
     Report report;
     report.command = invocation.Command();
@@ -5302,7 +5115,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 crux::resolve_dev_shared_deps(dev_shared_deps_flag, opt, library_kind, sanitize_set,
                                               no_incremental, verify_incremental, *selected);
             if (!checking && !strict_build && !panic_gated && !no_incremental &&
-                !verify_incremental && current_build(compiler)) {
+                !verify_incremental && crux::compiler_has_identity(compiler, CRUX_BUILD_ID)) {
                 if (auto hit = noop_in_process(
                         compiler, plan_text, entry.entry, cache_root, destination, report_path,
                         crux::opt_option(opt), debug_level, sanitize_key, jobs, borrow_scale,
@@ -5310,7 +5123,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                         library_kind, header, link_archives, cs_build.used_cpp, effective_lto,
                         effective_backend_key, effective_dev_shared_deps, noop_missed,
                         explain_cache, noop_explain, invocation.started);
-                    hit && current_build(compiler)) {
+                    hit && crux::compiler_has_identity(compiler, CRUX_BUILD_ID)) {
                     out.compiler = std::move(hit->output);
                     out.phases.push_back({"input_manifest", elapsed(phase_start), true});
                     destination = hit->executable;
@@ -5462,7 +5275,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 }
                 // Re-read per invocation. A project can run multiple builds, and
                 // even a replacement with identical metadata invalidates both shortcuts.
-                const bool compiler_matches_toolchain = current_build(compiler);
+                const bool compiler_matches_toolchain = crux::compiler_has_identity(compiler, CRUX_BUILD_ID);
                 if (!compiler_matches_toolchain) {
                     command.push_back("--no-daemon");
                     noop_missed = false;
@@ -5789,8 +5602,8 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 }
                 // Text: the fuzzer inherits stdout / stderr, so its progress shows live and
                 // Ctrl-C loses nothing. The build output prints first, then is not re-emitted.
-                relay(std::cout, out.compiler->out);
-                relay(std::cerr, out.compiler->err);
+                crux::cli::Relay(std::cout, out.compiler->out);
+                crux::cli::Relay(std::cerr, out.compiler->err);
                 out.compiler.reset();
                 std::cout.flush();
                 std::cerr.flush();
@@ -6142,8 +5955,8 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                                           << "] test bundle build failed (exit " << bundle_code
                                           << "); falling back to separate test binaries\n";
                                 if (bundle_res.compiler) {
-                                    relay(std::cerr, bundle_res.compiler->out);
-                                    relay(std::cerr, bundle_res.compiler->err);
+                                    crux::cli::Relay(std::cerr, bundle_res.compiler->out);
+                                    crux::cli::Relay(std::cerr, bundle_res.compiler->err);
                                 }
                             }
                         }
@@ -6191,13 +6004,13 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                             const crux::progress::Hold hold;
                             if (res.compiler) {
                                 if (!report.quiet || res.exit_code != 0) {
-                                    relay(std::cout, res.compiler->out);
+                                    crux::cli::Relay(std::cout, res.compiler->out);
                                 }
-                                relay(std::cerr, res.compiler->err);
+                                crux::cli::Relay(std::cerr, res.compiler->err);
                             }
                             if (res.program) {
-                                relay(std::cout, res.program->out);
-                                relay(std::cerr, res.program->err);
+                                crux::cli::Relay(std::cout, res.program->out);
+                                crux::cli::Relay(std::cerr, res.program->err);
                             }
                             // One status line per program, like `test module::name ... ok`.
                             if (res.exit_code != 0 || !report.quiet) {
@@ -6441,8 +6254,8 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                     }
                 }
                 if (!report.json && report.compiler) {
-                    relay(std::cout, report.compiler->out);
-                    relay(std::cerr, report.compiler->err);
+                    crux::cli::Relay(std::cout, report.compiler->out);
+                    crux::cli::Relay(std::cerr, report.compiler->err);
                     report.compiler.reset();
                 }
                 for (const auto& file : test_files) {
@@ -6453,8 +6266,8 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                                                        false, false, false, res);
                     const std::string rel_path = fs::relative(file, root).generic_string();
                     if (!report.json && res.compiler) {
-                        relay(std::cout, res.compiler->out);
-                        relay(std::cerr, res.compiler->err);
+                        crux::cli::Relay(std::cout, res.compiler->out);
+                        crux::cli::Relay(std::cerr, res.compiler->err);
                     }
                     report.phases.insert(report.phases.end(),
                                          std::make_move_iterator(res.phases.begin()),

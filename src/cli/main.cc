@@ -7,7 +7,9 @@
 
 #include "bind_c/bind_c.hpp"
 #include "cli/command_route.h"
+#include "cli/daemon_command.h"
 #include "cli/project_request.h"
+#include "cli/symbolize_command.h"
 #include "cli_help.hpp"
 #include "diagnostic_index.hpp"
 #include "driver/file_export.h"
@@ -60,6 +62,10 @@ int main(int argc, char** argv) {
         case CommandRoute::kFile:
           // Handled before opening the menu or starting a frontend thread.
           return 1;
+        case CommandRoute::kSymbolize:
+          return crux::cli::RunSymbolizeCommand(argc, argv);
+        case CommandRoute::kDaemon:
+          return crux::cli::RunDaemonCommand(argc, argv);
         case CommandRoute::kProject:
           return crux::cli::RunProject(
               {{argv, static_cast<std::size_t>(argc)}, started});

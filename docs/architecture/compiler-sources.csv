@@ -367,3 +367,9 @@ src/command_route.hpp,src/cli/command_route.cc,cli,src/cli/command_route.cc,5,al
 src/project_main.cpp,src/cli/main.cc,cli,src/cli/main.cc,5,all,,extract main
 src/project_main.cpp,src/cli/project_request.cc,cli,src/cli/project_request.cc,5,all,,extract project request
 src/project_main.cpp,src/cli/project_request.h,cli,src/cli/project_request.h,5,all,,extract project request
+src/project_main.cpp,src/cli/daemon_command.cc,cli,src/cli/daemon_command.cc,5,all,,extract daemon command
+src/project_main.cpp,src/cli/daemon_command.h,cli,src/cli/daemon_command.h,5,all,,extract daemon command
+src/project_main.cpp,src/cli/relay.cc,cli,src/cli/relay.cc,5,all,,extract relay
+src/project_main.cpp,src/cli/relay.h,cli,src/cli/relay.h,5,all,,extract relay
+src/project_main.cpp,src/cli/symbolize_command.cc,cli,src/cli/symbolize_command.cc,5,all,,extract symbolize command
+src/project_main.cpp,src/cli/symbolize_command.h,cli,src/cli/symbolize_command.h,5,all,,extract symbolize command

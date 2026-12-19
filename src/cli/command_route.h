@@ -9,6 +9,8 @@ enum class CommandRoute {
   kExplain,
   kLanguageServer,
   kBindC,
+  kSymbolize,
+  kDaemon,
 };
 
 // Classify without opening files or validating options. argc includes argv[0].
