@@ -27,6 +27,7 @@ from unittest import mock
 
 import borrow_shapes as shapes
 import compiler_pair
+from cpp_source import check_ir_parser
 import ctest_shard
 from ctest_shard import load_tests  # noqa: F401  (CRUX_TEST_SHARD=i/n: ctest shards, T2 D-T2.2)
 from host_timing import SCALE  # hang guards x shared-host load (D337)
@@ -4083,21 +4084,7 @@ fn main(): i32 {
     # P1b 11c: LLVM's IR parser is reachable only through the ir-text fault hook; normal builds
     # hand LLVM the module the builder made, never text another process could have written.
     def test_ir_parser_only_under_fault_hook(self):
-        calls = []
-        for path in sorted((ROOT / "src").rglob("*.cpp")):
-            lines = path.read_text(encoding="utf-8").splitlines()
-            for number, line in enumerate(lines):
-                if "LLVMParseIRInContext2(" in line:
-                    calls.append((path.relative_to(ROOT).as_posix(), number, lines))
-        self.assertEqual([(path, ) for path, _, _ in calls], [("src/main.cpp", )], calls)
-        _, number, lines = calls[0]
-        guards = [line.strip() for line in lines[max(0, number - 12):number] if line.strip().startswith("if (")]
-        # P1c 12a: the ir-text fault replaces the first CGU only.
-        self.assertEqual(guards, ["if (fault == IrFault::Text && cgu == 0) {"], guards)
-        # The hook value comes from the internal variable only; every other spelling is no fault
-        # (tests/ir_failure.cpp fault_kinds).
-        self.assertIn('ir_fault(environment_value("AGNI_INTERNAL_IR_FAULT"))',
-                      (ROOT / "src/main.cpp").read_text(encoding="utf-8"))
+        check_ir_parser(ROOT / "src")
 
     # P1b 11c: ir/<cgu>.ll (--emit-llvm, P1c D35) and failed-module.ll are published by rename at
     # fixed names inside the checked cache slot: a link planted at either name is replaced as an

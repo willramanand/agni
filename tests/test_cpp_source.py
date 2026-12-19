@@ -1,0 +1,143 @@
+"""Positive and negative controls for compiler source audits during moves."""
+
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cpp_source import check_ir_parser, check_runtime_hooks, source_paths  # noqa: E402
+from test_build_identity import source_controls  # noqa: E402
+import test_lang_item_inventory as inventory  # noqa: E402
+
+
+FAULT = 'const auto fault = ir_fault(environment_value("AGNI_INTERNAL_IR_FAULT"));'
+CALL = 'api.LLVMParseIRInContext2\n(context);'
+GUARD = 'if (fault == IrFault::Text &&\n    cgu == 0) {'
+VENDOR = 'if (a.space == "link" && a.name == "vendor") { marked_vendor = true; }'
+
+
+def hooks(prefix):
+    body = ['for (const auto& a : f.annotations) {',
+            '  if (a.space != "runtime" ||\n a.name != "hook" || !a.text) { continue; }']
+    for name in ("args", "ignore_sigpipe", "main_thread", "executable"):
+        value = f"{prefix}{name} || posix" if name in ("args", "ignore_sigpipe") else "true"
+        body.append(f'  if (*a.text == "{name}") {{ {prefix}{name} = {value}; }}')
+    return "\n".join([*body, "}"])
+
+
+class SourceTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_empty_discovery(self):
+        for check in (source_paths, check_ir_parser, check_runtime_hooks, inventory.source_index):
+            with self.subTest(check=check), self.assertRaisesRegex(AssertionError, "No C\\+\\+ sources"):
+                check(self.root)
+        self.write("empty.cc", "// no calls")
+        for check in (check_ir_parser, check_runtime_hooks):
+            with self.subTest(check=check), self.assertRaisesRegex(AssertionError, "Expected"):
+                check(self.root)
+
+    def test_ir_guard_survives_move_rewrap_and_nested_blocks(self):
+        padding = '\n' * 20 + 'if (other) { auto s = R"({})"; } /* } */\n'
+        for name in ("main.cpp", "codegen/worker.cc"):
+            with self.subTest(name=name):
+                path = self.write(name, FAULT + GUARD + padding + CALL + "}")
+                check_ir_parser(self.root)
+                path.unlink()
+
+    def test_ir_requires_a_real_guarded_call_and_internal_input(self):
+        for bad in (GUARD + "}" + CALL, GUARD + "// " + CALL + "}",
+                    GUARD + 'R"(LLVMParseIRInContext2())"; }',
+                    GUARD.replace("== 0", "!= 0") + CALL + "}", GUARD + CALL * 2 + "}"):
+            with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                self.write("main.cpp", FAULT + bad)
+                check_ir_parser(self.root)
+        self.write("main.cpp", FAULT.replace("AGNI_INTERNAL", "OTHER") + GUARD + CALL + "}")
+        unrelated = self.write("other.cc", FAULT)
+        with self.assertRaisesRegex(AssertionError, "fault input"):
+            check_ir_parser(self.root)
+        unrelated.unlink()
+        self.write("main.cpp", FAULT + GUARD + CALL + "}")
+        for suffix in (".cc", ".cpp", ".h", ".hpp", ".inc", ".def"):
+            extra = self.write("new/file" + suffix, CALL)
+            with self.subTest(suffix=suffix), self.assertRaisesRegex(AssertionError, "outside"):
+                check_ir_parser(self.root)
+            extra.unlink()
+        for sample in ("{" + FAULT + "}" + GUARD + CALL + "}",
+                       GUARD + CALL + "}" + FAULT,
+                       FAULT + GUARD + "if(false){" + CALL + "}}",
+                       FAULT + GUARD + CALL + "}(api.LLVMParseIRInContext2)(ctx);"):
+            self.write("main.cpp", sample)
+            with self.subTest(sample=sample), self.assertRaises(AssertionError):
+                check_ir_parser(self.root)
+
+    def test_both_hook_consumers_and_vendor_demand(self):
+        self.write("modules.cpp", VENDOR)
+        self.write("lowering/abi.cpp", hooks("hooks."))
+        self.write("build_cache.cpp", hooks(""))
+        check_runtime_hooks(self.root)
+        (self.root / "lowering/abi.cpp").unlink()
+        (self.root / "build_cache.cpp").unlink()
+        self.write("emit/startup.cc", hooks("hooks."))
+        self.write("cache/startup.cc", hooks(""))
+        check_runtime_hooks(self.root)
+        for path, good, token in (("cache/startup.cc", hooks(""), '"args"'),
+                                  ("emit/startup.cc", hooks("hooks."), '"runtime"'),
+                                  ("modules.cpp", VENDOR, '"vendor"')):
+            self.write(path, good.replace(token, '"other"') + "\n// " + token)
+            with self.subTest(path=path), self.assertRaisesRegex(AssertionError, "dispatch"):
+                check_runtime_hooks(self.root)
+            self.write(path, good)
+        for literal in ('"std.env"', 'R"(std.env)"', '"std." "env"'):
+            self.write("new/check.cc", 'bool bad = name == ' + literal + ';')
+            with self.subTest(literal=literal), self.assertRaisesRegex(AssertionError, "std.env"):
+                check_runtime_hooks(self.root)
+
+    def test_mixed_language_item_sources(self):
+        for name in ("a.cc", "a.h", "nested/a.cpp", "nested/a.hpp", "a.inc", "a.def"):
+            path = self.write(name, 'module_name == "std.env"')
+            index = inventory.source_index(self.root)
+            with self.subTest(name=name), patch.object(inventory, "INDEX", index):
+                with self.assertRaisesRegex(AssertionError, "std.env"):
+                    inventory.LangItemInventory().test_no_module_name_dispatch()
+            path.write_text("// clean", encoding="utf-8")
+        self.assertEqual(len(inventory.source_index(self.root)), 6)
+        self.write("a.cpp", "// second spelling")
+        with self.assertRaisesRegex(AssertionError, "Duplicate"):
+            inventory.source_index(self.root)
+
+    def test_identity_controls_are_independent_of_layout(self):
+        for names in (("main.cpp", "diagnostic_index.inc", "codegen/llvm_api.def", "config.hpp.in"),
+                      ("app/entry.cc", "diag/codes.inc", "llvm/functions.def", "build/config.h.in")):
+            paths = [self.write(name, text) for name, text in zip(names, (
+                "static int run_compiler(int argc, char** argv) {}",
+                "DIAGNOSTIC(E0001, text, chapters)", "API(LLVMParseIRInContext2)",
+                '#define VERSION "@PROJECT_VERSION@"'))]
+            self.assertCountEqual(source_controls(self.root).values(), paths)
+            duplicate = self.write("clone.cc", paths[0].read_text(encoding="utf-8"))
+            with self.assertRaisesRegex(SystemExit, "Ambiguous driver"):
+                source_controls(self.root)
+            duplicate.unlink()
+            for path in paths:
+                text = path.read_text(encoding="utf-8")
+                path.unlink()
+                with self.assertRaisesRegex(SystemExit, "Missing source controls"):
+                    source_controls(self.root)
+                path.write_text(text, encoding="utf-8")
+            for path in paths:
+                path.unlink()
+
+
+if __name__ == "__main__":
+    unittest.main()

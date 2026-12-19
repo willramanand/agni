@@ -20,9 +20,9 @@ import sys
 from pathlib import Path
 
 PATTERNS = {
-    "assume": re.compile(r"\bAddr::assume\("),
-    "constant": re.compile(r"\.constant\("),
-    "raw": re.compile(r"(?<![\w.>])(?:fn\.)?(?:line|instruction|frame_line|frame_slot|frame_flag)\(|"
+    "assume": re.compile(r"\bAddr\s*::\s*assume\s*\("),
+    "constant": re.compile(r"\.\s*constant\s*\("),
+    "raw": re.compile(r"(?<![\w.>])(?:fn\s*\.\s*)?(?:line|instruction|frame_line|frame_slot|frame_flag)\s*\(|"
                       r"\b(?:code|globals|declarations)\s*<<"),
     # Value{} (no value) has no comma and is not counted. A braced argument counts when its
     # second element is an SSA name literal and its first is not a string (a parameter pair).
@@ -48,9 +48,22 @@ MAXIMUM = {
 EXEMPT = {"builder.cpp", "text_sink.cpp"}
 
 
+LEXEME = re.compile(
+    r'//[^\n]*|/\*.*?\*/|R"(?P<delim>[^()\\\s]{0,16})\((?P<raw>.*?)\)(?P=delim)"|'
+    r'"(?:\\.|[^"\\\n])*"|(?<!\w)\'(?:\\.|[^\'\\\n])*\'', re.S)
+
+
 def strip_comments(text):
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    return re.sub(r"//[^\n]*", "", text)
+    # Comments separate tokens. Respect // inside strings and ignore call-like
+    # literal text. Only the leading % of an SSA name matters for Value checks.
+    def mask(match):
+        if match[0].startswith("/"):
+            return " "
+        if match[0].startswith('"%') or (match["raw"] or "").startswith("%"):
+            return '"%"'
+        return '""'
+
+    return LEXEME.sub(mask, text.replace("\\\n", ""))
 
 
 def count(path):
@@ -64,22 +77,37 @@ def main():
     parser.add_argument("--report", action="store_true")
     args = parser.parse_args()
     failures = []
-    # Headers only declare; every escape is a call in a .cpp file.
-    for path in sorted(Path(args.lowering).glob("*.cpp")):
-        if path.name in EXEMPT:
+    root = Path(args.lowering)
+    seen = {}
+    checked = 0
+    for path in sorted(root.rglob("*")):
+        if path.suffix.lower() not in (".cpp", ".cc") or not path.is_file():
             continue
+        relative = path.relative_to(root)
+        name = relative.as_posix()
+        # Keep the original budget keys across suffix-only moves. A second
+        # spelling must never acquire another copy of a budget or exemption.
+        key = relative.with_suffix(".cpp").as_posix()
+        if key in seen:
+            failures.append(f"duplicate lowering implementation: {seen[key]} and {name}")
+        seen[key] = name
+        if key in EXEMPT:
+            continue
+        checked += 1
         counts = count(path)
-        print(f"{path.name}: " + ", ".join(f"{kind} {n}" for kind, n in counts.items()))
+        print(f"{name}: " + ", ".join(f"{kind} {n}" for kind, n in counts.items()))
         if args.report:
             continue
-        limits = MAXIMUM.get(path.name)
+        limits = MAXIMUM.get(key)
         if limits is None:
             if any(counts.values()):
-                failures.append(f"{path.name}: escapes in a file without a recorded maximum")
+                failures.append(f"{name}: escapes in a file without a recorded maximum")
             continue
         for kind, n in counts.items():
             if n > limits.get(kind, 0):
-                failures.append(f"{path.name}: {kind} {n} exceeds the maximum {limits.get(kind, 0)}")
+                failures.append(f"{name}: {kind} {n} exceeds the maximum {limits.get(kind, 0)}")
+    if not checked:
+        failures.append(f"no lowering implementations to check under {root}")
     for failure in failures:
         print("lowering-escapes: " + failure, file=sys.stderr)
     if failures:

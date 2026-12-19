@@ -13,6 +13,28 @@ def path(base, name):
     return (base / name.replace("\\", "/")).resolve()
 
 
+def source_controls(root):
+    # Discover these independently of both Ninja and the identity manifest.
+    # A missing dependency must fail even if both lists omit it.
+    patterns = {
+        "driver": ({".cc", ".cpp"}, r"^\s*(?:static\s+)?int\s+run_compiler\s*\("),
+        "diagnostics": ({".inc"}, r"^\s*DIAGNOSTIC\s*\(\s*E0001\s*,"),
+        "LLVM API": ({".def"}, r"^\s*\w+\s*\(\s*LLVMParseIRInContext2\s*\)"),
+        "config": ({".in"}, r'^\s*#define\s+\w+\s+"@PROJECT_VERSION@"'),
+    }
+    found = {}
+    for file in sorted(root.rglob("*")):
+        for role, (suffixes, pattern) in patterns.items():
+            if file.suffix in suffixes and file.is_file() and re.search(
+                    pattern, file.read_text(encoding="utf-8"), re.M):
+                if role in found:
+                    raise SystemExit(f"Ambiguous {role} control: {found[role]} and {file}")
+                found[role] = file
+    if found.keys() != patterns.keys():
+        raise SystemExit(f"Missing source controls: {sorted(patterns.keys() - found.keys())}")
+    return found
+
+
 def records(build, objects, lines, legacy):
     if not lines.strip():
         raise SystemExit("Ninja reported no dependency records")
@@ -63,10 +85,17 @@ def main(ninja, build, legacy):
     if not deps:
         raise SystemExit("Ninja reported no included files")
 
+    controls = source_controls(source / "src")
     generated = {build / "generated" / name for name in (
-        "build_id.hpp", "identity-context.txt", "identity-inputs.txt", "config.hpp",
+        "identity-context.txt", "identity-inputs.txt",
         "runtime/crux_asan_options.h", "natvis.inc", "runtime_objects.inc",
     )}
+    for stem in ("build_id", "config"):
+        headers = [f for f in deps if f.is_relative_to(build / "generated")
+                   and f.stem == stem and f.suffix in (".h", ".hpp")]
+        if len(headers) != 1:
+            raise SystemExit(f"Expected one generated {stem} header in depfiles: {headers}")
+        generated.update(headers)
     generated.update((build / "generated/formatter").glob("*/agni_fmt.h"))
     formatter = set((source / "tools/fmt-cx").glob("*.agni"))
     if source / "tools/fmt-cx/lib.agni" not in formatter or not formatter.issubset(graph):
@@ -74,10 +103,11 @@ def main(ninja, build, legacy):
     # Ninja can hide configure inputs behind CMake's phony regeneration edges.
     # Check producers of the generated controls and headers independently.
     required = {source / name for name in (
-        "CMakeLists.txt", "src/config.hpp.in", "scripts/compiler_identity.cmake",
+        "CMakeLists.txt", "scripts/compiler_identity.cmake",
         "scripts/build_id.cmake", "scripts/link_command.cmake", "scripts/find_libclang.cmake",
         "scripts/embed_runtime.cmake", "scripts/embed_text.cmake",
     )}
+    required.add(controls["config"])
     errors = []
     for f in sorted(graph | deps):
         if f.is_relative_to(build):
@@ -107,12 +137,12 @@ def main(ninja, build, legacy):
         errors.append(f"Uncovered ({origin}): {f.relative_to(source)}")
     if errors:
         raise SystemExit("\n".join(errors))
-    # A broken scan that misses either class must not produce a green audit.
-    for name, observed in (("src/main.cpp", graph), ("tools/fmt-cx/lib.agni", graph),
-                           ("src/diagnostic_index.inc", deps)):
-        item = source / name
+    # A broken scan that misses any class must not produce a green audit.
+    for item, observed in ((controls["driver"], graph), (source / "tools/fmt-cx/lib.agni", graph),
+                           (controls["diagnostics"], deps), (controls["LLVM API"], deps),
+                           (controls["config"], required)):
         if item not in observed or missing(inputs - {item}) != {item}:
-            raise SystemExit(f"Negative control failed: {name}")
+            raise SystemExit(f"Negative control failed: {item.relative_to(source)}")
     print(f"Covered {len(required)} inputs from {len(objects)} objects, {len(inputs)} manifest entries")
 
 

@@ -3,7 +3,6 @@
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
@@ -33,56 +32,13 @@ AGNI_EXE = find_bin(
 )
 
 
-def strip_comments(text: str) -> str:
-    return re.sub(r"//[^\n]*|/\*.*?\*/", "", text, flags=re.S)
+sys.path.insert(0, str(TESTS))
+from cpp_source import check_runtime_hooks  # noqa: E402
 
 
 class Lc7DBucketTests(unittest.TestCase):
     def test_zero_unexpected_d_bucket_std_string_compares_in_cleaned_files(self):
-        d_bucket_patterns = (
-            r'"std\.env"',
-            r'"std\.io"',
-            r'"std\.io\."',
-            r'"std\.thread"',
-            r'"std\.crash"',
-            r'"std\.os\.signal"',
-            r'"std\.fmt"',
-            r'"std\.sys\.vendor\."',
-            r'"std\.flags"',
-            r'"std\.hash"',
-            r'"std\.memory\.arena"',
-            r'"std\.dylib"',
-            r'"std\.cell"',
-            r'"std\.sync\.mutex"',
-            r'"std\.sync\.once"',
-        )
-        combined = re.compile("|".join(d_bucket_patterns))
-        for rel in (
-            "src/annotations.cpp",
-            "src/lowering/abi.cpp",
-            "src/build_cache.cpp",
-            "src/modules.cpp",
-            "src/checker.cpp",
-        ):
-            text = strip_comments((ROOT / rel).read_text(encoding="utf-8"))
-            self.assertEqual(combined.findall(text), [], msg=f"unexpected D-bucket match in {rel}")
-
-        # abi.cpp and build_cache.cpp both derive startup hooks strictly from `@runtime::hook`.
-        for rel in ("src/lowering/abi.cpp", "src/build_cache.cpp"):
-            text = strip_comments((ROOT / rel).read_text(encoding="utf-8"))
-            for token in (
-                'a.space != "runtime"',
-                'a.name != "hook"',
-                '"args"',
-                '"ignore_sigpipe"',
-                '"main_thread"',
-                '"executable"',
-            ):
-                self.assertIn(token, text, msg=f"missing {token} in {rel}")
-
-        # modules.cpp uses explicit `@link::vendor` marker rather than `std.sys.vendor.` prefix check.
-        mod_text = strip_comments((ROOT / "src/modules.cpp").read_text(encoding="utf-8"))
-        self.assertIn('a.space == "link" && a.name == "vendor"', mod_text)
+        check_runtime_hooks(ROOT / "src")
 
     def test_link_vendor_annotation_and_demand(self):
         caps_proc = subprocess.run(
@@ -336,7 +292,7 @@ class Lc7DBucketTests(unittest.TestCase):
             )
             self.assertEqual(r_ok.returncode, 0, msg=r_ok.stdout + r_ok.stderr)
 
-            # Cold + warm build+run exercising `@runtime::hook` scanning in both abi.cpp and build_cache.cpp.
+            # Cold + warm build+run exercising `@runtime::hook` scanning in both lowering and cache keys.
             hooks_prog = tmp / "hooks_e2e.agni"
             hooks_prog.write_text(
                 "module main;\n"

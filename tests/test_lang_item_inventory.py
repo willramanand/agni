@@ -1,16 +1,36 @@
 """LC2. Check sealed declarations and prevent new name-based dispatch."""
 from pathlib import Path
 import re
+import sys
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cpp_source import source_paths, without_comments  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'src'
-REGISTRY = SOURCE / 'lang_items.hpp'
+
+
+def source_index(root):
+    # Keep existing dispatch exceptions scoped to exact relative paths.
+    # During a suffix-only move the same owner can have either spelling.
+    index = {}
+    for path in source_paths(root):
+        relative = path.relative_to(root)
+        suffix = {'.cc': '.cpp', '.h': '.hpp'}.get(relative.suffix, relative.suffix)
+        name = relative.with_suffix(suffix).as_posix()
+        if name in index:
+            raise AssertionError(f'Duplicate source identity: {path} and {index[name]}')
+        index[name] = path
+    return index
+
+
+INDEX = source_index(SOURCE)
 
 
 def registry():
-    text = REGISTRY.read_text(encoding='utf-8')
+    text = INDEX['lang_items.hpp'].read_text(encoding='utf-8')
     types = [
         (path.rsplit('.', 1)[-1], path, kind)
         for path, kind in re.findall(r'\{LangItem::\w+,\s*"(std\.[\w.]+)",\s*LangItemKind::(\w+)', text)
@@ -24,10 +44,10 @@ def registry():
 
 
 def sources():
-    for path in sorted(SOURCE.rglob('*')):
-        if path.suffix in {'.cpp', '.hpp', '.inc'} and path != REGISTRY:
+    for name, path in INDEX.items():
+        if name != 'lang_items.hpp':
             text = path.read_text(encoding='utf-8')
-            yield path.relative_to(SOURCE).as_posix(), re.sub(r'//[^\n]*|/\*.*?\*/', '', text, flags=re.S)
+            yield name, without_comments(text)
 
 
 class LangItemInventory(unittest.TestCase):
@@ -90,12 +110,12 @@ class LangItemInventory(unittest.TestCase):
                 self.fail(f'{source} uses a sealed role by spelling: {match[0]}')
 
     def test_literal_predicates_require_traits(self):
-        header = (SOURCE / 'crux.hpp').read_text(encoding='utf-8')
+        header = INDEX['crux.hpp'].read_text(encoding='utf-8')
         for predicate in ('string_view', 'c_string'):
             body = re.search(r'bool ' + predicate + r'\(\) const \{([^{}]*)\}', header)
             self.assertIsNotNone(body)
             self.assertNotRegex(body[1], r'\bname\b|_path\b')
-        checker = (SOURCE / 'checker.cpp').read_text(encoding='utf-8')
+        checker = INDEX['checker.cpp'].read_text(encoding='utf-8')
         resolver = re.search(r'static const Structure\* require_lang_struct\(.*?\n\}'
                              r'\s*static Type lang_item_type\(.*?\n\}', checker, re.S)
         self.assertIsNotNone(resolver)
@@ -134,7 +154,7 @@ class LangItemInventory(unittest.TestCase):
         self.assertCountEqual(found, language)
 
     def test_fast_math_rows(self):
-        registry = (SOURCE / 'builtin_roles.hpp').read_text(encoding='utf-8')
+        registry = INDEX['builtin_roles.hpp'].read_text(encoding='utf-8')
         rows = re.findall(r'\{"(\w+)", (\d+)\}', registry.split('fast_math_roles =')[1])
         unary = 'sin cos sin_cos tan atan exp exp2 ln log2 rsqrt recip'.split()
         self.assertCountEqual(rows, [(name, '1') for name in unary] + [('atan2', '2'), ('pow', '2')])
@@ -142,7 +162,7 @@ class LangItemInventory(unittest.TestCase):
         self.assertEqual(re.sub(r'//[^\n]*', '', source).strip(), 'module std::math::fast;')
 
     def test_builtin_registry_matches_shipped_sources(self):
-        text = (SOURCE / 'builtin_roles.hpp').read_text(encoding='utf-8')
+        text = INDEX['builtin_roles.hpp'].read_text(encoding='utf-8')
         modules = dict(re.findall(r'case BuiltinFamily::(\w+):\s*return "(std\.[\w.]+)";', text))
         rows = re.findall(r'\{BuiltinFamily::(\w+),\s*"([\w.]+)"\}', text)
         expected = [(modules[family], name) for family, name in rows]
@@ -171,7 +191,7 @@ class LangItemInventory(unittest.TestCase):
                 self.fail(f'{source} dispatches by builtin spelling: {match[0]}')
 
     def test_generated_intrinsic_modules(self):
-        text = (SOURCE / 'arch_intrinsics.hpp').read_text(encoding='utf-8')
+        text = INDEX['arch_intrinsics.hpp'].read_text(encoding='utf-8')
         owners = re.findall(r'\{"std\.arch\.(\w+)", "(\w+)"\}', text)
         self.assertCountEqual(owners, [('x86_64', 'x86_64'), ('aarch64', 'aarch64')])
         vectors = re.findall(r'\{"(M\w+)", "(\w+)"\}', text)
