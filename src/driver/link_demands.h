@@ -11,30 +11,34 @@ struct Program;
 struct Partition;
 
 // L5.1b: strictly valid `@link::library` library identifier:
-// ASCII alphanumeric, `_`, `-`, or `.` only; non-empty; max length `max_link_library_name` (128);
-// never starts with `-` or `.`, never ends with `.`, never contains `..` (no flags/path traversal).
-bool valid_declared_link_library(std::string_view name);
+// ASCII alphanumeric, `_`, `-`, or `.` only; non-empty; max length
+// `max_link_library_name` (128); never starts with `-` or `.`, never ends with
+// `.`, never contains `..` (no flags/path traversal).
+bool ValidDeclaredLinkLibrary(std::string_view name);
 
-// L5.1b: validate all `@link::library` annotations across `program.units` (must attach to an
-// `extern C fn` or `extern C let / var`, names valid, distinct count per module and per program
-// bounded by `max_link_libraries`). Fails via `unit.source->fail("E0801", ...)` on violation.
-void validate_declared_link_libraries(const Program& program);
+// L5.1b: validate all `@link::library` annotations across `program.units` (must
+// attach to an `extern C fn` or `extern C let / var`, names valid, distinct
+// count per module and per program bounded by `max_link_libraries`). Fails via
+// `unit.source->fail("E0801", ...)` on violation.
+void ValidateDeclaredLinkLibraries(const Program& program);
 
 struct ProgramLinkDemands {
-    std::vector<std::string> vendor_needed;
-    std::vector<std::string> system_links;
+  std::vector<std::string> vendor_needed;
+  std::vector<std::string> system_links;
 };
 
-// L5.1b: derive vendor archives and system libraries from reached `extern C` declarations in
-// `cgus` (plus test-only `AGNI_INTERNAL_VENDOR_LINKS` fixture overrides on loaded units).
-// Resolve the optional vendor root lazily, only for unmarked library names.
-ProgramLinkDemands
-collect_program_link_demands(const Program& program, const Partition& cgus,
-                             std::filesystem::path (*resolve_vendor_root)() = nullptr);
+// L5.1b: derive vendor archives and system libraries from reached `extern C`
+// declarations in `cgus` (plus test-only `AGNI_INTERNAL_VENDOR_LINKS` fixture
+// overrides on loaded units). Resolve the optional vendor root lazily, only for
+// unmarked library names.
+ProgramLinkDemands CollectProgramLinkDemands(
+    const Program& program, const Partition& cgus,
+    std::filesystem::path (*resolve_vendor_root)() = nullptr);
 
-// L5.1b: OS system import libraries required by a linked vendored C static archive.
-std::vector<std::string_view> vendor_archive_system_links(std::string_view vendor_lib,
-                                                          std::string_view os);
-} // namespace crux
+// L5.1b: OS system import libraries required by a linked vendored C static
+// archive.
+std::vector<std::string_view> VendorArchiveSystemLinks(
+    std::string_view vendor_lib, std::string_view os);
+}  // namespace crux
 
-#endif // AGNI_SRC_DRIVER_LINK_DEMANDS_H_
+#endif  // AGNI_SRC_DRIVER_LINK_DEMANDS_H_

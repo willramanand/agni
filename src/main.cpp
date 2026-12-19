@@ -2387,7 +2387,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             // R9 step 4: the async state-machine layout needs the checked, borrow-checked bodies.
             check_pinning_or_stop(program, source);
             async_transform(program);
-            validate_declared_link_libraries(program);
+            ValidateDeclaredLinkLibraries(program);
             // Phase 8A: best-effort atomic publish/merge of checked `shipped_std` units into
             // `<std_cache>/snapshot/<ctx_key>.cxmod` whenever any `shipped_std` unit was checked
             // fresh (zero write cost when all imported stdlib units hit the snapshot!).
@@ -2995,7 +2995,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         // Reached extern C declarations' vendored and system link libraries (L5.1b, D-C35):
         // vendored archives linked on a miss; on a hit their notices file must still be beside
         // the output (D-C36).
-        const auto link_demands = collect_program_link_demands(program, cgus, &vendor_root);
+        const auto link_demands = CollectProgramLinkDemands(program, cgus, &vendor_root);
         const auto& vendor_needed = link_demands.vendor_needed;
         if (!link_demands.system_links.empty() && !link_identity.empty()) {
             link_identity += "\nsys-" + link_libraries_key(link_demands.system_links);
@@ -3947,7 +3947,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
                 add_system_link(system);
             }
             for (const auto& vlib : vendored.libs) {
-                for (const auto system : vendor_archive_system_links(vlib, selected->os)) {
+                for (const auto system : VendorArchiveSystemLinks(vlib, selected->os)) {
                     add_system_link(system);
                 }
             }
