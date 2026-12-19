@@ -27,6 +27,8 @@ class Hasher {
     Hasher& update(std::string_view bytes) {
         return update(bytes.data(), bytes.size());
     }
+    // Hash a decimal byte count, a colon and the exact bytes of the field.
+    void UpdateField(std::string_view bytes);
     Digest digest() const;
     std::string hex_digest() const;
 

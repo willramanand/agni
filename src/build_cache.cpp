@@ -47,13 +47,8 @@
 namespace crux {
 namespace fs = std::filesystem;
 namespace {
-// Length-prefixed field: "<decimal size>:<bytes>", so concatenated fields stay unambiguous.
 void field(Hasher& hasher, std::string_view bytes) {
-    char buf[32];
-    const auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf) - 1, bytes.size());
-    size_t len = ec == std::errc{} ? static_cast<size_t>(ptr - buf) : 0;
-    buf[len++] = ':';
-    hasher.update(buf, len).update(bytes);
+    hasher.UpdateField(bytes);
 }
 void field(Hasher& hasher, const Digest& digest) {
     field(hasher, std::string_view(reinterpret_cast<const char*>(digest.data()), digest.size()));

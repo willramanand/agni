@@ -3,6 +3,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -47,6 +48,13 @@ Hasher::Hasher(const Digest& key) {
 Hasher& Hasher::update(const void* data, size_t size) {
     blake3_hasher_update(&state_, data, size);
     return *this;
+}
+void Hasher::UpdateField(std::string_view bytes) {
+    char buf[32];
+    const auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf) - 1, bytes.size());
+    size_t len = ec == std::errc{} ? static_cast<size_t>(ptr - buf) : 0;
+    buf[len++] = ':';
+    update(buf, len).update(bytes);
 }
 Digest Hasher::digest() const {
     Digest out{};
