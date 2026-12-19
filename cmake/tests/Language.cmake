@@ -16,6 +16,9 @@ set_tests_properties(l4-7-xpkg-inline PROPERTIES LABELS fast TIMEOUT 180)
 add_test(NAME veyl-model-export COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_veyl_export.py"
   "$<TARGET_FILE:agni>")
 set_tests_properties(veyl-model-export PROPERTIES LABELS fast TIMEOUT 180)
+add_test(NAME veyl-sdk-free COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_veyl_sdk_free.py"
+  "$<TARGET_FILE:agni>")
+set_tests_properties(veyl-sdk-free PROPERTIES LABELS fast TIMEOUT 300)
 add_test(NAME veyl-project COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_veyl_project.py"
   "$<TARGET_FILE:agni>")
 set_tests_properties(veyl-project PROPERTIES LABELS integration TIMEOUT 600 SKIP_RETURN_CODE 77)
