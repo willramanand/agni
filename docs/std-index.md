@@ -2540,7 +2540,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Buffer.fmt_finish` | fn | `pub fn Buffer.fmt_finish(self: &mut Self, _steps: Slice<bool>) fails FormatOverflow` | Ends one `try_write` after its `steps` (one per segment / hole, all already run): on overflow the buffer goes back to where the call started. |
 | `lead_spaces` | fn | `pub fn lead_spaces(align: i64, width: u64): u64` | Spaces before a value of `width` scalars for alignment `align` (+n right, -n left). |
 | `trail_spaces` | fn | `pub fn trail_spaces(align: i64, width: u64): u64` | Trailing spaces after a value of `width` scalars for alignment `align` (+n right, -n left). |
-| `write_uint_digits` | fn | `pub fn write_uint_digits(magnitude: u64, radix: u64, upper: bool, out: SliceMut<u8>): usize` | Formats `magnitude` in `radix` (`2`, `10`, `16`) backwards into `out` (`out.len() >= 64`) and returns the starting index in `out` (`out[start..out.len()]` is ASCII digits). |
+| `write_uint_digits` | fn | `pub fn write_uint_digits(magnitude: u64, radix: u64, upper: bool, out: SliceMut<u8>): usize` | Formats `magnitude` in `radix` (`2`, `10`, `16`) backwards into `out` (at least 64, 20 or 16 bytes respectively) and returns the starting index in `out` (`out[start..out.len()]` is ASCII digits). |
 | `Buffer.fmt_literal` | fn | `pub fn Buffer.fmt_literal(self: &mut Self, text: StringView): bool` | A literal segment (no alignment). |
 | `Buffer.fmt_text` | fn | `pub fn Buffer.fmt_text(self: &mut Self, text: StringView, align: i64): bool` | A text hole. |
 | `Buffer.fmt_bool` | fn | `pub fn Buffer.fmt_bool(self: &mut Self, value: bool, align: i64): bool` | A `bool` hole: `true` / `false`. |

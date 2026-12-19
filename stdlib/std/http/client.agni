@@ -8,7 +8,7 @@ module std::http::client;
 import std::http::types::parse_h2_status;
 import std::http::types::h2_string_from_c_slice;
 import std::collection::array_list::ArrayList;
-import std::fmt::digits::push_padded_u64;
+import std::string::push_padded_u64;
 import std::context::Context;
 import std::context::Reason;
 import std::fmt;

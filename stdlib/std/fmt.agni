@@ -190,7 +190,7 @@ pub fn trail_spaces(align: i64, width: u64): u64 {
     return 0;
 }
 
-/// Formats `magnitude` in `radix` (`2`, `10`, `16`) backwards into `out` (`out.len() >= 64`)
+/// Formats `magnitude` in `radix` (`2`, `10`, `16`) backwards into `out` (at least 64, 20 or 16 bytes respectively)
 /// and returns the starting index in `out` (`out[start..out.len()]` is ASCII digits).
 pub fn write_uint_digits(
     magnitude: u64,

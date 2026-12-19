@@ -3,7 +3,7 @@
 module std::time::system;
 
 import std::collection::array_list::ArrayList;
-import std::fmt::digits::push_padded_u64;
+import std::string::push_padded_u64;
 import std::hash as hash;
 import std::ops as ops;
 import std::string::String;
