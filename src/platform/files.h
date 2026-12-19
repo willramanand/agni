@@ -37,19 +37,19 @@ struct FileIdentity {
   bool operator==(const FileIdentity&) const = default;
 };
 std::optional<FileIdentity> GetFileIdentity(const std::filesystem::path& path);
-// HX1.7 (L1346 / L1348): read_bounded of a file checked to lie under the
+// HX1.7 (L1346 / L1348): ReadBounded of a file checked to lie under the
 // canonical `root`, re-checked on the opened handle: its final path
 // (GetFinalPathNameByHandle, /proc/self/fd, F_GETPATH; unreadable = refused)
-// must still be under `root` (Outside: a component swapped for a link /
+// must still be under `root` (kOutside: a component swapped for a link /
 // junction after the caller's check, or a final-component link), and it must
-// have exactly one name (HardLink: a second name can sit outside the root).
+// have exactly one name (kHardLink: a second name can sit outside the root).
 BoundedRead ReadBoundedConfined(const std::filesystem::path& path, size_t limit,
                                 const std::filesystem::path& root);
 // Test seam (HX1.7): when the environment variable `name` holds `A|B`, renames
 // A to `A.gone` and B onto A, once per process: replays a link swapped in
 // between a path check and its use.
 void InternalRaceHook(const char* name);
-// read_bounded that throws on any failure; the default limit only guards
+// ReadBounded that throws on any failure; the default limit only guards
 // against pathological inputs (cache records, build products, manifests).
 std::string ReadWholeFile(const std::filesystem::path& path,
                           size_t limit = size_t{256} * 1024 * 1024);

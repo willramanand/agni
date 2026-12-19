@@ -17,10 +17,9 @@ bool ValidProcessPriority(std::string_view value);
 std::optional<ProcessPriority> ParseProcessPriority(std::string_view value);
 std::string_view ProcessPriorityName(ProcessPriority priority);
 
-// Resolves priority from an explicit CLI value, else AGNI_PRIORITY /
-// CRUX_PRIORITY, else BelowNormal when hardware concurrency > 2 (so builds
-// yield immediately to interactive foreground apps while saturating idle CPUs),
-// else Normal.
+// Use the explicit CLI priority, then AGNI_PRIORITY. Without a valid setting,
+// default to kBelowNormal when hardware concurrency exceeds two and kNormal
+// otherwise.
 ProcessPriority ResolveProcessPriority(std::string_view flag_value);
 
 // Process-wide runtime settings for Agni, applied at startup
@@ -35,7 +34,7 @@ void SetProcessPriority(ProcessPriority priority);
 ProcessPriority CurrentProcessPriority();
 
 // Applies the active priority policy to the calling worker thread (called by
-// persistent pool workers whenever process_priority_generation() advances).
+// persistent pool workers whenever ProcessPriorityGeneration() advances).
 void TuneWorkerThread();
 uint64_t ProcessPriorityGeneration();
 
@@ -54,10 +53,10 @@ ProcessOutput CaptureLinker(const std::vector<std::string>& arguments,
 
 // Runs `spawn` (a fork + exec) so the child keeps this process's own priority.
 // Linux nice is per thread and a forked child inherits the forking thread's, so
-// on a pool worker lowered by tune_worker_thread the fork runs on a helper
-// thread started at set_process_priority (at the process's priority) instead;
+// on a pool worker lowered by TuneWorkerThread the fork runs on a helper
+// thread started at SetProcessPriority (at the process's priority) instead;
 // elsewhere `spawn` runs on the calling thread. Only for the user's programs
-// (capture_process `user_program`: `agni run` / `test` / `bench` / `fuzz`),
+// (CaptureProcess `user_program`: `agni run` / `test` / `bench` / `fuzz`),
 // never for toolchain children, which keep the lowered nice.
 void RunAtProcessPriority(const std::function<void()>& spawn);
 

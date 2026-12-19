@@ -65,7 +65,7 @@ void ApplyWindowsProcessPriority(void* process, ProcessPriority priority,
     ClearEcoqos(process);
     return;
   }
-  // ProcessPriority::High: never raise an inherited IDLE/BELOW_NORMAL class up
+  // ProcessPriority::kHigh: never raise an inherited IDLE/BELOW_NORMAL class up
   // to NORMAL and never lower NORMAL+; explicitly opt out of EcoQoS for
   // dedicated CI/benchmark runs.
   (void)current;
@@ -74,7 +74,7 @@ void ApplyWindowsProcessPriority(void* process, ProcessPriority priority,
 #endif
 
 #if defined(__linux__)
-// The helper thread of run_at_process_priority. Never destroyed: it stays
+// The helper thread of RunAtProcessPriority. Never destroyed: it stays
 // parked in wait() while static destructors run at exit.
 struct Spawner {
   std::mutex submit;  // one job at a time
@@ -88,7 +88,7 @@ struct Spawner {
 std::atomic<Spawner*> spawner{nullptr};
 
 // Called on the thread that applies the priority (main), whose nice
-// tune_worker_thread never raises, so the helper keeps the process's own
+// TuneWorkerThread never raises, so the helper keeps the process's own
 // priority.
 void StartSpawner() {
   static std::once_flag once;

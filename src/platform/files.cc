@@ -552,7 +552,7 @@ void ReplaceFileContents(const std::filesystem::path& path,
   auto staged = path;
   staged += ".staged";
   // The name is predictable and may sit in an untrusted tree's cache slot:
-  // stage_file unlinks a planted link there and creates the file exclusively,
+  // StageFile unlinks a planted link there and creates the file exclusively,
   // never writing through it.
   if (!path.parent_path().empty()) {
     std::filesystem::create_directories(path.parent_path());

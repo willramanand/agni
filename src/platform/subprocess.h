@@ -14,7 +14,7 @@ namespace crux {
 // `timeout_ms` 0 = wait forever; else a child still running at the deadline is
 // killed and this throws "<tool> timed out" (H1.6b, D524). `tool` (P2 a6): a
 // toolchain child the build waits on (lld): Windows opts it out of EcoQoS like
-// this process (tune_child); never set for the user's own program.
+// this process (TuneChild); never set for the user's own program.
 int RunProcess(const std::vector<std::string>& arguments,
                unsigned timeout_ms = 0, bool tool = false);
 struct ProcessOutput {
@@ -35,12 +35,12 @@ struct ProcessOutput {
 // `watch` (when given) sees the child's stdout as it is written, in chunks, on
 // a helper thread (polled every 50 ms; the last chunk before this returns):
 // live progress (`agni test`). `tune_priority`: apply the active `--priority` /
-// EcoQoS policy to the child via `tune_child`; for toolchain children only (the
+// EcoQoS policy to the child via `TuneChild`; for toolchain children only (the
 // linker). Never set for the user's programs (`agni run` / `test` / `bench`,
 // the unit-test binary): a lowered test program starves under host load and its
 // timing tests fail. `user_program`: the child is the user's own program (run /
 // test / bench / fuzz binary): it is started at this process's own priority
-// even from a lowered pool worker thread (run_at_process_priority). Other
+// even from a lowered pool worker thread (RunAtProcessPriority). Other
 // children (clang, git, llvm-symbolizer, ...) inherit the calling thread's
 // priority as before, so --priority keeps lowering them.
 ProcessOutput CaptureProcess(

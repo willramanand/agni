@@ -10,8 +10,8 @@
 #include <process.h>
 
 #include <cstddef>
-// Process wait / kill for the timed process() (no <windows.h>: its macros clash
-// here).
+// Process wait / kill for the timed RunProcess() (no <windows.h>: its macros
+// clash here).
 extern "C" {
 __declspec(dllimport) unsigned long __stdcall WaitForSingleObject(
     void*, unsigned long);
