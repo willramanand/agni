@@ -7,6 +7,7 @@
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
 #include "noop.hpp"
+#include "platform/environment.h"
 
 #include <algorithm>
 #include <array>

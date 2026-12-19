@@ -10,6 +10,7 @@
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "lint_policy.hpp"
+#include "platform/environment.h"
 
 #include <algorithm>
 #include <array>

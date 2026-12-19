@@ -14,6 +14,8 @@
 #include "diagnostic_render.hpp"
 #include "git_source.hpp"
 #include "lsp_json.hpp"
+#include "platform/environment.h"
+#include "platform/subprocess.h"
 #include "project.hpp"
 #include "upgrade.hpp"
 

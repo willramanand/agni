@@ -16,6 +16,7 @@
 
 #include "crux.hpp"
 #include "formatter.hpp"
+#include "platform/files.h"
 #include "project.hpp"
 
 #include <cstdint>

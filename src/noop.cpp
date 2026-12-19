@@ -3,6 +3,9 @@
 #include "codegen/pool.hpp"
 #include "config.hpp"
 #include "native_tools.hpp"
+#include "platform/environment.h"
+#include "platform/file_lock.h"
+#include "platform/files.h"
 
 #include <algorithm>
 #include <atomic>

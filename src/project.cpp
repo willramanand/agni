@@ -2,6 +2,8 @@
 
 #include "git_source.hpp"
 #include "noop.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
 #include "registry_source.hpp"
 #include "toml_include.hpp"
 

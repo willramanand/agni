@@ -9,7 +9,7 @@ protocol = "base"
 language = "base"
 target = "base support"
 source = "base diagnostics platform support"
-diagnostics = "base source model language target"
+diagnostics = "base source model language target platform"
 model = "language base target source diagnostics"
 syntax = "base language model diagnostics source target"
 modules = "base analysis source diagnostics platform support target model syntax language base/concurrency"
@@ -17,15 +17,15 @@ analysis = "model diagnostics syntax base target source language sema borrow mod
 borrow = "base base/concurrency diagnostics model sema source"
 sema = "analysis base base/concurrency diagnostics ir language model syntax target"
 transform = "diagnostics model sema"
-lint = "borrow diagnostics format model sema support"
-format = "base lint model package support"
+lint = "borrow diagnostics format model sema support platform"
+format = "base lint model package support platform"
 doc = "base language model protocol source"
-lsp = "analysis base/concurrency borrow diagnostics doc ffi/bind_c lint lsp/internal protocol sema source syntax"
+lsp = "analysis base/concurrency borrow diagnostics doc ffi/bind_c lint lsp/internal protocol sema source syntax platform"
 "lsp/internal" = "format lsp package protocol support"
-"integrations/veyl" = "base diagnostics lsp model package protocol support"
+"integrations/veyl" = "base diagnostics lsp model package protocol support platform"
 ir = "base model target"
 lowering = "base ir partition target model"
-partition = "base base/concurrency diagnostics model sema"
+partition = "base base/concurrency diagnostics model sema platform"
 link = "model platform support"
 backend = "backend/llvm model platform target"
 "backend/llvm" = "base/concurrency ir model platform support target"
@@ -35,7 +35,7 @@ ffi = "ir model"
 runtime = ""
 debug = "model"
 cache = "base base/concurrency cache/snapshot daemon driver model partition platform source support target"
-"cache/snapshot" = "base cache daemon model sema support"
+"cache/snapshot" = "base cache daemon model sema support platform"
 daemon = "base base/concurrency cache cache/snapshot driver model partition platform"
 package = "base base/concurrency cache diagnostics model platform protocol support target"
 cli = "base base/concurrency cache cache/snapshot daemon diagnostics doc driver ffi ffi/bind_c format integrations/veyl lint lsp model package platform protocol support"
@@ -49,20 +49,20 @@ driver = "analysis backend backend/llvm backend/x64 base/concurrency borrow cach
 "arena.cpp" = { "async_checks.hpp" = "Move semantic predicates out of cloning", "stack.hpp" = "Separate recursion limits from workers" }
 "codegen/pool.cpp" = { "crux.hpp" = "Supply the worker context through the scheduler" }
 "crash.cpp" = { "crux.hpp" = "Separate environment and crash state", "progress.hpp" = "Inject the reporting sink" }
-"crux.hpp" = { "platform/files.h" = "Move platform includes to the users of files", "platform/environment.h" = "Move platform includes to the users of environment", "platform/file_lock.h" = "Move platform includes to the users of file_lock", "platform/subprocess.h" = "Move platform includes to the users of process", "platform/file_stat.h" = "Move input reuse facts to the session" }
+"crux.hpp" = { "platform/file_stat.h" = "Move input reuse facts to the session" }
 "diagnostic_render.cpp" = { "progress.hpp" = "Inject the progress sink" }
 "lowering/ir.cpp" = { "lowering/backend.hpp" = "Separate shared IR contracts from the lowering context" }
 "lowering/module.cpp" = { "summary.hpp" = "Supply partition facts directly" }
 "lsp/documents.cpp" = { "veyl_project.hpp" = "Move project queries to the built-in adapter" }
-"parser.cpp" = { "stack.hpp" = "Separate recursion limits from worker scheduling", "std_snapshot.hpp" = "Move restoration into the loader" }
+"parser.cpp" = { "platform/environment.h" = "Pass parser options with the syntax request", "stack.hpp" = "Separate recursion limits from worker scheduling", "std_snapshot.hpp" = "Move restoration into the loader" }
 "qualified_member.hpp" = { "crux.hpp" = "Move qualified member values into the language model" }
 "source.cpp" = { "crux.hpp" = "Separate text indexing from host operations", "progress.hpp" = "Extract reporting sinks" }
 "stack.cpp" = { "crux.hpp" = "Separate stack limits from worker state" }
 "target.cpp" = { "crux.hpp" = "Use plain target descriptors" }
 "modules.cpp" = { "codegen/cgu.hpp" = "Move partition orchestration to the driver", "codegen/link.hpp" = "Resolve link inputs in the driver", "daemon_cache.hpp" = "Inject source provider", "progress.hpp" = "Pass reporting sink", "stage_timer.hpp" = "Supply timing observer", "std_snapshot.hpp" = "Separate snapshot reuse from module resolution" }
-"body_result.hpp" = { "summary.hpp" = "Extract surface dependency facts" }
-"borrowing.cpp" = { "progress.hpp" = "Supply reporting observer", "summary.hpp" = "Separate borrow facts from storage", "work_counts.hpp" = "Inject counters" }
-"checker.cpp" = { "progress.hpp" = "Supply reporting observer", "stage_timer.hpp" = "Pass timing observer", "summary.hpp" = "Separate surface facts from storage", "work_counts.hpp" = "Inject counters" }
+"body_result.hpp" = { "platform/environment.h" = "Pass analysis options through the checking session", "summary.hpp" = "Extract surface dependency facts" }
+"borrowing.cpp" = { "platform/environment.h" = "Pass engine selection through borrow options", "progress.hpp" = "Supply reporting observer", "summary.hpp" = "Separate borrow facts from storage", "work_counts.hpp" = "Inject counters" }
+"checker.cpp" = { "platform/environment.h" = "Move diagnostic switches into the check request", "progress.hpp" = "Supply reporting observer", "stage_timer.hpp" = "Pass timing observer", "summary.hpp" = "Separate surface facts from storage", "work_counts.hpp" = "Inject counters" }
 "codegen/cgu.cpp" = { "build_cache.hpp" = "Move cache lookup to the driver", "summary.hpp" = "Pass partition facts" }
 "codegen/instances.cpp" = { "build_cache.hpp" = "Move specialization reuse to the session", "summary.hpp" = "Pass partition facts", "work_counts.hpp" = "Inject counters" }
 "codegen/emit.cpp" = { "noop.hpp" = "Move reuse decisions to the driver", "daemon.hpp" = "Pass per-request emission state", "daemon_cache.hpp" = "Move cache updates to the session" }
@@ -70,3 +70,4 @@ driver = "analysis backend backend/llvm backend/x64 base/concurrency borrow cach
 "codegen/llvm_api.cpp" = { "noop.hpp" = "Supply loader context" }
 "codegen/reachability.cpp" = { "summary.hpp" = "Pass reachability facts" }
 "upgrade.cpp" = { "codegen/link.hpp" = "Extract platform tool discovery" }
+"capability_graph.cpp" = { "platform/environment.h" = "Pass capability options from the checking session" }

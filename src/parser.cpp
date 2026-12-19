@@ -1,6 +1,7 @@
 #include "annotations.hpp"
 #include "crux.hpp"
 #include "diagnostic_rules.hpp"
+#include "platform/environment.h"
 #include "stack.hpp"
 #include "std_snapshot.hpp"
 

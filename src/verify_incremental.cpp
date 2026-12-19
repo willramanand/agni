@@ -1,6 +1,9 @@
 #include "verify_incremental.hpp"
 
 #include "crux.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
+#include "platform/subprocess.h"
 
 #include <chrono>
 #include <cstdio>

@@ -18,6 +18,7 @@
 
 #include "crux.hpp"
 #include "hash.hpp"
+#include "platform/files.h"
 #include "summary.hpp"
 
 #include <cstdint>

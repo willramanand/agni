@@ -6,6 +6,8 @@
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
 #include "hash.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
 
 #include <algorithm>
 #include <array>

@@ -1,4 +1,5 @@
 #include "native_tools.hpp"
+#include "platform/environment.h"
 #include "platform/subprocess.h"
 
 #include <array>

@@ -1,6 +1,7 @@
 #include "capability_graph.hpp"
 
 #include "crux.hpp"
+#include "platform/environment.h"
 
 #include <algorithm>
 #include <cassert>

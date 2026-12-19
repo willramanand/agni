@@ -6,6 +6,7 @@
 #include "build_cache.hpp"
 #include "crux.hpp"
 #include "hash.hpp"
+#include "platform/files.h"
 #include "stage_timer.hpp"
 #include "target.hpp"
 #include "work_counts.hpp"

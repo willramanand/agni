@@ -5,6 +5,8 @@
 #include "codegen/reachability.hpp"
 #include "crux.hpp"
 #include "daemon_cache.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
 #include "summary.hpp"
 #include "typed_walk.hpp"
 #include "work_counts.hpp"

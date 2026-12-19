@@ -1,6 +1,7 @@
 #include "veyl_export.hpp"
 
 #include "owned_string.hpp"
+#include "platform/files.h"
 #include "toml_include.hpp"
 
 #include <algorithm>

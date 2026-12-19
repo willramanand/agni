@@ -28,6 +28,9 @@
 #include "diagnostic_render.hpp"
 #include "hash.hpp"
 #include "lsp_json.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
+#include "platform/subprocess.h"
 #include "registry_source.hpp"
 
 #include <algorithm>

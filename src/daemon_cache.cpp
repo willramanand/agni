@@ -3,6 +3,8 @@
 #include "ast_codec.hpp"
 #include "codegen/pool.hpp"
 #include "daemon.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
 
 #include <atomic>
 #include <chrono>

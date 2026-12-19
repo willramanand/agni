@@ -1,6 +1,8 @@
 #include "codegen/reachability.hpp"
 
 #include "codegen/cgu.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
 #include "summary.hpp"
 #include "typed_walk.hpp"
 

@@ -3,6 +3,7 @@
 #include "config.hpp"
 #include "crux.hpp"
 #include "native_tools.hpp"
+#include "platform/environment.h"
 
 #include <system_error>
 

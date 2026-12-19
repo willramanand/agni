@@ -5,6 +5,7 @@
 #include "codegen/reachability.hpp"
 #include "crux.hpp"
 #include "hash.hpp"
+#include "platform/environment.h"
 #include "summary.hpp"
 
 #include <algorithm>

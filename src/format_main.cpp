@@ -2,6 +2,8 @@
 #include "config.hpp"
 #include "formatter.hpp"
 #include "lint_policy.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
 #include "project.hpp"
 #include "utf8.h"
 

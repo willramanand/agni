@@ -4,6 +4,7 @@
 // harness over files and directories so the corpus doubles as a portable regression test.
 #include "crux.hpp"
 #include "formatter.hpp"
+#include "platform/files.h"
 
 #include <algorithm>
 #include <cstddef>

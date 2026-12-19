@@ -1,6 +1,7 @@
 #include "lint_policy.hpp"
 
 #include "formatter.hpp"
+#include "platform/files.h"
 #include "toml_include.hpp"
 
 #include <algorithm>

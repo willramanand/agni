@@ -25,6 +25,8 @@
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
 #include "noop.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
 #include "stack.hpp"
 #include "std_snapshot.hpp"
 #include "stdlib_cache.hpp"

@@ -13,6 +13,7 @@
 #include "crux.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
+#include "platform/environment.h"
 #include "stack.hpp"
 #include "summary.hpp"
 #include "work_counts.hpp"

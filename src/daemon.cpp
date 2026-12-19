@@ -5,6 +5,7 @@
 #include "daemon_cache.hpp"
 #include "hash.hpp"
 #include "native_tools.hpp"
+#include "platform/environment.h"
 #include "process_tuning.hpp"
 
 #include <algorithm>

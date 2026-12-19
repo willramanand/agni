@@ -22,6 +22,7 @@
 #include "build_cache.hpp"
 #include "crux.hpp"
 #include "hash.hpp"
+#include "platform/files.h"
 
 #include <cstdint>
 #include <cstdio>

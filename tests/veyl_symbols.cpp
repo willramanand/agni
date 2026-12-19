@@ -3,6 +3,7 @@
 
 #include "diagnostic_render.hpp"
 #include "lsp_json.hpp"
+#include "platform/files.h"
 
 #include <cstdio>
 #include <set>

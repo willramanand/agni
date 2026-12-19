@@ -5,6 +5,7 @@
 // compares them with `clang --target=<triple> -S -emit-llvm` of the same C prototypes.
 #include "codegen/cgu.hpp"
 #include "crux.hpp"
+#include "platform/files.h"
 #include "stack.hpp"
 #include "target.hpp"
 

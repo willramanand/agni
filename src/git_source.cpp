@@ -1,6 +1,8 @@
 #include "git_source.hpp"
 
 #include "hash.hpp"
+#include "platform/environment.h"
+#include "platform/subprocess.h"
 
 #include <algorithm>
 #include <cstdlib>

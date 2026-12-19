@@ -10,6 +10,7 @@
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "hash.hpp"
+#include "platform/environment.h"
 #include "progress.hpp"
 #include "summary.hpp"
 #include "typed_walk.hpp"

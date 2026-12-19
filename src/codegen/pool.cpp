@@ -2,6 +2,7 @@
 
 #include "crash.hpp"
 #include "crux.hpp"
+#include "platform/environment.h"
 #include "stack.hpp"
 
 #include <algorithm>

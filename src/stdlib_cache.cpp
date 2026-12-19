@@ -3,6 +3,8 @@
 #include "codegen/cgu.hpp"
 #include "crux.hpp"
 #include "daemon_cache.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
 
 #include <algorithm>
 #include <array>

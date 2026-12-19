@@ -10,6 +10,7 @@
 #include "crux.hpp"
 #include "hash.hpp"
 #include "native_tools.hpp"
+#include "platform/files.h"
 #include "target.hpp"
 
 #include <algorithm>

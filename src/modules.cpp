@@ -5,6 +5,8 @@
 #include "crux.hpp"
 #include "daemon_cache.hpp"
 #include "diagnostic_rules.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
 #include "progress.hpp"
 #include "stage_timer.hpp"
 #include "std_snapshot.hpp"

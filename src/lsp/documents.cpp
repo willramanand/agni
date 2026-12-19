@@ -3,6 +3,7 @@
 #include "async_checks.hpp"
 #include "doc/check.hpp"
 #include "lint_policy.hpp"
+#include "platform/environment.h"
 #include "server.hpp"
 #include "veyl_project.hpp"
 

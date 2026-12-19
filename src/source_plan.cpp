@@ -1,4 +1,5 @@
 #include "crux.hpp"
+#include "platform/files.h"
 #include "toml_include.hpp"
 
 namespace crux {

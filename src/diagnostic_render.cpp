@@ -3,6 +3,8 @@
 #include "diagnostic_index.hpp"
 #include "diagnostic_related.hpp"
 #include "diagnostic_rules.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
 #include "progress.hpp"
 
 #include <algorithm>

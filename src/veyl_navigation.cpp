@@ -1,5 +1,6 @@
 #include "diagnostic_render.hpp"
 #include "lsp/server.hpp"
+#include "platform/files.h"
 
 namespace crux::lsp {
 namespace {

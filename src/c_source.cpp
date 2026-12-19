@@ -4,6 +4,9 @@
 #include "config.hpp"
 #include "git_source.hpp"
 #include "native_tools.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
+#include "platform/subprocess.h"
 
 #include <algorithm>
 #include <cctype>

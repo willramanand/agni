@@ -4,6 +4,10 @@
 #include "git_source.hpp"
 #include "hash.hpp"
 #include "lsp_json.hpp"
+#include "platform/environment.h"
+#include "platform/file_lock.h"
+#include "platform/files.h"
+#include "platform/subprocess.h"
 #include "toml_include.hpp"
 #include "veyl_symbols.hpp"
 

@@ -3,6 +3,7 @@
 #include "build_cache.hpp"
 #include "codegen/cgu.hpp"
 #include "crux.hpp"
+#include "platform/files.h"
 
 #include <algorithm>
 #include <array>

@@ -15,6 +15,7 @@
 #include "lsp/positions.hpp"
 #include "lsp/server.hpp"
 #include "lsp/transport.hpp"
+#include "platform/files.h"
 
 #include <cstddef>
 #include <cstdint>

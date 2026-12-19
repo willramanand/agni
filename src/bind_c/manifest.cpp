@@ -4,6 +4,9 @@
 #include "bind_c/c_interop_config.hpp"
 #include "crux.hpp"
 #include "hash.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
+#include "platform/subprocess.h"
 #include "target.hpp"
 #include "toml_include.hpp"
 

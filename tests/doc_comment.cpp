@@ -6,6 +6,7 @@
 #include "doc/editor.hpp"
 #include "doc/model.hpp"
 #include "lsp/docs.hpp"
+#include "platform/environment.h"
 
 #include <algorithm>
 #include <chrono>

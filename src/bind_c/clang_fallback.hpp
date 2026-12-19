@@ -6,6 +6,8 @@
 #include "hash.hpp"
 #include "lsp_json.hpp"
 #include "native_tools.hpp"
+#include "platform/files.h"
+#include "platform/subprocess.h"
 #include "target.hpp"
 
 #include <algorithm>

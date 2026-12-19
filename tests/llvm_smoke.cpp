@@ -8,6 +8,9 @@
 #include "codegen/llvm_api.hpp"
 #include "config.hpp"
 #include "crux.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
+#include "platform/subprocess.h"
 
 #include <algorithm>
 #include <cstdio>

@@ -1,6 +1,7 @@
 #include "bind_c/overlay.hpp"
 
 #include "crux.hpp"
+#include "platform/files.h"
 #include "toml_include.hpp"
 
 #include <array>

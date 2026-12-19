@@ -14,6 +14,7 @@
 #include "lowering/layout.hpp"
 #include "memory_ops.hpp"
 #include "owned_string.hpp"
+#include "platform/environment.h"
 #include "progress.hpp"
 #include "qualified_member.hpp"
 #include "stack.hpp"

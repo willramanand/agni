@@ -1,6 +1,7 @@
 #include "terminal_menu.hpp"
 
 #include "diagnostic_render.hpp"
+#include "platform/environment.h"
 #include "project.hpp"
 
 #include <algorithm>
