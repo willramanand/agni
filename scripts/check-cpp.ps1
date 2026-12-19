@@ -3,7 +3,9 @@ param(
     [switch]$FixFormat,
     [switch]$RequireCommitted,
     [string]$ChangedSince,
-    [int]$Jobs
+    [int]$Jobs,
+    [string]$Config,
+    [string]$CoverageReport
 )
 $ErrorActionPreference = 'Stop'
 $repoPath = Split-Path -Parent $PSScriptRoot
@@ -11,6 +13,8 @@ $pythonPath = Get-ChildItem -Path "$env:USERPROFILE\AppData\Local\Programs\Pytho
 if (!$pythonPath) { throw 'Python 3 is required for the C++ quality checks.' }
 $arguments = @((Join-Path $PSScriptRoot 'check_cpp.py'))
 if ($BuildDirectory) { $arguments += @('--build-dir', $BuildDirectory) }
+if ($Config) { $arguments += @('--config', $Config) }
+if ($CoverageReport) { $arguments += @('--coverage-report', $CoverageReport) }
 if ($RequireCommitted) { $arguments += '--require-committed' }
 if ($FixFormat) { $arguments += '--fix-format' }
 if ($ChangedSince) { $arguments += @('--changed-since', $ChangedSince) }

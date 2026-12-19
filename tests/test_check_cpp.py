@@ -4,6 +4,7 @@ clang-tidy fails on sources named `bad*` and leaves one marker file per source i
 Usage: test_check_cpp.py WORK [unittest args]"""
 import contextlib
 import io
+import json
 from pathlib import Path
 import shutil
 import sys
@@ -97,13 +98,22 @@ class TidyFiles(unittest.TestCase):
             at = lines.index(f"Checking {Path('src') / name}")
             self.assertEqual(lines[at + 1], f"diag for {name}")
 
-    def test_generates_missing_configurations(self):
+    def multi_config(self):
         build = WORK / "build"
         (build / "CMakeCache.txt").write_text(
             "CMAKE_CONFIGURATION_TYPES:STRING=Debug;Release;RelWithDebInfo\n", encoding="utf-8")
+        for name in ("config.hpp", "natvis.inc", "runtime_objects.inc", "formatter/Debug/agni_fmt.h",
+                     "formatter/Release/agni_fmt.h", "formatter/RelWithDebInfo/agni_fmt.h"):
+            path = build / "generated" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
         existing = build / "generated/Debug/build_id.hpp"
         existing.parent.mkdir(parents=True)
         existing.touch()
+        return build
+
+    def test_generates_missing_configurations(self):
+        build = self.multi_config()
 
         def generate(command, cwd):
             self.assertEqual(command, ["cmake", "--build", str(build), "--target",
@@ -120,6 +130,70 @@ class TidyFiles(unittest.TestCase):
             # invocation would run a second build inside the first one.
             check_cpp.ensure_generated(build)
             run.assert_called_once()
+
+    def test_config_filters_database_and_generated_headers(self):
+        build = self.multi_config()
+        commands = [{"directory": str(build), "file": "../src/a.cc", "command": "clang++ -c ../src/a.cc",
+                     "output": f"CMakeFiles/mod.dir/{cfg}/src/a.cc.obj"} for cfg in ("Debug", "Release")]
+        (build / "compile_commands.json").write_text(json.dumps(commands), encoding="utf-8")
+        (build / "generated/formatter/Release/agni_fmt.h").unlink()
+        with self.assertRaisesRegex(RuntimeError, "quality-inputs"):
+            check_cpp.ensure_generated(build)
+        self.assertIn("generated/formatter/Debug/agni_fmt.h", check_cpp.ensure_generated(build, "Debug"))
+        cache = check_cpp.cmake_cache(build)
+        with check_cpp.compile_database(build, cache, "Debug") as (directory, selected):
+            self.assertEqual(selected, commands[:1])
+            data = (directory / "compile_commands.json").read_text(encoding="utf-8")
+            self.assertEqual(json.loads(data), selected)
+        self.assertFalse(directory.exists())
+        with self.assertRaisesRegex(RuntimeError, "no compile commands"):
+            with check_cpp.compile_database(build, cache, "RelWithDebInfo"):
+                self.fail("unexpected command selection")
+
+    def test_registration_reports_repeated_targets_and_rejects_gaps(self):
+        with self.assertRaisesRegex(RuntimeError, "no C[+][+] sources"):
+            check_cpp.inventory(WORK)
+        sources = self.sources(["a.cpp", "b.cc"])
+        commands = [{"directory": str(WORK / "build"), "file": name}
+                    for name in ("../src/a.cpp", str(sources[0]), "../src/b.cc")]
+        report = {}
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(check_cpp.registered_sources(sources, commands, report, WORK), sources)
+            self.assertEqual(report["compile_commands"], {"src/a.cpp": 2, "src/b.cc": 1})
+            with self.assertRaisesRegex(RuntimeError, "duplicate source"):
+                check_cpp.registered_sources(sources * 2, commands, report, WORK)
+            with self.assertRaisesRegex(RuntimeError, "differs"):
+                check_cpp.registered_sources(sources, commands[:1], report, WORK)
+            self.assertEqual(report["missing_commands"], ["src/b.cc"])
+            with self.assertRaisesRegex(RuntimeError, "differs"):
+                check_cpp.registered_sources(sources[:1], commands, report, WORK)
+            self.assertEqual(report["stale_commands"], ["src/b.cc"])
+
+    def test_report_records_selection_and_failure(self):
+        build = self.multi_config()
+        sources = self.sources(["a.cc", "b.cpp"])
+        commands = [{"directory": str(build), "file": str(path), "command": f"clang++ -c {path}",
+                     "output": f"CMakeFiles/mod.dir/Debug/src/{path.name}.obj"} for path in sources]
+        (build / "compile_commands.json").write_text(json.dumps(commands), encoding="utf-8")
+        output = WORK / "coverage.json"
+        argv = ["check_cpp.py", "--build-dir", str(build), "--config", "Debug",
+                "--coverage-report", str(output), "--tidy-only", "--changed-since", "HEAD"]
+        with mock.patch.object(check_cpp, "ROOT", WORK), mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(check_cpp, "find_tool", return_value="clang-tidy"), \
+                mock.patch.object(check_cpp, "run"), mock.patch.object(check_cpp, "tidy_files") as tidy, \
+                mock.patch.object(check_cpp, "changed_paths", return_value={"src/b.cpp"}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            (build / "generated/identity-inputs.txt").write_text("src/a.cc\n", encoding="utf-8")
+            check_cpp.main()
+            report = json.loads(output.read_text(encoding="utf-8"))
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["tidy_selected"], ["src/b.cpp"])
+            self.assertEqual(tidy.call_args.args[1], sources[1:])
+            self.assertEqual(report["compile_commands"], {"src/a.cc": 1, "src/b.cpp": 1})
+            tidy.side_effect = RuntimeError("diagnostic")
+            with self.assertRaisesRegex(RuntimeError, "diagnostic"):
+                check_cpp.main()
+            self.assertFalse(json.loads(output.read_text(encoding="utf-8"))["passed"])
 
     def test_default_jobs_env(self):
         old = check_cpp.os.environ.get("CRUX_TIDY_JOBS")
@@ -163,6 +237,100 @@ class ChangedScope(unittest.TestCase):
         (WORK / name).write_text("// v2\n", encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()):
             return check_cpp.changed_scope(self.sources, self.base, root=WORK)
+
+    def fixture(self, files):
+        for name, contents in files.items():
+            path = WORK / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(contents + "\n", encoding="utf-8")
+            if path.suffix in (".cc", ".cpp") and path not in self.sources:
+                self.sources.append(path)
+        self.git("add", "-A")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "fixture")
+        self.base = self.git("rev-parse", "HEAD").strip()
+
+    def test_nested_textual_includes_across_mixed_sources(self):
+        self.fixture({
+            "src/a.cpp": '#include "detail/api.hpp"',
+            "tests/nested/a.cc": '#include <detail/api.hpp>',
+            "src/detail/api.hpp": '#include "rows.inc"',
+            "src/detail/rows.inc": '#include "../table.def"',
+            "src/table.def": '#include "detail/api.hpp"',
+        })
+        for name in ("src/table.def", "src/detail/rows.inc", "src/detail/api.hpp"):
+            with self.subTest(name=name):
+                self.assertEqual(self.scope_after(name), [self.sources[0], self.sources[2]])
+                self.git("restore", name)
+        self.assertEqual(self.scope_after("tests/nested/a.cc"), [self.sources[2]])
+
+    def test_quoted_local_include_shadows_source_root(self):
+        self.fixture({
+            "src/a.cpp": '#include "layout.h"',
+            "src/b.cpp": '#include "sub/view.h"',
+            "src/layout.h": "",
+            "src/sub/view.h": '#include "layout.h"',
+            "src/sub/layout.h": "",
+        })
+        self.assertEqual(self.scope_after("src/sub/layout.h"), [self.sources[1]])
+        self.git("restore", "src/sub/layout.h")
+        self.assertEqual(self.scope_after("src/layout.h"), [self.sources[0]])
+
+    def test_untracked_non_ascii_path(self):
+        self.fixture({"src/a.cpp": '#include "détail input.inc"'})
+        self.assertEqual(self.scope_after("src/détail input.inc"), [self.sources[0]])
+
+    def test_generated_template(self):
+        self.fixture({"src/a.cpp": '#include "config.hpp"', "src/config.hpp.in": "",
+                      "src/b.cpp": '#include "info/version.h"', "src/info/version.h.in": ""})
+        self.assertEqual(self.scope_after("src/config.hpp.in"), [self.sources[0]])
+        self.git("restore", "src/config.hpp.in")
+        self.assertEqual(self.scope_after("src/info/version.h.in"), [self.sources[1]])
+
+    def test_generated_table_producer(self):
+        self.fixture({"src/a.cpp": '#include "feature_inventory.inc"', "src/feature_inventory.inc": ""})
+        self.assertEqual(self.scope_after("features.toml"), [self.sources[0]])
+
+    def test_template_has_its_own_dependency(self):
+        self.fixture({"src/a.cpp": '#include "config.hpp"', "src/config.hpp.in": '#include "value.inc"',
+                      "src/value.inc": ""})
+        self.assertEqual(self.scope_after("src/value.inc"), [self.sources[0]])
+
+    def test_comments_are_preprocessor_whitespace(self):
+        self.fixture({"src/a.cpp": '/* test */ #include "value.inc"',
+                      "src/b.cpp": '#/**/include "value.inc"', "src/value.inc": ""})
+        self.assertEqual(self.scope_after("src/value.inc"), self.sources)
+
+    def test_build_generated_consumers(self):
+        self.fixture({"src/a.cpp": '#include "build_id.hpp"',
+                      "src/b.cpp": '#include "agni_fmt.h"',
+                      "src/nested/embed.cc": '#include "runtime_objects.inc"\n#include "natvis.inc"',
+                      "runtime/panic.c": "", "runtime/debug/crux.natvis": "", "tools/fmt-cx/lib.agni": "",
+                      "stdlib/io.agni": "", "build/generated/identity-inputs.txt":
+                          "runtime/panic.c\nruntime/debug/crux.natvis\ntools/fmt-cx/lib.agni"})
+        a, b, embed = self.sources
+        for name, expected in (("runtime/panic.c", [a, embed]), ("runtime/debug/crux.natvis", [a, embed]),
+                               ("tools/fmt-cx/lib.agni", [a, b]), ("stdlib/io.agni", [b])):
+            with self.subTest(name=name), contextlib.redirect_stdout(io.StringIO()):
+                (WORK / name).write_text("// v2\n", encoding="utf-8")
+                self.assertEqual(check_cpp.changed_scope(self.sources, self.base, root=WORK,
+                                                         build=WORK / "build"), expected)
+                self.git("restore", name)
+
+    def test_new_nested_tidy_rules_are_global(self):
+        self.assertEqual(self.scope_after("src/.clang-tidy"), self.sources)
+
+    def test_incomplete_include_graph_widens_scope(self):
+        self.fixture({"src/a.cpp": '#include HEADER', "src/input.def": ""})
+        self.assertEqual(self.scope_after("src/input.def"), self.sources)
+
+    def test_moved_header_widens_scope(self):
+        self.fixture({"src/a.cpp": '#include "old.h"', "src/old.h": ""})
+        self.git("mv", "src/old.h", "docs/new.h")
+        self.assertEqual(self.scope_after("docs/x.md"), self.sources)
+
+    def test_empty_inventory_is_an_error(self):
+        with self.assertRaisesRegex(RuntimeError, "no C[+][+] sources"):
+            check_cpp.changed_scope([], self.base, root=WORK)
 
     def test_cmake_module_is_global(self):
         self.assertEqual(self.scope_after("scripts/flags.cmake"), self.sources)

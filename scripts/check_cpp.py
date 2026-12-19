@@ -1,11 +1,16 @@
 """Formatting and clang-tidy gate using the configured host compilation database."""
 import argparse
+from collections import defaultdict
+from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,21 +52,39 @@ def find_tool(name, override, cache):
 BUILD_FIRST="run the build first (scripts/build.ps1 -SkipTests or scripts/build-linux.sh --skip-tests)"
 
 
-def ensure_generated(build):
-    """Build missing generated headers (Ninja file targets; a stale build.ninja is regenerated
-    first, which also refreshes compile_commands.json), else fail with a clear message."""
+def ensure_generated(build, config=None):
+    """Check generated prerequisites and bootstrap missing build IDs for direct callers."""
     # Multi-config compilation databases have one command per source and
     # configuration. Each command searches a different generated directory.
-    configs=cmake_cache(build).get("CMAKE_CONFIGURATION_TYPES","").split(";")
-    headers=[(Path("generated")/config/"build_id.hpp").as_posix() for config in configs]
+    cache = cmake_cache(build)
+    multi = cache.get("CMAKE_CONFIGURATION_TYPES")
+    configs = multi.split(";") if multi else [cache.get("CMAKE_BUILD_TYPE", "")]
+    if config:
+        if config not in configs:
+            raise RuntimeError(f"unknown configuration {config}; expected one of {configs}")
+        configs = [config]
+    headers = ["generated/config.hpp", "generated/natvis.inc", "generated/runtime_objects.inc"]
+    for cfg in configs:
+        headers.append((Path("generated") / (cfg if multi else "") / "build_id.hpp").as_posix())
+        headers.append((Path("generated/formatter") / cfg / "agni_fmt.h").as_posix())
     missing=[name for name in headers if not (build/name).is_file()]
-    if not missing: return
+    if not missing: return headers
+    # The embedded formatter needs its bootstrap tool and must be built for the
+    # matching configuration. Never start a nested build for it from a quality target.
+    if any(not name.endswith("/build_id.hpp") for name in missing):
+        variant = ""
+        if multi:
+            variant = (f" --config {config}" if config else
+                       " --config <config> for each configuration or select one with --config")
+        raise RuntimeError(f"missing generated input(s): {', '.join(missing)}. "
+                           f'Run cmake --build "{build}" --target quality-inputs{variant}')
     print(f"Generating {', '.join(missing)} in {build}",flush=True)
     cmake=shutil.which("cmake")
     result=subprocess.run([cmake,"--build",str(build),"--target",*missing],cwd=ROOT) if cmake else None
     still=[name for name in headers if not (build/name).is_file()]
     if result is None or result.returncode or still:
         raise RuntimeError(f"missing generated header {build/(still or missing)[0]}; {BUILD_FIRST}")
+    return headers
 
 
 def run(command, env=None):
@@ -104,47 +127,229 @@ def tidy_files(command, sources, build, env, root=ROOT, jobs=1):
         raise RuntimeError(f"clang-tidy failed in {len(failed)} file(s):\n"+"\n".join(f"  {name}" for name in failed))
 
 
-# Files whose change can alter the tidy result of any source: the step scope falls back to every source.
-# Any CMakeLists.txt or *.cmake counts too (compile flags / definitions land in compile_commands.json).
-TIDY_GLOBAL_INPUTS={".clang-tidy","CMakeLists.txt","scripts/check_cpp.py"}
+SOURCE_EXTENSIONS = {".cpp", ".cc", ".cxx"}
+HEADER_EXTENSIONS = {".h", ".hpp", ".hh", ".hxx"}
+TEXT_EXTENSIONS = {".in", ".inc", ".def"}
+TIDY_GLOBAL_INPUTS = {".clang-tidy", "CMakeLists.txt", "scripts/check_cpp.py",
+                      "scripts/check-cpp.ps1", ".githooks/pre-push"}
 
 
 def global_tidy_input(name):
-    return name in TIDY_GLOBAL_INPUTS or name.endswith(("/CMakeLists.txt",".cmake"))
+    return (name in TIDY_GLOBAL_INPUTS or name.startswith("third_party/")
+            or name.endswith(("/CMakeLists.txt", ".cmake", "/.clang-tidy")))
 
 
-INCLUDE=re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]',re.M)
+def inventory(root):
+    files = sorted(path for directory in (root / "src", root / "tests")
+                   for path in directory.rglob("*") if path.is_file())
+    sources = [path for path in files if path.suffix.lower() in SOURCE_EXTENSIONS]
+    if not sources:
+        raise RuntimeError("no C++ sources discovered under src/ or tests/")
+    headers = [path for path in files if path.suffix.lower() in HEADER_EXTENSIONS
+               or path.name.endswith((".h.in", ".hpp.in"))]
+    textual = [path for path in files if path.suffix.lower() in {".inc", ".def"}]
+    return sources, headers, textual
 
 
-def changed_scope(sources,ref,root=ROOT):
-    """Sources to tidy in step mode: changed sources, plus every source that includes (directly or through other
-    project headers) a changed header. Any global tidy input changed -> all sources."""
-    base=subprocess.check_output(["git","merge-base",ref,"HEAD"],cwd=root,text=True).strip()
-    changed={line.strip() for line in subprocess.check_output(["git","diff","--name-only",base,"--"],cwd=root,text=True).splitlines() if line.strip()}
-    changed|={line.strip() for line in subprocess.check_output(["git","ls-files","--others","--exclude-standard","--","src","tests"],cwd=root,text=True).splitlines() if line.strip()}
-    if any(global_tidy_input(name) for name in changed):
-        print(f"clang-tidy scope: all {len(sources)} sources (global tidy input changed since {ref})")
+def changed_paths(ref, root):
+    base = subprocess.check_output(["git", "merge-base", ref, "HEAD"], cwd=root, text=True).strip()
+
+    def paths(*args):
+        data = subprocess.check_output(["git", *args], cwd=root, encoding="utf-8")
+        return set(data.rstrip("\n").split("\0")) - {""}
+
+    # Preserve both ends of moves. Include new generators and build inputs outside src/tests.
+    return (paths("diff", "--name-only", "-z", "--no-renames", base, "--")
+            | paths("ls-files", "-z", "--others", "--exclude-standard"))
+
+
+# Outputs in the build directory use logical names across all configurations.
+BUILD_HEADERS = {"build_id.hpp", "config.hpp", "natvis.inc", "runtime_objects.inc", "agni_fmt.h"}
+TABLE_INPUTS = {
+    "features.toml": ("src/feature_inventory.inc",),
+    "scripts/gen_features.py": ("src/feature_inventory.inc",),
+    "scripts/gen_diagnostic_index.py": ("src/diagnostic_chapters.inc",),
+    "src/diagnostic_index.inc": ("src/diagnostic_chapters.inc",),
+    "scripts/gen_nonprintable.py": ("src/doc/nonprintable.inc",),
+    "scripts/gen_arch_intrinsics.py": ("src/codegen/arch_intrinsics.inc",
+                                       "src/codegen/arch_intrinsics_aarch64.inc"),
+}
+
+
+def affected_inputs(changed, root, build):
+    inputs = {root / name for name in changed}
+    generated = root / "generated"
+    for name in changed:
+        inputs.update(root / output for output in TABLE_INPUTS.get(name, ()))
+        if name.startswith("docs/manual/"):
+            inputs.add(root / "src/diagnostic_chapters.inc")
+        if name.startswith(("tools/fmt-cx/", "stdlib/")):
+            inputs.add(generated / "agni_fmt.h")
+        if name.startswith("runtime/"):
+            inputs.add(generated / ("natvis.inc" if name.endswith(".natvis") else "runtime_objects.inc"))
+        if name == "src/config.hpp.in":
+            inputs.add(generated / "config.hpp")
+    if build is not None:
+        manifest = build / "generated/identity-inputs.txt"
+        if not manifest.is_file():
+            return None
+        identity_inputs = manifest.read_text(encoding="utf-8").splitlines()
+        if not identity_inputs:
+            return None
+        if changed.intersection(identity_inputs):
+            inputs.add(generated / "build_id.hpp")
+    return inputs
+
+
+INCLUDE = re.compile(r'^[ \t]*#[ \t]*include\b[ \t]*(?:"([^"\n]+)"|<([^>\n]+)>)?', re.M)
+
+
+def include_graph(sources, root):
+    """Follow reachable includes, including conditional branches and textual data.
+    Quoted lookup starts beside the including file, then uses the project include roots.
+    Never treat stand-alone C test fixtures as translation units."""
+    consumers = defaultdict(set)
+    project_names = {path.name for directory in (root / "src", root / "tests", root / "include")
+                     for path in directory.rglob("*") if path.is_file()}
+    pending = list(sources)
+    visited = set()
+    while pending:
+        path = pending.pop()
+        if path in visited:
+            continue
+        visited.add(path)
+        text = path.read_text(encoding="utf-8-sig").replace("\\\n", "")
+        if re.search(r"\*/[ \t]*#[ \t]*include|^[ \t]*#[ \t]*/\*", text, re.M):
+            # Comments can appear in place of directive whitespace. Avoid
+            # stripping arbitrary blocks inside raw strings or literals.
+            return None
+        for quoted, angled in INCLUDE.findall(text):
+            name = quoted or angled
+            if not name:  # macro include or another expression we cannot resolve
+                return None
+            roots = [root / "src", root / "include"]
+            if quoted:
+                roots.insert(0, path.parent)
+            for directory in roots:
+                candidate = Path(os.path.abspath(directory / name))
+                if not candidate.is_relative_to(root):
+                    continue
+                if candidate.is_file():
+                    consumers[candidate].add(path)
+                    pending.append(candidate)
+                    break
+                template = candidate.with_name(candidate.name + ".in")
+                if template.is_file():
+                    consumers[template].add(path)
+                    pending.append(template)
+                    break
+            else:
+                if name in BUILD_HEADERS:
+                    consumers[root / "generated" / name].add(path)
+                elif Path(name).name in project_names:
+                    # The spelling also exists in the project under an unknown include root.
+                    return None
+    return consumers
+
+
+def changed_scope(sources, ref, root=ROOT, build=None):
+    """Return the changed implementations and transitive consumers, preserving input order."""
+    if not sources:
+        raise RuntimeError("no C++ sources available for scope selection")
+
+    def full(reason):
+        print(f"clang-tidy scope: all {len(sources)} sources ({reason} since {ref})")
         return sources
-    project=[path for directory in (root/"src",root/"tests") for path in directory.rglob("*") if path.is_file()]
-    includes={}
-    for path in project:
-        if path.suffix.lower() in {".cpp",".cc",".cxx",".h",".hpp",".hh",".hxx",".in"}:
-            includes[path]={Path(name).name for name in INCLUDE.findall(path.read_text(encoding="utf-8",errors="replace"))}
-    dirty={Path(name).name for name in changed if Path(name).suffix.lower() in {".h",".hpp",".hh",".hxx",".in"}}
-    grew=True
-    while grew:  # headers that include a dirty header are dirty too
-        grew=False
-        for path,names in includes.items():
-            if path.suffix.lower()!=".cpp" and path.name not in dirty and names&dirty:
-                dirty.add(path.name); grew=True
-    picked=[path for path in sources if path.relative_to(root).as_posix() in changed or includes.get(path,set())&dirty]
+
+    changed = changed_paths(ref, root)
+    if any(global_tidy_input(name) for name in changed):
+        return full("global tidy input changed")
+    for name in changed:
+        path = root / name
+        if (path.suffix.lower() in SOURCE_EXTENSIONS | HEADER_EXTENSIONS | TEXT_EXTENSIONS
+                and not path.is_file()):
+            return full(f"removed or moved input {name}")
+    dirty = affected_inputs(changed, root, build)
+    if dirty is None:
+        return full("missing or empty identity manifest")
+    if dirty:
+        consumers = include_graph(sources, root)
+        if consumers is None:
+            return full("incomplete include graph")
+        pending = list(dirty)
+        while pending:
+            for path in consumers[pending.pop()] - dirty:
+                dirty.add(path)
+                pending.append(path)
+    picked = [path for path in sources if path in dirty]
     print(f"clang-tidy scope: {len(picked)} of {len(sources)} sources (changed since {ref})")
     return picked
+
+
+@contextmanager
+def compile_database(build, cache, config):
+    """Isolate the requested Ninja Multi-Config commands; keep repeated target builds."""
+    path = build / "compile_commands.json"
+    if not path.is_file():
+        raise RuntimeError(f"missing {path}; {BUILD_FIRST}")
+    commands = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(commands, list) or not commands or any(
+        not isinstance(row, dict) or not row.get("file") or not row.get("directory")
+        or not (row.get("command") or row.get("arguments")) for row in commands
+    ):
+        raise RuntimeError(f"empty or malformed compilation database: {path}")
+    if config and cache.get("CMAKE_CONFIGURATION_TYPES"):
+        # CMake writes .../CMakeFiles/<target>.dir/<config>/... for Ninja Multi-Config.
+        marker = f".dir/{config}/"
+        selected = [row for row in commands if marker in row.get("output", "").replace("\\", "/")]
+        if not selected:
+            raise RuntimeError(f"no compile commands for {config} in {path}")
+        with tempfile.TemporaryDirectory(prefix="agni-tidy-") as directory:
+            database = Path(directory)
+            (database / path.name).write_text(json.dumps(selected), encoding="utf-8")
+            yield database, selected
+    else:
+        yield build, commands
+
+
+def registered_sources(sources, commands, report, root=ROOT):
+    """Check every discovered host implementation before narrowing by Git range."""
+    entries = defaultdict(int)
+    for row in commands:
+        path = Path(row["directory"], row["file"]).resolve()
+        if path.suffix.lower() in SOURCE_EXTENSIONS and (
+            path.is_relative_to(root / "src") or path.is_relative_to(root / "tests")
+        ):
+            entries[path] += 1
+    if not sources or not entries:
+        raise RuntimeError("no C++ sources registered under src/ or tests/")
+    if len({path.resolve() for path in sources}) != len(sources):
+        raise RuntimeError("duplicate source identities in C++ inventory")
+    missing = set(sources) - entries.keys()
+    stale = entries.keys() - set(sources)
+    # This helper is compiled by test_vendor_aws_lc_upstream.py with its own
+    # defines. Its guarded defaults deliberately support clang-tidy's fallback.
+    standalone = missing & {root / "tests/vendor/aws_lc_test_data.cc"}
+    platform = missing & {root / "src/windows_sdk.cpp"} if os.name != "nt" else set()
+    missing -= standalone | platform
+    report["compile_commands"] = {path.relative_to(root).as_posix(): count
+                                  for path, count in sorted(entries.items())}
+    for key, paths in (("standalone", standalone), ("platform_excluded", platform),
+                       ("missing_commands", missing), ("stale_commands", stale)):
+        report[key] = sorted(path.relative_to(root).as_posix() for path in paths)
+        if paths:
+            print(f"clang-tidy {key}: {', '.join(report[key])}", flush=True)
+    print(f"clang-tidy registration: {len(entries)} sources, {sum(entries.values())} compile commands")
+    if missing or stale:
+        raise RuntimeError("source inventory differs from compile commands; reconfigure with BUILD_TESTING=ON")
+    return [path for path in sources if path not in platform]
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-dir",type=Path,default=ROOT/("build" if os.name=="nt" else "build-linux"))
+    parser.add_argument("--config", help="select one configured build variant for clang-tidy")
+    parser.add_argument("--coverage-report", type=Path, help="write JSON inventory, selection and outcome")
     parser.add_argument("--fix-format",action="store_true",help="format project C++ files before checking")
     parser.add_argument("--require-committed",action="store_true",help="pre-push mode: check the exact committed source")
     selection=parser.add_mutually_exclusive_group()
@@ -166,27 +371,51 @@ def main():
             raise RuntimeError("commit or stash C++/quality configuration changes before pushing; the gate must check the committed source")
         untracked=subprocess.check_output(["git","ls-files","--others","--exclude-standard","--","src","tests"],cwd=ROOT,text=True)
         if untracked.strip(): raise RuntimeError("untracked source files must be committed before pushing")
+    report = {"passed": False, "config": args.config, "changed_since": args.changed_since}
+    start = time.monotonic()
+    try:
+        check(args, report)
+        report["passed"] = True
+    finally:
+        report["seconds"] = round(time.monotonic() - start, 3)
+        if args.coverage_report:
+            args.coverage_report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+
+def check(args, report):
     build=args.build_dir.resolve(); cache=cmake_cache(build)
-    project_files=sorted(path for directory in (ROOT/"src",ROOT/"tests") for path in directory.rglob("*") if path.is_file())
-    sources=[path for path in project_files if path.suffix.lower() in {".cpp",".cc",".cxx"}]
-    headers=[path for path in project_files if path.suffix.lower() in {".h",".hpp",".hh",".hxx"} or path.name.endswith((".h.in",".hpp.in"))]
+    sources, headers, textual = inventory(ROOT)
+
+    def names(paths):
+        return [path.relative_to(ROOT).as_posix() for path in paths]
+
+    report.update(sources=names(sources), headers=names(headers), textual_inputs=names(textual))
+    print(f"C++ inventory: {len(sources)} sources, {len(headers)} headers/templates, "
+          f"{len(textual)} textual inputs", flush=True)
     if not args.tidy_only:
         formatter=find_tool("clang-format",args.clang_format,cache)
+        report["formatter"] = formatter
         run([formatter,"--version"])
         if args.fix_format: run([formatter,"-i","--style=file",*map(str,sources+headers)])
         run([formatter,"--dry-run","--Werror","--style=file",*map(str,sources+headers)])
     if not args.format_only:
         if not (build/"compile_commands.json").is_file():
             raise RuntimeError(f"missing {build/'compile_commands.json'}; {BUILD_FIRST}")
-        ensure_generated(build)
+        report["generated_inputs"] = ensure_generated(build, args.config)
         tidy=find_tool("clang-tidy",args.clang_tidy,cache)
+        report["tidy"] = tidy
         run([tidy,"--version"])
         env=dict(os.environ)
         if os.name=="nt" and cache.get("AGNI_HOST_INCLUDE"):
             env["INCLUDE"]=cache["AGNI_HOST_INCLUDE"]
         jobs=args.jobs or default_tidy_jobs()
         print(f"clang-tidy jobs: {jobs}",flush=True)
-        tidy_files([tidy],changed_scope(sources,args.changed_since) if args.changed_since else sources,build,env,jobs=jobs)
+        with compile_database(build, cache, args.config) as (database, commands):
+            active = registered_sources(sources, commands, report, root=ROOT)
+            selected = changed_scope(active, args.changed_since, root=ROOT, build=build) if args.changed_since else active
+            report["tidy_selected"] = names(selected)
+            print(f"clang-tidy selected: {len(selected)} of {len(active)} sources", flush=True)
+            tidy_files([tidy], selected, database, env, root=ROOT, jobs=jobs)
     if args.format_only: print("C++ formatting checks passed.")
     elif args.tidy_only: print("clang-tidy checks passed.")
     else: print("C++ formatting and clang-tidy checks passed.")
@@ -194,5 +423,5 @@ def main():
 
 if __name__=="__main__":
     try: main()
-    except (OSError,RuntimeError) as error:
+    except (OSError,RuntimeError,ValueError,subprocess.CalledProcessError) as error:
         print(error,file=sys.stderr); sys.exit(1)
