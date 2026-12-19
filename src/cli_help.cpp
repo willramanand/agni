@@ -59,8 +59,8 @@ constexpr Topic topics[] = {
     {"lint", "Check a package for compiler warnings.",
      "lint [--test] [--deny-warnings] | lint --policy [FILE] [--json]",
      "Use --test to include tests. Use --deny-warnings to fail on warnings.\n"
-     "Inspect agni-lint.toml settings with --policy. Strict projects check lint and formatting "
-     "during build.\n"
+     "Use --policy to inspect effective agni-lint.toml settings.\n"
+     "Strict builds check lint and formatting without editing source.\n"
      "For a standalone file, use agni check FILE.agni --lint.",
      "agni lint --test"},
     {"fix", "Review or apply compiler fixes in a package.",
