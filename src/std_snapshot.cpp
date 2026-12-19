@@ -2,12 +2,12 @@
 
 #include "base/digest.h"
 #include "base/string_hash.h"
-#include "language/capabilities.h"
 #include "capability_graph.hpp"
 #include "config.hpp"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
 #include "hash.hpp"
+#include "language/capabilities.h"
 #include "language/lang_items.h"
 #include "model/annotation.h"
 #include "model/arena.h"

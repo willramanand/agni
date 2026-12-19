@@ -7,11 +7,11 @@
 #include "lint/lint.h"
 
 #include "borrow_results.hpp"
-#include "language/capabilities.h"
 #include "capability_graph.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
+#include "language/capabilities.h"
 #include "language/lang_items.h"
 #include "lint_policy.hpp"
 #include "model/ast.h"

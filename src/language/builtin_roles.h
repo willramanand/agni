@@ -1,4 +1,5 @@
-#pragma once
+#ifndef AGNI_SRC_LANGUAGE_BUILTIN_ROLES_H_
+#define AGNI_SRC_LANGUAGE_BUILTIN_ROLES_H_
 
 #include <array>
 #include <cstdint>
@@ -176,3 +177,5 @@ inline constexpr auto fast_math_roles = std::to_array<FastMathRole>({
 });
 
 }  // namespace crux
+
+#endif  // AGNI_SRC_LANGUAGE_BUILTIN_ROLES_H_

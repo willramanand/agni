@@ -2,8 +2,8 @@
 
 #include "doc/doc_comment.hpp"
 #include "doc/model.hpp"
-#include "protocol/json_string.h"
 #include "model/qualified_member.h"
+#include "protocol/json_string.h"
 
 #include <algorithm>
 #include <sstream>

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef AGNI_SRC_LANGUAGE_LANG_ITEMS_H_
+#define AGNI_SRC_LANGUAGE_LANG_ITEMS_H_
 
 #include <array>
 #include <cstddef>
@@ -257,4 +258,7 @@ static_assert([] {
   }
   return true;
 }());
+
 }  // namespace crux
+
+#endif  // AGNI_SRC_LANGUAGE_LANG_ITEMS_H_

@@ -1,7 +1,7 @@
 #include "doc/model.hpp"
 
-#include "model/type.h"
 #include "model/qualified_member.h"
+#include "model/type.h"
 #include "source/package_spelling.h"
 
 #include <algorithm>

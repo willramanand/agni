@@ -1,7 +1,7 @@
-#include "language/capabilities.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
+#include "language/capabilities.h"
 #include "model/ast.h"
 #include "model/traits.h"
 #include "model/type.h"

@@ -30,7 +30,7 @@ INDEX = source_index(SOURCE)
 
 
 def registry():
-    text = INDEX['lang_items.hpp'].read_text(encoding='utf-8')
+    text = INDEX['language/lang_items.hpp'].read_text(encoding='utf-8')
     types = [
         (path.rsplit('.', 1)[-1], path, kind)
         for path, kind in re.findall(r'\{LangItem::\w+,\s*"(std\.[\w.]+)",\s*LangItemKind::(\w+)', text)
@@ -45,7 +45,7 @@ def registry():
 
 def sources():
     for name, path in INDEX.items():
-        if name != 'lang_items.hpp':
+        if name != 'language/lang_items.hpp':
             text = path.read_text(encoding='utf-8')
             yield name, without_comments(text)
 
@@ -125,9 +125,9 @@ class LangItemInventory(unittest.TestCase):
     def test_no_role_lookup_by_module(self):
         module = re.compile(r'"(std\.(?:iter|task|ops|hash|meta|reflect|flags|test|math\.(?:fast|linalg)))"')
         found = [(source, name) for source, text in sources() for name in module.findall(text)]
-        self.assertCountEqual(found, [('builtin_roles.hpp', 'std.meta'),
-                                      ('builtin_roles.hpp', 'std.reflect'),
-                                      ('builtin_roles.hpp', 'std.math.fast')])
+        self.assertCountEqual(found, [('language/builtin_roles.hpp', 'std.meta'),
+                                      ('language/builtin_roles.hpp', 'std.reflect'),
+                                      ('language/builtin_roles.hpp', 'std.math.fast')])
 
     def test_remaining_module_checks(self):
         # Literal imports avoid importing their own unit. Simd is a primitive.
@@ -154,7 +154,7 @@ class LangItemInventory(unittest.TestCase):
         self.assertCountEqual(found, language)
 
     def test_fast_math_rows(self):
-        registry = INDEX['builtin_roles.hpp'].read_text(encoding='utf-8')
+        registry = INDEX['language/builtin_roles.hpp'].read_text(encoding='utf-8')
         rows = re.findall(r'\{"(\w+)", (\d+)\}', registry.split('fast_math_roles =')[1])
         unary = 'sin cos sin_cos tan atan exp exp2 ln log2 rsqrt recip'.split()
         self.assertCountEqual(rows, [(name, '1') for name in unary] + [('atan2', '2'), ('pow', '2')])
@@ -162,7 +162,7 @@ class LangItemInventory(unittest.TestCase):
         self.assertEqual(re.sub(r'//[^\n]*', '', source).strip(), 'module std::math::fast;')
 
     def test_builtin_registry_matches_shipped_sources(self):
-        text = INDEX['builtin_roles.hpp'].read_text(encoding='utf-8')
+        text = INDEX['language/builtin_roles.hpp'].read_text(encoding='utf-8')
         modules = dict(re.findall(r'case BuiltinFamily::(\w+):\s*return "(std\.[\w.]+)";', text))
         rows = re.findall(r'\{BuiltinFamily::(\w+),\s*"([\w.]+)"\}', text)
         expected = [(modules[family], name) for family, name in rows]

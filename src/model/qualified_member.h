@@ -1,12 +1,14 @@
-#pragma once
+#ifndef AGNI_SRC_MODEL_QUALIFIED_MEMBER_H_
+#define AGNI_SRC_MODEL_QUALIFIED_MEMBER_H_
+
+#include <string>
 
 #include "model/display.h"
 #include "model/function.h"
 #include "model/type.h"
 
-#include <string>
-
 namespace crux {
+
 // IS1 A6: `fn Vec3.Mul<f32>.mul` keeps `Vec3.mul` as its name (receiver +
 // method, so `Self` / method_type work) and declares / links as
 // `Vec3.Mul<f32>.mul`. The written spelling of an interface qualifier with its
@@ -26,4 +28,7 @@ inline std::string qualified_member_name(const Function& f) {
   return f.name.substr(0, dot) + '.' +
          qualifier_text(*f.conformance_qualifier) + f.name.substr(dot);
 }
+
 }  // namespace crux
+
+#endif  // AGNI_SRC_MODEL_QUALIFIED_MEMBER_H_

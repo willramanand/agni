@@ -1,4 +1,5 @@
-#pragma once
+#ifndef AGNI_SRC_LANGUAGE_CAPABILITIES_H_
+#define AGNI_SRC_LANGUAGE_CAPABILITIES_H_
 
 #include <array>
 #include <cstddef>
@@ -9,6 +10,7 @@
 #include <vector>
 
 namespace crux {
+
 struct Type;
 
 // Rules for the bits describing the storage of a value. A nominal type
@@ -274,4 +276,7 @@ struct CapFormulas {
                                            size_t* eval_count = nullptr) const;
   std::string canonical_text() const;
 };
+
 }  // namespace crux
+
+#endif  // AGNI_SRC_LANGUAGE_CAPABILITIES_H_
