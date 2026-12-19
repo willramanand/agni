@@ -11,7 +11,7 @@
 module std::http::server;
 
 import std::atomic as atomic;
-import std::fmt::digits::push_padded_u64;
+import std::string::push_padded_u64;
 import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
 

@@ -75817,8 +75817,14 @@ fn main(): i32 {
             self.assertIn(module, code)
             return code.replace(module, "module " + name + ";")
 
+        # The decimal helper lives in std::string to keep UUID's import closure small.
+        # Compile its source without redeclaring the built-in string types.
+        string = (ROOT / "stdlib/std/string.agni").read_text(encoding="utf-8")
+        digits = re.search(r"(?ms)^pub\(pkg\) fn push_padded_u64\(.*?^\}", string)
+        self.assertIsNotNone(digits)
         source = self.module_fixture({
-            "digits.agni": helper("fmt/digits", "digits"),
+            "digits.agni": ("module digits;\nimport std::collection::ArrayList;\n"
+                            "import std::fmt;\n" + digits.group() + "\n"),
             "mask.agni": helper("serial/field_mask", "mask"),
             "main.agni": """module main;
 import std::collection::ArrayList;

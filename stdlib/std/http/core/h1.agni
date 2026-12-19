@@ -8,7 +8,7 @@
 module std::http::core::h1;
 
 import std::collection::array_list::ArrayList;
-import std::fmt::digits::push_padded_u64;
+import std::string::push_padded_u64;
 import std::http::parser::HttpReader;
 import std::http::parser::ParsedHead;
 import std::http::types::Headers;
