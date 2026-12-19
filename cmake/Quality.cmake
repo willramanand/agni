@@ -14,3 +14,13 @@ foreach(gate IN ITEMS tidy quality)
       ${gate_args} VERBATIM)
   add_dependencies(${gate} quality-inputs)
 endforeach()
+
+# The migration profile is isolated from the root policy. These checks require
+# matching LLVM extras, which ordinary build/test-only machines need not have.
+add_custom_target(cpp-style
+  COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cpp_style.py"
+    --build-dir "${CMAKE_CURRENT_BINARY_DIR}"
+  COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_cpp_style.py"
+    --build-dir "${CMAKE_CURRENT_BINARY_DIR}" --config "$<CONFIG>"
+    --coverage-report "${CMAKE_CURRENT_BINARY_DIR}/style-coverage-$<CONFIG>.json"
+  VERBATIM)

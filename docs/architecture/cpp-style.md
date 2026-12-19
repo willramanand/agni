@@ -1,0 +1,68 @@
+# Compiler C++ style
+
+> Status — proposed. Reviewed at `c7c6944ea`.
+
+Use the [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html)
+as reviewed on 2026-12-19 for first-party host C++ and its tests. The initial
+enforcement areas are `src/base/` and `tests/base/`. Other directories retain their local or
+root formatter until their migration. Vendor code, generated tables and custom
+runtime builds have separate ownership and build rules.
+
+## Run the gates
+
+Start with a configured Ninja build with `BUILD_TESTING=ON`. Use the matching
+configuration for a multi-config build. For example, in a Release build run
+
+```sh
+cmake --build build --config Release --target cpp-style
+cmake --build build --config Release --target quality
+```
+
+The first target exercises positive and negative fixtures, validates the
+effective check list and checks complete migrated files. The second runs
+formatting and the existing analyzer, bugprone, performance and modernization
+checks over the host inventory. Both write JSON coverage reports to the build
+directory. The pre-push hook narrows ordinary tidy work by Git range and runs
+the full pilot. The independent compiler quality workflow checks the CMake
+graph and both gates on every pull request and branch push.
+
+## Rules under test
+
+- Use lowercase underscore paths, `.cc` implementations, `.h` headers and
+  `_test.cc` tests. When a matching header exists, include it before any
+  other directive or code. Test executables need no corresponding header.
+  Derive the guard from the repository path, e.g. `AGNI_SRC_BASE_INTERNER_H_`.
+  Each pilot header needs a matching implementation or, for a header-only
+  library, a corresponding test in `tests/base/` that includes it first.
+  The checker parses it alone with the flags from each owning compile command.
+- Use Google's clang-format profile, two spaces, LF endings and the 80-column
+  setting. The gate checks that a second format pass leaves the file unchanged.
+  Review formatter-permitted long lines with their context. Keep formatting
+  enabled throughout each migrated file.
+- Use PascalCase types and ordinary C++ functions, lowercase underscore names
+  for variables and namespaces, and a trailing underscore on class fields.
+  Struct fields omit that suffix. Use `kPascalCase` for named constants and
+  enum values. The additional rules in [cpp-style.yaml](../../scripts/cpp-style.yaml)
+  use Clang AST matchers to distinguish class and struct fields and preserve
+  functions with C linkage. The exact accessor and standard string interface
+  names in the method exception list keep their conventional spellings.
+- Review any implicit conversion individually. The interner's conversions from
+  strings, string views and C strings and to string references and string views
+  preserve existing overload resolution and caller behavior. Keep exceptions
+  scoped to the affected declarations and reassess them if that API changes.
+  Review lifetime, synchronization and exception handling separately from lint.
+
+## Updating the pilot
+
+Use matching releases of clang++, clang-format and clang-tidy. The configured
+`AGNI_LLVM_VERSION` must match all three exactly. Windows development uses
+23.1.1, compiler quality CI uses the checksum-pinned Linux 23.1.6 archive, and
+the checker also accepts the Linux 23.1.7 and 23.1.8 configurations. To update
+a pin, review the guide and tool changes, update the version list and affected
+archive digest together, and rerun the fixtures and gates. Inspect changes in
+diagnostics and formatting before adoption.
+
+When migrating another directory, update `PILOTS` and the header filter
+together. Review the owning commands, include roots, header guards and any
+additional exceptions. Separate file moves, formatting and semantic edits so
+each can be reviewed independently.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux x64 Release build and one Fast shard. Only write to a fresh scratch tree.
+# Linux x64 Release build and one Fast shard, or the independent C++ quality gate.
 set -euo pipefail
 version=${1:-}
 case "$version" in
@@ -7,10 +7,15 @@ case "$version" in
   23.1.7) shard=1; digest=bfee2ae6c504a25959214f4af7bfaa7e29b4aaef54f98f59daa3385449c5baf0 ;;
   *) echo 'Usage: ci-linux.sh 23.1.6|23.1.7' >&2; exit 2 ;;
 esac
+mode=${2:-fast}
+case "$mode" in
+  fast|--quality) ;;
+  *) echo 'Usage: ci-linux.sh 23.1.6|23.1.7 [--quality]' >&2; exit 2 ;;
+esac
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 pwsh=$(command -v pwsh) || { echo 'PowerShell 7 is required for the gate tests' >&2; exit 1; }
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/agni-ci.XXXXXXXX")
-echo "Linux x64 Release, Clang $version, Fast shard $shard in $work"
+echo "Linux x64 Release, Clang $version, $mode in $work"
 cd "$work"
 
 # A local archive directory permits a repeat without another download. Always
@@ -27,9 +32,16 @@ fetch() {
 }
 
 bundle="LLVM-$version-Linux-X64"
+extra=()
+if [[ "$mode" == --quality ]]; then
+  extra=("$bundle/bin/clang-format" "$bundle/bin/clang-tidy")
+  mkdir -p build/.cmake/api/v1/query
+  touch build/.cmake/api/v1/query/codemodel-v2
+fi
 fetch "llvm-$version.tar.zst" \
   "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/$bundle.tar.zst" "$digest"
 zstd -dc --long=30 "llvm-$version.tar.zst" | tar -xf - --wildcards \
+  "${extra[@]}" \
   "$bundle"/bin/{clang,clang++,clang-23,ld.lld,lld,lldb,lldb-server,lldb-argdumper} \
   "$bundle"/bin/llvm-{ar,ranlib,nm,config,symbolizer,dwarfdump,objdump,objcopy,readobj} \
   "$bundle"/lib/{'libLLVM*.a','libPolly*.a','libclang.so*','liblldb.so*','python3.14/*','clang/*'}
@@ -71,6 +83,16 @@ cmake -S "$repo" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAGNI_PWSH="$pwsh
   -DAGNI_LLVM_AR="$AGNI_LLVM_AR" -DAGNI_LLVM_NM="$AGNI_LLVM_NM" \
   -DAGNI_LLD="$bin/ld.lld" -DAGNI_LLDB="$work/lldb" -DAGNI_LLVM_SYMBOLIZER="$bin/llvm-symbolizer" \
   -DAGNI_LLVM_LIBRARY="$lib/libLLVM-23.so" -DAGNI_LIBCLANG_LIBRARY="$lib/libclang.so"
+if [[ "$mode" == --quality ]]; then
+  python3 -IB "$repo/scripts/check_compiler_graph.py" --build-dir build --config Release \
+    --report build/compiler-graph.json
+  python3 -IB "$repo/tests/test_compiler_graph.py"
+  ctest --test-dir build -R '^(check-cpp-tests|lowering-escapes|lowering-escapes-selftest|cpp-source-tests)$' \
+    --no-tests=error --output-on-failure
+  cmake --build build --target cpp-style
+  CRUX_TIDY_JOBS=2 cmake --build build --parallel "$AGNI_BUILD_JOBS" --target quality
+  exit 0
+fi
 cmake --build build --parallel "$AGNI_BUILD_JOBS"
 python3 -I "$repo/scripts/stage_vendors.py" "$work/build" --fetch
 python3 -IB "$repo/scripts/test_site_examples.py" "$work/build/agni"

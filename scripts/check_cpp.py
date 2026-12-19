@@ -133,6 +133,15 @@ TEXT_EXTENSIONS = {".in", ".inc", ".def"}
 TIDY_GLOBAL_INPUTS = {".clang-tidy", "CMakeLists.txt", "scripts/check_cpp.py",
                       "scripts/check-cpp.ps1", ".githooks/pre-push"}
 
+# Keep untracked build inputs in sync with the hook's enter_tree check. A new
+# module or local policy must not change the checks for an existing commit.
+CHECKED_PATHS = (
+    "src", "tests", "include", "cmake", "runtime", "third_party", "tools", "stdlib",
+    "scripts", ".githooks", "features.toml", "docs/manual", "docs/architecture/compiler-sources.csv",
+    ".github/workflows", ":(glob)**/CMakeLists.txt", ":(glob)**/*.cmake",
+    ":(glob)**/.clang-format", ":(glob)**/.clang-tidy",
+)
+
 
 def global_tidy_input(name):
     return (name in TIDY_GLOBAL_INPUTS or name.startswith("third_party/")
@@ -365,12 +374,11 @@ def main():
     if args.require_committed and args.fix_format:
         parser.error("--fix-format cannot be combined with --require-committed")
     if args.require_committed:
-        checked_paths=["src","tests",".clang-format",".clang-tidy","CMakeLists.txt","scripts/check_cpp.py","scripts/check-cpp.ps1",".githooks/pre-push"]
-        result=subprocess.run(["git","diff","--quiet","HEAD","--",*checked_paths],cwd=ROOT)
+        result=subprocess.run(["git","diff","--quiet","HEAD","--",*CHECKED_PATHS],cwd=ROOT)
         if result.returncode:
             raise RuntimeError("commit or stash C++/quality configuration changes before pushing; the gate must check the committed source")
-        untracked=subprocess.check_output(["git","ls-files","--others","--exclude-standard","--","src","tests"],cwd=ROOT,text=True)
-        if untracked.strip(): raise RuntimeError("untracked source files must be committed before pushing")
+        untracked=subprocess.check_output(["git","ls-files","--others","--exclude-standard","--",*CHECKED_PATHS],cwd=ROOT,text=True)
+        if untracked.strip(): raise RuntimeError("untracked source or quality inputs must be committed before pushing")
     report = {"passed": False, "config": args.config, "changed_since": args.changed_since}
     start = time.monotonic()
     try:

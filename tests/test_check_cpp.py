@@ -319,6 +319,25 @@ class ChangedScope(unittest.TestCase):
     def test_new_nested_tidy_rules_are_global(self):
         self.assertEqual(self.scope_after("src/.clang-tidy"), self.sources)
 
+    def test_committed_gate_rejects_local_module_and_profile_edits(self):
+        self.fixture({"cmake/Quality.cmake": "", "scripts/cpp-style.yaml": "",
+                      ".github/workflows/release.yml": "", "scripts/package_release.py": ""})
+        with mock.patch.object(check_cpp, "ROOT", WORK), \
+                mock.patch.object(sys, "argv", ["check_cpp.py", "--require-committed", "--tidy-only"]):
+            for name in ("cmake/Quality.cmake", "scripts/cpp-style.yaml",
+                         "scripts/check_cpp_style.py", "tools/x/new.cmake",
+                         ".github/workflows/release.yml", "scripts/package_release.py"):
+                with self.subTest(name=name):
+                    path = WORK / name
+                    tracked = path.exists()
+                    path.write_text("local\n", encoding="utf-8")
+                    with self.assertRaisesRegex(RuntimeError, "before pushing"):
+                        check_cpp.main()
+                    if tracked:
+                        self.git("restore", name)
+                    else:
+                        path.unlink()
+
     def test_incomplete_include_graph_widens_scope(self):
         self.fixture({"src/a.cpp": '#include HEADER', "src/input.def": ""})
         self.assertEqual(self.scope_after("src/input.def"), self.sources)
