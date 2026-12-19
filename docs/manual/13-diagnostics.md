@@ -685,7 +685,7 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `W0944` | lint `manual_null_default` reports an idiom. Return an unchanged optional payload or a lazy fallback with ?? | [2](02-toolchain.md) |
 | `W0945` | lint `collapsible_if` reports an idiom. Combine two simple guards in evaluation order with && | [2](02-toolchain.md) |
 | `W0946` | lint `needless_bool_return` reports an idiom. Return the boolean condition directly or negate it | [2](02-toolchain.md) |
-| `W0947` | lint `duplicate_guard_body` reports an idiom. Share identical exits by combining adjacent guards with || | [2](02-toolchain.md) |
+| `W0947` | lint `duplicate_guard_body` reports an idiom. Share identical exits by combining adjacent guards with \|\| | [2](02-toolchain.md) |
 | `W0948` | lint `branch_assignment` reports an idiom. Assign one plain local from an if expression | [2](02-toolchain.md) |
 | `W0949` | lint `else_after_exit` reports an idiom. Unindent a final alternate when the preceding paths all exit | [2](02-toolchain.md) |
 | `W0950` | lint `manual_try` reports an idiom. Use try to propagate the same error without changing the success value | [2](02-toolchain.md) |

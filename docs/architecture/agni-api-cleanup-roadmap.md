@@ -1,6 +1,8 @@
 # Agni API cleanup roadmap
 
-> The API work has a released baseline at Agni 0.6.0 and packages 0.3.0. The project policy follow-up is under local review.
+> Status — proposed. Reviewed at `f3fd63286`.
+
+The API work has a released baseline at Agni 0.6.0 and packages 0.3.0. The project policy follow-up is under review.
 
 ## Project policy follow-up
 
