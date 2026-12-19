@@ -144,7 +144,7 @@ Digest key_from(const std::string& text) {
 }
 
 int vectors(const fs::path& file) {
-    Scanner scan{read_file(file), 0};
+    Scanner scan{ReadWholeFile(file), 0};
     const auto key = key_from(scan.string_value("key"));
     const auto context = scan.string_value("context_string");
     size_t cases = 0;
@@ -1790,7 +1790,7 @@ int manifest(const fs::path& directory) {
 int deep(const fs::path& entry_path) {
     Source source;
     source.path = entry_path.string();
-    source.text = read_file(entry_path);
+    source.text = ReadWholeFile(entry_path);
     try {
         source.validate();
         auto tokens = lex(source);
@@ -2341,8 +2341,8 @@ int stdlib_cache_tests(const fs::path& scratch) {
     require(!resolve_stdlib_cache_dir(false, true).has_value(),
             "stdlib-cache: must disable under --verify-incremental");
     {
-        const auto saved_agni = environment_value("AGNI_STD_CACHE_MAX_MIB");
-        const auto saved_crux = environment_value("CRUX_STD_CACHE_MAX_MIB");
+        const auto saved_agni = EnvironmentValue("AGNI_STD_CACHE_MAX_MIB");
+        const auto saved_crux = EnvironmentValue("CRUX_STD_CACHE_MAX_MIB");
         set_env_var("CRUX_STD_CACHE_MAX_MIB", nullptr);
         set_env_var("AGNI_STD_CACHE_MAX_MIB", nullptr);
         require(resolve_stdlib_cache_max_bytes() == std_cache_default_max_bytes,
@@ -2761,7 +2761,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
                     "dev-deps: EXE defining DLL data symbol must miss Bloom fast-path");
         }
         // Tampering idx MAC MUST miss fast path!
-        auto idx_bytes = read_bounded(idx_file, 1U << 20U).text;
+        auto idx_bytes = ReadBounded(idx_file, 1U << 20U).text;
         idx_bytes[24] = static_cast<char>(static_cast<unsigned char>(idx_bytes[24]) ^ 0xFFU);
         write_bytes(idx_file, idx_bytes);
         const auto fast_tampered =

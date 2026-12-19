@@ -187,7 +187,7 @@ std::string Timings::driver_origin(std::chrono::steady_clock::time_point start) 
 }
 
 void Timings::adopt_driver_origin() {
-    const auto value = environment_value("AGNI_INTERNAL_TIMINGS_ORIGIN");
+    const auto value = EnvironmentValue("AGNI_INTERNAL_TIMINGS_ORIGIN");
     if (!value) {
         return;
     }
@@ -247,7 +247,7 @@ bool llvm_library_mapped() {
 NoopToolchain noop_toolchain(const fs::path& compiler, std::string_view build_id) {
     NoopToolchain result;
     result.build_id = build_id;
-    const auto missing = environment_value("AGNI_INTERNAL_MISSING_TOOL");
+    const auto missing = EnvironmentValue("AGNI_INTERNAL_MISSING_TOOL");
     // Code generation runs in process (fast-builds P1b 11a): the configured LLVM library is the
     // code generator. Its path, size and mtime identify it without loading it (a cache hit never
     // maps LLVM, D19), so the key names the configured version, not LLVMGetVersion; a loaded
@@ -267,7 +267,7 @@ NoopToolchain noop_toolchain(const fs::path& compiler, std::string_view build_id
           "GCC_EXEC_PREFIX", "LIBRARY_PATH", "LIB", "LIBPATH", "INCLUDE", "CL", "_CL_",
           // lld-link reads extra options from these, like cl.exe from CL / _CL_.
           "LINK", "_LINK_"}) {
-        auto value = environment_value(name);
+        auto value = EnvironmentValue(name);
         environment += std::string(name) + '=' + (value ? fingerprint(*value) : "unset") + '\n';
     }
     const auto linker = native_tools::linker();
@@ -277,7 +277,7 @@ NoopToolchain noop_toolchain(const fs::path& compiler, std::string_view build_id
     environment += "archive=" + native_tools::identity(archive) + "\n";
     environment += native_tools::use_captured_sdk() ? "sdk=captured\n" : "sdk=host\n";
 #ifdef _WIN32
-    if (!native_tools::use_captured_sdk() && environment_value("LIB").value_or("").empty()) {
+    if (!native_tools::use_captured_sdk() && EnvironmentValue("LIB").value_or("").empty()) {
         for (const auto& path : native_tools::installed_windows_sdk().libraries) {
             environment += "host-lib=" + path.string() + "\n";
         }
@@ -314,7 +314,7 @@ std::string NoopToolchain::identity() const {
 }
 
 std::string o1_pipeline_override() {
-    return environment_value("AGNI_INTERNAL_O1_PIPELINE").value_or("");
+    return EnvironmentValue("AGNI_INTERNAL_O1_PIPELINE").value_or("");
 }
 
 bool o1_pipeline_valid(std::string_view recipe) {
@@ -363,11 +363,11 @@ void check_cache_links(const fs::path& cache_root, const fs::path& slot) {
             root = root.parent_path(); // "dir/" -> "dir"
         }
         if (root.is_relative()) {
-            require_no_links({}, root / leaf, "cache directory");
+            RequireNoLinks({}, root / leaf, "cache directory");
         } else if (root.has_relative_path()) {
-            require_no_links(root.parent_path(), root.filename() / leaf, "cache directory");
+            RequireNoLinks(root.parent_path(), root.filename() / leaf, "cache directory");
         } else {
-            require_no_links(root, leaf, "cache directory");
+            RequireNoLinks(root, leaf, "cache directory");
         }
     }
 }
@@ -401,7 +401,7 @@ std::vector<std::string> noop_context_fields(const NoopRequest& request, StatInd
           "AGNI_INTERNAL_LINK_RSP_THRESHOLD", "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT",
           // The frontend stack (stack.hpp): a smaller one may fail a build that passed.
           "AGNI_INTERNAL_STACK_SIZE", "AGNI_INTERNAL_STACK_THREAD"}) {
-        fields.push_back(environment_value(name).value_or("\x01unset"));
+        fields.push_back(EnvironmentValue(name).value_or("\x01unset"));
     }
     if (!request.sanitize.empty()) {
         // H1.5 (D509): appended only when set, so sanitize-off manifests stay valid.
@@ -414,7 +414,7 @@ std::vector<std::string> noop_context_fields(const NoopRequest& request, StatInd
     // D-C37: the test-only vendored metadata / root overrides change the link; appended only
     // when set, so manifests written without them stay valid.
     for (const char* name : {"AGNI_INTERNAL_VENDOR_LINKS", "AGNI_INTERNAL_VENDOR_ROOT"}) {
-        if (const auto value = environment_value(name); value && !value->empty()) {
+        if (const auto value = EnvironmentValue(name); value && !value->empty()) {
             fields.push_back(std::string(name) + "=" + *value);
         }
     }
@@ -621,12 +621,12 @@ std::string sanitizers_json(const TargetDescription& target) {
 }
 
 std::string backend_from_environment() {
-    auto value = agni_env("BACKEND");
+    auto value = AgniEnv("BACKEND");
     return value && !value->empty() ? *value : std::string("auto");
 }
 
 bool dev_shared_deps_from_environment() {
-    const auto value = agni_env("DEV_SHARED_DEPS").value_or("");
+    const auto value = AgniEnv("DEV_SHARED_DEPS").value_or("");
     if (value.empty() || value == "0") {
         return false;
     }
@@ -653,8 +653,8 @@ bool resolve_dev_shared_deps(std::optional<bool> cli_flag, int opt_level,
         no_incremental || incremental_disabled_by_environment() || verify_incremental) {
         return false;
     }
-    if (environment_value("AGNI_INTERNAL_VERIFY_INCREMENTAL") == std::optional<std::string>("1") ||
-        environment_value("AGNI_INTERNAL_DISABLE_DEV_SHARED_DEPS") ==
+    if (EnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL") == std::optional<std::string>("1") ||
+        EnvironmentValue("AGNI_INTERNAL_DISABLE_DEV_SHARED_DEPS") ==
             std::optional<std::string>("1")) {
         return false;
     }
@@ -811,7 +811,7 @@ std::string resolve_backend_key(std::string_view backend, const std::string& opt
 }
 
 bool incremental_disabled_by_environment() {
-    const auto value = agni_env("NO_INCREMENTAL").value_or("");
+    const auto value = AgniEnv("NO_INCREMENTAL").value_or("");
     return !value.empty() && value != "0";
 }
 
@@ -821,10 +821,10 @@ bool noop_allowed(const NoopRequest& request) {
     // cannot be identified. Instance recheck is default-on inside partition() via `.iver` verdict
     // cache; explicit `AGNI_INTERNAL_RECHECK_INSTANCES` `"1"` / `"fault"` forces partition/recheck
     // and disables whole-build noop hits.
-    const auto recheck = environment_value("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
-    return !environment_value("AGNI_INTERNAL_IR_FAULT") && recheck != "1" && recheck != "fault" &&
-           !environment_value("AGNI_INTERNAL_IR_FAULT_CGU") &&
-           !environment_value("AGNI_INTERNAL_CACHE_FAULT") &&
+    const auto recheck = EnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
+    return !EnvironmentValue("AGNI_INTERNAL_IR_FAULT") && recheck != "1" && recheck != "fault" &&
+           !EnvironmentValue("AGNI_INTERNAL_IR_FAULT_CGU") &&
+           !EnvironmentValue("AGNI_INTERNAL_CACHE_FAULT") &&
            !incremental_disabled_by_environment() && !request.toolchain.llvm_missing &&
            !request.toolchain.linker_missing && !request.toolchain.compiler.empty();
 }
@@ -885,7 +885,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     if (request.requested_output.empty()) {
         // The default output (named after the entry module, whose bytes are checked below):
         // refuse a planted link as the slow path does.
-        require_no_links({}, fs::path(".agni") / "build", "build output directory");
+        RequireNoLinks({}, fs::path(".agni") / "build", "build output directory");
     } else if (recorded_output != request.requested_output) {
         note("requested output changed: " + recorded_output.string() + " -> " +
              request.requested_output.string());
@@ -907,8 +907,8 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         }
     }
     if (!entry_matched) {
-        entry_read = read_bounded(request.source_path, source_size_limit());
-        if (entry_read->status != BoundedRead::Ok || first.path != request.source_path ||
+        entry_read = ReadBounded(request.source_path, source_size_limit());
+        if (entry_read->status != BoundedRead::kOk || first.path != request.source_path ||
             first.size != entry_read->text.size() ||
             !digest_equal(first.digest, product_digest(secret, entry_read->text))) {
             note("source/vendor file changed or exceeded limit: " + request.source_path);
@@ -978,7 +978,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         if (dest.empty()) {
             return true;
         }
-        if (!request.source_plan_path.empty() && same_path(dest, request.source_plan_path)) {
+        if (!request.source_plan_path.empty() && SamePath(dest, request.source_plan_path)) {
             note(std::string(label) +
                  " path conflicts with build input or output: " + dest.string());
             return false;
@@ -986,7 +986,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         if (request.source_plan) {
             for (const auto& [id, package] : request.source_plan->packages) {
                 (void)id;
-                if (!package.entry.empty() && same_path(dest, package.entry)) {
+                if (!package.entry.empty() && SamePath(dest, package.entry)) {
                     note(std::string(label) +
                          " path conflicts with build input or output: " + dest.string());
                     return false;
@@ -997,7 +997,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         const auto dest_size = fs::file_size(dest, absent);
         if (!absent) {
             for (const auto& file : recorded->files) {
-                if (file.size == dest_size && same_path(dest, file.path)) {
+                if (file.size == dest_size && SamePath(dest, file.path)) {
                     note(std::string(label) +
                          " path conflicts with build input or output: " + dest.string());
                     return false;
@@ -1008,7 +1008,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
             note(std::string(label) + " path is not a regular file: " + dest.string());
             return false;
         }
-        if (same_path(recorded_output, dest)) {
+        if (SamePath(recorded_output, dest)) {
             note(std::string(label) +
                  " path conflicts with build input or output: " + dest.string());
             return false;

@@ -84,23 +84,23 @@ fn change(view: &Settings) {
         "module demo_settings;\npub fn Settings.get_selected(self: &Self): i64 { return 0; }\n";
     const std::string native_text = "module app::types;\npub enum Mode: i32 { light = 8, }\n";
     const std::string model_text = "@ui 2\n@module app.types\n@enum Mode { light = 8 }\n";
-    write_file(input, std::string("// UTF-8: \xc3\xa9\n") + ui);
-    write_file(owner.entry, consumer);
-    write_file(wrapper, generated);
-    write_file(native, native_text);
-    write_file(model, model_text);
+    WriteWholeFile(input, std::string("// UTF-8: \xc3\xa9\n") + ui);
+    WriteWholeFile(owner.entry, consumer);
+    WriteWholeFile(wrapper, generated);
+    WriteWholeFile(native, native_text);
+    WriteWholeFile(model, model_text);
     auto deps = Json::array();
     for (const auto& path : {input, model}) {
         deps.push(Json::string(path.string()));
     }
-    write_file(revision / "inputs.json", Json::object().set("inputs", std::move(deps)).dump());
+    WriteWholeFile(revision / "inputs.json", Json::object().set("inputs", std::move(deps)).dump());
     auto metadata = lsp::parse_json(R"({
         "format":2,"component":"demo.Settings",
         "slots":[{"name":"selected","kind":"state","type":"i64"},{"name":"title","kind":"prop","type":"string"}],
         "events":[{"name":"changed","args":[{"name":"id","type":"i64"}]}],
         "types":[{"name":"app.types.Mode","kind":"enum","members":[{"name":"light","tag":8}]}]
     })");
-    const auto text = read_file(input);
+    const auto text = ReadWholeFile(input);
     auto decls = Json::array();
     auto declare = [&](const std::string& kind, const std::string& suffix, const std::string& name,
                        size_t pos, const std::string& unit = "demo.Settings") {
@@ -121,8 +121,8 @@ fn change(view: &Settings) {
     declare("enum", ".Mode", "Mode", model_text.find("Mode"), "app.types");
     declare("member", ".Mode.light", "light", model_text.find("light"), "app.types");
     metadata.set("source", Json::object().set("declarations", std::move(decls)));
-    write_file(revision / "meta/demo_settings.meta.json", metadata.dump());
-    write_file(revision / "models/types.origin.json", R"({"schema":1,"declarations":[
+    WriteWholeFile(revision / "meta/demo_settings.meta.json", metadata.dump());
+    WriteWholeFile(revision / "models/types.origin.json", R"({"schema":1,"declarations":[
         {"id":"app.types.Mode","file":"app/types.agni","native":"app::types::Mode","start":19,"end":52},
         {"id":"app.types.Mode.light","file":"app/types.agni","native":"app::types::Mode.light","start":40,"end":49}
     ]})");
@@ -138,12 +138,12 @@ fn change(view: &Settings) {
            "unrelated diagnostic");
     auto stamp = fs::last_write_time(file);
     expect(!refresh() && fs::last_write_time(file) == stamp, "no-op rewrote index");
-    const auto result = lsp::parse_json(read_file(file));
+    const auto result = lsp::parse_json(ReadWholeFile(file));
     expect(result.integer_at("format") == 1, "index format");
     for (const auto& item : result.get("symbols")->items()) {
         auto check = [&](const Json& pos) {
             const auto& path = *pos.string_at("file");
-            const auto body = read_file(path);
+            const auto body = ReadWholeFile(path);
             const auto start = static_cast<size_t>(pos.integer_at("start").value());
             const auto end = static_cast<size_t>(pos.integer_at("end").value());
             expect(body.substr(start, end - start) == *item.string_at("name"),
@@ -180,9 +180,9 @@ fn change(view: &Settings) {
     for (const auto& path : {model, owner.entry, input}) {
         expect(offsets(item, path).size() == 1, "enum reference");
     }
-    write_file(owner.entry, "// shifted\n" + consumer);
+    WriteWholeFile(owner.entry, "// shifted\n" + consumer);
     expect(refresh(), "consumer-only edit ignored");
-    const auto next = lsp::parse_json(read_file(file));
+    const auto next = lsp::parse_json(ReadWholeFile(file));
     expect(offsets(symbol(next, "demo.Settings.selected"), owner.entry)
                .contains(consumer.find("selected(1);") + 11),
            "stale location after edit");

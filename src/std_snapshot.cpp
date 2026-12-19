@@ -5767,7 +5767,7 @@ Digest compute_manifest_digest(const std::vector<StdSnapshotUnitIndex>& units,
 // ============================================================================
 
 bool std_snapshot_enabled() {
-    if (const auto val = agni_env("STD_SNAPSHOT")) {
+    if (const auto val = AgniEnv("STD_SNAPSHOT")) {
         if (ascii_iequals(*val, "off") || *val == "0" || ascii_iequals(*val, "false")) {
             return false;
         }
@@ -6023,8 +6023,8 @@ bool verify_std_snapshot_file_fresh(const Digest& expected_blake3,
     if (st->size != expected_size) {
         return false;
     }
-    const auto read = read_bounded(full_path, source_size_limit());
-    if (read.status != BoundedRead::Ok || read.text.size() != expected_size) {
+    const auto read = ReadBounded(full_path, source_size_limit());
+    if (read.status != BoundedRead::kOk || read.text.size() != expected_size) {
         return false;
     }
     Hasher h;
@@ -6085,7 +6085,7 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
 
     auto abort_all = [&](const char* why = nullptr) -> size_t {
         if (why &&
-            environment_value("AGNI_INTERNAL_TRACE_PKG_SNAP") == std::optional<std::string>("1")) {
+            EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") == std::optional<std::string>("1")) {
             std::fprintf(stderr, "[pkg-snap] abort_all: %s\n", why);
         }
         for (auto it = undo_steps.rbegin(); it != undo_steps.rend(); ++it) {
@@ -7040,7 +7040,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                         const fs::path& root_dir, const PtrLookup& ptrs,
                         const std::vector<size_t>& owned_unit_indices,
                         const StdSnapshot* existing_to_merge, bool is_pkg_mode) {
-    const bool trace_pkg = is_pkg_mode && environment_value("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
+    const bool trace_pkg = is_pkg_mode && EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
                                               std::optional<std::string>("1");
     auto fail_snap = [&](const char* why) -> std::optional<std::string> {
         if (trace_pkg) {
@@ -7055,7 +7055,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
 
     const bool strict_std_audit =
         !is_pkg_mode &&
-        environment_value("AGNI_INTERNAL_STD_SNAPSHOT_STRICT") == std::optional<std::string>("1");
+        EnvironmentValue("AGNI_INTERNAL_STD_SNAPSHOT_STRICT") == std::optional<std::string>("1");
 
     // Refuse if any owned unit had diagnostics, warnings, summary-skipped bodies or embeds â€”
     // a snapshot must be 100% clean, complete, and self-contained.
@@ -7140,7 +7140,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
         AstWriter aw{bw, ptrs, true};
         aw.write_unit_blob(u, is_pkg_mode);
         if (!aw.ok || bw.failed) {
-            if (environment_value("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
+            if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
                 std::optional<std::string>("1")) {
                 std::fprintf(stderr, "[pkg-snap] drop unit blob: %s\n", u.module.name.c_str());
             }
@@ -7712,7 +7712,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                             })) {
                             continue;
                         }
-                        if (environment_value("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
+                        if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
                             std::optional<std::string>("1")) {
                             std::fprintf(stderr, "[pkg-snap] drop conf head missing owner: %s|%s\n",
                                          target.c_str(), head.first.c_str());
@@ -7741,7 +7741,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                         for (const auto& argument : arguments) {
                             if (!collect_type_std_modules(argument, program, ptrs, pure_nominals,
                                                           instance_deps, deps)) {
-                                if (environment_value("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
+                                if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
                                     std::optional<std::string>("1")) {
                                     std::fprintf(stderr, "[pkg-snap] drop conf arg collect: %s\n",
                                                  target.c_str());
@@ -7754,7 +7754,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                 }
             }
             if (!aw.ok || bw.failed) {
-                if (environment_value("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
+                if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
                     std::optional<std::string>("1")) {
                     std::fprintf(stderr, "[pkg-snap] drop conf aw: %s\n", target.c_str());
                 }
@@ -8479,7 +8479,7 @@ std::optional<std::string> serialize_package_snapshot(
     const auto inner_bundle = serialize_snapshot_impl(secret, context_digest, program, package_root,
                                                       ptrs, owned_indices, nullptr, true);
     if (!inner_bundle || inner_bundle->size() > std_snapshot_max_bytes) {
-        if (environment_value("AGNI_INTERNAL_TRACE_PKG_SNAP") == std::optional<std::string>("1")) {
+        if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") == std::optional<std::string>("1")) {
             std::fprintf(stderr, "[pkg-snap] serialize_snapshot_impl failed for %.*s (ok=%d)\n",
                          static_cast<int>(package_id.size()), package_id.data(),
                          inner_bundle ? 1 : 0);

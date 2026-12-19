@@ -96,7 +96,7 @@ std::optional<fs::path> environment_path(const char* name) {
     }
     return value && *value ? std::optional<fs::path>(fs::path(value)) : std::nullopt;
 #else
-    const auto value = environment_value(name);
+    const auto value = EnvironmentValue(name);
     return value && !value->empty() ? std::optional<fs::path>(fs::path(*value)) : std::nullopt;
 #endif
 }
@@ -492,7 +492,7 @@ Digest cache_secret() {
     bool busy = false;        // the last round could not open the key (D63)
     for (int attempt = 0; attempt < attempts; ++attempt) {
         // Checked every round: a link planted between rounds is refused, not followed.
-        require_no_links(location.base, location.relative, "cache key");
+        RequireNoLinks(location.base, location.relative, "cache key");
         Digest key{};
         const auto state = read_key(path, key);
         if (state == KeyState::Valid) {
@@ -512,7 +512,7 @@ Digest cache_secret() {
                                          error.message());
             }
             create_owner_directory(path.parent_path());
-            require_no_links(location.base, location.relative, "cache key");
+            RequireNoLinks(location.base, location.relative, "cache key");
             // An existing directory (mkdir EEXIST) keeps whatever mode it had.
             check_key_directory(path.parent_path());
         }

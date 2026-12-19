@@ -684,8 +684,8 @@ std::optional<uint64_t> parse_summary_size(const Digest& secret, std::string_vie
 std::optional<SummaryFile> read_summaries(const Digest& secret, const std::filesystem::path& file,
                                           const std::filesystem::path& size_file) {
     try {
-        const auto sized = read_bounded(size_file, summary_size_file_bound);
-        if (sized.status != BoundedRead::Ok) {
+        const auto sized = ReadBounded(size_file, summary_size_file_bound);
+        if (sized.status != BoundedRead::kOk) {
             return std::nullopt;
         }
         const auto size = parse_summary_size(secret, sized.text);
@@ -693,8 +693,8 @@ std::optional<SummaryFile> read_summaries(const Digest& secret, const std::files
             return std::nullopt;
         }
         const auto bound = static_cast<size_t>(*size);
-        const auto read = read_bounded(file, bound);
-        if (read.status != BoundedRead::Ok || read.text.size() != bound) {
+        const auto read = ReadBounded(file, bound);
+        if (read.status != BoundedRead::kOk || read.text.size() != bound) {
             return std::nullopt;
         }
         return parse_summaries(secret, read.text, bound);

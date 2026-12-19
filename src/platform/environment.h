@@ -9,12 +9,12 @@ namespace crux {
 
 // Value of an environment variable, or nullopt when unset; throws if it cannot
 // be inspected.
-std::optional<std::string> environment_value(const char* name);
+std::optional<std::string> EnvironmentValue(const char* name);
 // Read a canonical Agni setting.
-std::optional<std::string> agni_env(const char* suffix);
-bool stderr_is_terminal();
-void set_stderr_is_terminal_override(std::optional<bool> value);
-std::filesystem::path executable_path();
+std::optional<std::string> AgniEnv(const char* suffix);
+bool StderrIsTerminal();
+void SetStderrIsTerminalOverride(std::optional<bool> value);
+std::filesystem::path ExecutablePath();
 
 }  // namespace crux
 

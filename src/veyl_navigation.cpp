@@ -54,13 +54,13 @@ std::optional<Json> Server::veyl_request(Document& document, const Json& params,
     };
     try {
         const auto& index = analysis->veyl_index;
-        auto data = parse_json(read_file(index, 16 * size_t{1024} * 1024));
+        auto data = parse_json(ReadWholeFile(index, 16 * size_t{1024} * 1024));
         const auto* symbols = data.get("symbols");
         const auto* hashes = data.get("sha256");
         if (data.integer_at("format") != 1 || !symbols || !symbols->is_array() || !hashes) {
             return std::nullopt;
         }
-        auto saved = read_file(document.path, 16 * size_t{1024} * 1024);
+        auto saved = ReadWholeFile(document.path, 16 * size_t{1024} * 1024);
         if (!same_lines(saved, document.text)) {
             return std::nullopt;
         }
@@ -143,14 +143,14 @@ std::optional<Json> Server::veyl_request(Document& document, const Json& params,
             auto& entry = it->second;
             if (fresh) {
                 if (auto open = documents.find(key); open != documents.end()) {
-                    entry.text = read_file(file, 16 * size_t{1024} * 1024);
+                    entry.text = ReadWholeFile(file, 16 * size_t{1024} * 1024);
                     if (!same_lines(entry.text, open->second.text)) {
                         return false;
                     }
                     entry.uri = open->second.uri;
                     entry.version = Json::number(open->second.version);
                 } else {
-                    entry.text = read_file(file, 16 * size_t{1024} * 1024);
+                    entry.text = ReadWholeFile(file, 16 * size_t{1024} * 1024);
                     entry.uri = path_uri(file);
                 }
                 const auto* hash = hashes->string_at(*path);

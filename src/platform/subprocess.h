@@ -15,7 +15,7 @@ namespace crux {
 // killed and this throws "<tool> timed out" (H1.6b, D524). `tool` (P2 a6): a
 // toolchain child the build waits on (lld): Windows opts it out of EcoQoS like
 // this process (tune_child); never set for the user's own program.
-int process(const std::vector<std::string>& arguments, unsigned timeout_ms = 0,
+int RunProcess(const std::vector<std::string>& arguments, unsigned timeout_ms = 0,
             bool tool = false);
 struct ProcessOutput {
   int exit_code;
@@ -43,7 +43,7 @@ struct ProcessOutput {
 // even from a lowered pool worker thread (run_at_process_priority). Other
 // children (clang, git, llvm-symbolizer, ...) inherit the calling thread's
 // priority as before, so --priority keeps lowering them.
-ProcessOutput capture_process(
+ProcessOutput CaptureProcess(
     const std::vector<std::string>& arguments, size_t limit = SIZE_MAX,
     bool tail = false, unsigned timeout_ms = 0,
     const std::string* input = nullptr,

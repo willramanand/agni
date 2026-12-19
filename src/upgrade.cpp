@@ -99,7 +99,7 @@ uint64_t next_nonce() {
 
 #ifdef _WIN32
 std::optional<fs::path> abs_env_path(const char* name) {
-    const auto v = environment_value(name);
+    const auto v = EnvironmentValue(name);
     if (!v || v->empty()) {
         return std::nullopt;
     }
@@ -109,7 +109,7 @@ std::optional<fs::path> abs_env_path(const char* name) {
 #endif
 
 std::optional<fs::path> abs_agni_env_path(const char* suffix) {
-    const auto v = agni_env(suffix);
+    const auto v = AgniEnv(suffix);
     if (!v || v->empty()) {
         return std::nullopt;
     }
@@ -312,7 +312,7 @@ std::string find_program(const char* agni_env_suffix, const char* exe_name,
 #else
     constexpr char sep = ':';
 #endif
-    const auto path_env = environment_value("PATH").value_or(std::string{});
+    const auto path_env = EnvironmentValue("PATH").value_or(std::string{});
     for (size_t start = 0; start <= path_env.size();) {
         auto end = path_env.find(sep, start);
         if (end == std::string::npos) {
@@ -427,7 +427,7 @@ DownloadResponse http_get_to_file(const std::string& url, const fs::path& out_pa
 
     static const std::vector<std::string> strip_env = {"AGNI_REGISTRY_TOKEN",
                                                        "CRUX_REGISTRY_TOKEN"};
-    const auto res = capture_process({curl_exe, "--config", "-"}, size_t{64} * 1024, false,
+    const auto res = CaptureProcess({curl_exe, "--config", "-"}, size_t{64} * 1024, false,
                                      upgrade_http_timeout_ms, &cfg, &strip_env);
     if (res.exit_code != 0) {
         fail("PKG0002", "HTTP request failed for " + shown(url) + ": " + shown(res.err));
@@ -602,7 +602,7 @@ void extract_archive_checked(const fs::path& archive_path, const fs::path& extra
 #endif
 
     // 1. Validate all entry paths before extraction.
-    const auto list_res = capture_process({tar_exe, list_flag, archive_path.string()},
+    const auto list_res = CaptureProcess({tar_exe, list_flag, archive_path.string()},
                                           size_t{8} * 1024 * 1024, false, upgrade_http_timeout_ms);
     if (list_res.exit_code != 0) {
         fail("PKG0007", "cannot inspect release archive: " + shown(list_res.err));
@@ -621,7 +621,7 @@ void extract_archive_checked(const fs::path& archive_path, const fs::path& extra
 
     // 2. Reject symlinks / hardlinks / special files before extracting.
     const auto vlist_res =
-        capture_process({tar_exe, verbose_flag, archive_path.string()}, size_t{16} * 1024 * 1024,
+        CaptureProcess({tar_exe, verbose_flag, archive_path.string()}, size_t{16} * 1024 * 1024,
                         false, upgrade_http_timeout_ms);
     if (vlist_res.exit_code != 0) {
         fail("PKG0007", "cannot inspect release archive metadata: " + shown(vlist_res.err));
@@ -646,7 +646,7 @@ void extract_archive_checked(const fs::path& archive_path, const fs::path& extra
         fail("PKG0002", "cannot create extraction directory " + extract_dir.string());
     }
     const auto ext_res =
-        capture_process({tar_exe, extract_flag, archive_path.string(), "-C", extract_dir.string()},
+        CaptureProcess({tar_exe, extract_flag, archive_path.string(), "-C", extract_dir.string()},
                         size_t{1024} * 1024, false, upgrade_http_timeout_ms);
     if (ext_res.exit_code != 0) {
         fail("PKG0007", "failed to extract release archive: " + shown(ext_res.err));
@@ -969,7 +969,7 @@ UpgradeResult run_upgrade(const UpgradeOptions& options) {
 
     std::string raw_api_url = options.api_url;
     if (raw_api_url.empty()) {
-        if (const auto env_api = crux::agni_env("UPGRADE_API_URL"); env_api && !env_api->empty()) {
+        if (const auto env_api = crux::AgniEnv("UPGRADE_API_URL"); env_api && !env_api->empty()) {
             raw_api_url = *env_api;
         } else {
             raw_api_url = std::string(default_github_api_url);
@@ -997,7 +997,7 @@ UpgradeResult run_upgrade(const UpgradeOptions& options) {
         }
     }
 
-    const fs::path self_exe = crux::executable_path();
+    const fs::path self_exe = crux::ExecutablePath();
     const fs::path exe_dir = self_exe.parent_path();
     const bool has_bin_dir = ascii_lower(exe_dir.filename().string()) == "bin";
     const fs::path install_root = has_bin_dir ? exe_dir.parent_path() : exe_dir;

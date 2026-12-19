@@ -11,45 +11,45 @@
 
 namespace crux {
 
-enum class ProcessPriority { BelowNormal, Normal, High };
+enum class ProcessPriority { kBelowNormal, kNormal, kHigh };
 
-bool valid_process_priority(std::string_view value);
-std::optional<ProcessPriority> parse_process_priority(std::string_view value);
-std::string_view process_priority_name(ProcessPriority priority);
+bool ValidProcessPriority(std::string_view value);
+std::optional<ProcessPriority> ParseProcessPriority(std::string_view value);
+std::string_view ProcessPriorityName(ProcessPriority priority);
 
 // Resolves priority from an explicit CLI value, else AGNI_PRIORITY /
 // CRUX_PRIORITY, else BelowNormal when hardware concurrency > 2 (so builds
 // yield immediately to interactive foreground apps while saturating idle CPUs),
 // else Normal.
-ProcessPriority resolve_process_priority(std::string_view flag_value);
+ProcessPriority ResolveProcessPriority(std::string_view flag_value);
 
 // Process-wide runtime settings for Agni, applied at startup
 // (P2 a5, history.md#fast-builds-p2 Notes `### a5`). glibc: a 64 MiB malloc top
 // pad (D-P2.33).
-void tune_process();
+void TuneProcess();
 
 // Applies the resolved OS priority / EcoQoS policy to this process. Called
 // after CLI options are parsed so --priority=normal|high is never preempted by
 // an irreversible nice() raise on Linux.
-void set_process_priority(ProcessPriority priority);
-ProcessPriority current_process_priority();
+void SetProcessPriority(ProcessPriority priority);
+ProcessPriority CurrentProcessPriority();
 
 // Applies the active priority policy to the calling worker thread (called by
 // persistent pool workers whenever process_priority_generation() advances).
-void tune_worker_thread();
-uint64_t process_priority_generation();
+void TuneWorkerThread();
+uint64_t ProcessPriorityGeneration();
 
 // Applies the active priority / EcoQoS policy to a child tool this process
 // waits on (lld). On Windows `process` is the child's process HANDLE; on POSIX
 // called in the forked child before execv (with `process == nullptr`). Best
 // effort.
-void tune_child(void* process);
+void TuneChild(void* process);
 
 // Capture a priority-tuned linker. A nonzero Windows CPU budget limits only the
 // suspended child before it starts, keeping worker counts out of recorded PDB
 // command lines.
 struct ProcessOutput;
-ProcessOutput capture_linker(const std::vector<std::string>& arguments,
+ProcessOutput CaptureLinker(const std::vector<std::string>& arguments,
                              std::size_t cpu_budget);
 
 // Runs `spawn` (a fork + exec) so the child keeps this process's own priority.
@@ -59,7 +59,7 @@ ProcessOutput capture_linker(const std::vector<std::string>& arguments,
 // elsewhere `spawn` runs on the calling thread. Only for the user's programs
 // (capture_process `user_program`: `agni run` / `test` / `bench` / `fuzz`),
 // never for toolchain children, which keep the lowered nice.
-void run_at_process_priority(const std::function<void()>& spawn);
+void RunAtProcessPriority(const std::function<void()>& spawn);
 
 }  // namespace crux
 

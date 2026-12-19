@@ -147,12 +147,12 @@ toml::table document(const fs::path& path) {
     }
     // The limit is enforced on the bytes read, not the stat size, which can understate a
     // growing file or a /proc-style file that reports 0.
-    auto input = read_bounded(path, metadata_size_limit());
-    if (input.status == BoundedRead::TooLarge) {
+    auto input = ReadBounded(path, metadata_size_limit());
+    if (input.status == BoundedRead::kTooLarge) {
         fail("PKG0001",
              "manifest/lock input exceeds " + metadata_size_limit_text() + ": " + path.string());
     }
-    if (input.status != BoundedRead::Ok) {
+    if (input.status != BoundedRead::kOk) {
         fail("PKG0002", "cannot read input: " + path.string());
     }
     try {
@@ -306,7 +306,7 @@ fs::path resolve_env_manifest_path(const std::string& text, const std::string& w
                     [](const fs::path& part) { return part == ".."; })) {
         fail("PKG0001", where + " ${" + name + "} sub-path must be relative, without '..'");
     }
-    const auto value = crux::environment_value(name.c_str());
+    const auto value = crux::EnvironmentValue(name.c_str());
     if (!value || value->empty()) {
         fail("PKG0002", where + " environment variable " + name + " is not set");
     }
@@ -2240,8 +2240,8 @@ void write_changed(const std::vector<std::pair<fs::path, std::string>>& files) {
         for (const auto& [path, value] : files) {
             writable_metadata(path);
             // Reading one byte past the expected size is enough to tell whether the file differs.
-            const auto current = read_bounded(path, value.size());
-            if (current.status == BoundedRead::Ok && current.text == value) {
+            const auto current = ReadBounded(path, value.size());
+            if (current.status == BoundedRead::kOk && current.text == value) {
                 continue;
             }
             // A rename would replace a read-only file the in-place writer refused; keep refusing.
@@ -2250,7 +2250,7 @@ void write_changed(const std::vector<std::pair<fs::path, std::string>>& files) {
             }
             auto temporary = path;
             temporary += ".staged";
-            stage_file(temporary, value, path);
+            StageFile(temporary, value, path);
             staged.emplace_back(temporary, path);
         }
     } catch (...) {
@@ -2259,7 +2259,7 @@ void write_changed(const std::vector<std::pair<fs::path, std::string>>& files) {
     }
     for (size_t i = 0; i < staged.size(); ++i) {
         try {
-            publish_file(staged[i].first, staged[i].second);
+            PublishFile(staged[i].first, staged[i].second);
         } catch (const std::exception& error) {
             discard(i + 1);
             if (i == 0) {
@@ -4519,8 +4519,8 @@ BrokenAncestor broken_ancestor(const fs::path& ancestor, const fs::path& root) {
         data = document(*manifest);
     } catch (const Error&) {
         // Unparsable: only a file that mentions a workspace could have been meant as one.
-        const auto input = read_bounded(*manifest, metadata_size_limit());
-        return input.status == BoundedRead::Ok && input.text.find("workspace") == std::string::npos
+        const auto input = ReadBounded(*manifest, metadata_size_limit());
+        return input.status == BoundedRead::kOk && input.text.find("workspace") == std::string::npos
                    ? BrokenAncestor::not_a_workspace
                    : BrokenAncestor::may_list;
     }
@@ -4690,8 +4690,8 @@ Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline,
         if (auto graph = locked_selection(scope.root, data, scope.members, scope.logical_root,
                                           locked, offline)) {
             if (prepare && !locked) {
-                const auto raw = read_bounded(lock, metadata_size_limit());
-                if (raw.status == BoundedRead::Ok && raw.text.find('\r') != std::string::npos) {
+                const auto raw = ReadBounded(lock, metadata_size_limit());
+                if (raw.status == BoundedRead::kOk && raw.text.find('\r') != std::string::npos) {
                     write_metadata(lock, normalize_lf(raw.text));
                 }
             }
@@ -6058,8 +6058,8 @@ constexpr size_t max_link_crt_entries = 256;
 constexpr std::string_view link_crt_header = "crux-link-crt-2\n";
 std::vector<std::pair<std::string, bool>> read_link_crt(const fs::path& file) {
     std::vector<std::pair<std::string, bool>> rows;
-    const auto read = read_bounded(file, link_crt_header.size() + max_link_crt_entries * 67);
-    if (read.status != BoundedRead::Ok || !read.text.starts_with(link_crt_header)) {
+    const auto read = ReadBounded(file, link_crt_header.size() + max_link_crt_entries * 67);
+    if (read.status != BoundedRead::kOk || !read.text.starts_with(link_crt_header)) {
         return rows;
     }
     std::string_view rest = std::string_view(read.text).substr(link_crt_header.size());
@@ -6079,7 +6079,7 @@ void write_link_crt(const fs::path& file, const std::vector<std::pair<std::strin
         text += rows[i].first + (rows[i].second ? " 1\n" : " 0\n");
     }
     try {
-        replace_file(file, text);
+        ReplaceFileContents(file, text);
     } catch (const std::exception&) { // NOLINT(bugprone-empty-catch): advisory cache
     }
 }
@@ -6508,8 +6508,8 @@ std::string format_inline_dependency(const toml::table& entry) {
 }
 std::string update_manifest_dependency(const fs::path& manifest_path, const std::string& alias,
                                        const toml::table& entry) {
-    const auto raw_read = read_bounded(manifest_path, metadata_size_limit());
-    if (raw_read.status != BoundedRead::Ok) {
+    const auto raw_read = ReadBounded(manifest_path, metadata_size_limit());
+    if (raw_read.status != BoundedRead::kOk) {
         fail("PKG0002", "cannot read package manifest: " + manifest_path.string());
     }
     const std::string& raw = raw_read.text;
@@ -7228,10 +7228,10 @@ void create(const fs::path& destination, bool library) {
     const auto entry = library ? "src/lib.agni" : "src/main.agni";
     const auto manifest = text(toml::table{
         {"package", toml::table{{"name", name}, {"version", "0.1.0"}, {"entry", entry}}}});
-    write_file(destination / "agni.toml", manifest);
-    write_file(destination / entry, library ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
+    WriteWholeFile(destination / "agni.toml", manifest);
+    WriteWholeFile(destination / entry, library ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
                                             : "module main;\n\nfn main(): i32 { return 0; }\n");
-    write_file(destination / ".gitignore", "/.agni/\n");
+    WriteWholeFile(destination / ".gitignore", "/.agni/\n");
     resolve(fs::canonical(destination), false, true);
 }
 } // namespace crux::project

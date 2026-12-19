@@ -55,7 +55,7 @@ struct PoolTaskGuard {
 };
 
 std::optional<size_t> env_jobs_override() {
-    if (const auto forced = agni_env("JOBS")) {
+    if (const auto forced = AgniEnv("JOBS")) {
         if (const auto parsed = parse_count(*forced); parsed && *parsed > 0) {
             return *parsed;
         }
@@ -155,12 +155,12 @@ size_t compute_physical_cpus() {
 }
 
 bool jobserver_disabled() {
-    const auto val = environment_value("AGNI_INTERNAL_JOBSERVER");
+    const auto val = EnvironmentValue("AGNI_INTERNAL_JOBSERVER");
     return val && (*val == "0" || *val == "off");
 }
 
 size_t max_global_jobs(bool& custom) {
-    if (const auto env = agni_env("MAX_GLOBAL_JOBS"); env && !env->empty()) {
+    if (const auto env = AgniEnv("MAX_GLOBAL_JOBS"); env && !env->empty()) {
         if (const auto parsed = parse_count(*env); parsed && *parsed > 0) {
             custom = true;
             return std::clamp<size_t>(*parsed, 1, 1024);
@@ -173,14 +173,14 @@ size_t max_global_jobs(bool& custom) {
 }
 
 fs::path default_jobserver_dir(bool custom, size_t cap) {
-    if (const auto override_dir = environment_value("AGNI_INTERNAL_JOBSERVER_DIR");
+    if (const auto override_dir = EnvironmentValue("AGNI_INTERNAL_JOBSERVER_DIR");
         override_dir && !override_dir->empty()) {
         return fs::path(*override_dir);
     }
     const std::string leaf =
         custom ? ("agni-jobserver-v1-" + std::to_string(cap)) : std::string("agni-jobserver-v1");
 #ifdef _WIN32
-    if (const auto local = environment_value("LOCALAPPDATA"); local && !local->empty()) {
+    if (const auto local = EnvironmentValue("LOCALAPPDATA"); local && !local->empty()) {
         return fs::path(*local) / "agni" / leaf;
     }
     std::error_code ec;
@@ -190,10 +190,10 @@ fs::path default_jobserver_dir(bool custom, size_t cap) {
     }
     return temp / leaf;
 #else
-    if (const auto xdg = environment_value("XDG_RUNTIME_DIR"); xdg && !xdg->empty()) {
+    if (const auto xdg = EnvironmentValue("XDG_RUNTIME_DIR"); xdg && !xdg->empty()) {
         return fs::path(*xdg) / leaf;
     }
-    if (const auto home = environment_value("HOME"); home && !home->empty()) {
+    if (const auto home = EnvironmentValue("HOME"); home && !home->empty()) {
         return fs::path(*home) / ".cache" / "agni" / (leaf + "-" + std::to_string(::geteuid()));
     }
     return fs::path("/tmp") / (leaf + "-" + std::to_string(::geteuid()));
@@ -738,7 +738,7 @@ void set_frontend_jobs(size_t jobs) {
 
 size_t frontend_workers(size_t count) {
     size_t jobs = frontend_jobs.load();
-    if (const auto forced = agni_env("FRONTEND_THREADS")) {
+    if (const auto forced = AgniEnv("FRONTEND_THREADS")) {
         if (const auto parsed = parse_count(*forced); parsed && *parsed > 0) {
             jobs = *parsed;
         }

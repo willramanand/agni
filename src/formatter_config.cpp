@@ -36,12 +36,12 @@ FormatConfiguration format_configuration(const fs::path& logical_file,
         return result;
     }
     // Bounded by the bytes read, not the stat size (a /proc-style file reports 0).
-    const auto input = read_bounded(result.path, 65536);
-    if (input.status == BoundedRead::TooLarge) {
+    const auto input = ReadBounded(result.path, 65536);
+    if (input.status == BoundedRead::kTooLarge) {
         throw FormatError("FMT0001",
                           "formatter configuration exceeds 64 KiB: " + result.path.string());
     }
-    if (input.status != BoundedRead::Ok) {
+    if (input.status != BoundedRead::kOk) {
         throw FormatError("FMT0001",
                           "cannot read formatter configuration: " + result.path.string());
     }

@@ -213,8 +213,8 @@ class Builder {
         if (open) {
             text = *open;
         } else {
-            auto read = read_bounded(file, source_size_limit());
-            if (read.status != BoundedRead::Ok) {
+            auto read = ReadBounded(file, source_size_limit());
+            if (read.status != BoundedRead::kOk) {
                 index->notes.push_back(file.string() + ": not read");
                 return;
             }
@@ -270,8 +270,8 @@ class Builder {
             WorkspaceIndex::Degraded file{path.string(), path_key(path), nullptr};
             if (const auto* open = job.overlays->text(path)) {
                 file.text = std::make_shared<const std::string>(*open);
-            } else if (auto read = read_bounded(path, source_size_limit());
-                       read.status == BoundedRead::Ok) {
+            } else if (auto read = ReadBounded(path, source_size_limit());
+                       read.status == BoundedRead::kOk) {
                 file.text = std::make_shared<const std::string>(std::move(read.text));
             }
             index->degraded.push_back(std::move(file));

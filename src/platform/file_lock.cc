@@ -26,18 +26,18 @@
 namespace crux {
 
 namespace {
-enum class LockAttempt { Locked, Busy, Failed };
+enum class LockAttempt { kLocked, kBusy, kFailed };
 // Polls a non-blocking lock for about 2 s, then says on stderr that this
 // process is waiting (another build holds the lock) and blocks. Returns false
 // if locking fails outright.
 template <typename Attempt>
-bool acquire(const std::filesystem::path& path, Attempt attempt) {
+bool Acquire(const std::filesystem::path& path, Attempt attempt) {
   using namespace std::chrono;
   const auto deadline = steady_clock::now() + seconds(2);
   while (true) {
     const auto result = attempt(false);
-    if (result != LockAttempt::Busy) {
-      return result == LockAttempt::Locked;
+    if (result != LockAttempt::kBusy) {
+      return result == LockAttempt::kLocked;
     }
     if (steady_clock::now() >= deadline) {
       break;
@@ -46,7 +46,7 @@ bool acquire(const std::filesystem::path& path, Attempt attempt) {
   }
   std::fprintf(stderr, "waiting for lock %s\n", path.string().c_str());
   std::fflush(stderr);
-  return attempt(true) == LockAttempt::Locked;
+  return attempt(true) == LockAttempt::kLocked;
 }
 }  // namespace
 FileLock::FileLock(const std::filesystem::path& path) {
@@ -72,17 +72,17 @@ FileLock::FileLock(const std::filesystem::path& path) {
     const DWORD flags =
         LOCKFILE_EXCLUSIVE_LOCK | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY);
     if (LockFileEx(file, flags, 0, MAXDWORD, MAXDWORD, &region)) {
-      return LockAttempt::Locked;
+      return LockAttempt::kLocked;
     }
     return !wait && GetLastError() == ERROR_LOCK_VIOLATION
-               ? LockAttempt::Busy
-               : LockAttempt::Failed;
+               ? LockAttempt::kBusy
+               : LockAttempt::kFailed;
   };
-  if (!acquire(path, attempt)) {
+  if (!Acquire(path, attempt)) {
     CloseHandle(file);
     throw std::runtime_error("cannot lock cache " + path.string());
   }
-  handle = file;
+  handle_ = file;
 #else
   int file = -1;
   do {
@@ -102,26 +102,26 @@ FileLock::FileLock(const std::filesystem::path& path) {
       status = ::flock(file, LOCK_EX | (wait ? 0 : LOCK_NB));
     } while (status != 0 && errno == EINTR);
     if (status == 0) {
-      return LockAttempt::Locked;
+      return LockAttempt::kLocked;
     }
-    return !wait && errno == EWOULDBLOCK ? LockAttempt::Busy
-                                         : LockAttempt::Failed;
+    return !wait && errno == EWOULDBLOCK ? LockAttempt::kBusy
+                                         : LockAttempt::kFailed;
   };
-  if (!acquire(path, attempt)) {
+  if (!Acquire(path, attempt)) {
     ::close(file);
     throw std::runtime_error("cannot lock cache " + path.string());
   }
-  handle = file;
+  handle_ = file;
 #endif
 }
 FileLock::~FileLock() {
 #ifdef _WIN32
   OVERLAPPED region{};
-  UnlockFileEx(handle, 0, MAXDWORD, MAXDWORD, &region);
-  CloseHandle(handle);
+  UnlockFileEx(handle_, 0, MAXDWORD, MAXDWORD, &region);
+  CloseHandle(handle_);
 #else
-  ::flock(handle, LOCK_UN);
-  ::close(handle);
+  ::flock(handle_, LOCK_UN);
+  ::close(handle_);
 #endif
 }
 

@@ -37,7 +37,7 @@ void set_variable(const char* name, const std::string& value) {
 }
 
 bool switched_on(const char* suffix) {
-    const auto value = agni_env(suffix).value_or("");
+    const auto value = AgniEnv(suffix).value_or("");
     return !value.empty() && value != "0";
 }
 
@@ -71,7 +71,7 @@ std::optional<BuildRecord> read_record(const fs::path& file) {
     if (!fs::is_regular_file(file, error)) {
         return std::nullopt;
     }
-    std::istringstream lines(read_file(file));
+    std::istringstream lines(ReadWholeFile(file));
     std::string line;
     if (!std::getline(lines, line) || line != record_magic) {
         return std::nullopt;
@@ -174,7 +174,7 @@ void write_dump(const fs::path& dir, const std::vector<std::string>& incremental
             inputs += '\n';
         }
     }
-    write_file(dir / "inputs.txt", inputs);
+    WriteWholeFile(dir / "inputs.txt", inputs);
     if (const auto plan = last_value(arguments, "--source-plan")) {
         copy_if_present(*plan, dir / "inputs.toml"); // crux removes its plan file after the build
     }
@@ -230,7 +230,7 @@ int verify_incremental(const std::vector<std::string>& arguments) {
                      brand.c_str());
         return 1;
     }
-    const auto self = executable_path().string();
+    const auto self = ExecutablePath().string();
     const auto dir = fs::temp_directory_path() / temp_name();
     fs::create_directories(dir / "clean");
     const auto incremental_record = dir / "incremental.record", clean_record = dir / "clean.record";
@@ -241,7 +241,7 @@ int verify_incremental(const std::vector<std::string>& arguments) {
     // so verification validates full fresh hashing and compilation cleanly. Setting
     // `AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES=1` keeps both fast caches enabled on the incremental
     // leg while still comparing byte-for-byte against the pure clean shadow build.
-    const bool keep_fast_caches = environment_value("AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES") ==
+    const bool keep_fast_caches = EnvironmentValue("AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES") ==
                                   std::optional<std::string>("1");
     set_variable("AGNI_INTERNAL_VERIFY_INCREMENTAL", keep_fast_caches ? "" : "1");
     set_variable("AGNI_INTERNAL_DISABLE_DEV_SHARED_DEPS", "1");
@@ -251,7 +251,7 @@ int verify_incremental(const std::vector<std::string>& arguments) {
     if (windows_debug_build(arguments)) {
         set_variable("AGNI_INTERNAL_NOOP_CHECKED", "miss");
     }
-    const int incremental_code = process(incremental);
+    const int incremental_code = RunProcess(incremental);
     set_variable("AGNI_INTERNAL_NOOP_CHECKED", "");
     const auto incremental_built = read_record(incremental_record);
 
@@ -265,10 +265,10 @@ int verify_incremental(const std::vector<std::string>& arguments) {
                   (dir / "clean" / "timings.json").string()});
     set_variable("AGNI_INTERNAL_VERIFY_INCREMENTAL", "1");
     set_variable("AGNI_INTERNAL_BUILD_RECORD", clean_record.string());
-    const auto shadow = capture_process(clean);
+    const auto shadow = CaptureProcess(clean);
     set_variable("AGNI_INTERNAL_BUILD_RECORD", "");
     set_variable("AGNI_INTERNAL_VERIFY_INCREMENTAL", "");
-    write_file(dir / "clean" / "output.txt", shadow.out + shadow.err);
+    WriteWholeFile(dir / "clean" / "output.txt", shadow.out + shadow.err);
     const auto clean_built = read_record(clean_record);
 
     std::string difference;

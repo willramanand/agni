@@ -182,8 +182,8 @@ bool inspect_coff_cached(const std::string& cache_key, const fs::path& path, uin
             return true;
         }
     }
-    const auto read = read_bounded(path, static_cast<size_t>(max_bytes));
-    if (read.status != BoundedRead::Ok) {
+    const auto read = ReadBounded(path, static_cast<size_t>(max_bytes));
+    if (read.status != BoundedRead::kOk) {
         return false;
     }
     const bool ok =
@@ -262,7 +262,7 @@ struct ScratchDirectory {
     }
     ~ScratchDirectory() {
         try {
-            (void)remove_tree_or_warn(path);
+            (void)RemoveTreeOrWarn(path);
         } catch (...) {
             // Best-effort cleanup; the next lock holder empties the directory again.
             const std::string_view brand = tool_name;
@@ -412,7 +412,7 @@ std::string take_llvm_message(const LlvmApi& api, char* message) {
 // a sleeping process would not raise. Anything else (empty, non-digits, too large) is ignored.
 uint64_t slow_llvm_ir_ms() {
     constexpr uint64_t ceiling = 600000;
-    const auto raw = environment_value("AGNI_INTERNAL_SLOW_LLVM_IR_MS");
+    const auto raw = EnvironmentValue("AGNI_INTERNAL_SLOW_LLVM_IR_MS");
     if (!raw || raw->empty() || raw->size() > 6) {
         return 0;
     }
@@ -453,11 +453,11 @@ void write_borrow_facts(const std::string& path, const BorrowFacts& facts) {
                 ",\"taken\":" + span(loan.taken) + ",\"mut\":" + (loan.mut ? "true" : "false") +
                 ",\"live\":" + std::to_string(loan.live.size()) + "}\n";
     }
-    write_file(path, text);
+    WriteWholeFile(path, text);
 }
 
 bool pkg_snapshot_enabled() {
-    if (const auto val = agni_env("PKG_SNAPSHOT")) {
+    if (const auto val = AgniEnv("PKG_SNAPSHOT")) {
         std::string low = *val;
         for (char& c : low) {
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -943,7 +943,7 @@ static int run_compiler(int argc, char** argv) {
                 }
             } else if (arg.starts_with("--priority=")) {
                 priority_flag = arg.substr(11);
-                if (!valid_process_priority(priority_flag)) {
+                if (!ValidProcessPriority(priority_flag)) {
                     source.fail("E0005", "--priority takes below-normal, normal or high", {0, 0});
                 }
             } else if (arg == "-v" || arg == "--verbose") {
@@ -998,7 +998,7 @@ static int run_compiler(int argc, char** argv) {
             capabilities(*selected);
             return 0;
         }
-        set_process_priority(resolve_process_priority(priority_flag));
+        SetProcessPriority(ResolveProcessPriority(priority_flag));
         if (command == "doc") {
             // `doc` = check + doc checks (always on, D309), then the doc JSON (history.md#crux-doc
             // "Model + JSON"). `--format` names the doc output; diagnostics go to stderr as
@@ -1136,7 +1136,7 @@ static int run_compiler(int argc, char** argv) {
         // AGNI_INTERNAL_PROGRESS_CONSOLE=1 = draw on the terminal itself. Test-only: =stderr =
         // draw the terminal line on stderr anyway, at every stage start.
         if (const auto mode = progress::resolve(progress_flag, json)) {
-            const auto console_value = environment_value("AGNI_INTERNAL_PROGRESS_CONSOLE");
+            const auto console_value = EnvironmentValue("AGNI_INTERNAL_PROGRESS_CONSOLE");
             const bool plain = *mode == progress::Mode::plain;
             const bool console = plain && console_value.value_or("") == "1";
             const bool on_stderr = plain && console_value.value_or("") == "stderr";
@@ -1223,8 +1223,8 @@ static int run_compiler(int argc, char** argv) {
             if (!test_build && !bench_build) {
                 source.fail("E0005", "--test-modules needs --test or --bench", {0, 0});
             }
-            auto listed = read_bounded(test_modules_path, metadata_size_limit());
-            if (listed.status != BoundedRead::Ok || listed.text.size() > metadata_size_limit()) {
+            auto listed = ReadBounded(test_modules_path, metadata_size_limit());
+            if (listed.status != BoundedRead::kOk || listed.text.size() > metadata_size_limit()) {
                 source.fail("E0005", "cannot read the --test-modules list", {0, 0});
             }
             std::istringstream lines(listed.text);
@@ -1338,12 +1338,12 @@ static int run_compiler(int argc, char** argv) {
             remap_text += to;
             remap_text += '\n';
         }
-        const auto fault = ir_fault(environment_value("AGNI_INTERNAL_IR_FAULT"));
+        const auto fault = ir_fault(EnvironmentValue("AGNI_INTERNAL_IR_FAULT"));
         std::string llvm_identity, toolchain, runtime_fp, int128_fp, runtime_context, link_identity;
         const std::string compiler_identity = CRUX_BUILD_ID;
         // The build environment seen by the project driver before compilation (D70 / D71).
         NoopRequest request;
-        request.toolchain = noop_toolchain(executable_path(), CRUX_BUILD_ID);
+        request.toolchain = noop_toolchain(ExecutablePath(), CRUX_BUILD_ID);
         const bool llvm_missing = command != "check" && request.toolchain.llvm_missing;
         const bool linker_missing = command != "check" && request.toolchain.linker_missing;
         if (command != "check") {
@@ -1373,7 +1373,7 @@ static int run_compiler(int argc, char** argv) {
             // crux-link-7 (Phase 5A): fast_x64 vs LLVM backend isolation.
             link_identity = "crux-link-7\n" + toolchain + "\n" + triple + "\n" + option + "\n" +
                             runtime_context + "\ndebug=" + debug_name + "\nbackend=" + backend_key;
-            if (environment_value("AGNI_INTERNAL_STD_BUNDLE") ==
+            if (EnvironmentValue("AGNI_INTERNAL_STD_BUNDLE") ==
                 std::optional<std::string>("off")) {
                 link_identity += "\nstd_bundle=off";
             }
@@ -1382,7 +1382,7 @@ static int run_compiler(int argc, char** argv) {
             }
             // D-C37: the test-only vendored metadata / root overrides change what is linked.
             for (const char* name : {"AGNI_INTERNAL_VENDOR_LINKS", "AGNI_INTERNAL_VENDOR_ROOT"}) {
-                if (const auto value = environment_value(name); value && !value->empty()) {
+                if (const auto value = EnvironmentValue(name); value && !value->empty()) {
                     link_identity += std::string("\n") + name + "=" + *value;
                 }
             }
@@ -1460,7 +1460,7 @@ static int run_compiler(int argc, char** argv) {
         // P2 b1: `agni build` ran this same check in its own process to a miss just before
         // starting the compiler. Clear the flag so children do not inherit it.
         const bool noop_checked =
-            environment_value("AGNI_INTERNAL_NOOP_CHECKED") == std::optional<std::string>("miss");
+            EnvironmentValue("AGNI_INTERNAL_NOOP_CHECKED") == std::optional<std::string>("miss");
         if (noop_checked) {
 #ifdef _WIN32
             _putenv_s("AGNI_INTERNAL_NOOP_CHECKED", "");
@@ -1496,18 +1496,18 @@ static int run_compiler(int argc, char** argv) {
             if (!emit_deps_path.parent_path().empty()) {
                 fs::create_directories(emit_deps_path.parent_path());
             }
-            write_file(emit_deps_path, format_depfile(dep_target, deps));
+            WriteWholeFile(emit_deps_path, format_depfile(dep_target, deps));
         };
         const auto use_existing_output = [&]() {
             // D42: nothing ran, nothing is rewritten (metadata.json untouched, LLVM never
             // loaded); every check passed when the manifest was written and its inputs are equal.
             if (!timings_path.empty()) {
-                write_file(timings_path, timings.json(llvm_loaded()));
+                WriteWholeFile(timings_path, timings.json(llvm_loaded()));
             }
             write_depfile(input_hit->output.string(), input_hit->dep_inputs);
-            if (const auto record = environment_value("AGNI_INTERNAL_BUILD_RECORD");
+            if (const auto record = EnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
                 record && !record->empty()) {
-                write_file(*record, build_record_header(fs::absolute(input_hit->output), true));
+                WriteWholeFile(*record, build_record_header(fs::absolute(input_hit->output), true));
             }
             if (strict_build) {
                 source.report(json, checks, "build", target, std::cout, std::cerr, false, version);
@@ -1518,7 +1518,7 @@ static int run_compiler(int argc, char** argv) {
             std::cout << out;
             std::cerr << err;
             if (command == "run") {
-                return process({input_hit->output.string()});
+                return RunProcess({input_hit->output.string()});
             }
             return 0;
         };
@@ -1542,15 +1542,15 @@ static int run_compiler(int argc, char** argv) {
             }
         }
         auto entry = timings.measure("read", [&] {
-            return entry_read ? std::move(*entry_read) : read_bounded(input, source_size_limit());
+            return entry_read ? std::move(*entry_read) : ReadBounded(input, source_size_limit());
         });
-        if (entry.status == BoundedRead::TooLarge) {
+        if (entry.status == BoundedRead::kTooLarge) {
             source.fail("E0002", "source exceeds " + source_size_limit_text(), {0, 0});
         }
-        if (entry.status == BoundedRead::NotRegular) {
+        if (entry.status == BoundedRead::kNotRegular) {
             source.fail("E0005", "source input must be a regular file", {0, 0});
         }
-        if (entry.status != BoundedRead::Ok) {
+        if (entry.status != BoundedRead::kOk) {
             throw std::runtime_error("cannot read " + input.string());
         }
         source.text = std::move(entry.text);
@@ -1609,7 +1609,7 @@ static int run_compiler(int argc, char** argv) {
                   "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT", "AGNI_INTERNAL_STACK_SIZE",
                   "AGNI_INTERNAL_STACK_THREAD", "AGNI_INTERNAL_VENDOR_LINKS",
                   "AGNI_INTERNAL_VENDOR_ROOT", "AGNI_INTERNAL_BORROW_SMALL"}) {
-                const auto val = environment_value(name).value_or("\x01unset");
+                const auto val = EnvironmentValue(name).value_or("\x01unset");
                 ctx += '\n' + std::to_string(val.size()) + ':' + val;
             }
             return ctx;
@@ -1628,7 +1628,7 @@ static int run_compiler(int argc, char** argv) {
             layout_path.empty() && !lint_check && !doc_check && !check_conventions &&
             !doc_command && !fuzzer && panic_gate.entries.empty() &&
             panic_gate.allowlist_path.empty() && test_modules_path.empty() &&
-            !environment_value("AGNI_INTERNAL_BORROW_FACTS") && module.embeds.empty() &&
+            !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS") && module.embeds.empty() &&
             !root_has_async && !root_has_conds;
         std::string warm_program_key;
         if (warm_program_eligible) {
@@ -1666,9 +1666,9 @@ static int run_compiler(int argc, char** argv) {
             add_field(unsafe_checks_key);
             add_field(lto_key);
             add_field(fs::absolute(cache_root).lexically_normal().string());
-            add_field(agni_env("STD_CACHE").value_or(""));
-            add_field(environment_value("AGNI_INTERNAL_SUMMARIES").value_or(""));
-            add_field(environment_value("AGNI_INTERNAL_BORROW_SMALL").value_or(""));
+            add_field(AgniEnv("STD_CACHE").value_or(""));
+            add_field(EnvironmentValue("AGNI_INTERNAL_SUMMARIES").value_or(""));
+            add_field(EnvironmentValue("AGNI_INTERNAL_BORROW_SMALL").value_or(""));
             add_field(dev_shared_deps_active ? "dev_shared_deps=1" : "dev_shared_deps=0");
             warm_program_key = kh.hex_digest();
         }
@@ -2021,7 +2021,7 @@ static int run_compiler(int argc, char** argv) {
             !used_warm_program && std_snapshot_enabled() && !no_incremental && !summaries_retry() &&
             !syntax_failed && fault == IrFault::None && layout_path.empty() && !lint_check &&
             !doc_check && !check_conventions && !doc_command &&
-            !environment_value("AGNI_INTERNAL_BORROW_FACTS");
+            !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
         const auto& std_root_canon = shipped_std_root();
         Digest std_snap_ctx_digest{};
         Digest std_snap_key{};
@@ -2061,7 +2061,7 @@ static int run_compiler(int argc, char** argv) {
             !summaries_retry() && !syntax_failed && fault == IrFault::None && layout_path.empty() &&
             !lint_check && !doc_check && !check_conventions && !doc_command &&
             panic_gate.entries.empty() && panic_gate.allowlist_path.empty() &&
-            test_modules_path.empty() && !environment_value("AGNI_INTERNAL_BORROW_FACTS");
+            test_modules_path.empty() && !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
         if (pkg_snapshot_want) {
             StageScope load_scope("load_modules");
             timings.measure("load_modules.pkg_snapshot", [&] {
@@ -2096,7 +2096,7 @@ static int run_compiler(int argc, char** argv) {
                       "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT", "AGNI_INTERNAL_STACK_SIZE",
                       "AGNI_INTERNAL_STACK_THREAD", "AGNI_INTERNAL_VENDOR_LINKS",
                       "AGNI_INTERNAL_VENDOR_ROOT", "AGNI_INTERNAL_BORROW_SMALL"}) {
-                    const auto val = environment_value(name).value_or("\x01unset");
+                    const auto val = EnvironmentValue(name).value_or("\x01unset");
                     common_pkg_ctx += '\n' + std::to_string(val.size()) + ':' + val;
                 }
 
@@ -2183,8 +2183,8 @@ static int run_compiler(int argc, char** argv) {
                     if (rec || dep_entry_canon.empty()) {
                         continue;
                     }
-                    const auto dep_read = read_bounded(dep_entry_canon, source_size_limit());
-                    if (dep_read.status != BoundedRead::Ok) {
+                    const auto dep_read = ReadBounded(dep_entry_canon, source_size_limit());
+                    if (dep_read.status != BoundedRead::kOk) {
                         continue;
                     }
 
@@ -2318,8 +2318,8 @@ static int run_compiler(int argc, char** argv) {
             layout_path.empty() && !lint_check && !doc_check && !check_conventions &&
             !doc_command && !fuzzer && panic_gate.entries.empty() &&
             panic_gate.allowlist_path.empty() && test_modules_path.empty() &&
-            !environment_value("AGNI_INTERNAL_BORROW_FACTS") &&
-            environment_value("AGNI_INTERNAL_SUMMARIES") != "off") {
+            !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS") &&
+            EnvironmentValue("AGNI_INTERNAL_SUMMARIES") != "off") {
             summaries.emplace();
             summaries->read = !summaries_retry() && !no_incremental; // still recorded
             summaries->trace = explain_cache || !timings_path.empty();
@@ -2530,7 +2530,7 @@ static int run_compiler(int argc, char** argv) {
                     std::error_code entry_ec;
                     entry.exists = fs::exists(entry.path, entry_ec) && !entry_ec;
                     if (entry.exists) {
-                        entry.id = file_identity(entry.path);
+                        entry.id = GetFileIdentity(entry.path);
                     }
                 }
             };
@@ -2556,7 +2556,7 @@ static int run_compiler(int argc, char** argv) {
                 }
                 return false;
             }
-            const auto dest_id = file_identity(destination);
+            const auto dest_id = GetFileIdentity(destination);
             for (auto& entry : output_guard_cache.always) {
                 probe_always(entry);
                 if (!entry.exists) {
@@ -2566,7 +2566,7 @@ static int run_compiler(int argc, char** argv) {
                     if (*dest_id == *entry.id) {
                         return true;
                     }
-                } else if (same_path(destination, entry.path)) {
+                } else if (SamePath(destination, entry.path)) {
                     return true;
                 }
             }
@@ -2594,13 +2594,13 @@ static int run_compiler(int argc, char** argv) {
                 if (!output_guard_cache.unit_probed[idx]) {
                     output_guard_cache.unit_probed[idx] = 1;
                     output_guard_cache.unit_ids[idx] =
-                        file_identity(program.units[idx]->source->path);
+                        GetFileIdentity(program.units[idx]->source->path);
                 }
                 if (dest_id && output_guard_cache.unit_ids[idx]) {
                     if (*dest_id == *output_guard_cache.unit_ids[idx]) {
                         return true;
                     }
-                } else if (same_path(destination, program.units[idx]->source->path)) {
+                } else if (SamePath(destination, program.units[idx]->source->path)) {
                     return true;
                 }
             }
@@ -2653,7 +2653,7 @@ static int run_compiler(int argc, char** argv) {
             program.library_build = library;
             program.executable_build = is_exec;
             const auto recheck_val =
-                environment_value("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
+                EnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
             if (summaries && summaries->read && instance_verdict_cache_enabled() &&
                 recheck_val != "fault" && !program.units.empty()) {
                 if (const auto dir = instance_verdict_cache_directory()) {
@@ -2794,7 +2794,7 @@ static int run_compiler(int argc, char** argv) {
             timings.measure("reference_loans", [&] {
                 // Test-only (R3d.5 contract test): AGNI_INTERNAL_BORROW_FACTS=<file> writes the
                 // borrow facts (borrow_facts.hpp) as JSON lines, also when the check fails.
-                const auto facts_file = environment_value("AGNI_INTERNAL_BORROW_FACTS");
+                const auto facts_file = EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
                 if (!facts_file) {
                     check_borrows(program, timings.counters.borrow_work);
                     return;
@@ -2838,7 +2838,7 @@ static int run_compiler(int argc, char** argv) {
             active.clear();
         }
         if (!layout_path.empty()) {
-            write_file(layout_path, layout_report(program));
+            WriteWholeFile(layout_path, layout_report(program));
         }
         if (lint_check) {
             active = "lint";
@@ -2925,7 +2925,7 @@ static int run_compiler(int argc, char** argv) {
                     }
                 }
                 for (const auto& page : site.pages) {
-                    write_file((root / fs::path(page.path)).lexically_normal(), page.html);
+                    WriteWholeFile((root / fs::path(page.path)).lexically_normal(), page.html);
                 }
                 return 0;
             }
@@ -2936,7 +2936,7 @@ static int run_compiler(int argc, char** argv) {
                 if (protects_input(doc_out)) {
                     source.fail("E0005", "doc output must not overwrite an input source", {0, 0});
                 }
-                write_file(doc_out, text);
+                WriteWholeFile(doc_out, text);
             }
             return 0;
         }
@@ -2952,9 +2952,9 @@ static int run_compiler(int argc, char** argv) {
                 for (const auto& [name, bytes] : artifacts) {
                     const auto path = veyl_out / name;
                     if (protects_input(path) ||
-                        (!timings_path.empty() && same_path(path, timings_path)) ||
-                        (!emit_deps_path.empty() && same_path(path, emit_deps_path)) ||
-                        (!layout_path.empty() && same_path(path, layout_path))) {
+                        (!timings_path.empty() && SamePath(path, timings_path)) ||
+                        (!emit_deps_path.empty() && SamePath(path, emit_deps_path)) ||
+                        (!layout_path.empty() && SamePath(path, layout_path))) {
                         source.fail("E0005",
                                     "Veyl export conflicts with another file: " + path.string(),
                                     {0, 0});
@@ -2965,8 +2965,8 @@ static int run_compiler(int argc, char** argv) {
                     const auto path = veyl_out / name;
                     std::error_code ec;
                     if (!fs::is_regular_file(path, ec) || fs::file_size(path, ec) != bytes.size() ||
-                        read_file(path) != bytes) {
-                        replace_file(path, bytes);
+                        ReadWholeFile(path) != bytes) {
+                        ReplaceFileContents(path, bytes);
                     }
                 }
             }
@@ -2985,7 +2985,7 @@ static int run_compiler(int argc, char** argv) {
                 timings.counters.split_surface_invalidations =
                     summaries ? summaries->split_surface_invalidations : 0;
                 timings.counters.summary_view_edges = program.summary_view_edges;
-                write_file(timings_path, timings.json(llvm_loaded()));
+                WriteWholeFile(timings_path, timings.json(llvm_loaded()));
             }
             if (!emit_deps_path.empty()) {
                 write_depfile(emit_deps_path.string(), collect_program_deps());
@@ -3064,7 +3064,7 @@ static int run_compiler(int argc, char** argv) {
         if (emit_obj && output.empty()) {
             // D919: a directory of objects, one per CGU, beside the default executables.
             output = state_root / "build" / (program.units[0]->module.name + "-" + target + "-obj");
-            require_no_links({}, output.parent_path(), "build output directory");
+            RequireNoLinks({}, output.parent_path(), "build output directory");
         }
         if (output.empty() && library) {
             // RF2.a1: `<name>.dll` / `<name>.lib` on Windows, `lib<name>.so` / `lib<name>.a`.
@@ -3073,7 +3073,7 @@ static int run_compiler(int argc, char** argv) {
             output = state_root / "build" /
                      ((windows ? "" : "lib") + program.units[0]->module.name +
                       (windows ? (shared ? ".dll" : ".lib") : (shared ? ".so" : ".a")));
-            require_no_links({}, output.parent_path(), "build output directory");
+            RequireNoLinks({}, output.parent_path(), "build output directory");
         }
         if (output.empty()) {
             output = state_root / "build" /
@@ -3086,16 +3086,16 @@ static int run_compiler(int argc, char** argv) {
                      );
             // The working directory may be an untrusted checkout: a planted `.agni` link
             // must not redirect the output, its lock or staged link products elsewhere.
-            require_no_links({}, output.parent_path(), "build output directory");
+            RequireNoLinks({}, output.parent_path(), "build output directory");
         }
         output = fs::absolute(output).lexically_normal();
         if (protects_input(output)) {
             source.fail("E0005", "output must not overwrite an input source", {0, 0});
         }
-        if (!timings_path.empty() && same_path(output, timings_path)) {
+        if (!timings_path.empty() && SamePath(output, timings_path)) {
             source.fail("E0005", "executable and timings destinations must differ", {0, 0});
         }
-        if (!emit_deps_path.empty() && same_path(output, emit_deps_path)) {
+        if (!emit_deps_path.empty() && SamePath(output, emit_deps_path)) {
             source.fail("E0005", "executable and depfile destinations must differ", {0, 0});
         }
         if (!output.parent_path().empty()) {
@@ -3142,7 +3142,7 @@ static int run_compiler(int argc, char** argv) {
             // Same backend choice as the linking build, which sends every CGU through LLVM
             // under the sink check: the emitted objects stay byte-identical to the stored ones.
             const bool check_sinks_obj =
-                environment_value("AGNI_INTERNAL_SINK_CHECK") == std::optional<std::string>("1");
+                EnvironmentValue("AGNI_INTERNAL_SINK_CHECK") == std::optional<std::string>("1");
             std::optional<LlvmFatalScope> emit_obj_fatal;
             bool llvm_ready = false;
             auto ensure_llvm_ready = [&]() {
@@ -3166,7 +3166,7 @@ static int run_compiler(int argc, char** argv) {
                                       thin_lto, check_sinks_obj)) {
                     auto fast = emit_cgu_fast_x64(program, cgus, cgu, lowering_options);
                     if (fast.supported) {
-                        write_file(output / ("cgu-" + std::to_string(cgu) + ".o"), fast.object);
+                        WriteWholeFile(output / ("cgu-" + std::to_string(cgu) + ".o"), fast.object);
                         timings.counters.functions_lowered += fast.counts.functions;
                         timings.counters.ir_instructions += fast.counts.instructions;
                         ++timings.counters.cgus_built;
@@ -3194,7 +3194,7 @@ static int run_compiler(int argc, char** argv) {
                 if (!emitted.error.empty()) {
                     source.fail("E9001", "LLVM object generation failed: " + emitted.error, {0, 0});
                 }
-                write_file(output / ("cgu-" + std::to_string(cgu) + ".o"), emitted.object);
+                WriteWholeFile(output / ("cgu-" + std::to_string(cgu) + ".o"), emitted.object);
                 ++timings.counters.cgus_built;
                 ++timings.counters.llvm_cgus;
             }
@@ -3207,7 +3207,7 @@ static int run_compiler(int argc, char** argv) {
                 timings.counters.split_surface_invalidations =
                     summaries ? summaries->split_surface_invalidations : 0;
                 timings.counters.summary_view_edges = program.summary_view_edges;
-                write_file(timings_path, timings.json(llvm_loaded()));
+                WriteWholeFile(timings_path, timings.json(llvm_loaded()));
             }
             if (!emit_deps_path.empty()) {
                 write_depfile(output.string(), collect_program_deps());
@@ -3583,7 +3583,7 @@ static int run_compiler(int argc, char** argv) {
             // Test-only stale-cache mutant (P2 b8, --verify-incremental's RED proof):
             // AGNI_INTERNAL_CACHE_FAULT=stale-object reuses a missing CGU's object from the
             // previous build's entry at the same CGU index, as if its key had missed the edit.
-            const bool stale_fault = environment_value("AGNI_INTERNAL_CACHE_FAULT") ==
+            const bool stale_fault = EnvironmentValue("AGNI_INTERNAL_CACHE_FAULT") ==
                                      std::optional<std::string>("stale-object");
             for (size_t i = 0; i < cgu_count; ++i) {
                 const auto found = recorded.find(keys[i]);
@@ -3676,11 +3676,11 @@ static int run_compiler(int argc, char** argv) {
                 !vendor_needed.empty() && !fs::is_regular_file(third_party_notices_path(output));
             bool dev_deps_missing = false;
             if (dev_shared_deps_active) {
-                require_no_links(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
+                RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
                 dev_deps_missing = true; // Fail closed unless MAC-verified sidecar & runtime match.
                 if (query_file_stat(dev_deps_sidecar_file)) {
-                    const auto sc = read_bounded(dev_deps_sidecar_file, 512);
-                    if (sc.status == BoundedRead::Ok) {
+                    const auto sc = ReadBounded(dev_deps_sidecar_file, 512);
+                    if (sc.status == BoundedRead::kOk) {
                         if (const auto parsed = parse_dev_deps_sidecar(secret, sc.text)) {
                             if (!parsed->has_runtime) {
                                 dev_deps_missing = false;
@@ -3803,7 +3803,7 @@ static int run_compiler(int argc, char** argv) {
                     std::string_view(selected->os) == "windows",
                 header_abi_symbol};
             const bool check_sinks_enabled =
-                environment_value("AGNI_INTERNAL_SINK_CHECK") == std::optional<std::string>("1");
+                EnvironmentValue("AGNI_INTERNAL_SINK_CHECK") == std::optional<std::string>("1");
             // A module LLVM rejects is a compiler bug (E9000): reported with a bounded excerpt,
             // its text (TextSink: the built module discards local names) kept, bounded, as the
             // slot's one failed-module.ll.
@@ -3811,7 +3811,7 @@ static int run_compiler(int argc, char** argv) {
                 const auto dump = failed_ir_path(cache);
                 std::string saved;
                 try {
-                    write_file(staged_ir, text);
+                    WriteWholeFile(staged_ir, text);
                     save_failed_ir(staged_ir, dump);
                     saved = "; IR saved to " + dump.string();
                 } catch (const std::exception& error) {
@@ -3866,7 +3866,7 @@ static int run_compiler(int argc, char** argv) {
                 static_cast<size_t>(std::find_if(cgus.cgus.begin(), cgus.cgus.end(),
                                                  [](const Cgu& unit) { return unit.entry; }) -
                                     cgus.cgus.begin());
-            if (const auto chosen = environment_value("AGNI_INTERNAL_IR_FAULT_CGU")) {
+            if (const auto chosen = EnvironmentValue("AGNI_INTERNAL_IR_FAULT_CGU")) {
                 if (const auto index = parse_count(*chosen)) {
                     crash_cgu = fatal_cgu = *index;
                 }
@@ -3938,10 +3938,10 @@ static int run_compiler(int argc, char** argv) {
                             // its `sanitize_address` attributes (the TextSink prints them
                             // too, D689); sanitize off keeps the TextSink text (G5 snapshots).
                             char* printed = api.LLVMPrintModuleToString(built->module);
-                            write_file(staged_irs / ir_name(cgu), printed);
+                            WriteWholeFile(staged_irs / ir_name(cgu), printed);
                             api.LLVMDisposeMessage(printed);
                         } else {
-                            write_file(staged_irs / ir_name(cgu),
+                            WriteWholeFile(staged_irs / ir_name(cgu),
                                        llvm_ir(program, cgus, cgu, options));
                         }
                     }
@@ -3987,7 +3987,7 @@ static int run_compiler(int argc, char** argv) {
                 outcome.llvm_passes_ms = emitted.llvm_passes_ms;
                 outcome.llvm_mc_emit_ms = emitted.llvm_mc_emit_ms;
                 if (emitted.error.empty()) {
-                    write_file(staging.path / object_name(cgu), emitted.object);
+                    WriteWholeFile(staging.path / object_name(cgu), emitted.object);
                     outcome.digest = product_digest(secret, emitted.object);
                     outcome.size = emitted.object.size();
                 }
@@ -4059,7 +4059,7 @@ static int run_compiler(int argc, char** argv) {
                                         spin_ms = elapsed_ms(spin_started);
                                     }
                                     const progress::Step step(nullptr);
-                                    write_file(staging.path / object_name(cgu), res.object);
+                                    WriteWholeFile(staging.path / object_name(cgu), res.object);
                                     outcome.digest = product_digest(secret, res.object);
                                     outcome.size = res.object.size();
                                     outcome.counts = std::move(res.counts);
@@ -4287,7 +4287,7 @@ static int run_compiler(int argc, char** argv) {
                     fs::path tmp;
                     std::error_code ec;
                     try {
-                        require_no_links(cache_root, fs::path("embedded-runtime"),
+                        RequireNoLinks(cache_root, fs::path("embedded-runtime"),
                                          "embedded runtime cache directory");
                         const fs::path rt_dir = cache_root / "embedded-runtime";
                         const auto dir_st = fs::symlink_status(rt_dir, ec);
@@ -4300,9 +4300,9 @@ static int run_compiler(int argc, char** argv) {
                             fs::create_directories(rt_dir, ec);
                         }
                         if (!ec) {
-                            require_no_links(cache_root, fs::path("embedded-runtime"),
+                            RequireNoLinks(cache_root, fs::path("embedded-runtime"),
                                              "embedded runtime cache directory");
-                            require_no_links(rt_dir, fs::path(cached_name),
+                            RequireNoLinks(rt_dir, fs::path(cached_name),
                                              "embedded runtime cache file");
                             const fs::path cached = rt_dir / cached_name;
                             auto verified = [&]() {
@@ -4317,9 +4317,9 @@ static int run_compiler(int argc, char** argv) {
                                 return cached;
                             }
                             tmp = rt_dir / ("." + cached_name + ".tmp-" + unique_suffix());
-                            write_file(tmp, bytes);
+                            WriteWholeFile(tmp, bytes);
                             try {
-                                publish_file(tmp, cached);
+                                PublishFile(tmp, cached);
                                 return cached;
                             } catch (const std::exception&) {
                                 fs::remove(tmp, ec);
@@ -4336,7 +4336,7 @@ static int run_compiler(int argc, char** argv) {
                         // Fall back cleanly to private staging.
                     }
                 }
-                write_file(staged_fallback, bytes);
+                WriteWholeFile(staged_fallback, bytes);
                 return staged_fallback;
             };
             const fs::path linked_runtime = materialize_embedded_blob(
@@ -4698,7 +4698,7 @@ static int run_compiler(int argc, char** argv) {
                 // H1.3b (D500): the Agni natvis views (fixed + this program's payload enums)
                 // go into the PDB; they change the PDB only, never the objects or the exe code.
                 const auto natvis = staging.path / "crux.natvis";
-                write_file(natvis, natvis_for(program, embedded_natvis()));
+                WriteWholeFile(natvis, natvis_for(program, embedded_natvis()));
                 link_extra = {"/DEBUG:GHASH", "/PDB:" + staged_pdb.path.string(),
                               "/PDBALTPATH:" + pdb_name.string(), "/NATVIS:" + natvis.string(),
                               // H1.6b (D523): keep the remapped relative source paths (as
@@ -4708,7 +4708,7 @@ static int run_compiler(int argc, char** argv) {
             }
             // Test-only (link-size ctest, D-C39): AGNI_INTERNAL_LINK_MAP=<file> asks the linker
             // for its map (which input sections survived GC); the output bytes do not change.
-            if (const auto map_file = environment_value("AGNI_INTERNAL_LINK_MAP");
+            if (const auto map_file = EnvironmentValue("AGNI_INTERNAL_LINK_MAP");
                 map_file && !map_file->empty()) {
                 link_extra.push_back(std::string_view(selected->os) == "windows"
                                          ? "/MAP:" + *map_file
@@ -4793,7 +4793,7 @@ static int run_compiler(int argc, char** argv) {
                     if (is_reloadable) {
                         def_text += "EXPORTS\n  crux_rt_bind_host\n";
                     }
-                    write_file(definition, def_text);
+                    WriteWholeFile(definition, def_text);
                     link_extra.push_back("/DEF:" + definition.string());
                     link_extra.push_back("/IMPLIB:" + staged_implib.path.string());
                 } else {
@@ -4814,7 +4814,7 @@ static int run_compiler(int argc, char** argv) {
                     }
                     script += "  local: *;\n};\n";
                     const auto exports = staging.path / "exports.map";
-                    write_file(exports, script);
+                    WriteWholeFile(exports, script);
                     link_extra.push_back("-soname=" + output.filename().string());
                     link_extra.push_back("--version-script=" + exports.string());
                 }
@@ -4861,12 +4861,12 @@ static int run_compiler(int argc, char** argv) {
                                    link_extra);
             // Test-only (vendor-cruxc-link ctest): AGNI_INTERNAL_LINK_LINE=<file> records the
             // link arguments, one per line.
-            if (const auto line_file = environment_value("AGNI_INTERNAL_LINK_LINE")) {
+            if (const auto line_file = EnvironmentValue("AGNI_INTERNAL_LINK_LINE")) {
                 std::string line;
                 for (const auto& argument : link_args) {
                     line += argument + "\n";
                 }
-                write_file(*line_file, line);
+                WriteWholeFile(*line_file, line);
             }
             if (verbose && !json) {
                 const progress::Hold quiet;
@@ -4886,7 +4886,7 @@ static int run_compiler(int argc, char** argv) {
                 }
                 status = timings.measure("link", [&] {
                     if (daemon_is_server_process() || linker_cpu_budget != 0) {
-                        auto res = capture_linker(link_args, linker_cpu_budget);
+                        auto res = CaptureLinker(link_args, linker_cpu_budget);
                         if (!res.out.empty()) {
                             std::cout << res.out;
                         }
@@ -4895,7 +4895,7 @@ static int run_compiler(int argc, char** argv) {
                         }
                         return res.exit_code;
                     }
-                    return process(link_args, 0, true);
+                    return RunProcess(link_args, 0, true);
                 });
             }
             progress::advance();
@@ -4950,7 +4950,7 @@ static int run_compiler(int argc, char** argv) {
             if (emit_llvm) {
                 fs::create_directories(ir_directory);
                 for (size_t i = 0; i < cgu_count; ++i) {
-                    publish_file(staged_irs / ir_name(i), ir_directory / ir_name(i));
+                    PublishFile(staged_irs / ir_name(i), ir_directory / ir_name(i));
                 }
                 remove_stale(ir_directory, "", ".ll");
             } else {
@@ -4960,15 +4960,15 @@ static int run_compiler(int argc, char** argv) {
             // Kept in the slot (unrecorded: the executable record covers its content) for
             // link-only experiments (`panic.o` contract).
             if (fs::exists(staged_runtime, ignored)) {
-                publish_file(staged_runtime, runtime_object);
+                PublishFile(staged_runtime, runtime_object);
             } else {
                 const auto existing_rt =
                     query_file_stat(runtime_object)
                         ? stat_index.raw_fingerprint_of(runtime_object, runtime_bytes.size() + 1)
                         : std::nullopt;
                 if (!existing_rt || *existing_rt != runtime_fp) {
-                    write_file(staged_runtime, runtime_bytes);
-                    publish_file(staged_runtime, runtime_object);
+                    WriteWholeFile(staged_runtime, runtime_bytes);
+                    PublishFile(staged_runtime, runtime_object);
                 }
             }
             {
@@ -4979,7 +4979,7 @@ static int run_compiler(int argc, char** argv) {
                     pdb.replace_extension(".pdb");
                 }
                 if (fs::exists(staged_pdb.path, ignored)) {
-                    publish_file(staged_pdb.path, pdb);
+                    PublishFile(staged_pdb.path, pdb);
                 } else if (!is_reloadable && std::string_view(selected->os) == "windows") {
                     // A debug-off build retires the PDB an earlier debug build left.
                     fs::remove(pdb, ignored);
@@ -4996,7 +4996,7 @@ static int run_compiler(int argc, char** argv) {
                 fs::copy_file(dll, staged_dll.path, fs::copy_options::overwrite_existing);
                 const auto dst_dll = output.parent_path() / dll.filename();
                 try {
-                    publish_file(staged_dll.path, dst_dll);
+                    PublishFile(staged_dll.path, dst_dll);
                 } catch (const std::runtime_error&) {
                     // A concurrent sibling build (e.g. parallel `tests/*.agni`) may have already
                     // published the identical DLL and started a test process holding it open.
@@ -5019,7 +5019,7 @@ static int run_compiler(int argc, char** argv) {
             if (fs::exists(staged_implib.path, ignored)) {
                 auto implib = output;
                 implib.replace_extension(".lib");
-                publish_file(staged_implib.path, implib);
+                PublishFile(staged_implib.path, implib);
             }
             if (dev_deps_result) {
                 const fs::path dst_rt =
@@ -5039,7 +5039,7 @@ static int run_compiler(int argc, char** argv) {
                     fs::copy_file(dev_deps_result->runtime_lib, staged_rt_lib.path,
                                   fs::copy_options::overwrite_existing);
                     try {
-                        publish_file(staged_rt_lib.path, dst_rt);
+                        PublishFile(staged_rt_lib.path, dst_rt);
                     } catch (const std::runtime_error&) {
                         const auto existing =
                             file_product_digest(secret, dst_rt, dev_deps_max_bytes);
@@ -5053,25 +5053,25 @@ static int run_compiler(int argc, char** argv) {
                 placed_dev_deps_runtime = dst_rt;
                 placed_dev_deps_digest = dev_deps_result->runtime_digest;
                 if (use_store) {
-                    require_no_links(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
-                    replace_file(dev_deps_sidecar_file,
+                    RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
+                    ReplaceFileContents(dev_deps_sidecar_file,
                                  format_dev_deps_sidecar(
                                      secret, dev_deps_result->runtime_lib.filename().string(),
                                      dev_deps_result->runtime_digest));
                 }
             } else if (use_store) {
                 if (dev_shared_deps_active) {
-                    require_no_links(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
-                    replace_file(dev_deps_sidecar_file, format_dev_deps_sidecar_none(secret));
+                    RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
+                    ReplaceFileContents(dev_deps_sidecar_file, format_dev_deps_sidecar_none(secret));
                 } else {
                     fs::remove(dev_deps_sidecar_file, ignored);
                 }
             }
-            publish_file(staged_output.path, output);
+            PublishFile(staged_output.path, output);
             if (is_reloadable) {
                 const auto staged_stamp = staging.path / "reload.stamp";
-                write_file(staged_stamp, reload_nonce + "\n" + output.filename().string() + "\n");
-                publish_file(staged_stamp, fs::path(output.string() + ".reload"));
+                WriteWholeFile(staged_stamp, reload_nonce + "\n" + output.filename().string() + "\n");
+                PublishFile(staged_stamp, fs::path(output.string() + ".reload"));
             }
             // D-C8 / D-C34: `<output>.THIRD_PARTY_NOTICES.txt` when vendored C linked; a build
             // without it retires the one an earlier build wrote.
@@ -5096,7 +5096,7 @@ static int run_compiler(int argc, char** argv) {
         // metadata.json, the CGU manifest and the input manifest (stage `metadata`).
         StageScope records("metadata");
         // P2 b8: the build record --verify-incremental compares (verify_incremental.hpp).
-        const auto build_record_file = environment_value("AGNI_INTERNAL_BUILD_RECORD");
+        const auto build_record_file = EnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
         std::optional<std::string> build_record;
         if (build_record_file && !build_record_file->empty()) {
             build_record = build_record_header(fs::absolute(output), false);
@@ -5244,9 +5244,9 @@ static int run_compiler(int argc, char** argv) {
             }
         }
         metadata += "]}\n";
-        replace_file(cache / "metadata.json", metadata);
+        ReplaceFileContents(cache / "metadata.json", metadata);
         if (build_record) {
-            write_file(*build_record_file, *build_record);
+            WriteWholeFile(*build_record_file, *build_record);
         }
         if (linked && use_store) {
             // Written last (D40): it vouches only for objects already in the store and the
@@ -5254,7 +5254,7 @@ static int run_compiler(int argc, char** argv) {
             // records then fail verification and only cause rebuilds.
             // Test hook (P1c 14c): die here like a killed build, no cleanup (staging stays).
             if (!daemon_is_server_process() &&
-                environment_value("AGNI_INTERNAL_CACHE_FAULT") == "before-manifest") {
+                EnvironmentValue("AGNI_INTERNAL_CACHE_FAULT") == "before-manifest") {
                 std::fflush(nullptr);
                 std::_Exit(75);
             }
@@ -5271,7 +5271,7 @@ static int run_compiler(int argc, char** argv) {
                 const auto next =
                     next_copies(current, copy_records ? &*copy_records : nullptr, cgu_count);
                 if (next) {
-                    replace_file(copies_file, format_copies(secret, *next));
+                    ReplaceFileContents(copies_file, format_copies(secret, *next));
                 } else {
                     std::error_code ignored;
                     fs::remove(copies_file, ignored);
@@ -5296,7 +5296,7 @@ static int run_compiler(int argc, char** argv) {
                     : format_manifest(
                           secret, next_manifest(current, *linked, manifest ? &*manifest : nullptr));
             if (text) {
-                replace_file(manifest_file, *text);
+                ReplaceFileContents(manifest_file, *text);
             } else {
                 // Over manifest_entry_limit CGUs no manifest can be read back: the stale one is
                 // removed (it can only cause misses) and every build of this program rebuilds.
@@ -5311,10 +5311,10 @@ static int run_compiler(int argc, char** argv) {
         // RF2.b1: the header after the library it describes (CGU-hit builds too); unchanged
         // bytes are left alone so a host build does not see a newer header.
         if (!header_path.empty()) {
-            const auto current = read_bounded(header_path, header_text.size() + 1);
-            if (current.status != BoundedRead::Ok || current.text != header_text) {
+            const auto current = ReadBounded(header_path, header_text.size() + 1);
+            if (current.status != BoundedRead::kOk || current.text != header_text) {
                 fs::create_directories(header_path.parent_path());
-                replace_file(header_path, header_text);
+                ReplaceFileContents(header_path, header_text);
             }
         }
         // P2 b4: this build's summaries (every unit no plain body tainted), beside the input
@@ -5336,24 +5336,24 @@ static int run_compiler(int argc, char** argv) {
                     }
                 }
                 const auto text = format_summaries(summaries->secret, collected_sum);
-                const auto current = read_bounded(summary_file, text.size() + 1);
-                if (current.status != BoundedRead::Ok || current.text != text) {
+                const auto current = ReadBounded(summary_file, text.size() + 1);
+                if (current.status != BoundedRead::kOk || current.text != text) {
                     fs::create_directories(summary_file.parent_path());
-                    replace_file(summary_file, text);
+                    ReplaceFileContents(summary_file, text);
                 }
                 daemon_store_summary_file(summary_file, summaries->secret, collected_sum);
                 // The size sidecar bounds the next build's pre-load read (summary.hpp).
                 const auto size_text = format_summary_size(summaries->secret, text.size());
-                const auto sized = read_bounded(summary_size_file, size_text.size() + 1);
-                if (sized.status != BoundedRead::Ok || sized.text != size_text) {
-                    replace_file(summary_size_file, size_text);
+                const auto sized = ReadBounded(summary_size_file, size_text.size() + 1);
+                if (sized.status != BoundedRead::kOk || sized.text != size_text) {
+                    ReplaceFileContents(summary_size_file, size_text);
                 }
                 const auto reach_text =
                     format_summary_reach(summaries->secret, program, *summaries,
                                          summary_reach ? &*summary_reach : nullptr);
-                const auto reached = read_bounded(summary_reach_file, reach_text.size() + 1);
-                if (reached.status != BoundedRead::Ok || reached.text != reach_text) {
-                    replace_file(summary_reach_file, reach_text);
+                const auto reached = ReadBounded(summary_reach_file, reach_text.size() + 1);
+                if (reached.status != BoundedRead::kOk || reached.text != reach_text) {
+                    ReplaceFileContents(summary_reach_file, reach_text);
                 }
                 if (auto parsed_reach =
                         parse_summary_reach(summaries->secret, reach_text, reach_text.size() + 1)) {
@@ -5382,7 +5382,7 @@ static int run_compiler(int argc, char** argv) {
             }
             std::optional<std::string> text;
             const auto cgu_manifest =
-                read_bounded(manifest_file, manifest_size_bound(manifest_read_entries(cgu_count)));
+                ReadBounded(manifest_file, manifest_size_bound(manifest_read_entries(cgu_count)));
             const auto executable =
                 linked_product ? linked_product : file_product_digest(secret, output, UINT64_MAX);
             // H1.3a: debug / remap builds record one too (their level is a context field).
@@ -5411,7 +5411,7 @@ static int run_compiler(int argc, char** argv) {
                     vendor_files.push_back({file.string(), digest->size, digest->digest});
                 }
             }
-            if (use_store && vendor_recorded && cgu_manifest.status == BoundedRead::Ok &&
+            if (use_store && vendor_recorded && cgu_manifest.status == BoundedRead::kOk &&
                 executable) {
                 InputManifest record;
                 record.context = input_context(secret, noop_context_fields(request));
@@ -5481,7 +5481,7 @@ static int run_compiler(int argc, char** argv) {
             }
             if (text) {
                 fs::create_directories(input_manifest_file.parent_path());
-                replace_file(input_manifest_file, *text);
+                ReplaceFileContents(input_manifest_file, *text);
             } else {
                 std::error_code ignored;
                 fs::remove(input_manifest_file, ignored);
@@ -5493,7 +5493,7 @@ static int run_compiler(int argc, char** argv) {
         staging_scope.reset();
         output_lock.reset();
         if (!timings_path.empty()) {
-            write_file(timings_path, timings.json(llvm_loaded()));
+            WriteWholeFile(timings_path, timings.json(llvm_loaded()));
         }
         if (!emit_deps_path.empty()) {
             write_depfile(output.string(),
@@ -5501,7 +5501,7 @@ static int run_compiler(int argc, char** argv) {
         }
         source.report(json, checks, "build", target, std::cout, std::cerr, false, version);
         if (command == "run") {
-            return process({output.string()});
+            return RunProcess({output.string()});
         }
         if (!json) {
             std::cout << "Built " << output.string() << (hit ? " (cache hit)" : "") << '\n';
@@ -5773,7 +5773,7 @@ class DaemonRequestGuard {
             touched_keys_.insert(canon);
         }
         reset_compiler_globals();
-        set_stderr_is_terminal_override(req.stderr_tty);
+        SetStderrIsTerminalOverride(req.stderr_tty);
         progress::set_capture_stderr(true);
         (void)daemon_consume_cache_hit();
     }
@@ -5787,8 +5787,8 @@ class DaemonRequestGuard {
             std::cout.rdbuf(saved_cout_);
             std::cerr.rdbuf(saved_cerr_);
             reset_compiler_globals();
-            set_stderr_is_terminal_override(std::nullopt);
-            set_process_priority(daemon_priority_);
+            SetStderrIsTerminalOverride(std::nullopt);
+            SetProcessPriority(daemon_priority_);
             for (const auto& canon : touched_keys_) {
                 if (const auto it = baseline_env_.find(canon); it != baseline_env_.end()) {
                     set_process_env_var(it->second.first, it->second.second);
@@ -5852,7 +5852,7 @@ int run_daemon_serve_cli(int argc, char** argv) {
     opts.max_rss_mib = resolve_daemon_max_rss_mib(max_rss_override);
     opts.pool_slot = pool_slot;
     opts.build_id = CRUX_BUILD_ID;
-    opts.compiler_exe = executable_path();
+    opts.compiler_exe = ExecutablePath();
 
     // Snapshot baseline forwarded environment once before serving any requests.
     BaselineEnvMap baseline_env;
@@ -5861,7 +5861,7 @@ int run_daemon_serve_cli(int argc, char** argv) {
         baseline_env.emplace(std::move(canon), std::make_pair(std::move(k), std::move(v)));
     }
     const std::string daemon_argv0 = argc > 0 && argv[0] ? std::string(argv[0]) : std::string();
-    const ProcessPriority daemon_priority = resolve_process_priority("");
+    const ProcessPriority daemon_priority = ResolveProcessPriority("");
     const auto native_identity = native_tools::loaded_identity();
     std::mutex req_mu;
 
@@ -5905,7 +5905,7 @@ int run_daemon_serve_cli(int argc, char** argv) {
                             err_buf.str("");
                             err_buf.clear();
                             reset_compiler_globals();
-                            set_stderr_is_terminal_override(req.stderr_tty);
+                            SetStderrIsTerminalOverride(req.stderr_tty);
                             summaries_retry() = true;
                             return run_compiler(static_cast<int>(args_copy.size()), cargv.data());
                         }
@@ -5937,10 +5937,10 @@ int run_daemon_status_cli(int argc, char** argv) {
             json = true;
         }
     }
-    const auto workers = daemon_query_all_status(CRUX_BUILD_ID, executable_path());
+    const auto workers = daemon_query_all_status(CRUX_BUILD_ID, ExecutablePath());
     if (json) {
         std::cout << format_daemon_status_json(
-            workers, CRUX_BUILD_ID, daemon_endpoint_address(CRUX_BUILD_ID, executable_path()));
+            workers, CRUX_BUILD_ID, daemon_endpoint_address(CRUX_BUILD_ID, ExecutablePath()));
     } else {
         std::cout << format_daemon_status_human(workers);
     }
@@ -5948,7 +5948,7 @@ int run_daemon_status_cli(int argc, char** argv) {
 }
 
 int run_daemon_stop_cli() {
-    const uint32_t stopped = daemon_request_stop_all(CRUX_BUILD_ID, executable_path());
+    const uint32_t stopped = daemon_request_stop_all(CRUX_BUILD_ID, ExecutablePath());
     if (stopped == 0) {
         std::cout << "Daemon not running\n";
     } else if (stopped == 1) {
@@ -5963,7 +5963,7 @@ int run_daemon_stop_cli() {
 
 int run_compiler_cli(int argc, char** argv) {
     try {
-        crux::tune_process();
+        crux::TuneProcess();
         if (argc >= 2) {
             const std::string_view cmd(argv[1]);
             if (cmd == "--daemon-serve") {
@@ -5991,7 +5991,7 @@ int run_compiler_cli(int argc, char** argv) {
         if (use_daemon) {
             auto req = crux::build_daemon_compile_req(argc, argv);
             crux::DaemonCompileResp resp;
-            if (crux::daemon_try_compile(CRUX_BUILD_ID, crux::executable_path(), std::move(req),
+            if (crux::daemon_try_compile(CRUX_BUILD_ID, crux::ExecutablePath(), std::move(req),
                                          resp, true)) {
                 if (!resp.stdout_bytes.empty()) {
                     std::cout.write(resp.stdout_bytes.data(),

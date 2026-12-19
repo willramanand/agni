@@ -41,7 +41,7 @@ static int probe(int argc, char** argv) {
             if (!wanted) {
                 continue;
             }
-            crux::Source source{path.string(), crux::read_file(path), {}};
+            crux::Source source{path.string(), crux::ReadWholeFile(path), {}};
             crux::Program program;
             try {
                 source.validate();

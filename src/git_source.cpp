@@ -45,7 +45,7 @@ std::map<fs::path, GitSource>& registry() {
     return sources;
 }
 std::optional<fs::path> absolute_environment(const char* name) {
-    const auto value = environment_value(name);
+    const auto value = EnvironmentValue(name);
     if (!value || value->empty()) {
         return std::nullopt;
     }
@@ -53,7 +53,7 @@ std::optional<fs::path> absolute_environment(const char* name) {
     return path.is_absolute() ? std::optional<fs::path>(path) : std::nullopt;
 }
 std::optional<fs::path> absolute_agni_env_path(const char* suffix) {
-    const auto value = agni_env(suffix);
+    const auto value = AgniEnv(suffix);
     if (!value || value->empty()) {
         return std::nullopt;
     }
@@ -73,7 +73,7 @@ std::string git_program() {
     constexpr char separator = ':';
     constexpr const char* name = "git";
 #endif
-    const auto path = environment_value("PATH").value_or(std::string{});
+    const auto path = EnvironmentValue("PATH").value_or(std::string{});
     for (size_t start = 0; start <= path.size();) {
         auto end = path.find(separator, start);
         if (end == std::string::npos) {
@@ -173,7 +173,7 @@ void require_clean_config_git(const Scratch& where) {
     const auto configuration = git_clean_configuration(where);
     ProcessOutput output;
     try {
-        output = capture_process({program, "--version"}, git_output_limit, false, git_timeout_ms,
+        output = CaptureProcess({program, "--version"}, git_output_limit, false, git_timeout_ms,
                                  nullptr, &git_location_variables(), &configuration);
     } catch (const std::exception& error) {
         fail("PKG0002", std::string("git could not run: ") + error.what());
@@ -227,7 +227,7 @@ ProcessOutput run_git(const Scratch& where, const std::vector<std::string>& argu
     command.insert(command.end(), arguments.begin(), arguments.end());
     const auto configuration = git_clean_configuration(where);
     try {
-        return capture_process(command, output_limit, false, git_timeout_ms, nullptr,
+        return CaptureProcess(command, output_limit, false, git_timeout_ms, nullptr,
                                &git_location_variables(), &configuration);
     } catch (const std::exception& error) {
         fail("PKG0002", std::string("git could not run: ") + error.what());

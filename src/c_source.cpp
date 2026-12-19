@@ -52,7 +52,7 @@ fs::path confine_existing_path(const fs::path& base, const fs::path& rel, bool i
         fail_cs("PKG0002", where + " base directory is unavailable");
     }
     // Check no symlink along the path inside base.
-    require_no_links(canon_base, rel, where);
+    RequireNoLinks(canon_base, rel, where);
     const auto full = fs::weakly_canonical(canon_base / rel, ec);
     const auto relative = full.lexically_relative(canon_base);
     if (ec || full.empty() || relative.empty() || *relative.begin() == ".." ||
@@ -151,7 +151,7 @@ std::vector<fs::path> host_system_include_roots() {
     if (!configured.empty()) {
         append_all(split_include_env(configured));
     }
-    if (const auto env_inc = environment_value("INCLUDE"); env_inc && !env_inc->empty()) {
+    if (const auto env_inc = EnvironmentValue("INCLUDE"); env_inc && !env_inc->empty()) {
         append_all(split_include_env(*env_inc));
     }
 #ifdef _WIN32
@@ -175,7 +175,7 @@ std::vector<fs::path> host_system_include_roots() {
     }
 #ifdef _WIN32
     for (const char* env_name : {"ProgramFiles", "ProgramFiles(x86)", "SystemRoot"}) {
-        if (const auto val = environment_value(env_name); val && !val->empty()) {
+        if (const auto val = EnvironmentValue(env_name); val && !val->empty()) {
             std::error_code ec;
             auto canon = fs::weakly_canonical(fs::path(*val), ec);
             if (!ec && !canon.empty()) {
@@ -261,7 +261,7 @@ void write_archive(const std::vector<fs::path>& objects, const fs::path& archive
     for (const auto& obj : objects) {
         args.push_back(obj.string());
     }
-    const auto res = capture_process(args, 65536, false, c_source_compile_timeout_ms);
+    const auto res = CaptureProcess(args, 65536, false, c_source_compile_timeout_ms);
     if (res.exit_code != 0) {
         fs::remove(staged, ec);
         fail_cs("PKG0001",
@@ -281,8 +281,8 @@ bool depfile_meta_matches(const fs::path& meta_path, const fs::path& obj_path,
     if (!fs::is_regular_file(obj_path, ec) || !fs::is_regular_file(meta_path, ec)) {
         return false;
     }
-    const auto meta = read_bounded(meta_path, max_c_source_depfile_bytes);
-    if (meta.status != BoundedRead::Ok) {
+    const auto meta = ReadBounded(meta_path, max_c_source_depfile_bytes);
+    if (meta.status != BoundedRead::kOk) {
         return false;
     }
     std::istringstream in(meta.text);
@@ -434,9 +434,9 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
     if (compile) {
         if (custom_cache) {
             fs::create_directories(*cache_dir);
-            require_no_links(*cache_dir, fs::path("c-source"), "c-source cache");
+            RequireNoLinks(*cache_dir, fs::path("c-source"), "c-source cache");
         } else {
-            require_no_links(entry.root, fs::path(state_dir) / "c-source", "c-source cache");
+            RequireNoLinks(entry.root, fs::path(state_dir) / "c-source", "c-source cache");
         }
         fs::create_directories(cache_root);
     }
@@ -581,16 +581,16 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                     synth.header = hdr_files[0];
                 } else {
                     if (compile) {
-                        require_no_links(cache_root, cs_name, "c-source cache directory");
+                        RequireNoLinks(cache_root, cs_name, "c-source cache directory");
                         fs::create_directories(cs_cache);
                         std::string umbrella;
                         for (const auto& h : hdr_files) {
                             umbrella += "#include \"" + h.generic_string() + "\"\n";
                         }
                         const auto umb_path = cs_cache / "umbrella.h";
-                        require_no_links(cache_root, fs::path(cs_name) / "umbrella.h",
+                        RequireNoLinks(cache_root, fs::path(cs_name) / "umbrella.h",
                                          "umbrella header");
-                        write_file(umb_path, umbrella);
+                        WriteWholeFile(umb_path, umbrella);
                         synth.header = umb_path;
                         synth.env_bases.push_back(fs::canonical(cs_cache));
                     } else {
@@ -607,7 +607,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
             if (native_tools::clang().empty()) {
                 fail_cs("PKG0002", where + ": no clang binary configured for C compilation");
             }
-            require_no_links(cache_root, cs_name, "c-source cache directory");
+            RequireNoLinks(cache_root, cs_name, "c-source cache directory");
             fs::create_directories(cs_cache);
 
             // Compile each translation unit with object cache (`crux-cobj-2`) & bounded depfile.
@@ -700,7 +700,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                         base_argv.push_back(sys_inc.string());
                     }
                     if (host_inc.empty()) {
-                        if (const auto env_inc = environment_value("INCLUDE");
+                        if (const auto env_inc = EnvironmentValue("INCLUDE");
                             env_inc && !env_inc->empty()) {
                             for (const auto& sys_inc : split_include_env(*env_inc)) {
                                 base_argv.emplace_back("-isystem");
@@ -745,7 +745,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                         argv.push_back(item.obj_path.string());
 
                         const auto res =
-                            capture_process(argv, 65536, false, c_source_compile_timeout_ms);
+                            CaptureProcess(argv, 65536, false, c_source_compile_timeout_ms);
                         if (res.exit_code != 0) {
                             record_error(item.idx, "PKG0001",
                                          where + " compilation failed for " +
@@ -756,8 +756,8 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
 
                         // Read & strictly confine depfile before caching metadata.
                         const auto dep_read =
-                            read_bounded(item.dep_path, max_c_source_depfile_bytes);
-                        if (dep_read.status != BoundedRead::Ok) {
+                            ReadBounded(item.dep_path, max_c_source_depfile_bytes);
+                        if (dep_read.status != BoundedRead::kOk) {
                             record_error(item.idx, "PKG0001",
                                          where + ": missing or oversized depfile after compile");
                             return false;
@@ -775,7 +775,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
                             }
                             meta_out << file_fingerprint(d) << "\t" << d.string() << "\n";
                         }
-                        write_file(item.meta_path, meta_out.str());
+                        WriteWholeFile(item.meta_path, meta_out.str());
                         return true;
                     } catch (const Error& e) {
                         record_error(item.idx, e.code, e.what());
@@ -808,7 +808,7 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
             // Objects are keyed by toolchain, but the public archive name is stable.
             // A -> B -> A must re-archive the original cached objects on the third build.
             const auto inputs = cs_cache / ("lib" + cs_name + ".a.inputs");
-            require_no_links(cache_root, fs::path(cs_name) / inputs.filename(),
+            RequireNoLinks(cache_root, fs::path(cs_name) / inputs.filename(),
                              "c-source archive inputs");
             const auto expected_inputs = fingerprint(archive_inputs);
             std::string previous_inputs;
@@ -819,11 +819,11 @@ CSourceBuildResult prepare_c_sources(const Graph& graph, const FeatureSets& feat
             }
             if (any_recompiled || previous_inputs != expected_inputs ||
                 !fs::is_regular_file(archive_path, ec)) {
-                require_no_links(cache_root, fs::path(cs_name) / ("lib" + cs_name + ".a"),
+                RequireNoLinks(cache_root, fs::path(cs_name) / ("lib" + cs_name + ".a"),
                                  "c-source archive");
-                write_file(inputs, "");
+                WriteWholeFile(inputs, "");
                 write_archive(objects, archive_path, where);
-                write_file(inputs, expected_inputs);
+                WriteWholeFile(inputs, expected_inputs);
             }
             const auto archive_abs = fs::canonical(archive_path);
             out.input_digests.push_back(archive_abs.string() + "=" + file_fingerprint(archive_abs));

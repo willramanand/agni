@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
         }
         if (argc >= 3 && std::string(argv[1]) == "--dump-env") {
             for (int i = 2; i < argc; ++i) {
-                const auto val = crux::environment_value(argv[i]);
+                const auto val = crux::EnvironmentValue(argv[i]);
                 std::printf("%s=%s\n", argv[i], val ? val->c_str() : "<unset>");
             }
             std::fflush(nullptr);
@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
             return 0;
         }
 #endif
-        const std::string self = crux::executable_path().string();
+        const std::string self = crux::ExecutablePath().string();
 #ifdef _WIN32
         if (argc == 2 && std::string(argv[1]) == "--print-affinity") {
             std::fputs(std::to_string(affinity()).c_str(), stdout);
@@ -105,7 +105,7 @@ int main(int argc, char** argv) {
             const auto parent = affinity();
             for (const auto jobs : {1, 4, 128}) {
                 const auto linked =
-                    crux::capture_linker({self, "--print-affinity"}, static_cast<size_t>(jobs));
+                    crux::CaptureLinker({self, "--print-affinity"}, static_cast<size_t>(jobs));
                 require(linked.exit_code == 7 && linked.err == "linker stderr",
                         "linker exit status and stderr must survive capture");
                 const auto mask = std::stoull(linked.out);
@@ -116,7 +116,7 @@ int main(int argc, char** argv) {
             }
             bool refused = false;
             try {
-                crux::capture_linker({self + ".missing.exe"}, 1);
+                crux::CaptureLinker({self + ".missing.exe"}, 1);
             } catch (const std::runtime_error&) {
                 refused = true;
             }
@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
         }
 #endif
         auto run = [&](size_t out, size_t err, size_t limit) {
-            return crux::capture_process({self, "--emit", std::to_string(out), std::to_string(err)},
+            return crux::CaptureProcess({self, "--emit", std::to_string(out), std::to_string(err)},
                                          limit);
         };
         // A chatty child (1 MiB on each stream) against a 1000-byte limit: both cut, flagged,
@@ -141,12 +141,12 @@ int main(int argc, char** argv) {
         require(run(1001, 0, 1000).truncated, "one stdout byte past the limit is truncation");
         require(run(0, 1001, 1000).truncated, "one stderr byte past the limit is truncation");
         // The default is unbounded.
-        auto whole = crux::capture_process({self, "--emit", "300000", "5"});
+        auto whole = crux::CaptureProcess({self, "--emit", "300000", "5"});
         require(!whole.truncated && whole.out.size() == 300000 && whole.err.size() == 5,
                 "unlimited capture keeps everything");
         // Tail mode starts at a line / UTF-8 boundary, never mid-sequence (5f review nit).
         auto text = [&](const std::string& hex, size_t times, size_t limit) {
-            return crux::capture_process({self, "--emit-text", hex, std::to_string(times)}, limit,
+            return crux::CaptureProcess({self, "--emit-text", hex, std::to_string(times)}, limit,
                                          true);
         };
         // "é" = C3 A9; a 101-byte tail of 2-byte sequences starts on a continuation byte.
@@ -170,7 +170,7 @@ int main(int argc, char** argv) {
                 try {
                     const size_t out_n = 128 + i * 37;
                     const size_t err_n = 64 + i * 29;
-                    const auto res = crux::capture_process(
+                    const auto res = crux::CaptureProcess(
                         {self, "--emit", std::to_string(out_n), std::to_string(err_n)}, 10000);
                     if (res.exit_code != 7 || res.out != std::string(out_n, 'o') ||
                         res.err != std::string(err_n, 'e')) {
@@ -196,7 +196,7 @@ int main(int argc, char** argv) {
             {"CRUX_CAP__UNDER", "under"},
         };
         const std::vector<std::string> unset_env{"CRUX_CAP_Z"};
-        const auto env_res = crux::capture_process(
+        const auto env_res = crux::CaptureProcess(
             {self, "--dump-env", "CRUX_CAP_A_B", "CRUX_CAP_AA", "CRUX_CAP__UNDER", "CRUX_CAP_Z"},
             10000, false, 0, nullptr, &unset_env, &child_env);
         require(env_res.exit_code == 0, "dump-env child exited nonzero");
@@ -205,8 +205,8 @@ int main(int argc, char** argv) {
         require(normalized == "CRUX_CAP_A_B=a_b\nCRUX_CAP_AA=aa\nCRUX_CAP__UNDER=under\n"
                               "CRUX_CAP_Z=z\n",
                 "unexpected child environment output: " + normalized);
-        require(!crux::environment_value("CRUX_CAP_A_B").has_value() &&
-                    !crux::environment_value("CRUX_CAP_AA").has_value(),
+        require(!crux::EnvironmentValue("CRUX_CAP_A_B").has_value() &&
+                    !crux::EnvironmentValue("CRUX_CAP_AA").has_value(),
                 "capture_process must not mutate parent environment");
 #if defined(__linux__)
         // --priority=below-normal: from a pool worker lowered to nice 10 (tune_worker_thread), a
@@ -216,14 +216,14 @@ int main(int argc, char** argv) {
         const int base_nice = getpriority(PRIO_PROCESS, 0);
         require(errno == 0, "getpriority failed");
         if (base_nice < 10) {
-            crux::set_process_priority(crux::ProcessPriority::BelowNormal);
+            crux::SetProcessPriority(crux::ProcessPriority::kBelowNormal);
             std::string tool_nice, user_nice, failure;
             std::thread worker([&] {
                 try {
-                    crux::tune_worker_thread();
-                    tool_nice = crux::capture_process({self, "--print-nice"}).out;
+                    crux::TuneWorkerThread();
+                    tool_nice = crux::CaptureProcess({self, "--print-nice"}).out;
                     user_nice =
-                        crux::capture_process({self, "--print-nice"}, SIZE_MAX, false, 0, nullptr,
+                        crux::CaptureProcess({self, "--print-nice"}, SIZE_MAX, false, 0, nullptr,
                                               nullptr, nullptr, nullptr, false, true)
                             .out;
                 } catch (const std::exception& e) {

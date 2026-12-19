@@ -272,7 +272,7 @@ Location Source::locate(Span span) const {
     return {path, span, position(span.start), position(span.end)};
 }
 size_t internal_lowered_limit(const char* name, size_t ceiling) {
-    const auto raw = environment_value(name);
+    const auto raw = EnvironmentValue(name);
     if (!raw || raw->empty()) {
         return ceiling;
     }
@@ -829,13 +829,13 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
             return it->second.empty() ? nullptr : &it->second;
         }
         if (file == path || (!path.empty() &&
-                             same_path(std::filesystem::path(file), std::filesystem::path(path)))) {
+                             SamePath(std::filesystem::path(file), std::filesystem::path(path)))) {
             auto [it, ok] = file_sha_cache.emplace(file, sha256_hex(text));
             (void)ok;
             return &it->second;
         }
-        const auto read = read_bounded(std::filesystem::path(file), source_size_limit());
-        if (read.status != BoundedRead::Ok) {
+        const auto read = ReadBounded(std::filesystem::path(file), source_size_limit());
+        if (read.status != BoundedRead::kOk) {
             file_sha_cache.emplace(file, std::string{});
             return nullptr;
         }
@@ -959,7 +959,7 @@ std::string lock_fingerprint(const std::string& text) {
 }
 bool native_tools::development() {
     static const bool located = [] {
-        const auto dir = executable_path().parent_path();
+        const auto dir = ExecutablePath().parent_path();
         if (!dir.is_absolute()) {
             return false;
         }
@@ -988,7 +988,7 @@ bool native_tools::development() {
 const std::filesystem::path& shipped_std_root() {
     namespace fs = std::filesystem;
     static const fs::path root = []() -> fs::path {
-        const auto dir = executable_path().parent_path();
+        const auto dir = ExecutablePath().parent_path();
         if (!dir.is_absolute()) {
             return {};
         }

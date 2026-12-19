@@ -109,7 +109,7 @@ void check_imports(Program& program, const Selection& selection) {
 
 Selection read_selection(Source& entry, const fs::path& file) {
     try {
-        const auto table = toml::parse(read_file(file, size_t{1024} * 1024));
+        const auto table = toml::parse(ReadWholeFile(file, size_t{1024} * 1024));
         for (const auto& [key, _] : table) {
             if (key.str() != "module" && key.str() != "generated" && key.str() != "source" &&
                 key.str() != "records" && key.str() != "enums") {
@@ -118,7 +118,7 @@ Selection read_selection(Source& entry, const fs::path& file) {
         }
         const auto source = table["source"].value_or<std::string>("");
         if (source.empty() || source.find('\0') != std::string::npos ||
-            fs::path(source).is_absolute() || !same_path(file.parent_path() / source, entry.path)) {
+            fs::path(source).is_absolute() || !SamePath(file.parent_path() / source, entry.path)) {
             throw std::runtime_error("source must be a relative path to the checked model file");
         }
         Selection selection;

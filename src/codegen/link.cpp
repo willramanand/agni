@@ -76,7 +76,7 @@ std::string response_file_bytes(const std::string& text) {
 
 std::size_t link_response_threshold() {
     constexpr std::size_t fallback = 30000;
-    const auto raw = environment_value("AGNI_INTERNAL_LINK_RSP_THRESHOLD");
+    const auto raw = EnvironmentValue("AGNI_INTERNAL_LINK_RSP_THRESHOLD");
     if (!raw || raw->empty()) {
         return fallback;
     }
@@ -299,7 +299,7 @@ std::vector<std::string> linker_thread_arguments(std::string_view os, std::size_
 
 namespace {
 bool link_incremental_disabled_by_env() {
-    const auto value = agni_env("NO_INCREMENTAL").value_or("");
+    const auto value = AgniEnv("NO_INCREMENTAL").value_or("");
     return !value.empty() && value != "0";
 }
 
@@ -376,7 +376,7 @@ std::vector<std::string> with_response_file(std::vector<std::string> arguments,
     if (joined <= link_response_threshold()) {
         return arguments;
     }
-    write_file(response_file, response_file_bytes(listed));
+    WriteWholeFile(response_file, response_file_bytes(listed));
     return {arguments[0], "@" + response_file.string()};
 }
 std::vector<std::string> expand_link_line(const char* const* captured, bool shared,
@@ -482,7 +482,7 @@ std::vector<std::string> expand_link_line(const char* const* captured, bool shar
         // search list after passing those directories individually to lld-link.
         // With no complete SDK leave its normal VS/Windows discovery enabled.
         arguments.emplace_back("/lldignoreenv");
-        const auto libs = environment_value("LIB").value_or("");
+        const auto libs = EnvironmentValue("LIB").value_or("");
         std::string_view remaining(libs);
         bool crt = false, ucrt = false, sdk = false;
         while (!remaining.empty()) {
@@ -763,10 +763,10 @@ fs::path vendor_root_for(const fs::path& compiler) {
 }
 
 fs::path vendor_root() {
-    if (const auto root = environment_value("AGNI_INTERNAL_VENDOR_ROOT"); root && !root->empty()) {
+    if (const auto root = EnvironmentValue("AGNI_INTERNAL_VENDOR_ROOT"); root && !root->empty()) {
         return fs::path(*root);
     }
-    const fs::path exe = executable_path();
+    const fs::path exe = ExecutablePath();
     fs::path installed = vendor_root_for(exe);
     std::error_code error;
     if (fs::is_directory(installed, error)) {
@@ -1055,7 +1055,7 @@ bool extract_coff_defined_externals(std::string_view bytes, std::vector<std::str
 
 bool publish_bundle_best_effort(const fs::path& staged, const fs::path& dest) {
     try {
-        publish_file(staged, dest);
+        PublishFile(staged, dest);
         return true;
     } catch (const std::exception&) {
         std::error_code ec;
@@ -1146,8 +1146,8 @@ std::optional<FileDigest> write_std_bundle_archive(const Digest& secret,
         }
         const std::uint64_t remaining =
             total_payload < std_bundle_max_bytes ? (std_bundle_max_bytes - total_payload) : 0;
-        auto read = read_bounded(m.path, static_cast<std::size_t>(remaining));
-        if (read.status != BoundedRead::Ok) {
+        auto read = ReadBounded(m.path, static_cast<std::size_t>(remaining));
+        if (read.status != BoundedRead::kOk) {
             return std::nullopt;
         }
         if (!digest_equal(product_digest(secret, read.text), m.product_digest)) {
@@ -1248,7 +1248,7 @@ std::optional<fs::path> prepare_std_bundle(const Digest& secret, std::string_vie
     if (members.size() < std_bundle_min_objects) {
         return std::nullopt;
     }
-    if (environment_value("AGNI_INTERNAL_STD_BUNDLE") == std::optional<std::string>("off")) {
+    if (EnvironmentValue("AGNI_INTERNAL_STD_BUNDLE") == std::optional<std::string>("off")) {
         return std::nullopt;
     }
     std::sort(members.begin(), members.end(),
@@ -1268,7 +1268,7 @@ std::optional<fs::path> prepare_std_bundle(const Digest& secret, std::string_vie
     }
 
     try {
-        require_no_links(cache_root, fs::path("bundles"), "bundle cache directory");
+        RequireNoLinks(cache_root, fs::path("bundles"), "bundle cache directory");
         const fs::path bundles_dir = cache_root / "bundles";
         std::error_code ec;
         const auto dir_st = fs::symlink_status(bundles_dir, ec);
@@ -1282,13 +1282,13 @@ std::optional<fs::path> prepare_std_bundle(const Digest& secret, std::string_vie
                 return std::nullopt;
             }
         }
-        require_no_links(cache_root, fs::path("bundles"), "bundle cache directory");
+        RequireNoLinks(cache_root, fs::path("bundles"), "bundle cache directory");
 
         const std::string hex = to_hex(std_bundle_key(secret, triple, arch, members));
         const std::string bundle_name = hex + (coff_indexed ? ".lib" : ".a");
         const std::string meta_name = hex + ".sha";
-        require_no_links(bundles_dir, fs::path(bundle_name), "bundle cache file");
-        require_no_links(bundles_dir, fs::path(meta_name), "bundle metadata file");
+        RequireNoLinks(bundles_dir, fs::path(bundle_name), "bundle cache file");
+        RequireNoLinks(bundles_dir, fs::path(meta_name), "bundle metadata file");
         fs::path bundle_path = bundles_dir / bundle_name;
         const fs::path meta_path = bundles_dir / meta_name;
 
@@ -1304,8 +1304,8 @@ std::optional<fs::path> prepare_std_bundle(const Digest& secret, std::string_vie
         };
 
         if (query_file_stat(meta_path)) {
-            const auto meta_read = read_bounded(meta_path, std_bundle_max_meta_bytes);
-            if (meta_read.status == BoundedRead::Ok) {
+            const auto meta_read = ReadBounded(meta_path, std_bundle_max_meta_bytes);
+            if (meta_read.status == BoundedRead::kOk) {
                 if (const auto expected = parse_std_bundle_meta(secret, meta_read.text);
                     expected && verify_existing(*expected)) {
                     if (cache_hit) {
@@ -1335,7 +1335,7 @@ std::optional<fs::path> prepare_std_bundle(const Digest& secret, std::string_vie
         const fs::path staged_meta = bundles_dir / ("." + hex + ".sha.tmp-" + suffix);
         const std::string meta_text = format_std_bundle_meta(secret, *written);
         try {
-            write_file(staged_meta, meta_text);
+            WriteWholeFile(staged_meta, meta_text);
             (void)publish_bundle_best_effort(staged_meta, meta_path);
         } catch (const std::exception&) {
             fs::remove(staged_meta, ec);
@@ -2219,7 +2219,7 @@ prepare_dev_deps(const Digest& secret, const DevDepsKeyInput& input,
     }
 
     try {
-        require_no_links(cache_root, fs::path("dev-deps"), "dev-deps cache directory");
+        RequireNoLinks(cache_root, fs::path("dev-deps"), "dev-deps cache directory");
         const fs::path deps_dir = cache_root / "dev-deps";
         std::error_code ec;
         const auto dir_st = fs::symlink_status(deps_dir, ec);
@@ -2233,7 +2233,7 @@ prepare_dev_deps(const Digest& secret, const DevDepsKeyInput& input,
                 return std::nullopt;
             }
         }
-        require_no_links(cache_root, fs::path("dev-deps"), "dev-deps cache directory");
+        RequireNoLinks(cache_root, fs::path("dev-deps"), "dev-deps cache directory");
 
         const std::string key32 = to_hex(dev_deps_key(secret, input)).substr(0, 32);
         const std::string dll_name =
@@ -2241,11 +2241,11 @@ prepare_dev_deps(const Digest& secret, const DevDepsKeyInput& input,
         const std::string lib_name = windows_os ? ("dev-deps-" + key32 + ".lib") : std::string();
         const std::string meta_name = key32 + ".sha";
 
-        require_no_links(deps_dir, fs::path(dll_name), "dev-deps shared library");
+        RequireNoLinks(deps_dir, fs::path(dll_name), "dev-deps shared library");
         if (windows_os) {
-            require_no_links(deps_dir, fs::path(lib_name), "dev-deps import library");
+            RequireNoLinks(deps_dir, fs::path(lib_name), "dev-deps import library");
         }
-        require_no_links(deps_dir, fs::path(meta_name), "dev-deps metadata file");
+        RequireNoLinks(deps_dir, fs::path(meta_name), "dev-deps metadata file");
 
         const fs::path dll_path = deps_dir / dll_name;
         const fs::path lib_path = windows_os ? (deps_dir / lib_name) : dll_path;
@@ -2273,8 +2273,8 @@ prepare_dev_deps(const Digest& secret, const DevDepsKeyInput& input,
         };
 
         if (query_file_stat(meta_path)) {
-            const auto meta_read = read_bounded(meta_path, dev_deps_max_meta_bytes);
-            if (meta_read.status == BoundedRead::Ok) {
+            const auto meta_read = ReadBounded(meta_path, dev_deps_max_meta_bytes);
+            if (meta_read.status == BoundedRead::kOk) {
                 if (const auto expected = parse_dev_deps_meta(secret, meta_read.text);
                     expected && verify_pair(*expected)) {
                     std::error_code touch_ec;
@@ -2317,7 +2317,7 @@ prepare_dev_deps(const Digest& secret, const DevDepsKeyInput& input,
         fs::path ctor_obj_path;
         if (windows_os && input.include_runtime && input.arch == "x86_64") {
             ctor_obj_path = staging_dir / ("dev-deps-mark-exe-" + suffix + ".obj");
-            write_file(ctor_obj_path, make_windows_mark_executable_ctor_obj());
+            WriteWholeFile(ctor_obj_path, make_windows_mark_executable_ctor_obj());
             dll_inputs.push_back(ctor_obj_path.string());
         }
         if (!input.vendor_members.empty()) {
@@ -2344,7 +2344,7 @@ prepare_dev_deps(const Digest& secret, const DevDepsKeyInput& input,
                 def_text += sym;
                 def_text += "\"\n";
             }
-            write_file(def_path, def_text);
+            WriteWholeFile(def_path, def_text);
             dll_extra.push_back("/DEF:" + def_path.string());
             dll_extra.push_back("/IMPLIB:" + staged_lib.string());
             if (!ctor_obj_path.empty()) {
@@ -2384,7 +2384,7 @@ prepare_dev_deps(const Digest& secret, const DevDepsKeyInput& input,
             *spawned_linker = true;
         }
         const auto link_res =
-            capture_process(cmd, 1U << 20U, false, 0, nullptr, nullptr, nullptr, nullptr, true);
+            CaptureProcess(cmd, 1U << 20U, false, 0, nullptr, nullptr, nullptr, nullptr, true);
         if (link_res.exit_code != 0) {
             cleanup_staged();
             return std::nullopt;
@@ -2422,7 +2422,7 @@ prepare_dev_deps(const Digest& secret, const DevDepsKeyInput& input,
         }
         const fs::path staged_meta = deps_dir / ("." + key32 + ".sha.tmp-" + suffix);
         try {
-            write_file(staged_meta, format_dev_deps_meta(secret, meta));
+            WriteWholeFile(staged_meta, format_dev_deps_meta(secret, meta));
             (void)publish_bundle_best_effort(staged_meta, meta_path);
         } catch (const std::exception&) {
             fs::remove(staged_meta, ec);
@@ -2498,17 +2498,17 @@ try_dev_deps_fast_hit_windows(const Digest& secret, const DevDepsKeyInput& all_c
         return std::nullopt;
     }
     try {
-        require_no_links(cache_root, fs::path("dev-deps"), "dev-deps cache directory");
+        RequireNoLinks(cache_root, fs::path("dev-deps"), "dev-deps cache directory");
         const fs::path deps_dir = cache_root / "dev-deps";
         const std::string key32 = to_hex(dev_deps_key(secret, all_candidates_key)).substr(0, 32);
         const std::string idx_name = "idx-" + key32 + ".idx";
-        require_no_links(deps_dir, fs::path(idx_name), "dev-deps fast index");
+        RequireNoLinks(deps_dir, fs::path(idx_name), "dev-deps fast index");
         const fs::path idx_path = deps_dir / idx_name;
         if (!query_file_stat(idx_path)) {
             return std::nullopt;
         }
-        const auto read = read_bounded(idx_path, dev_deps_idx_total_bytes + 1U);
-        if (read.status != BoundedRead::Ok || read.text.size() != dev_deps_idx_total_bytes) {
+        const auto read = ReadBounded(idx_path, dev_deps_idx_total_bytes + 1U);
+        if (read.status != BoundedRead::kOk || read.text.size() != dev_deps_idx_total_bytes) {
             return std::nullopt;
         }
         const std::string_view sv(read.text);
@@ -2552,9 +2552,9 @@ try_dev_deps_fast_hit_windows(const Digest& secret, const DevDepsKeyInput& all_c
         const std::string dll_name = "dev-deps-" + key32 + ".dll";
         const std::string lib_name = "dev-deps-" + key32 + ".lib";
         const std::string meta_name = key32 + ".sha";
-        require_no_links(deps_dir, fs::path(dll_name), "dev-deps shared library");
-        require_no_links(deps_dir, fs::path(lib_name), "dev-deps import library");
-        require_no_links(deps_dir, fs::path(meta_name), "dev-deps metadata file");
+        RequireNoLinks(deps_dir, fs::path(dll_name), "dev-deps shared library");
+        RequireNoLinks(deps_dir, fs::path(lib_name), "dev-deps import library");
+        RequireNoLinks(deps_dir, fs::path(meta_name), "dev-deps metadata file");
         const fs::path dll_path = deps_dir / dll_name;
         const fs::path lib_path = deps_dir / lib_name;
         const fs::path meta_path = deps_dir / meta_name;
@@ -2562,8 +2562,8 @@ try_dev_deps_fast_hit_windows(const Digest& secret, const DevDepsKeyInput& all_c
             !query_file_stat(lib_path)) {
             return std::nullopt;
         }
-        const auto meta_read = read_bounded(meta_path, dev_deps_max_meta_bytes);
-        if (meta_read.status != BoundedRead::Ok) {
+        const auto meta_read = ReadBounded(meta_path, dev_deps_max_meta_bytes);
+        if (meta_read.status != BoundedRead::kOk) {
             return std::nullopt;
         }
         const auto expected = parse_dev_deps_meta(secret, meta_read.text);
@@ -2594,11 +2594,11 @@ void write_dev_deps_fast_index_windows(const Digest& secret,
         return;
     }
     try {
-        require_no_links(cache_root, fs::path("dev-deps"), "dev-deps cache directory");
+        RequireNoLinks(cache_root, fs::path("dev-deps"), "dev-deps cache directory");
         const fs::path deps_dir = cache_root / "dev-deps";
         const std::string key32 = to_hex(dev_deps_key(secret, all_candidates_key)).substr(0, 32);
         const std::string idx_name = "idx-" + key32 + ".idx";
-        require_no_links(deps_dir, fs::path(idx_name), "dev-deps fast index");
+        RequireNoLinks(deps_dir, fs::path(idx_name), "dev-deps fast index");
 
         std::string payload(dev_deps_idx_payload_bytes, '\0');
         std::memcpy(payload.data(), key32.data(), 32U);
@@ -2637,7 +2637,7 @@ void write_dev_deps_fast_index_windows(const Digest& secret,
         bytes.append(payload);
 
         const fs::path staged = deps_dir / ("." + idx_name + ".tmp-" + bundle_unique_suffix());
-        write_file(staged, bytes);
+        WriteWholeFile(staged, bytes);
         (void)publish_bundle_best_effort(staged, deps_dir / idx_name);
     } catch (const std::exception&) { // NOLINT(bugprone-empty-catch): best-effort fast-path index
         // Best-effort fast-path index: failure only means next build runs exact COFF scan.

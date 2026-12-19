@@ -207,7 +207,7 @@ struct Index {
             return doc;
         }
         doc.path = key;
-        doc.text = read_file(path);
+        doc.text = ReadWholeFile(path);
         if (path.extension() == ".uix") {
             doc.tokens = uix_tokens(doc.text);
             doc.unit = doc.declared_unit();
@@ -287,7 +287,7 @@ struct Index {
     }
 
     void metadata(const fs::path& path) {
-        const auto meta = parse_json(read_file(path));
+        const auto meta = parse_json(ReadWholeFile(path));
         const auto host = value(meta, "component");
         if (host.empty()) {
             return;
@@ -356,7 +356,7 @@ struct Index {
         if (!fs::is_regular_file(map)) {
             return;
         }
-        const auto origins = parse_json(read_file(map));
+        const auto origins = parse_json(ReadWholeFile(map));
         for (const auto& decl : list(origins, "declarations")) {
             const auto key = value(decl, "id");
             const auto it = symbols.find(key);
@@ -696,7 +696,7 @@ struct Index {
 
 bool index_veyl(const Package& owner, const fs::path& revision, const fs::path& src) {
     Index index(owner);
-    auto deps = parse_json(read_file(revision / "inputs.json"));
+    auto deps = parse_json(ReadWholeFile(revision / "inputs.json"));
     for (const auto& dep : list(deps, "inputs")) {
         if (!dep.is_string()) {
             continue;
@@ -742,22 +742,22 @@ bool index_veyl(const Package& owner, const fs::path& revision, const fs::path& 
     }
     const auto report = index.serialize();
     const auto path = revision / "symbols.json";
-    if (fs::is_regular_file(path) && read_file(path) == report) {
+    if (fs::is_regular_file(path) && ReadWholeFile(path) == report) {
         return false;
     }
-    replace_file(path, report);
+    ReplaceFileContents(path, report);
     return true;
 }
 
 std::string veyl_binding_notes(const fs::path& revision, const fs::path& src,
                                std::string_view diagnostics) {
-    const auto index = parse_json(read_file(revision / "symbols.json"));
+    const auto index = parse_json(ReadWholeFile(revision / "symbols.json"));
     std::map<std::string, std::string> texts;
     const auto position = [&](const Json& location) {
         const auto path = value(location, "file");
         auto [it, fresh] = texts.try_emplace(path);
         if (fresh) {
-            it->second = read_file(path);
+            it->second = ReadWholeFile(path);
         }
         const auto& text = it->second;
         const auto start = static_cast<size_t>(location.integer_at("start").value());

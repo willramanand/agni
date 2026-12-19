@@ -1473,8 +1473,8 @@ std::optional<Manifest> read_manifest(const Digest& secret, const fs::path& file
                                       size_t max_entries) {
     max_entries = std::min(max_entries, manifest_entry_limit);
     try {
-        const auto read = read_bounded(file, manifest_size_bound(max_entries));
-        if (read.status != BoundedRead::Ok) {
+        const auto read = ReadBounded(file, manifest_size_bound(max_entries));
+        if (read.status != BoundedRead::kOk) {
             return std::nullopt;
         }
         return parse_manifest(secret, read.text, max_entries);
@@ -1631,8 +1631,8 @@ std::optional<std::vector<CopyRecord>> parse_copies(const Digest& secret, std::s
 std::optional<std::vector<CopyRecord>> read_copies(const Digest& secret, const fs::path& file,
                                                    size_t max_bytes) {
     try {
-        const auto read = read_bounded(file, max_bytes);
-        if (read.status != BoundedRead::Ok) {
+        const auto read = ReadBounded(file, max_bytes);
+        if (read.status != BoundedRead::kOk) {
             return std::nullopt;
         }
         return parse_copies(secret, read.text, max_bytes);
@@ -1957,8 +1957,8 @@ std::optional<InputManifest> parse_input_manifest(const Digest& secret, std::str
 std::optional<InputManifest> read_input_manifest(const Digest& secret, const fs::path& file,
                                                  size_t max_bytes) {
     try {
-        const auto read = read_bounded(file, max_bytes);
-        if (read.status != BoundedRead::Ok) {
+        const auto read = ReadBounded(file, max_bytes);
+        if (read.status != BoundedRead::kOk) {
             return std::nullopt;
         }
         return parse_input_manifest(secret, read.text, max_bytes);
@@ -2044,9 +2044,9 @@ std::optional<std::string_view> stat_next_word(std::string_view& line) {
 } // namespace
 
 bool stat_index_bypassed() {
-    return environment_value("AGNI_INTERNAL_VERIFY_INCREMENTAL") ==
+    return EnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL") ==
                std::optional<std::string>("1") ||
-           environment_value("AGNI_INTERNAL_NO_STAT_CACHE") == std::optional<std::string>("1");
+           EnvironmentValue("AGNI_INTERNAL_NO_STAT_CACHE") == std::optional<std::string>("1");
 }
 
 std::optional<FileStatMeta> query_file_stat(const fs::path& file) {
@@ -2278,8 +2278,8 @@ StatIndex::StatIndex(const Digest& secret, fs::path file, bool bypass)
         if (!fs::is_regular_file(fs::symlink_status(file_, ec)) || ec) {
             return;
         }
-        const auto read = read_bounded(file_, stat_index_max_bytes);
-        if (read.status != BoundedRead::Ok) {
+        const auto read = ReadBounded(file_, stat_index_max_bytes);
+        if (read.status != BoundedRead::kOk) {
             return;
         }
         if (auto parsed = parse_stat_index(secret_, read.text, stat_index_max_bytes)) {
@@ -2469,7 +2469,7 @@ void StatIndex::save() const {
                 const fs::path staged =
                     file_.parent_path() / ("." + file_.filename().string() + ".tmp-" +
                                            std::to_string(pid) + "-" + std::to_string(++save_seq));
-                stage_file(staged, *formatted, file_);
+                StageFile(staged, *formatted, file_);
                 bool published = false;
                 for (int attempt = 0;; ++attempt) {
                     fs::rename(staged, file_, ec);
@@ -2488,7 +2488,7 @@ void StatIndex::save() const {
                 }
                 if (!published) {
                     try {
-                        publish_file(staged, file_);
+                        PublishFile(staged, file_);
                         published = true;
                     } catch (const std::exception&) {
                         std::error_code ignored;
@@ -3035,7 +3035,7 @@ std::string partition_compiler_fingerprint(const Program& program) {
         return std::string(nl == std::string_view::npos ? ctx : ctx.substr(0, nl));
     }
     static const std::string cached = [] {
-        const auto exe = executable_path();
+        const auto exe = ExecutablePath();
         if (exe.empty()) {
             return std::string();
         }
@@ -3388,7 +3388,7 @@ size_t partition_memo_size_bound(size_t units) {
 }
 
 bool partition_memo_enabled() {
-    if (const auto val = environment_value("AGNI_INTERNAL_PARTITION_MEMO")) {
+    if (const auto val = EnvironmentValue("AGNI_INTERNAL_PARTITION_MEMO")) {
         if (*val == "off" || *val == "0" || *val == "false") {
             return false;
         }
@@ -3397,7 +3397,7 @@ bool partition_memo_enabled() {
 }
 
 std::optional<fs::path> partition_memo_directory() {
-    if (const auto val = agni_env("PARTITION_CACHE"); val && !val->empty()) {
+    if (const auto val = AgniEnv("PARTITION_CACHE"); val && !val->empty()) {
         return fs::path(*val).lexically_normal();
     }
     const auto secret_path = cache_secret_path();
@@ -3433,9 +3433,9 @@ Digest compute_partition_slot_key(const Digest& secret, const Program& program, 
     hasher.update("crux-partition-slot-1\n");
     field(hasher, partition_compiler_fingerprint(program));
     field(hasher, std::to_string(opt_level));
-    const auto o2_env = environment_value("AGNI_INTERNAL_O2_CGUS");
+    const auto o2_env = EnvironmentValue("AGNI_INTERNAL_O2_CGUS");
     field(hasher, o2_env && *o2_env == "whole" ? "whole" : "module");
-    const auto inst_env = environment_value("AGNI_INTERNAL_INSTANCES");
+    const auto inst_env = EnvironmentValue("AGNI_INTERNAL_INSTANCES");
     field(hasher, inst_env && *inst_env == "copies" ? "copies" : "owned");
     field(hasher, reach_opts.disabled ? "reach=0" : "reach=1");
     field(hasher, reach_opts.is_exec ? "exec=1" : "exec=0");
@@ -3967,7 +3967,7 @@ bool atomic_write_file(const fs::path& dir, const std::string& name, std::string
     std::error_code ec;
     const fs::path norm = dir.lexically_normal();
     if (!norm.parent_path().empty()) {
-        require_no_links(norm.parent_path(), norm.filename(), std::string(label) + " directory");
+        RequireNoLinks(norm.parent_path(), norm.filename(), std::string(label) + " directory");
     }
     if (!fs::exists(norm, ec)) {
         fs::create_directories(norm, ec);
@@ -3975,7 +3975,7 @@ bool atomic_write_file(const fs::path& dir, const std::string& name, std::string
             return false;
         }
     }
-    require_no_links(norm, name, label);
+    RequireNoLinks(norm, name, label);
     const fs::path target = norm / name;
     static std::atomic<uint64_t> write_seq{0};
 #ifdef _WIN32
@@ -3985,7 +3985,7 @@ bool atomic_write_file(const fs::path& dir, const std::string& name, std::string
 #endif
     const fs::path staged =
         norm / ("." + name + ".tmp-" + std::to_string(pid) + "-" + std::to_string(++write_seq));
-    stage_file(staged, content, target);
+    StageFile(staged, content, target);
     for (int attempt = 0;; ++attempt) {
         fs::rename(staged, target, ec);
         if (!ec) {
@@ -4001,7 +4001,7 @@ bool atomic_write_file(const fs::path& dir, const std::string& name, std::string
 #endif
     }
     try {
-        publish_file(staged, target);
+        PublishFile(staged, target);
         return true;
     } catch (const std::exception&) {
         std::error_code ignored;
@@ -4021,11 +4021,11 @@ std::optional<PartitionMemo> read_partition_memo(const Digest& secret, const fs:
         if (file.empty() || !file.parent_path().empty()) {
             const fs::path parent = file.parent_path();
             if (!parent.empty()) {
-                require_no_links(parent, file.filename(), "partition memo file");
+                RequireNoLinks(parent, file.filename(), "partition memo file");
             }
         }
-        const auto read = read_bounded(file, max_bytes);
-        if (read.status != BoundedRead::Ok) {
+        const auto read = ReadBounded(file, max_bytes);
+        if (read.status != BoundedRead::kOk) {
             return std::nullopt;
         }
         return parse_partition_memo(secret, read.text, max_bytes);
@@ -4054,7 +4054,7 @@ size_t instance_verdict_size_bound(size_t entries) {
 }
 
 bool instance_verdict_cache_enabled() {
-    if (const auto val = environment_value("AGNI_INTERNAL_INSTANCE_VERDICT_CACHE")) {
+    if (const auto val = EnvironmentValue("AGNI_INTERNAL_INSTANCE_VERDICT_CACHE")) {
         if (*val == "off" || *val == "0" || *val == "false") {
             return false;
         }
@@ -4063,7 +4063,7 @@ bool instance_verdict_cache_enabled() {
 }
 
 std::optional<fs::path> instance_verdict_cache_directory() {
-    if (const auto custom = agni_env("INSTANCE_VERDICT_CACHE"); custom && !custom->empty()) {
+    if (const auto custom = AgniEnv("INSTANCE_VERDICT_CACHE"); custom && !custom->empty()) {
         return fs::path(*custom);
     }
     const auto secret_path = cache_secret_path();
@@ -4315,10 +4315,10 @@ read_instance_verdict_cache(const Digest& secret, const fs::path& file, size_t m
         }
         const fs::path parent = file.parent_path();
         if (!parent.empty()) {
-            require_no_links(parent, file.filename(), "instance verdict file");
+            RequireNoLinks(parent, file.filename(), "instance verdict file");
         }
-        const auto read = read_bounded(file, max_bytes);
-        if (read.status != BoundedRead::Ok) {
+        const auto read = ReadBounded(file, max_bytes);
+        if (read.status != BoundedRead::kOk) {
             return std::nullopt;
         }
         return parse_instance_verdict_cache(secret, read.text, max_bytes);
@@ -4604,10 +4604,10 @@ std::optional<SurfaceDepManifest> read_surface_deps(const Digest& secret, const 
         }
         const fs::path parent = file.parent_path();
         if (!parent.empty()) {
-            require_no_links(parent, file.filename(), "surface dependency file");
+            RequireNoLinks(parent, file.filename(), "surface dependency file");
         }
-        const auto read = read_bounded(file, max_bytes);
-        if (read.status != BoundedRead::Ok) {
+        const auto read = ReadBounded(file, max_bytes);
+        if (read.status != BoundedRead::kOk) {
             return std::nullopt;
         }
         return parse_surface_deps(secret, read.text, max_bytes);
@@ -4688,12 +4688,12 @@ std::optional<std::string> read_regular_cache_file(const fs::path& file, std::st
         const fs::path parent = norm.parent_path();
         if (!parent.empty()) {
             if (!parent.parent_path().empty() && !parent.filename().empty()) {
-                require_no_links(parent.parent_path(), parent.filename() / norm.filename(), label);
+                RequireNoLinks(parent.parent_path(), parent.filename() / norm.filename(), label);
             }
-            require_no_links(parent, norm.filename(), label);
+            RequireNoLinks(parent, norm.filename(), label);
         }
-        const auto read = read_bounded(file, max_bytes);
-        if (read.status != BoundedRead::Ok) {
+        const auto read = ReadBounded(file, max_bytes);
+        if (read.status != BoundedRead::kOk) {
             return std::nullopt;
         }
         return read.text;

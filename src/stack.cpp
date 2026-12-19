@@ -70,7 +70,7 @@ size_t frontend_stack() {
 // Test-only fault injection: AGNI_INTERNAL_STACK_THREAD=fail (exact value) makes starting the
 // worker/frontend thread fail, to exercise the calling-thread fallback.
 bool thread_start_fault() {
-    const auto value = environment_value("AGNI_INTERNAL_STACK_THREAD");
+    const auto value = EnvironmentValue("AGNI_INTERNAL_STACK_THREAD");
     return value && *value == "fail";
 }
 
@@ -195,9 +195,9 @@ void worker_loop(WorkerSlot* slot) {
             slot->batch = nullptr;
         }
         stack_budget = slot->budget;
-        const uint64_t gen = process_priority_generation();
+        const uint64_t gen = ProcessPriorityGeneration();
         if (gen != seen_priority_gen) {
-            tune_worker_thread();
+            TuneWorkerThread();
             seen_priority_gen = gen;
         }
         try {

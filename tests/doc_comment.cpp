@@ -301,7 +301,7 @@ void huge_doc_line_is_bounded() {
 void links_scale_linearly() {
     const LinksCorpus small_corpus(6000), large_corpus(24000);
     double scale = 1;
-    if (const auto env = crux::environment_value("CRUX_TEST_TIMEOUT_SCALE")) {
+    if (const auto env = crux::EnvironmentValue("CRUX_TEST_TIMEOUT_SCALE")) {
         char* end = nullptr;
         const double parsed = std::strtod(env->c_str(), &end);
         if (end != env->c_str() && parsed > 1 && parsed < 16) {

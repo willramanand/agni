@@ -236,7 +236,7 @@ void check_panic_reachability(const Program& program, Source& report,
     // every entry needs a reason, so the file documents each accepted panic.
     std::set<std::string> allowed;
     if (!options.allowlist_path.empty()) {
-        const auto text = read_file(options.allowlist_path, max_allowlist_bytes);
+        const auto text = ReadWholeFile(options.allowlist_path, max_allowlist_bytes);
         std::set<std::string> known;
         for (const auto& [symbol, name] : display) {
             known.insert(name);

@@ -85,16 +85,16 @@ void emit_link_run(const crux::LlvmApi& api, bool optimize) {
 #endif
     require(std::string_view(emitted.object).starts_with(magic), level + " object magic");
     const std::filesystem::path directory =
-        crux::executable_path().parent_path() / "llvm-smoke-out";
+        crux::ExecutablePath().parent_path() / "llvm-smoke-out";
     std::filesystem::create_directories(directory);
     const std::filesystem::path object = directory / ("main-" + level + ".o");
     const std::filesystem::path program = directory / ("main-" + level + executable_suffix);
     std::filesystem::remove(program);
-    crux::write_file(object, emitted.object);
-    const int linked = crux::process(
+    crux::WriteWholeFile(object, emitted.object);
+    const int linked = crux::RunProcess(
         crux::link_command({object.string()}, program, directory / ("link-" + level + ".rsp")));
     require(linked == 0, level + " link exit " + std::to_string(linked));
-    const int status = crux::process({program.string()});
+    const int status = crux::RunProcess({program.string()});
     require(status == 42, level + " program exit " + std::to_string(status) + ", want 42");
 }
 // 6c D-C40: the per-function section scheme follows the triple's object format. Emits a module
@@ -172,7 +172,7 @@ int emit_tool(const char* input, const char* output, std::string_view level) {
     api.LLVMDisposeModule(module);
     api.LLVMContextDispose(context);
     require(emitted.error.empty(), "emit_object: " + emitted.error);
-    crux::write_file(output, emitted.object);
+    crux::WriteWholeFile(output, emitted.object);
     return 0;
 }
 } // namespace
@@ -199,7 +199,7 @@ int main(int argc, char** argv) {
 
         crux::LlvmApi other;
         const std::filesystem::path missing =
-            crux::executable_path().parent_path() / "missing" / "LLVM-C.dll";
+            crux::ExecutablePath().parent_path() / "missing" / "LLVM-C.dll";
         const std::string error = crux::load_llvm_api(missing, other);
         require(error.find("cannot load") != std::string::npos,
                 "missing library error: '" + error + "'");

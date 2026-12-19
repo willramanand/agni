@@ -178,7 +178,7 @@ bool reachability_enabled(const ReachabilityOptions& opts) {
     if (opts.disabled) {
         return false;
     }
-    const auto raw = environment_value("AGNI_INTERNAL_REACHABILITY");
+    const auto raw = EnvironmentValue("AGNI_INTERNAL_REACHABILITY");
     return !raw || *raw != "off";
 }
 
@@ -357,8 +357,8 @@ std::optional<SummaryReachMap> parse_summary_reach(const Digest& secret, std::st
 
 std::optional<SummaryReachMap>
 read_summary_reach(const Digest& secret, const std::filesystem::path& file, size_t max_bytes) {
-    const auto read = read_bounded(file, max_bytes);
-    if (read.status != BoundedRead::Ok) {
+    const auto read = ReadBounded(file, max_bytes);
+    if (read.status != BoundedRead::kOk) {
         return std::nullopt;
     }
     return parse_summary_reach(secret, read.text, max_bytes);

@@ -107,6 +107,6 @@ std::filesystem::path failed_ir_path(const std::filesystem::path& slot) {
     return slot / "failed-module.ll";
 }
 void save_failed_ir(const std::filesystem::path& staged, const std::filesystem::path& dump) {
-    publish_file(staged, dump);
+    PublishFile(staged, dump);
 }
 } // namespace crux

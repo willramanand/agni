@@ -27,23 +27,23 @@ void TestFiles(const fs::path& root) {
   const std::string bytes("a\0b", 3);
   {
     crux::FileLock held(lock);
-    crux::write_file(file, bytes);
-    Require(crux::read_bounded(file, 2).status == BoundedRead::TooLarge,
+    crux::WriteWholeFile(file, bytes);
+    Require(crux::ReadBounded(file, 2).status == BoundedRead::kTooLarge,
             "bounded read");
-    const auto read = crux::read_bounded_confined(file, bytes.size(), root);
-    Require(read.status == BoundedRead::Ok && read.text == bytes,
+    const auto read = crux::ReadBoundedConfined(file, bytes.size(), root);
+    Require(read.status == BoundedRead::kOk && read.text == bytes,
             "confined exact limit");
-    const auto identity = crux::file_identity(file);
+    const auto identity = crux::GetFileIdentity(file);
     Require(identity.has_value() &&
-                crux::file_identity(root / "." / "input.bin") == identity,
+                crux::GetFileIdentity(root / "." / "input.bin") == identity,
             "file identity");
-    Require(crux::same_path(file, root / "." / "input.bin"), "equivalent path");
+    Require(crux::SamePath(file, root / "." / "input.bin"), "equivalent path");
   }
   {
     Require(fs::exists(lock), "persistent lock file");
     crux::FileLock held(lock);
-    crux::replace_file(file, "replacement");
-    Require(crux::read_file(file) == "replacement", "published content");
+    crux::ReplaceFileContents(file, "replacement");
+    Require(crux::ReadWholeFile(file) == "replacement", "published content");
     Require(!fs::exists(root / "input.bin.staged"), "staging cleanup");
   }
   fs::remove(file);
@@ -51,14 +51,14 @@ void TestFiles(const fs::path& root) {
 }
 
 void TestEnvironment() {
-  Require(crux::agni_env("PLATFORM_TEST") == "example",
+  Require(crux::AgniEnv("PLATFORM_TEST") == "example",
           "canonical environment");
-  Require(!crux::agni_env(""), "empty setting name");
-  const bool original = crux::stderr_is_terminal();
-  crux::set_stderr_is_terminal_override(!original);
-  Require(crux::stderr_is_terminal() != original, "terminal override");
-  crux::set_stderr_is_terminal_override(std::nullopt);
-  Require(crux::stderr_is_terminal() == original, "terminal restored");
+  Require(!crux::AgniEnv(""), "empty setting name");
+  const bool original = crux::StderrIsTerminal();
+  crux::SetStderrIsTerminalOverride(!original);
+  Require(crux::StderrIsTerminal() != original, "terminal override");
+  crux::SetStderrIsTerminalOverride(std::nullopt);
+  Require(crux::StderrIsTerminal() == original, "terminal restored");
 }
 }  // namespace
 
@@ -74,8 +74,8 @@ int main(int argc, char** argv) {
     fs::create_directories(root);
     TestFiles(fs::canonical(root));
     TestEnvironment();
-    Require(crux::process(
-                {crux::executable_path().string(), "--child", "two words"},
+    Require(crux::RunProcess(
+                {crux::ExecutablePath().string(), "--child", "two words"},
                 30000) == 7,
             "child exit or argv");
   } catch (const std::exception& error) {

@@ -205,22 +205,22 @@ cp::CImportLock c_import_lock_row(const cp::Package& package, const std::string&
         if (source == LockRowSource::Generated) {
             continue; // bind-c read these bytes just now: nothing to re-read
         }
-        const auto bytes = crux::read_bounded(
+        const auto bytes = crux::ReadBounded(
             file, static_cast<size_t>(std::min<uint64_t>(crux::bind_c::header_max_bytes, budget)));
-        if (bytes.status == crux::BoundedRead::Ok) {
+        if (bytes.status == crux::BoundedRead::kOk) {
             budget -= bytes.text.size();
-        } else if (bytes.status == crux::BoundedRead::TooLarge &&
+        } else if (bytes.status == crux::BoundedRead::kTooLarge &&
                    budget < crux::bind_c::header_max_bytes) {
             throw cp::Error("PKG0001",
                             "[c-import." + name + "] the headers its manifest lists exceed " +
                                 std::to_string(c_import_lock_read_budget >> 20) + " MiB in all");
         }
         append(live, spelled,
-               bytes.status == crux::BoundedRead::Ok ? crux::bind_c::text_digest(bytes.text)
+               bytes.status == crux::BoundedRead::kOk ? crux::bind_c::text_digest(bytes.text)
                                                      : std::string("unreadable"));
     }
-    const auto bytes = crux::read_bounded(output, crux::bind_c::manifest_max_bytes);
-    if (bytes.status != crux::BoundedRead::Ok) {
+    const auto bytes = crux::ReadBounded(output, crux::bind_c::manifest_max_bytes);
+    if (bytes.status != crux::BoundedRead::kOk) {
         throw cp::Error("PKG0001", "[c-import." + name + "] output is unreadable or too large");
     }
     cp::CImportLock row{name,
@@ -301,12 +301,12 @@ void generate_c_imports(const cp::Package& package, const crux::TargetDescriptio
         // Every directory down to the output, the output and its manifest: none may be a link
         // (a planted link would redirect bind-c's writes outside the cache).
         for (const auto& written : {output, crux::bind_c::manifest_path(output)}) {
-            crux::require_no_links(package.root, written.lexically_relative(package.root),
+            crux::RequireNoLinks(package.root, written.lexically_relative(package.root),
                                    "c-import cache path");
         }
         fs::create_directories(output.parent_path());
         auto arguments = c_import_arguments(package, import, target, output);
-        crux::internal_race_hook("AGNI_INTERNAL_C_IMPORT_RACE");
+        crux::InternalRaceHook("AGNI_INTERNAL_C_IMPORT_RACE");
         std::vector<char*> argv;
         argv.reserve(arguments.size());
         for (auto& argument : arguments) {
@@ -333,7 +333,7 @@ void generate_c_imports(const cp::Package& package, const crux::TargetDescriptio
             // vendor/c-import; no link anywhere from the package root down to them.
             const auto vendored = cp::c_import_vendored(package.root, import);
             for (const auto& written : {vendored, crux::bind_c::manifest_path(vendored)}) {
-                crux::require_no_links(package.root, written.lexically_relative(package.root),
+                crux::RequireNoLinks(package.root, written.lexically_relative(package.root),
                                        "c-import vendor path");
             }
             fs::create_directories(vendored.parent_path());
@@ -402,8 +402,8 @@ fs::path try_discover_project_root(const fs::path& manifest) {
 bool write_file_if_changed(const fs::path& dst, std::string_view content) {
     std::error_code ec;
     if (fs::is_regular_file(dst, ec)) {
-        const auto existing = crux::read_bounded(dst, size_t{64} * 1024 * 1024);
-        if (existing.status == crux::BoundedRead::Ok && existing.text == content) {
+        const auto existing = crux::ReadBounded(dst, size_t{64} * 1024 * 1024);
+        if (existing.status == crux::BoundedRead::kOk && existing.text == content) {
             return false;
         }
     }
@@ -470,8 +470,8 @@ stage_test_program_for_bundle(const fs::path& file, size_t bundle_slot,
                               const crux::BuildConfig& cfg, const std::string& import_alias,
                               bool valid_import_alias,
                               const std::map<std::string, std::string>& dependencies) {
-    const auto read = crux::read_bounded(file, size_t{16} * 1024 * 1024);
-    if (read.status != crux::BoundedRead::Ok) {
+    const auto read = crux::ReadBounded(file, size_t{16} * 1024 * 1024);
+    if (read.status != crux::BoundedRead::kOk) {
         return std::nullopt;
     }
     const std::string& text = read.text;
@@ -748,7 +748,7 @@ std::vector<fs::path> discover_vendor_stage_includes(const fs::path& pkg_root,
         push_stage(exe_dir / "vendor-stage");
         push_stage(exe_dir.parent_path() / "lib" / "agni" / "vendor");
     }
-    if (const auto env_stage = crux::agni_env("VENDOR_STAGE"); env_stage && !env_stage->empty()) {
+    if (const auto env_stage = crux::AgniEnv("VENDOR_STAGE"); env_stage && !env_stage->empty()) {
         push_stage(fs::path(*env_stage));
     }
     std::vector<fs::path> result;
@@ -791,7 +791,7 @@ std::vector<fs::path> collect_pkg_c_source_include_dirs(const cp::Package& pkg) 
     for (const auto& [unused_name, cs] : pkg.c_sources) {
         (void)unused_name;
         if (!cs.path.empty()) {
-            crux::require_no_links(pkg.root, cs.path, "c-source path");
+            crux::RequireNoLinks(pkg.root, cs.path, "c-source path");
         }
         const fs::path base = cs.path.empty() ? pkg.root : (pkg.root / cs.path);
         const fs::path canon_base = crux::bind_c::canonical_confined_path(base);
@@ -799,14 +799,14 @@ std::vector<fs::path> collect_pkg_c_source_include_dirs(const cp::Package& pkg) 
             continue;
         }
         for (const auto& inc : cs.includes) {
-            crux::require_no_links(canon_base, inc, "c-source include");
+            crux::RequireNoLinks(canon_base, inc, "c-source include");
             const fs::path cand = crux::bind_c::canonical_confined_path(canon_base / inc);
             if (crux::bind_c::path_within_root(cand, canon_base)) {
                 push_unique(cand);
             }
         }
         for (const auto& hdr : cs.headers) {
-            crux::require_no_links(canon_base, hdr, "c-source header");
+            crux::RequireNoLinks(canon_base, hdr, "c-source header");
             const fs::path cand = crux::bind_c::canonical_confined_path(canon_base / hdr);
             if (crux::bind_c::path_within_root(cand, canon_base) && fs::is_regular_file(cand, ec)) {
                 push_unique(cand.parent_path());
@@ -901,8 +901,8 @@ cp::CImportLock c_interop_lock_row(const std::string& lock_name, const fs::path&
         }
         append(recorded, spelled, input.digest);
     }
-    const auto bytes = crux::read_bounded(cx_path, crux::bind_c::manifest_max_bytes);
-    if (bytes.status != crux::BoundedRead::Ok) {
+    const auto bytes = crux::ReadBounded(cx_path, crux::bind_c::manifest_max_bytes);
+    if (bytes.status != crux::BoundedRead::kOk) {
         throw cp::Error("PKG0001",
                         "[c-interop] cached module unreadable or too large: " + cx_path.string());
     }
@@ -936,9 +936,9 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
     const std::string state_dir = std::string(".agni");
     const fs::path cache_dir = root / state_dir / "cimport";
     // Verify state_dir & `.agni/cimport` hold no planted links BEFORE any write.
-    crux::require_no_links(root, fs::path(state_dir), "state directory");
+    crux::RequireNoLinks(root, fs::path(state_dir), "state directory");
     if (fs::exists(cache_dir)) {
-        crux::require_no_links(root, fs::path(state_dir) / "cimport", "cimport cache directory");
+        crux::RequireNoLinks(root, fs::path(state_dir) / "cimport", "cimport cache directory");
     }
     // Only root package gets vendor-stage and root [c-source] include auto-discovery.
     const auto root_cs_include_dirs = collect_pkg_c_source_include_dirs(entry_pkg);
@@ -1132,8 +1132,8 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
             if (!scanned_paths.insert(key).second) {
                 return;
             }
-            const auto read = crux::read_bounded(cx_file, size_t{16} * 1024 * 1024);
-            if (read.status != crux::BoundedRead::Ok) {
+            const auto read = crux::ReadBounded(cx_file, size_t{16} * 1024 * 1024);
+            if (read.status != crux::BoundedRead::kOk) {
                 return;
             }
             scan_cx_c_imports(cx_file, read.text, cfg, scanned_sites);
@@ -1381,9 +1381,9 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
             }
 
             // Ensure `.agni/cimport/` has no planted symlinks before probing/writing.
-            crux::require_no_links(root, fs::path(state_dir), "state directory");
+            crux::RequireNoLinks(root, fs::path(state_dir), "state directory");
             if (fs::exists(cache_dir)) {
-                crux::require_no_links(root, fs::path(state_dir) / "cimport",
+                crux::RequireNoLinks(root, fs::path(state_dir) / "cimport",
                                        "cimport cache directory");
             }
 
@@ -1394,8 +1394,8 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
                 const auto vend_man = crux::bind_c::manifest_path(vend_cx);
                 std::string mwhy;
                 const auto man = crux::bind_c::read_manifest(vend_man, mwhy);
-                const auto cxb = crux::read_bounded(vend_cx, crux::bind_c::header_max_bytes);
-                if (!man || cxb.status != crux::BoundedRead::Ok) {
+                const auto cxb = crux::ReadBounded(vend_cx, crux::bind_c::header_max_bytes);
+                if (!man || cxb.status != crux::BoundedRead::kOk) {
                     throw cp::Error("PKG0002", "vendored [c-interop] module '" + job.module +
                                                    "' is missing or unreadable");
                 }
@@ -1479,15 +1479,15 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
                 }
                 mod_cx += ".agni";
             }
-            crux::require_no_links(root, mod_cx.lexically_relative(root), "c-import module file");
+            crux::RequireNoLinks(root, mod_cx.lexically_relative(root), "c-import module file");
             write_file_if_changed(mod_cx, hit->cx_text);
 
             if (is_root && vendor) {
                 const auto vend_cx = cp::c_import_vendored(root, synth);
                 write_file_if_changed(vend_cx, hit->cx_text);
                 const auto man_bytes =
-                    crux::read_bounded(hit->paths.manifest_path, crux::bind_c::manifest_max_bytes);
-                if (man_bytes.status == crux::BoundedRead::Ok) {
+                    crux::ReadBounded(hit->paths.manifest_path, crux::bind_c::manifest_max_bytes);
+                if (man_bytes.status == crux::BoundedRead::kOk) {
                     write_file_if_changed(crux::bind_c::manifest_path(vend_cx), man_bytes.text);
                 }
             }
@@ -1586,7 +1586,7 @@ class PlanFile {
                          '-' + std::to_string(random()));
             if (fs::create_directory(directory)) {
                 path = directory / "inputs.toml";
-                crux::write_file(path, data);
+                crux::WriteWholeFile(path, data);
                 return;
             }
         }
@@ -2000,7 +2000,7 @@ int run_unit_tests(Report& report, Compile& compile, bool& unit_tests, const fs:
     report.compiler.reset();
     report.unit_ran = true;
     const auto listing =
-        crux::capture_process({binary.string(), "--crux-test-list"}, program_output_limit);
+        crux::CaptureProcess({binary.string(), "--crux-test-list"}, program_output_limit);
     if (listing.exit_code) {
         throw cp::Error("PKG0010", "test binary did not list its tests: " + listing.err);
     }
@@ -2210,7 +2210,7 @@ int run_unit_tests(Report& report, Compile& compile, bool& unit_tests, const fs:
                 run.push_back(std::move(index));
             }
             auto result =
-                crux::capture_process(run, program_output_limit, false, 0, nullptr, nullptr,
+                crux::CaptureProcess(run, program_output_limit, false, 0, nullptr, nullptr,
                                       nullptr, live ? &watch : nullptr, false, true);
             const auto run_ended = Clock::now();
             std::optional<size_t> current;
@@ -2371,7 +2371,7 @@ struct BenchSampleRun {
 };
 std::vector<BenchEntry> list_bench_entries(const fs::path& binary) {
     const auto listing =
-        crux::capture_process({binary.string(), "--crux-bench-list"}, program_output_limit);
+        crux::CaptureProcess({binary.string(), "--crux-bench-list"}, program_output_limit);
     if (listing.exit_code) {
         throw cp::Error("PKG0010", "bench binary did not list its benches: " + listing.err);
     }
@@ -2394,7 +2394,7 @@ std::vector<BenchEntry> list_bench_entries(const fs::path& binary) {
 }
 BenchSampleRun run_bench_process(const fs::path& binary, size_t index, size_t warmup_ms,
                                  size_t samples) {
-    auto res = crux::capture_process(
+    auto res = crux::CaptureProcess(
         {binary.string(), "--crux-bench-run", std::to_string(index), "--warmup-ms",
          std::to_string(warmup_ms), "--samples", std::to_string(samples)},
         program_output_limit, false, 0, nullptr, nullptr, nullptr, nullptr, false, true);
@@ -2579,7 +2579,7 @@ int run_benchmarks(Report& report, Compile& compile, bool& bench_build, const fs
                   << ",\"cpu_wall_ratio\":" << b.cpu_wall_ratio << '}';
         }
         saved << "]}\n";
-        crux::write_file(save_path, saved.str());
+        crux::WriteWholeFile(save_path, saved.str());
     }
     if (ratio_exceeded) {
         report.emit(1, "PKG0010", "benchmark A/B median ratio exceeded --max-ratio");
@@ -2608,7 +2608,7 @@ fs::path resolve_build_root(const fs::path& root, const std::string& cli_build_d
     if (!cli_build_dir.empty()) {
         return fs::absolute(cli_build_dir).lexically_normal();
     }
-    if (const auto env_build = crux::agni_env("BUILD_DIR"); env_build && !env_build->empty()) {
+    if (const auto env_build = crux::AgniEnv("BUILD_DIR"); env_build && !env_build->empty()) {
         return fs::absolute(*env_build).lexically_normal();
     }
     if (manifest_build_dir && !manifest_build_dir->empty()) {
@@ -2656,14 +2656,14 @@ int run_clean_command(const fs::path& manifest, const std::string& cli_build_dir
             return;
         }
         if (rel.has_parent_path()) {
-            crux::require_no_links(root, rel.parent_path(), "clean artifact parent");
+            crux::RequireNoLinks(root, rel.parent_path(), "clean artifact parent");
         }
         if (status.type() != fs::file_type::directory) {
             return;
         }
         remove_dir_tree(full);
     };
-    const auto env_build = crux::agni_env("BUILD_DIR");
+    const auto env_build = crux::AgniEnv("BUILD_DIR");
     const bool cli_or_env_build = !cli_build_dir.empty() || (env_build && !env_build->empty());
     const auto state_dir = std::string(".agni");
     const auto effective_build_root = resolve_build_root(
@@ -2671,10 +2671,10 @@ int run_clean_command(const fs::path& manifest, const std::string& cli_build_dir
     clean_dir(".agni");
     clean_dir(fs::path("target") / "fuzz");
     clean_dir(fs::path("build") / "doc");
-    if (!crux::same_path(effective_build_root, root / state_dir / "build") &&
-        !crux::same_path(effective_build_root, root / state_dir) &&
-        !crux::same_path(effective_build_root, root / ".agni/build") &&
-        !crux::same_path(effective_build_root, root / ".crux/build")) {
+    if (!crux::SamePath(effective_build_root, root / state_dir / "build") &&
+        !crux::SamePath(effective_build_root, root / state_dir) &&
+        !crux::SamePath(effective_build_root, root / ".agni/build") &&
+        !crux::SamePath(effective_build_root, root / ".crux/build")) {
         std::error_code ec;
         const auto status = fs::symlink_status(effective_build_root, ec);
         if (!ec && status.type() != fs::file_type::not_found) {
@@ -2689,15 +2689,15 @@ int run_clean_command(const fs::path& manifest, const std::string& cli_build_dir
                 const bool is_ancestor_of_root = !rel_to_target.empty() &&
                                                  !rel_to_target.is_absolute() &&
                                                  *rel_to_target.begin() != "..";
-                if (canon_ec || canon_target.empty() || crux::same_path(canon_target, root) ||
-                    crux::same_path(canon_target, canon_target.root_path()) ||
-                    crux::same_path(canon_target, root.root_path()) || is_ancestor_of_root) {
+                if (canon_ec || canon_target.empty() || crux::SamePath(canon_target, root) ||
+                    crux::SamePath(canon_target, canon_target.root_path()) ||
+                    crux::SamePath(canon_target, root.root_path()) || is_ancestor_of_root) {
                     throw cp::Error("PKG0003", "refusing to clean unsafe build directory: " +
                                                    effective_build_root.string());
                 }
                 const auto inside = effective_build_root.lexically_relative(root);
                 if (!inside.empty() && !inside.is_absolute() && *inside.begin() != "..") {
-                    crux::require_no_links(root, inside, "clean build directory");
+                    crux::RequireNoLinks(root, inside, "clean build directory");
                 }
                 remove_dir_tree(effective_build_root);
             }
@@ -2746,11 +2746,11 @@ crux::ProcessOutput invoke_fix_compiler_check(
     const std::string& priority_flag, const char* diagnostics_version,
     const std::vector<std::pair<std::string, std::string>>& diag_environment,
     bool unit_tests = false) {
-    const auto compiler = crux::executable_path();
+    const auto compiler = crux::ExecutablePath();
     const auto& entry = graph.packages.at(graph.entry);
     const auto state_dir = std::string(".agni");
     if (!custom_cache) {
-        crux::require_no_links(root, fs::path(state_dir) / "compiler", "cache directory");
+        crux::RequireNoLinks(root, fs::path(state_dir) / "compiler", "cache directory");
     }
     const auto cache_root = custom_cache ? custom_cache_root : (root / state_dir / "compiler");
     PlanFile plan(cp::source_plan(graph, feature_sets, profile_chain));
@@ -2799,7 +2799,7 @@ crux::ProcessOutput invoke_fix_compiler_check(
     if (!priority_flag.empty()) {
         cmd.push_back("--priority=" + priority_flag);
     }
-    return crux::capture_process(cmd, SIZE_MAX, false, 0, nullptr, nullptr, &diag_environment);
+    return crux::CaptureProcess(cmd, SIZE_MAX, false, 0, nullptr, nullptr, &diag_environment);
 }
 std::vector<fs::path> dependency_roots(const cp::Graph& graph, const fs::path& norm_root) {
     std::vector<fs::path> roots;
@@ -2828,9 +2828,9 @@ resolve_fix_target_path(const fs::path& root, const fs::path& norm_root_raw,
     const fs::path raw_rel_raw = raw_abs.lexically_relative(norm_root_raw);
     const fs::path raw_rel_canon = raw_abs.lexically_relative(norm_root);
     if (!raw_rel_raw.empty() && *raw_rel_raw.begin() != "..") {
-        crux::require_no_links(root, raw_rel_raw, "fix target source");
+        crux::RequireNoLinks(root, raw_rel_raw, "fix target source");
     } else if (!raw_rel_canon.empty() && *raw_rel_canon.begin() != "..") {
-        crux::require_no_links(root, raw_rel_canon, "fix target source");
+        crux::RequireNoLinks(root, raw_rel_canon, "fix target source");
     }
     std::error_code ec;
     const auto abs_file = fs::weakly_canonical(input_path, ec);
@@ -2847,7 +2847,7 @@ resolve_fix_target_path(const fs::path& root, const fs::path& norm_root_raw,
             return std::nullopt;
         }
     }
-    crux::require_no_links(root, rel, "fix target source");
+    crux::RequireNoLinks(root, rel, "fix target source");
     return std::pair<fs::path, std::string>{abs_file, rel.generic_string()};
 }
 void apply_empty_line_expansion(const std::string& text, std::vector<FixEdit>& kept) {
@@ -3211,8 +3211,8 @@ int run_migrate_fix_command(
     crux::lsp::Json parsed;
     if (!diagnostics_json_path.empty()) {
         const auto abs_diag = fs::absolute(diagnostics_json_path).lexically_normal();
-        const auto read = crux::read_bounded(abs_diag, crux::source_size_limit());
-        if (read.status != crux::BoundedRead::Ok) {
+        const auto read = crux::ReadBounded(abs_diag, crux::source_size_limit());
+        if (read.status != crux::BoundedRead::kOk) {
             throw cp::Error("PKG0002", "cannot read diagnostics json: " + abs_diag.string());
         }
         parsed = crux::lsp::parse_json(read.text);
@@ -3252,8 +3252,8 @@ int run_migrate_fix_command(
 
     for (auto& [file_path, edits] : plan.by_file) {
         const auto& rel_str = plan.rel_names[file_path];
-        const auto read = crux::read_bounded(file_path, crux::source_size_limit());
-        if (read.status != crux::BoundedRead::Ok) {
+        const auto read = crux::ReadBounded(file_path, crux::source_size_limit());
+        if (read.status != crux::BoundedRead::kOk) {
             throw cp::Error("PKG0002", "cannot read fix target source: " + rel_str);
         }
         const std::string& text = read.text;
@@ -3302,7 +3302,7 @@ int run_migrate_fix_command(
 
     if (!dry_run) {
         for (const auto& pf : planned_files) {
-            crux::replace_file(pf.file_path, pf.updated);
+            crux::ReplaceFileContents(pf.file_path, pf.updated);
         }
         if (diagnostics_json_path.empty()) {
             if (!planned_files.empty()) {
@@ -3508,8 +3508,8 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
     const auto p = crux::ansi_palette(report.color);
     for (auto& [file_path, edits] : by_file) {
         const auto rel_str = file_path.lexically_relative(norm_root).generic_string();
-        const auto read = crux::read_bounded(file_path, crux::source_size_limit());
-        if (read.status != crux::BoundedRead::Ok) {
+        const auto read = crux::ReadBounded(file_path, crux::source_size_limit());
+        if (read.status != crux::BoundedRead::kOk) {
             throw cp::Error("PKG0002", "cannot read fix target source: " + rel_str);
         }
         const std::string& text = read.text;
@@ -3554,7 +3554,7 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
     }
 
     for (const auto& [file_path, updated] : replacements) {
-        crux::replace_file(file_path, updated);
+        crux::ReplaceFileContents(file_path, updated);
     }
     if (!report.json) {
         report.compiler.reset();
@@ -3593,7 +3593,7 @@ std::optional<InProcessHit> noop_in_process(
     checked_miss = false;
     explain_text.clear();
     try {
-        if (crux::environment_value("AGNI_INTERNAL_NOOP") == std::optional<std::string>("spawn")) {
+        if (crux::EnvironmentValue("AGNI_INTERNAL_NOOP") == std::optional<std::string>("spawn")) {
             return std::nullopt;
         }
         crux::NoopRequest request;
@@ -3640,7 +3640,7 @@ std::optional<InProcessHit> noop_in_process(
             return std::nullopt;
         }
         if (!timings_path.empty()) {
-            crux::write_file(timings_path, timings.json(crux::llvm_library_mapped()));
+            crux::WriteWholeFile(timings_path, timings.json(crux::llvm_library_mapped()));
         }
         auto [out, err] = crux::noop_hit_report(request, json, target.name, hit->output, version);
         if (explain_cache && !explain_text.empty()) {
@@ -3733,7 +3733,7 @@ int run_project(int argc, char** argv) {
                              "[--format json] | stop\n";
                 return 1;
             }
-            const auto compiler = crux::executable_path();
+            const auto compiler = crux::ExecutablePath();
             const bool sibling = current_build(compiler);
             if (sub == "status") {
                 bool json = false;
@@ -3760,7 +3760,7 @@ int run_project(int argc, char** argv) {
                 for (int i = 3; i < argc; ++i) {
                     cmd.emplace_back(argv[i]);
                 }
-                const auto res = crux::capture_process(cmd);
+                const auto res = crux::CaptureProcess(cmd);
                 relay(std::cout, res.out);
                 relay(std::cerr, res.err);
                 return res.exit_code;
@@ -3777,7 +3777,7 @@ int run_project(int argc, char** argv) {
                     }
                     return 0;
                 }
-                const auto res = crux::capture_process({compiler.string(), "--daemon-stop"});
+                const auto res = crux::CaptureProcess({compiler.string(), "--daemon-stop"});
                 relay(std::cout, res.out);
                 relay(std::cerr, res.err);
                 return res.exit_code;
@@ -3820,7 +3820,7 @@ int run_project(int argc, char** argv) {
             }
             // Unverified pair: use the selected compiler's own management CLI.
             auto check_running = [&]() {
-                return crux::capture_process({compiler.string(), "--daemon-status"});
+                return crux::CaptureProcess({compiler.string(), "--daemon-status"});
             };
             if (auto st = check_running(); st.exit_code == 0) {
                 relay(std::cout, st.out);
@@ -3896,7 +3896,7 @@ int run_project(int argc, char** argv) {
         std::optional<bool> daemon_flag;
         // AGNI_VERIFY_INCREMENTAL is the flag's alias: it must also skip the in-process no-op, or
         // the stale no-op hit it exists to catch is never compared.
-        const auto verify_environment = crux::agni_env("VERIFY_INCREMENTAL").value_or("");
+        const auto verify_environment = crux::AgniEnv("VERIFY_INCREMENTAL").value_or("");
         bool verify_incremental = !verify_environment.empty() && verify_environment != "0";
         std::string target = host, error_limit, jobs, test_jobs_str, borrow_scale, debug, sanitize,
                     cache_dir, build_dir, copy_to;
@@ -4291,7 +4291,7 @@ int run_project(int argc, char** argv) {
                 }
             } else if (arg.starts_with("--priority=")) {
                 priority_flag = arg.substr(11);
-                if (!crux::valid_process_priority(priority_flag)) {
+                if (!crux::ValidProcessPriority(priority_flag)) {
                     throw cp::Error("PKG0001", "--priority takes below-normal, normal or high");
                 }
             } else if (arg.starts_with('-')) {
@@ -4319,7 +4319,7 @@ int run_project(int argc, char** argv) {
         report.color = use_color;
         report.quiet = quiet;
         if (report.command != "bench" || !priority_flag.empty()) {
-            crux::set_process_priority(crux::resolve_process_priority(priority_flag));
+            crux::SetProcessPriority(crux::ResolveProcessPriority(priority_flag));
         }
         // The terminal line is drawn on the console device: while a child runs, this
         // process's stderr points at the capture file (capture_process).
@@ -4432,7 +4432,7 @@ int run_project(int argc, char** argv) {
         }
         std::string effective_cache_dir = cache_dir;
         if (effective_cache_dir.empty()) {
-            if (const auto env_cache = crux::agni_env("CACHE_DIR");
+            if (const auto env_cache = crux::AgniEnv("CACHE_DIR");
                 env_cache && !env_cache->empty()) {
                 effective_cache_dir = *env_cache;
             }
@@ -4906,7 +4906,7 @@ int run_project(int argc, char** argv) {
                 std::sort(interop_test_files.begin(), interop_test_files.end());
             }
         }
-        const auto exe_dir = crux::executable_path().parent_path();
+        const auto exe_dir = crux::ExecutablePath().parent_path();
         const bool allow_interop_generate = prepare || (check_or_lint && !report.locked);
         const std::vector<std::string> eff_profile_chain =
             profile_chain.empty() ? std::vector<std::string>{release ? "release" : "dev"}
@@ -4957,7 +4957,7 @@ int run_project(int argc, char** argv) {
             ui = cp::prepare_veyl(*report.graph, release, selected->name);
             report.phases.push_back({"veyl", elapsed(began), ui->cached});
         }
-        const auto compiler = crux::executable_path();
+        const auto compiler = crux::ExecutablePath();
         bool strict_build = false;
         if (report.command == "build" &&
             (fs::exists(fs::symlink_status(root / "agni-lint.toml")) ||
@@ -4996,7 +4996,7 @@ int run_project(int argc, char** argv) {
         if (prepare && report.command != "fetch" && !library_build) {
             const auto links_state_dir = std::string(".agni");
             if (!custom_cache) {
-                crux::require_no_links(root, fs::path(links_state_dir) / "compiler",
+                crux::RequireNoLinks(root, fs::path(links_state_dir) / "compiler",
                                        "cache directory");
             }
             project_links = cp::resolve_link_inputs(
@@ -5038,7 +5038,7 @@ int run_project(int argc, char** argv) {
             const bool checking = check_or_lint || library_build;
             const auto& entry = graph.packages.at(graph.entry);
             if (!custom_cache) {
-                crux::require_no_links(root, fs::path(root_state_dir) / "compiler",
+                crux::RequireNoLinks(root, fs::path(root_state_dir) / "compiler",
                                        "cache directory");
             }
             const auto plan_text = cp::source_plan(graph, active_features, profile_chain);
@@ -5047,10 +5047,10 @@ int run_project(int argc, char** argv) {
             auto guard_metadata = [&](const fs::path& written, const char* what) {
                 for (const auto& [id, package] : graph.packages) {
                     (void)id;
-                    if (crux::same_path(written, package.root / "agni.toml") ||
-                        crux::same_path(written, package.root / "agni.lock") ||
-                        crux::same_path(written, package.root / "crux.toml") ||
-                        crux::same_path(written, package.root / "crux.lock")) {
+                    if (crux::SamePath(written, package.root / "agni.toml") ||
+                        crux::SamePath(written, package.root / "agni.lock") ||
+                        crux::SamePath(written, package.root / "crux.toml") ||
+                        crux::SamePath(written, package.root / "crux.lock")) {
                         throw cp::Error("PKG0003",
                                         std::string(what) +
                                             " must not overwrite package metadata or a linked "
@@ -5106,7 +5106,7 @@ int run_project(int argc, char** argv) {
                 // compiler creates, locks or replaces anything through it.
                 const auto inside = destination.lexically_relative(root);
                 if (!inside.empty() && (*inside.begin() == ".agni" || *inside.begin() == ".crux")) {
-                    crux::require_no_links(root, inside.parent_path(), "build output directory");
+                    crux::RequireNoLinks(root, inside.parent_path(), "build output directory");
                 }
                 guard_metadata(destination, "output");
                 if (!destination.parent_path().empty()) {
@@ -5121,7 +5121,7 @@ int run_project(int argc, char** argv) {
                     const auto inside_copy = effective_copy_to.lexically_relative(root);
                     if (!inside_copy.empty() &&
                         (*inside_copy.begin() == ".agni" || *inside_copy.begin() == ".crux")) {
-                        crux::require_no_links(root, inside_copy, "copy_to directory");
+                        crux::RequireNoLinks(root, inside_copy, "copy_to directory");
                     }
                     guard_metadata(effective_copy_to / destination.filename(), "copy output");
                     if (fs::exists(effective_copy_to) && !fs::is_directory(effective_copy_to)) {
@@ -5559,7 +5559,7 @@ int run_project(int argc, char** argv) {
                         fallback_command.push_back("--no-daemon");
                     }
                     const std::vector<std::string> drop_hint{"AGNI_INTERNAL_NOOP_CHECKED"};
-                    out.compiler = crux::capture_process(
+                    out.compiler = crux::CaptureProcess(
                         fallback_command, SIZE_MAX, false, 0, nullptr,
                         compiler_matches_toolchain ? nullptr : &drop_hint, &origin);
                 }
@@ -5595,7 +5595,7 @@ int run_project(int argc, char** argv) {
                 const auto inside_copy = effective_copy_to.lexically_relative(root);
                 if (!inside_copy.empty() &&
                     (*inside_copy.begin() == ".agni" || *inside_copy.begin() == ".crux")) {
-                    crux::require_no_links(root, inside_copy, "copy_to directory");
+                    crux::RequireNoLinks(root, inside_copy, "copy_to directory");
                 }
                 std::error_code dir_ec;
                 fs::create_directories(effective_copy_to, dir_ec);
@@ -5610,7 +5610,7 @@ int run_project(int argc, char** argv) {
                     }
                     const fs::path dst_file =
                         (effective_copy_to / src.filename()).lexically_normal();
-                    if (crux::same_path(src, dst_file)) {
+                    if (crux::SamePath(src, dst_file)) {
                         return;
                     }
                     guard_metadata(dst_file, what);
@@ -5626,7 +5626,7 @@ int run_project(int argc, char** argv) {
                                                        dst_file.string() + ": " +
                                                        copy_ec.message());
                     }
-                    crux::publish_file(staged, dst_file);
+                    crux::PublishFile(staged, dst_file);
                     out.copied_artifacts.push_back(dst_file.string());
                     if (verbose && !report.json) {
                         const std::lock_guard<std::mutex> lock(verbose_mu);
@@ -5650,10 +5650,10 @@ int run_project(int argc, char** argv) {
                                          fs::absolute(destination).lexically_normal(),
                                          crux::opt_option(opt), false, sanitize_key, effective_lto);
                     const fs::path slot_dir = cache_root / slot;
-                    crux::require_no_links(slot_dir, fs::path("dev-deps-sidecar"),
+                    crux::RequireNoLinks(slot_dir, fs::path("dev-deps-sidecar"),
                                            "dev-deps sidecar");
-                    const auto sc = crux::read_bounded(slot_dir / "dev-deps-sidecar", 512);
-                    if (sc.status != crux::BoundedRead::Ok) {
+                    const auto sc = crux::ReadBounded(slot_dir / "dev-deps-sidecar", 512);
+                    if (sc.status != crux::BoundedRead::kOk) {
                         throw cp::Error(
                             "PKG0002", "cannot copy dev-shared-deps runtime: missing or unreadable "
                                        "dev-deps-sidecar");
@@ -5667,7 +5667,7 @@ int run_project(int argc, char** argv) {
                     }
                     if (parsed->has_runtime) {
                         const fs::path rt_src = destination.parent_path() / parsed->filename;
-                        crux::require_no_links(destination.parent_path(),
+                        crux::RequireNoLinks(destination.parent_path(),
                                                fs::path(parsed->filename),
                                                "dev-shared-deps runtime");
                         std::error_code src_ec;
@@ -5680,7 +5680,7 @@ int run_project(int argc, char** argv) {
                         }
                         const fs::path rt_dst =
                             (effective_copy_to / rt_src.filename()).lexically_normal();
-                        if (!crux::same_path(rt_src, rt_dst)) {
+                        if (!crux::SamePath(rt_src, rt_dst)) {
                             guard_metadata(rt_dst, "copy dev-shared-deps runtime");
                             const fs::path rt_staged =
                                 effective_copy_to /
@@ -5736,7 +5736,7 @@ int run_project(int argc, char** argv) {
                         copy_artifact(pdb, "copy PDB");
                     }
                     if (staged_dev_deps) {
-                        crux::publish_file(staged_dev_deps->staged, staged_dev_deps->dst_file);
+                        crux::PublishFile(staged_dev_deps->staged, staged_dev_deps->dst_file);
                         out.copied_artifacts.push_back(staged_dev_deps->dst_file.string());
                         if (verbose && !report.json) {
                             const std::lock_guard<std::mutex> lock(verbose_mu);
@@ -5757,7 +5757,7 @@ int run_project(int argc, char** argv) {
                 phase_start = std::chrono::steady_clock::now();
                 std::vector<std::string> run{destination.string()};
                 run.insert(run.end(), program_arguments.begin(), program_arguments.end());
-                out.program = crux::capture_process(run, program_output_limit, false, 0, nullptr,
+                out.program = crux::CaptureProcess(run, program_output_limit, false, 0, nullptr,
                                                     nullptr, nullptr, nullptr, false, true);
                 out.phases.push_back({"execution", elapsed(phase_start), std::nullopt});
                 // H1.6 (D85): a panic trace in stderr is symbolized against the exe just run.
@@ -5783,11 +5783,11 @@ int run_project(int argc, char** argv) {
                 // non-zero exit. The user's `-- args` follow ours (libFuzzer: last flag wins).
                 const auto base = root / "target" / "fuzz" / fuzz_directory;
                 const auto inside = fs::path("target") / "fuzz" / fuzz_directory;
-                crux::require_no_links(root, inside, "fuzz directory");
+                crux::RequireNoLinks(root, inside, "fuzz directory");
                 fs::create_directories(base / "corpus");
                 fs::create_directories(base / "artifacts");
-                crux::require_no_links(root, inside / "corpus", "fuzz corpus directory");
-                crux::require_no_links(root, inside / "artifacts", "fuzz artifact directory");
+                crux::RequireNoLinks(root, inside / "corpus", "fuzz corpus directory");
+                crux::RequireNoLinks(root, inside / "artifacts", "fuzz artifact directory");
                 std::vector<std::string> run{destination.string(),
                                              "-artifact_prefix=" +
                                                  ((base / "artifacts").string() + "/")};
@@ -5796,7 +5796,7 @@ int run_project(int argc, char** argv) {
                 phase_start = std::chrono::steady_clock::now();
                 if (report.json) {
                     // The envelope carries the output; keep its tail (the final crash report).
-                    out.program = crux::capture_process(run, program_output_limit, true, 0, nullptr,
+                    out.program = crux::CaptureProcess(run, program_output_limit, true, 0, nullptr,
                                                         nullptr, nullptr, nullptr, false, true);
                     out.phases.push_back({"execution", elapsed(phase_start), std::nullopt});
                     out.exit_code = out.program->exit_code;
@@ -5811,7 +5811,7 @@ int run_project(int argc, char** argv) {
                 std::cerr.flush();
                 std::fflush(nullptr);
                 InterruptGuard interrupt;
-                const int code = crux::process(run);
+                const int code = crux::RunProcess(run);
                 out.phases.push_back({"execution", elapsed(phase_start), std::nullopt});
                 out.exit_code = code;
                 return code;
@@ -5838,7 +5838,7 @@ int run_project(int argc, char** argv) {
             }
             const auto& entry_pkg = graph.packages.at(graph.entry);
             const std::string plan_text = cp::source_plan(graph, feature_sets, profile_chain);
-            crux::Source src{entry_pkg.entry.string(), crux::read_file(entry_pkg.entry), {}};
+            crux::Source src{entry_pkg.entry.string(), crux::ReadWholeFile(entry_pkg.entry), {}};
             src.validate();
             const auto sp = crux::read_source_plan(src, fs::path(), &plan_text);
             auto tokens = crux::lex(src);
@@ -5872,7 +5872,7 @@ int run_project(int argc, char** argv) {
             const auto& entry = graph.packages.at(graph.entry);
             const auto doc_state_dir = std::string(".agni");
             if (!custom_cache) {
-                crux::require_no_links(root, fs::path(doc_state_dir) / "compiler",
+                crux::RequireNoLinks(root, fs::path(doc_state_dir) / "compiler",
                                        "cache directory");
             }
             const auto cache_root =
@@ -5900,7 +5900,7 @@ int run_project(int argc, char** argv) {
                 command.push_back("--priority=" + priority_flag);
             }
             start = std::chrono::steady_clock::now();
-            report.compiler = crux::capture_process(command, SIZE_MAX, false, 0, nullptr, nullptr,
+            report.compiler = crux::CaptureProcess(command, SIZE_MAX, false, 0, nullptr, nullptr,
                                                     &diag_environment);
             report.phases.push_back({"compiler_doc", elapsed(start), std::nullopt});
             int code = report.compiler->exit_code;
@@ -6035,10 +6035,10 @@ int run_project(int argc, char** argv) {
                 const auto inside_tests = tests_dir.lexically_relative(root);
                 if (!inside_tests.empty() &&
                     (*inside_tests.begin() == ".agni" || *inside_tests.begin() == ".crux")) {
-                    crux::require_no_links(root, inside_tests, "build output directory");
+                    crux::RequireNoLinks(root, inside_tests, "build output directory");
                 }
                 fs::create_directories(tests_dir);
-                const auto sep_env = crux::agni_env("SEPARATE_TEST_BINS").value_or("");
+                const auto sep_env = crux::AgniEnv("SEPARATE_TEST_BINS").value_or("");
                 const bool separate_test_bins =
                     separate_test_bins_flag || (!sep_env.empty() && sep_env != "0");
                 std::vector<std::optional<size_t>> bundle_slots(files.size());
@@ -6079,7 +6079,7 @@ int run_project(int argc, char** argv) {
                         const auto inside_bundle = bundle_dir.lexically_relative(root);
                         if (!inside_bundle.empty() && (*inside_bundle.begin() == ".agni" ||
                                                        *inside_bundle.begin() == ".crux")) {
-                            crux::require_no_links(root, inside_bundle, "test bundle directory");
+                            crux::RequireNoLinks(root, inside_bundle, "test bundle directory");
                         }
                         fs::create_directories(bundle_dir);
                         for (const auto& entry : bundle_entries) {
@@ -6250,7 +6250,7 @@ int run_project(int argc, char** argv) {
                         int code = 0;
                         if (bundle_slots[idx].has_value()) {
                             const auto phase_start = std::chrono::steady_clock::now();
-                            outcome.result.program = crux::capture_process(
+                            outcome.result.program = crux::CaptureProcess(
                                 {bundle_exe.string(),
                                  "--agni-run-prog=" + std::to_string(*bundle_slots[idx])},
                                 program_output_limit, false, 0, nullptr, nullptr, nullptr, nullptr,
@@ -6550,7 +6550,7 @@ int main(int argc, char** argv) {
             argv = chosen;
         }
         driver_start = std::chrono::steady_clock::now();
-        crux::tune_process();
+        crux::TuneProcess();
         // `agni fmt` parses in process: run every command on the frontend stack (stack.hpp).
         return crux::run_on_frontend_stack([&] { return run_project(argc, argv); });
     } catch (const std::exception& error) {

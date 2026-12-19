@@ -12,7 +12,7 @@ from test_build_identity import source_controls  # noqa: E402
 import test_lang_item_inventory as inventory  # noqa: E402
 
 
-FAULT = 'const auto fault = ir_fault(environment_value("AGNI_INTERNAL_IR_FAULT"));'
+FAULT = 'const auto fault = ir_fault(EnvironmentValue("AGNI_INTERNAL_IR_FAULT"));'
 CALL = 'api.LLVMParseIRInContext2\n(context);'
 GUARD = 'if (fault == IrFault::Text &&\n    cgu == 0) {'
 VENDOR = 'if (a.space == "link" && a.name == "vendor") { marked_vendor = true; }'

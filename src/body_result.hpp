@@ -36,7 +36,7 @@ namespace crux {
 
 // Kill switch (`AGNI_PARALLEL_BODIES=off|0|false`).
 inline bool parallel_bodies_enabled() {
-    if (const auto val = agni_env("PARALLEL_BODIES")) {
+    if (const auto val = AgniEnv("PARALLEL_BODIES")) {
         std::string low = *val;
         for (char& c : low) {
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));

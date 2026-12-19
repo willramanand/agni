@@ -90,7 +90,7 @@ void mark_conformance_exports(const Program& program, Partition& result) {
 O2Cgus o2_cgus() {
     // D-P2.30: per-module CGUs by default; read once (a build partitions twice: emit + build).
     static const O2Cgus value = [] {
-        const auto raw = environment_value("AGNI_INTERNAL_O2_CGUS");
+        const auto raw = EnvironmentValue("AGNI_INTERNAL_O2_CGUS");
         return raw && *raw == "whole" ? O2Cgus::whole : O2Cgus::module;
     }();
     return value;
@@ -101,7 +101,7 @@ const char* o2_cgus_name(O2Cgus strategy) {
 InstancePlacement instance_placement() {
     // Read once (a build partitions more than once: emit + build).
     static const InstancePlacement value = [] {
-        const auto raw = environment_value("AGNI_INTERNAL_INSTANCES");
+        const auto raw = EnvironmentValue("AGNI_INTERNAL_INSTANCES");
         return raw && *raw == "copies" ? InstancePlacement::copies : InstancePlacement::owned;
     }();
     return value;
@@ -193,7 +193,7 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
     const bool use_memo = !whole_program && pruning && partition_memo_enabled() &&
                           (!program.body_summaries || program.body_summaries->read) &&
                           !instance_recheck_forced() && !program.units.empty();
-    const bool trace_memo = environment_value("AGNI_INTERNAL_TRACE_PARTITION_MEMO") == "1";
+    const bool trace_memo = EnvironmentValue("AGNI_INTERNAL_TRACE_PARTITION_MEMO") == "1";
     std::optional<fs::path> memo_dir;
     std::optional<Digest> memo_secret;
     if (use_memo) {

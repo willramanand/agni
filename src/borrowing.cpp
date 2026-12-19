@@ -656,7 +656,7 @@ class RefSet {
     // Checked off the meter under CROSSCHECK (an uncached walk per call).
     void verify() const {
         static const bool on =
-            environment_value("AGNI_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1";
+            EnvironmentValue("AGNI_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1";
         const RefRegions* table = ref_regions();
         if (on && region_ && table && !table->holds_loans(region_)) {
             throw std::logic_error("internal error: a non-null loan region holds no loans");
@@ -748,7 +748,7 @@ enum class NoteSite { none, join_deferred, join_local, reinstate, retain, store,
 // is shown firing per site (test_sparse_holder_index_fault).
 NoteSite skipped_note_site() {
     static const NoteSite site = [] {
-        const auto value = environment_value("AGNI_INTERNAL_BORROW_SPARSE_FAULT").value_or("");
+        const auto value = EnvironmentValue("AGNI_INTERNAL_BORROW_SPARSE_FAULT").value_or("");
         return value == "note_join_deferred" ? NoteSite::join_deferred
                : value == "note_join_local"  ? NoteSite::join_local
                : value == "note_reinstate"   ? NoteSite::reinstate
@@ -2132,7 +2132,7 @@ Engine borrow_engine() {
         return *forced;
     }
     static const Engine engine = [] {
-        return environment_value("AGNI_INTERNAL_BORROW_DENSE").value_or("") == "1" ? Engine::dense
+        return EnvironmentValue("AGNI_INTERNAL_BORROW_DENSE").value_or("") == "1" ? Engine::dense
                                                                                    : Engine::sparse;
     }();
     return engine;
@@ -2179,7 +2179,7 @@ enum class Fault {
 };
 Fault sparse_fault() {
     static const Fault fault = [] {
-        const auto value = environment_value("AGNI_INTERNAL_BORROW_SPARSE_FAULT").value_or("");
+        const auto value = EnvironmentValue("AGNI_INTERNAL_BORROW_SPARSE_FAULT").value_or("");
         return value == "1"             ? Fault::on
                : value == "replay"      ? Fault::replay
                : value == "replay_stop" ? Fault::replay_stop
@@ -9945,7 +9945,7 @@ class BorrowChecker {
     // Test hook (history.md#r4-foundations a3): AGNI_INTERNAL_LIVENESS_WORK=1 prints the liveness
     // work per function on stderr, so a test can show it stays linear in the body.
     static bool liveness_work_report() {
-        static const bool on = environment_value("AGNI_INTERNAL_LIVENESS_WORK").value_or("") == "1";
+        static const bool on = EnvironmentValue("AGNI_INTERNAL_LIVENESS_WORK").value_or("") == "1";
         return on;
     }
     // Test hook (a5): AGNI_INTERNAL_CLOSE_CHECK=1 makes close() verify its no-loan shortcut
@@ -9956,16 +9956,16 @@ class BorrowChecker {
     // permits, region invariants), all off the meter (mismatch -> E9000). Test / A-B hook (sp6i,
     // D422): AGNI_INTERNAL_BORROW_SHARE=0 turns shared head phis off.
     static bool share_disabled() {
-        static const bool off = environment_value("AGNI_INTERNAL_BORROW_SHARE").value_or("") == "0";
+        static const bool off = EnvironmentValue("AGNI_INTERNAL_BORROW_SHARE").value_or("") == "0";
         return off;
     }
     static bool sparse_crosscheck() {
         static const bool on =
-            environment_value("AGNI_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1";
+            EnvironmentValue("AGNI_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1";
         return on;
     }
     static bool close_check() {
-        static const bool on = environment_value("AGNI_INTERNAL_CLOSE_CHECK").value_or("") == "1";
+        static const bool on = EnvironmentValue("AGNI_INTERNAL_CLOSE_CHECK").value_or("") == "1";
         return on;
     }
     // Loop forest + intervals + death lists (history.md#borrow-sparse sp3, D155), charged as it
@@ -10157,7 +10157,7 @@ struct Replay {
 // runs (CROSSCHECK, SPARSE_FAULT) or an engine is forced (DENSE=1, the fuzz override).
 uint64_t small_body_bytes() {
     static const uint64_t bytes = [] {
-        const auto value = environment_value("AGNI_INTERNAL_BORROW_SMALL");
+        const auto value = EnvironmentValue("AGNI_INTERNAL_BORROW_SMALL");
         if (!value || value->empty()) {
             return uint64_t{2048};
         }
@@ -10174,7 +10174,7 @@ uint64_t small_body_bytes() {
 }
 bool small_dense(const Function& function) {
     static const bool hooks =
-        environment_value("AGNI_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1" ||
+        EnvironmentValue("AGNI_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1" ||
         sparse_fault() != Fault::off;
     const uint64_t small_limit = small_body_bytes();
     return !hooks && !engine_override() && borrow_engine() == Engine::sparse && small_limit > 0 &&
@@ -10315,7 +10315,7 @@ class BorrowLog {
   public:
     static BorrowLog* instance() {
         static BorrowLog* log = []() -> BorrowLog* {
-            const auto directory = environment_value("AGNI_INTERNAL_BORROW_LOG");
+            const auto directory = EnvironmentValue("AGNI_INTERNAL_BORROW_LOG");
             if (!directory || directory->empty()) {
                 return nullptr;
             }
@@ -11108,7 +11108,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     // spellings). Any escape (error limit Stop, internal error) rolls the units back and the
     // serial loop reruns them, so the outcome is always the serial one.
     static const bool liveness_report =
-        environment_value("AGNI_INTERNAL_LIVENESS_WORK").value_or("") == "1";
+        EnvironmentValue("AGNI_INTERNAL_LIVENESS_WORK").value_or("") == "1";
     const progress::Scope stage(progress::Stage::borrow, order.size());
     const size_t workers = frontend_workers(order.size());
     const bool parallel = workers > 1 && !log && !borrow_facts_sink() && !engine_override() &&

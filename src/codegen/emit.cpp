@@ -55,7 +55,7 @@ const HostCpuInfo& host_cpu_info(const LlvmApi& api) {
     return info;
 }
 void initialize_llvm_time_passes(const LlvmApi& api) {
-    if (environment_value("AGNI_INTERNAL_LLVM_TIME_PASSES").value_or("") != "1") {
+    if (EnvironmentValue("AGNI_INTERNAL_LLVM_TIME_PASSES").value_or("") != "1") {
         return;
     }
     static std::once_flag once;

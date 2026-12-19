@@ -227,7 +227,7 @@ bool ast_trace_enabled() {
     if (!daemon_is_server_process()) {
         return false;
     }
-    const auto v = agni_env("DAEMON_AST_TRACE");
+    const auto v = AgniEnv("DAEMON_AST_TRACE");
     return v && *v == "1";
 }
 
@@ -235,7 +235,7 @@ bool snapshot_trace_enabled() {
     if (!daemon_is_server_process()) {
         return false;
     }
-    const auto v = agni_env("DAEMON_SNAPSHOT_TRACE");
+    const auto v = AgniEnv("DAEMON_SNAPSHOT_TRACE");
     if (v && *v == "1") {
         return true;
     }
@@ -254,7 +254,7 @@ std::string ast_fault_mode() {
     if (!daemon_is_server_process()) {
         return {};
     }
-    return agni_env("DAEMON_AST_FAULT").value_or("");
+    return AgniEnv("DAEMON_AST_FAULT").value_or("");
 }
 
 void trace_ast_line(std::string_view line) {
@@ -378,9 +378,9 @@ bool daemon_lookup_module_ast(const fs::path& canonical_path, size_t source_limi
 
     // Inside the 2-second racily-clean window (at store time or lookup time) or mtime-touched with
     // same size: read once from OS page cache and compare bytes.
-    auto read = read_bounded(canonical_path, source_limit);
+    auto read = ReadBounded(canonical_path, source_limit);
     const auto st_after_read = query_file_stat(canonical_path);
-    if (read.status != BoundedRead::Ok) {
+    if (read.status != BoundedRead::kOk) {
         return false;
     }
     if (read.text == snapshot.source_text) {
@@ -661,9 +661,9 @@ bool daemon_capture_single_warm_stamp(const Unit& u, size_t source_limit, WarmUn
     const bool fast_verified =
         u.read_stat && *u.read_stat == *st && stat_outside_racy_window(*st, now_ns);
     if (!fast_verified) {
-        const auto disk = read_bounded(upath, source_limit);
+        const auto disk = ReadBounded(upath, source_limit);
         const auto st_after = query_file_stat(upath);
-        if (disk.status != BoundedRead::Ok || !st_after || *st_after != *st ||
+        if (disk.status != BoundedRead::kOk || !st_after || *st_after != *st ||
             hash_bytes(disk.text) != compiled_digest) {
             return false;
         }
@@ -679,9 +679,9 @@ bool daemon_capture_single_warm_stamp(const Unit& u, size_t source_limit, WarmUn
             return false;
         }
         const Digest emb_digest = hash_bytes(emb.bytes);
-        const auto disk = read_bounded(epath, embed_size_limit());
+        const auto disk = ReadBounded(epath, embed_size_limit());
         const auto est_after = query_file_stat(epath);
-        if (disk.status != BoundedRead::Ok || !est_after || *est_after != *est ||
+        if (disk.status != BoundedRead::kOk || !est_after || *est_after != *est ||
             hash_bytes(disk.text) != emb_digest) {
             return false;
         }
@@ -728,8 +728,8 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry, const Source& root_
         if (!before || before->size != hop.bytes.size()) {
             return false;
         }
-        const auto disk = read_bounded(path, source_limit);
-        if (disk.status != BoundedRead::Ok || disk.text != hop.bytes ||
+        const auto disk = ReadBounded(path, source_limit);
+        if (disk.status != BoundedRead::kOk || disk.text != hop.bytes ||
             query_file_stat(path) != before) {
             return false;
         }
@@ -771,8 +771,8 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry, const Source& root_
             }
             if (!stat_outside_racy_window(*cur_estat, stamp.stored_at_ns) ||
                 !stat_outside_racy_window(*cur_estat, now_ns)) {
-                const auto read = read_bounded(fs::path(epath), embed_size_limit());
-                if (read.status != BoundedRead::Ok || hash_bytes(read.text) != edigest ||
+                const auto read = ReadBounded(fs::path(epath), embed_size_limit());
+                if (read.status != BoundedRead::kOk || hash_bytes(read.text) != edigest ||
                     read.text != unit.embedded[e].bytes) {
                     ok.store(false, std::memory_order_relaxed);
                     return false;
@@ -793,9 +793,9 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry, const Source& root_
 
         // Either stat drifted (edit or touch) or inside 2s racily-clean window: read once.
         const int64_t read_start_ns = wall_now_ns();
-        auto read = read_bounded(upath, source_limit);
+        auto read = ReadBounded(upath, source_limit);
         const auto post_stat = query_file_stat(upath);
-        if (read.status != BoundedRead::Ok) {
+        if (read.status != BoundedRead::kOk) {
             ok.store(false, std::memory_order_relaxed);
             return false;
         }

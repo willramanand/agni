@@ -211,7 +211,7 @@ class Screen {
     Screen& operator=(const Screen&) = delete;
 
     bool open() {
-        if (!stdout_terminal() || environment_value("TERM") == "dumb") {
+        if (!stdout_terminal() || EnvironmentValue("TERM") == "dumb") {
             return false;
         }
 #ifdef _WIN32

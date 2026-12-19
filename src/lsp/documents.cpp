@@ -133,9 +133,9 @@ struct StallSpec {
 };
 std::optional<StallSpec> stall_spec(const fs::path& path, bool probing) {
     static const std::string analysis =
-        environment_value("AGNI_INTERNAL_ANALYSIS_STALL").value_or(std::string());
+        EnvironmentValue("AGNI_INTERNAL_ANALYSIS_STALL").value_or(std::string());
     static const std::string probe =
-        environment_value("AGNI_INTERNAL_PROBE_STALL").value_or(std::string());
+        EnvironmentValue("AGNI_INTERNAL_PROBE_STALL").value_or(std::string());
     const std::string& spec = probing ? probe : analysis;
     const auto first = spec.find(':');
     const auto last = spec.rfind(':');
@@ -540,7 +540,7 @@ std::shared_ptr<Analysis> analyze_once(const fs::path& path, const std::string& 
         // checks every body (it is the reference a recheck must match). Tests turn the body
         // scope off to compare a scoped recheck with an unscoped one.
         static const bool all_bodies =
-            environment_value("AGNI_INTERNAL_PROBE_ALL_BODIES").value_or("") == "1";
+            EnvironmentValue("AGNI_INTERNAL_PROBE_ALL_BODIES").value_or("") == "1";
         if (base && probing && !all_bodies) {
             result->index.probe_focus = focus;
         }

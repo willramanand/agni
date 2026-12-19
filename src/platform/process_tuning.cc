@@ -27,11 +27,11 @@
 
 namespace crux {
 namespace {
-std::atomic<ProcessPriority> active_priority{ProcessPriority::Normal};
+std::atomic<ProcessPriority> active_priority{ProcessPriority::kNormal};
 std::atomic<uint64_t> priority_generation{0};
 
 #if defined(_WIN32)
-void clear_ecoqos(void* process) {
+void ClearEcoqos(void* process) {
   // D-P2.34: Windows 11 infers EcoQoS for background-launched or below-normal
   // processes on hybrid CPUs (keeping threads on E-cores even when P-cores are
   // idle). Explicitly opt out of execution-speed throttling so idle P-cores
@@ -43,28 +43,28 @@ void clear_ecoqos(void* process) {
   SetProcessInformation(process, ProcessPowerThrottling, &state, sizeof(state));
 }
 
-void apply_windows_process_priority(void* process, ProcessPriority priority,
+void ApplyWindowsProcessPriority(void* process, ProcessPriority priority,
                                     bool is_child_tool) {
-  if (priority == ProcessPriority::Normal) {
+  if (priority == ProcessPriority::kNormal) {
     // Leave OS default priority class and QoS untouched.
     return;
   }
   const DWORD current = GetPriorityClass(process);
-  if (priority == ProcessPriority::BelowNormal) {
+  if (priority == ProcessPriority::kBelowNormal) {
     // Preserve any inherited class lower than Normal; only drop child tools
     // (linker) to BELOW_NORMAL (unless already IDLE), and opt out of EcoQoS so
     // idle P-cores stay usable.
     if (is_child_tool && current != IDLE_PRIORITY_CLASS) {
       SetPriorityClass(process, BELOW_NORMAL_PRIORITY_CLASS);
     }
-    clear_ecoqos(process);
+    ClearEcoqos(process);
     return;
   }
   // ProcessPriority::High: never raise an inherited IDLE/BELOW_NORMAL class up
   // to NORMAL and never lower NORMAL+; explicitly opt out of EcoQoS for
   // dedicated CI/benchmark runs.
   (void)current;
-  clear_ecoqos(process);
+  ClearEcoqos(process);
 }
 #endif
 
@@ -85,7 +85,7 @@ std::atomic<Spawner*> spawner{nullptr};
 // Called on the thread that applies the priority (main), whose nice
 // tune_worker_thread never raises, so the helper keeps the process's own
 // priority.
-void start_spawner() {
+void StartSpawner() {
   static std::once_flag once;
   std::call_once(once, [] {
     errno = 0;
@@ -120,51 +120,51 @@ void start_spawner() {
 #endif
 }  // namespace
 
-bool valid_process_priority(std::string_view value) {
-  return parse_process_priority(value).has_value();
+bool ValidProcessPriority(std::string_view value) {
+  return ParseProcessPriority(value).has_value();
 }
 
-std::optional<ProcessPriority> parse_process_priority(std::string_view value) {
+std::optional<ProcessPriority> ParseProcessPriority(std::string_view value) {
   if (value == "below-normal") {
-    return ProcessPriority::BelowNormal;
+    return ProcessPriority::kBelowNormal;
   }
   if (value == "normal") {
-    return ProcessPriority::Normal;
+    return ProcessPriority::kNormal;
   }
   if (value == "high") {
-    return ProcessPriority::High;
+    return ProcessPriority::kHigh;
   }
   return std::nullopt;
 }
 
-std::string_view process_priority_name(ProcessPriority priority) {
+std::string_view ProcessPriorityName(ProcessPriority priority) {
   switch (priority) {
-    case ProcessPriority::BelowNormal:
+    case ProcessPriority::kBelowNormal:
       return "below-normal";
-    case ProcessPriority::Normal:
+    case ProcessPriority::kNormal:
       return "normal";
-    case ProcessPriority::High:
+    case ProcessPriority::kHigh:
       return "high";
   }
   return "normal";
 }
 
-ProcessPriority resolve_process_priority(std::string_view flag_value) {
+ProcessPriority ResolveProcessPriority(std::string_view flag_value) {
   if (!flag_value.empty()) {
-    if (const auto parsed = parse_process_priority(flag_value)) {
+    if (const auto parsed = ParseProcessPriority(flag_value)) {
       return *parsed;
     }
   }
-  if (const auto env = agni_env("PRIORITY"); env && !env->empty()) {
-    if (const auto parsed = parse_process_priority(*env)) {
+  if (const auto env = AgniEnv("PRIORITY"); env && !env->empty()) {
+    if (const auto parsed = ParseProcessPriority(*env)) {
       return *parsed;
     }
   }
-  return std::thread::hardware_concurrency() > 2 ? ProcessPriority::BelowNormal
-                                                 : ProcessPriority::Normal;
+  return std::thread::hardware_concurrency() > 2 ? ProcessPriority::kBelowNormal
+                                                 : ProcessPriority::kNormal;
 }
 
-void tune_process() {
+void TuneProcess() {
 #if defined(__GLIBC__)
   // D-P2.33: glibc grows each thread arena a few pages at a time (mprotect) and
   // trims it again (MADV_DONTNEED); both take the process-wide mmap_lock that
@@ -176,41 +176,41 @@ void tune_process() {
 #endif
 }
 
-void set_process_priority(ProcessPriority priority) {
+void SetProcessPriority(ProcessPriority priority) {
   active_priority.store(priority, std::memory_order_release);
   priority_generation.fetch_add(1, std::memory_order_release);
 #if defined(_WIN32)
-  apply_windows_process_priority(GetCurrentProcess(), priority, false);
+  ApplyWindowsProcessPriority(GetCurrentProcess(), priority, false);
 #elif defined(__linux__)
-  if (priority == ProcessPriority::BelowNormal) {
-    start_spawner();
+  if (priority == ProcessPriority::kBelowNormal) {
+    StartSpawner();
   }
 #else
   (void)priority;
 #endif
 }
 
-ProcessPriority current_process_priority() {
+ProcessPriority CurrentProcessPriority() {
   return active_priority.load(std::memory_order_acquire);
 }
 
-uint64_t process_priority_generation() {
+uint64_t ProcessPriorityGeneration() {
   return priority_generation.load(std::memory_order_acquire);
 }
 
-void tune_worker_thread() {
+void TuneWorkerThread() {
   const ProcessPriority priority =
       active_priority.load(std::memory_order_acquire);
-  if (priority == ProcessPriority::Normal) {
+  if (priority == ProcessPriority::kNormal) {
     return;
   }
 #if defined(_WIN32)
-  const int level = priority == ProcessPriority::BelowNormal
+  const int level = priority == ProcessPriority::kBelowNormal
                         ? THREAD_PRIORITY_BELOW_NORMAL
                         : THREAD_PRIORITY_NORMAL;
   SetThreadPriority(GetCurrentThread(), level);
 #else
-  if (priority == ProcessPriority::BelowNormal) {
+  if (priority == ProcessPriority::kBelowNormal) {
     errno = 0;
     const int cur = getpriority(PRIO_PROCESS, 0);
     if (errno != 0 || cur < 10) {
@@ -220,17 +220,17 @@ void tune_worker_thread() {
 #endif
 }
 
-void tune_child(void* process) {
+void TuneChild(void* process) {
 #if defined(_WIN32)
   if (!process) {
     return;
   }
-  apply_windows_process_priority(
+  ApplyWindowsProcessPriority(
       process, active_priority.load(std::memory_order_acquire), true);
 #else
   (void)process;
   if (active_priority.load(std::memory_order_acquire) ==
-      ProcessPriority::BelowNormal) {
+      ProcessPriority::kBelowNormal) {
     errno = 0;
     const int cur = getpriority(PRIO_PROCESS, 0);
     if (errno == 0 && cur < 10) {
@@ -240,7 +240,7 @@ void tune_child(void* process) {
 #endif
 }
 
-void run_at_process_priority(const std::function<void()>& spawn) {
+void RunAtProcessPriority(const std::function<void()>& spawn) {
 #if defined(__linux__)
   if (Spawner* s = spawner.load(std::memory_order_acquire)) {
     errno = 0;

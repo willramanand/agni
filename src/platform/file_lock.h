@@ -18,9 +18,9 @@ class FileLock {
 
  private:
 #ifdef _WIN32
-  void* handle = nullptr;  // HANDLE
+  void* handle_ = nullptr;  // HANDLE
 #else
-  int handle = -1;
+  int handle_ = -1;
 #endif
 };
 

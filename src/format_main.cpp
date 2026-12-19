@@ -44,20 +44,20 @@ struct FileEdit {
 // Source reads are bounded by the bytes read, not the stat size, which a growing file or a
 // /proc-style file (size 0) understates.
 std::string source_text(const FileEdit& edit) {
-    auto source = read_bounded(edit.target, source_size_limit());
-    if (source.status == BoundedRead::TooLarge) {
+    auto source = ReadBounded(edit.target, source_size_limit());
+    if (source.status == BoundedRead::kTooLarge) {
         throw FormatError("FMT0001", "source exceeds " + source_size_limit_text() + ": " +
                                          edit.logical.string());
     }
-    if (source.status != BoundedRead::Ok) {
+    if (source.status != BoundedRead::kOk) {
         throw FormatError("FMT0002", "cannot read source: " + edit.logical.string());
     }
     return std::move(source.text);
 }
 // The target still holds exactly the bytes that were formatted (no larger read than that).
 bool unchanged(const FileEdit& edit) {
-    const auto current = read_bounded(edit.target, edit.original.size());
-    return current.status == BoundedRead::Ok && current.text == edit.original;
+    const auto current = ReadBounded(edit.target, edit.original.size());
+    return current.status == BoundedRead::kOk && current.text == edit.original;
 }
 void replace(FileEdit& edit) {
     fs::path directory, temporary;
@@ -186,12 +186,12 @@ std::vector<fs::path> response_file(const std::string& name) {
     if (name.empty()) {
         throw FormatError("FMT0001", "@ must be followed by a path list file");
     }
-    const auto list = read_bounded(name, metadata_size_limit());
-    if (list.status == BoundedRead::TooLarge) {
+    const auto list = ReadBounded(name, metadata_size_limit());
+    if (list.status == BoundedRead::kTooLarge) {
         throw FormatError("FMT0001",
                           "path list exceeds " + metadata_size_limit_text() + ": " + name);
     }
-    if (list.status != BoundedRead::Ok) {
+    if (list.status != BoundedRead::kOk) {
         throw FormatError("FMT0002", "cannot read path list: @" + name);
     }
     std::string_view text = list.text;
@@ -410,7 +410,7 @@ int run_formatter(int argc, char** argv) {
         }
         // D-C261: the C++ engine owns JSON and no-operand package discovery.
         // An explicit differential oracle never changes the default route.
-        const auto engine = agni_env("FMT_ENGINE").value_or("");
+        const auto engine = AgniEnv("FMT_ENGINE").value_or("");
         if (!engine.empty() && engine != "agni" && engine != "cxx") {
             throw FormatError("FMT0001", "AGNI_FMT_ENGINE must be agni or cxx");
         }

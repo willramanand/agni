@@ -7059,7 +7059,7 @@ void finish_module(Module& m, const std::vector<Token>& tokens, bool text_litera
 // Test hook (c1 review): AGNI_INTERNAL_TYPE_SCAN=1 prints the tokens the type-argument scans
 // visited, so a test can show the scan stays linear in the source (C++ parser only).
 static bool type_scan_report() {
-    static const bool report = environment_value("AGNI_INTERNAL_TYPE_SCAN").value_or("") == "1";
+    static const bool report = EnvironmentValue("AGNI_INTERNAL_TYPE_SCAN").value_or("") == "1";
     return report;
 }
 namespace {

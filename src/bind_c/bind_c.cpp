@@ -3943,8 +3943,8 @@ bool up_to_date(const Manifest& old, const Options& options, const std::vector<f
         if (!under(canonical_or_empty(file), roots[input.root])) {
             return false;
         }
-        const BoundedRead bytes = read_bounded(file, header_max_bytes);
-        if (bytes.status != BoundedRead::Ok) {
+        const BoundedRead bytes = ReadBounded(file, header_max_bytes);
+        if (bytes.status != BoundedRead::kOk) {
             return false;
         }
         current.push_back({input.root, input.path, text_digest(bytes.text)});
@@ -3952,8 +3952,8 @@ bool up_to_date(const Manifest& old, const Options& options, const std::vector<f
     if (cache_key(options, roots, current) != old.key) {
         return false;
     }
-    const BoundedRead output = read_bounded(out, header_max_bytes);
-    return output.status == BoundedRead::Ok && text_digest(output.text) == old.output;
+    const BoundedRead output = ReadBounded(out, header_max_bytes);
+    return output.status == BoundedRead::kOk && text_digest(output.text) == old.output;
 }
 
 // The skip report: every declaration not bound, with its reason (E0606 for macros).
@@ -4440,8 +4440,8 @@ int generate(Options options, const Overlay* overlay) {
                         options.strip_prefix, options.dylib_table);
     if (options.com) {
         for (const auto& [root, relative] : inclusions.inside) {
-            const BoundedRead bytes = read_bounded(roots[root] / relative, header_max_bytes);
-            if (bytes.status == BoundedRead::Ok) {
+            const BoundedRead bytes = ReadBounded(roots[root] / relative, header_max_bytes);
+            if (bytes.status == BoundedRead::kOk) {
                 generator.scan_midl_text(bytes.text);
             }
         }
@@ -4467,8 +4467,8 @@ int generate(Options options, const Overlay* overlay) {
     std::vector<ManifestInput> inputs;
     bool cacheable = true;
     for (const auto& [root, relative] : inclusions.inside) {
-        const BoundedRead bytes = read_bounded(roots[root] / relative, header_max_bytes);
-        if (bytes.status != BoundedRead::Ok || !safe_relative_path(relative)) {
+        const BoundedRead bytes = ReadBounded(roots[root] / relative, header_max_bytes);
+        if (bytes.status != BoundedRead::kOk || !safe_relative_path(relative)) {
             cacheable = false;
             continue;
         }
@@ -4530,8 +4530,8 @@ std::optional<std::string> options_digest(const std::vector<std::string>& argume
     try {
         Options options = parse_options(static_cast<int>(argv.size()), argv.data());
         if (options.overlay) {
-            const BoundedRead bytes = read_bounded(*options.overlay, overlay_max_bytes);
-            if (bytes.status != BoundedRead::Ok) {
+            const BoundedRead bytes = ReadBounded(*options.overlay, overlay_max_bytes);
+            if (bytes.status != BoundedRead::kOk) {
                 throw Failure("--overlay is unreadable or too large");
             }
             options.overlay_digest = text_digest(bytes.text);
@@ -4554,8 +4554,8 @@ resolve_c_import_request(const std::vector<std::string>& arguments, std::string&
     try {
         Options options = parse_options(static_cast<int>(argv.size()), argv.data());
         if (options.overlay) {
-            const BoundedRead bytes = read_bounded(*options.overlay, overlay_max_bytes);
-            if (bytes.status != BoundedRead::Ok) {
+            const BoundedRead bytes = ReadBounded(*options.overlay, overlay_max_bytes);
+            if (bytes.status != BoundedRead::kOk) {
                 throw Failure("--overlay is unreadable or too large");
             }
             options.overlay_digest = text_digest(bytes.text);
@@ -4599,7 +4599,7 @@ int run_bind_c(int argc, char** argv) {
                 throw Failure("--overlay: " + error);
             }
             options.overlay_digest =
-                text_digest(read_bounded(*options.overlay, overlay_max_bytes).text);
+                text_digest(ReadBounded(*options.overlay, overlay_max_bytes).text);
         }
         return generate(options, overlay ? &*overlay : nullptr);
     } catch (const Failure& failure) {

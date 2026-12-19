@@ -288,7 +288,7 @@ void run_ticker() {
     }
 }
 bool truthy_environment(const char* name) {
-    const auto value = environment_value(name);
+    const auto value = EnvironmentValue(name);
     return value && !value->empty() && *value != "0" && *value != "false";
 }
 void stop_progress();
@@ -298,12 +298,12 @@ bool valid_value(std::string_view value) {
     return value == "auto" || value == "always" || value == "never";
 }
 bool stderr_terminal() {
-    return crux::stderr_is_terminal();
+    return crux::StderrIsTerminal();
 }
 std::optional<Mode> resolve(std::string_view flag, bool json) {
     std::string value(flag);
     if (value.empty()) {
-        value = agni_env("PROGRESS").value_or("");
+        value = AgniEnv("PROGRESS").value_or("");
         if (!valid_value(value)) {
             value = "auto"; // a stray environment value never fails a build
         }
@@ -318,7 +318,7 @@ std::optional<Mode> resolve(std::string_view flag, bool json) {
     if (value == "always") {
         return terminal ? Mode::tty : Mode::plain;
     }
-    const auto term = environment_value("TERM");
+    const auto term = EnvironmentValue("TERM");
     const bool dumb = term && *term == "dumb";
     return terminal && !json && !dumb && !truthy_environment("CI") ? Mode::tty : Mode::off;
 }

@@ -337,12 +337,12 @@ std::optional<Overlay> parse_overlay(std::string_view text, std::string& error) 
 }
 
 std::optional<Overlay> read_overlay(const std::filesystem::path& path, std::string& error) {
-    const BoundedRead input = read_bounded(path, overlay_max_bytes);
-    if (input.status == BoundedRead::TooLarge) {
+    const BoundedRead input = ReadBounded(path, overlay_max_bytes);
+    if (input.status == BoundedRead::kTooLarge) {
         error = "overlay exceeds 8 MiB";
         return std::nullopt;
     }
-    if (input.status != BoundedRead::Ok) {
+    if (input.status != BoundedRead::kOk) {
         error = "cannot read overlay " + path.string();
         return std::nullopt;
     }

@@ -253,12 +253,12 @@ std::optional<Manifest> parse_manifest(std::string_view text, std::string& error
 }
 
 std::optional<Manifest> read_manifest(const fs::path& path, std::string& error) {
-    const BoundedRead input = read_bounded(path, manifest_max_bytes);
-    if (input.status == BoundedRead::TooLarge) {
+    const BoundedRead input = ReadBounded(path, manifest_max_bytes);
+    if (input.status == BoundedRead::kTooLarge) {
         error = "manifest exceeds 16 MiB";
         return std::nullopt;
     }
-    if (input.status != BoundedRead::Ok) {
+    if (input.status != BoundedRead::kOk) {
         error = "cannot read manifest";
         return std::nullopt;
     }
@@ -631,7 +631,7 @@ std::optional<ResolvedPkgConfig> resolve_pkg_config(const std::vector<std::strin
     std::vector<std::string> args;
     if (!pkg_config_bin.empty()) {
         args.emplace_back(pkg_config_bin);
-    } else if (const auto env_bin = agni_env("PKG_CONFIG"); env_bin && !env_bin->empty()) {
+    } else if (const auto env_bin = AgniEnv("PKG_CONFIG"); env_bin && !env_bin->empty()) {
         args.push_back(*env_bin);
     } else {
         args.emplace_back("pkg-config");
@@ -649,7 +649,7 @@ std::optional<ResolvedPkgConfig> resolve_pkg_config(const std::vector<std::strin
     }
     ProcessOutput proc;
     try {
-        proc = capture_process(args, size_t{1024} * 1024, false, timeout_ms);
+        proc = CaptureProcess(args, size_t{1024} * 1024, false, timeout_ms);
     } catch (const std::exception& ex) {
         error = std::string("pkg-config invocation failed: ") + ex.what();
         return std::nullopt;
@@ -729,14 +729,14 @@ std::optional<CImportCacheHit> probe_c_import_cache(const CImportCachePaths& pat
         if (!path_within_root(canonical_confined_path(file), root)) {
             return std::nullopt;
         }
-        const BoundedRead header_bytes = read_bounded(file, header_max_bytes);
-        if (header_bytes.status != BoundedRead::Ok ||
+        const BoundedRead header_bytes = ReadBounded(file, header_max_bytes);
+        if (header_bytes.status != BoundedRead::kOk ||
             text_digest(header_bytes.text) != entry.digest) {
             return std::nullopt;
         }
     }
-    const BoundedRead cx_bytes = read_bounded(paths.cx_path, header_max_bytes);
-    if (cx_bytes.status != BoundedRead::Ok || text_digest(cx_bytes.text) != manifest->output) {
+    const BoundedRead cx_bytes = ReadBounded(paths.cx_path, header_max_bytes);
+    if (cx_bytes.status != BoundedRead::kOk || text_digest(cx_bytes.text) != manifest->output) {
         return std::nullopt;
     }
     return CImportCacheHit{paths, *manifest, cx_bytes.text};

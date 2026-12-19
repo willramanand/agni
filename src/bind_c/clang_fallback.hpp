@@ -778,7 +778,7 @@ class FallbackTranslator {
         const unsigned timeout_ms = opts_.timeout_seconds * 1000U;
         ProcessOutput ast_proc;
         try {
-            ast_proc = capture_process(ast_args, size_t{64} * 1024 * 1024, false, timeout_ms);
+            ast_proc = CaptureProcess(ast_args, size_t{64} * 1024 * 1024, false, timeout_ms);
         } catch (const std::exception& ex) {
             throw std::runtime_error(std::string("clang AST fallback failed to launch: ") +
                                      ex.what());
@@ -825,7 +825,7 @@ class FallbackTranslator {
         macro_args.push_back("-dM");
         macro_args.push_back(header_canon.string());
         ProcessOutput macro_proc =
-            capture_process(macro_args, size_t{16} * 1024 * 1024, false, timeout_ms);
+            CaptureProcess(macro_args, size_t{16} * 1024 * 1024, false, timeout_ms);
         if (macro_proc.exit_code != 0) {
             throw std::runtime_error("clang -E -dM macro pass failed:\n" + macro_proc.err);
         }
@@ -866,8 +866,8 @@ class FallbackTranslator {
         bool cacheable = true;
         for (const auto& [root_idx, rel] : manifest_inside) {
             const BoundedRead br =
-                read_bounded(opts_.all_roots[root_idx] / fs::path(rel), header_max_bytes);
-            if (br.status != BoundedRead::Ok || !safe_relative_path(rel)) {
+                ReadBounded(opts_.all_roots[root_idx] / fs::path(rel), header_max_bytes);
+            if (br.status != BoundedRead::kOk || !safe_relative_path(rel)) {
                 cacheable = false;
                 continue;
             }
@@ -935,7 +935,7 @@ class FallbackTranslator {
         std::string empty_in;
         try {
             const ProcessOutput out =
-                capture_process(args, size_t{1024} * 1024, false, 15000, &empty_in);
+                CaptureProcess(args, size_t{1024} * 1024, false, 15000, &empty_in);
             std::istringstream iss(out.err);
             std::string line;
             bool in_list = false;
@@ -1602,8 +1602,8 @@ class FallbackTranslator {
             if (!visited.insert(hdr.generic_string()).second) {
                 continue;
             }
-            const BoundedRead br = read_bounded(hdr, header_max_bytes);
-            if (br.status != BoundedRead::Ok) {
+            const BoundedRead br = ReadBounded(hdr, header_max_bytes);
+            if (br.status != BoundedRead::kOk) {
                 continue;
             }
             std::istringstream iss(br.text);

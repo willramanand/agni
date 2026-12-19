@@ -24,7 +24,7 @@
 
 namespace crux {
 
-std::optional<std::string> environment_value(const char* name) {
+std::optional<std::string> EnvironmentValue(const char* name) {
 #ifdef _WIN32
   char* value = nullptr;
   size_t size = 0;
@@ -38,28 +38,28 @@ std::optional<std::string> environment_value(const char* name) {
 #endif
   return value ? std::optional<std::string>{value} : std::nullopt;
 }
-std::optional<std::string> agni_env(const char* suffix) {
+std::optional<std::string> AgniEnv(const char* suffix) {
   if (!suffix || !*suffix) {
     return std::nullopt;
   }
   const std::string primary = std::string("AGNI_") + suffix;
-  return environment_value(primary.c_str());
+  return EnvironmentValue(primary.c_str());
 }
 
 namespace {
-std::atomic<int>& stderr_tty_override() {
+std::atomic<int>& StderrTtyOverride() {
   static std::atomic<int> state{-1};  // -1 = unset, 0 = false, 1 = true
   return state;
 }
 }  // namespace
 
-void set_stderr_is_terminal_override(std::optional<bool> value) {
-  stderr_tty_override().store(value ? (*value ? 1 : 0) : -1,
+void SetStderrIsTerminalOverride(std::optional<bool> value) {
+  StderrTtyOverride().store(value ? (*value ? 1 : 0) : -1,
                               std::memory_order_release);
 }
 
-bool stderr_is_terminal() {
-  const int forced = stderr_tty_override().load(std::memory_order_acquire);
+bool StderrIsTerminal() {
+  const int forced = StderrTtyOverride().load(std::memory_order_acquire);
   if (forced >= 0) {
     return forced != 0;
   }
@@ -73,7 +73,7 @@ bool stderr_is_terminal() {
 #endif
 }
 
-std::filesystem::path executable_path() {
+std::filesystem::path ExecutablePath() {
 #ifdef _WIN32
   char* path = nullptr;
   if (_get_pgmptr(&path) || !path) {

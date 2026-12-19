@@ -46,12 +46,12 @@ bool present(const fs::path& file) {
 
 fs::path msvc_root() {
     // vswhere also covers custom Visual Studio and Build Tools installations.
-    const fs::path programs = environment_value("ProgramFiles(x86)").value_or("");
+    const fs::path programs = EnvironmentValue("ProgramFiles(x86)").value_or("");
     const auto where = programs / "Microsoft Visual Studio/Installer/vswhere.exe";
     if (!present(where)) {
         return {};
     }
-    auto result = capture_process({where.string(), "-latest", "-products", "*", "-requires",
+    auto result = CaptureProcess({where.string(), "-latest", "-products", "*", "-requires",
                                    "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property",
                                    "installationPath", "-utf8"},
                                   32768, false, 5000);

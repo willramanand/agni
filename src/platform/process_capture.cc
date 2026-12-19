@@ -50,7 +50,7 @@ extern char** environ;
 namespace crux {
 namespace {
 using File = std::unique_ptr<FILE, decltype(&std::fclose)>;
-File temporary() {
+File Temporary() {
   FILE* file = nullptr;
 #ifdef _WIN32
   if (::tmpfile_s(&file)) {
@@ -77,7 +77,7 @@ File temporary() {
 // open its own descriptor (its own read position) on it; a tmpfile stream
 // cannot be reopened. POSIX: the watch reads the tmpfile with pread, so any
 // capture works.
-File watched_temporary(std::wstring& path) {
+File WatchedTemporary(std::wstring& path) {
 #ifdef _WIN32
   for (int attempt = 0; attempt < 16; ++attempt) {
     std::array<wchar_t, L_tmpnam_s> name{};
@@ -102,22 +102,22 @@ File watched_temporary(std::wstring& path) {
   throw std::runtime_error("cannot create a temporary tool-output stream");
 #else
   (void)path;
-  return temporary();
+  return Temporary();
 #endif
 }
-int descriptor(FILE* file) {
+int Descriptor(FILE* file) {
 #ifdef _WIN32
   return _fileno(file);
 #else
   return fileno(file);
 #endif
 }
-std::string timeout_text(unsigned timeout_ms) {
+std::string TimeoutText(unsigned timeout_ms) {
   return timeout_ms >= 1000 && timeout_ms % 1000 == 0
              ? std::to_string(timeout_ms / 1000) + " s"
              : std::to_string(timeout_ms) + " ms";
 }
-std::string contents(FILE* file, size_t limit, bool& truncated, bool tail) {
+std::string Contents(FILE* file, size_t limit, bool& truncated, bool tail) {
   bool skipped = false;
   if (tail) {
     // Start `limit` bytes before the end (the whole stream when it fits).
@@ -180,11 +180,11 @@ std::string contents(FILE* file, size_t limit, bool& truncated, bool tail) {
 // file position (Windows: its own descriptor on the named file; POSIX: pread),
 // so the child's shared write position never moves.
 class CaptureReader {
-  int fd = -1;
+  int fd_ = -1;
 #ifdef _WIN32
-  bool owned = false;
+  bool owned_ = false;
 #else
-  off_t offset = 0;
+  off_t offset_ = 0;
 #endif
 
  public:
@@ -193,15 +193,15 @@ class CaptureReader {
     (void)descriptor;
     // _O_TEMPORARY = the delete share the writer's delete-on-close handle
     // requires.
-    owned = _wsopen_s(&fd, path.c_str(),
+    owned_ = _wsopen_s(&fd_, path.c_str(),
                       _O_RDONLY | _O_BINARY | _O_TEMPORARY | _O_NOINHERIT,
                       _SH_DENYNO, 0) == 0;
-    if (!owned) {
-      fd = -1;
+    if (!owned_) {
+      fd_ = -1;
     }
 #else
     (void)path;
-    fd = descriptor;
+    fd_ = descriptor;
 #endif
   }
   CaptureReader(const CaptureReader&) = delete;
@@ -210,29 +210,29 @@ class CaptureReader {
   CaptureReader& operator=(CaptureReader&&) = delete;
   ~CaptureReader() {
 #ifdef _WIN32
-    if (owned) {
-      _close(fd);
+    if (owned_) {
+      _close(fd_);
     }
 #endif
   }
   // Everything appended since the last call, handed to `watch` in chunks.
-  void drain(const std::function<void(std::string_view)>& watch) {
-    if (fd < 0) {
+  void Drain(const std::function<void(std::string_view)>& watch) {
+    if (fd_ < 0) {
       return;
     }
     std::array<char, 16384> buffer{};
     for (;;) {
 #ifdef _WIN32
       const int count =
-          _read(fd, buffer.data(), static_cast<unsigned>(buffer.size()));
+          _read(fd_, buffer.data(), static_cast<unsigned>(buffer.size()));
 #else
-      const auto count = ::pread(fd, buffer.data(), buffer.size(), offset);
+      const auto count = ::pread(fd_, buffer.data(), buffer.size(), offset_);
 #endif
       if (count <= 0) {
         return;
       }
 #ifndef _WIN32
-      offset += count;
+      offset_ += count;
 #endif
       watch(std::string_view(buffer.data(), static_cast<size_t>(count)));
     }
@@ -241,26 +241,26 @@ class CaptureReader {
     // once more after
 // the child exits (joined on every exit path, a launch failure included).
 class CaptureWatch {
-  std::mutex mutex;
-  std::condition_variable wake;
-  bool finished = false;
-  std::thread thread;
+  std::mutex mutex_;
+  std::condition_variable wake_;
+  bool finished_ = false;
+  std::thread thread_;
 
  public:
   CaptureWatch(int descriptor, const std::wstring& path,
                const std::function<void(std::string_view)>& watch) {
-    thread = std::thread([this, descriptor, &path, &watch] {
+    thread_ = std::thread([this, descriptor, &path, &watch] {
       CaptureReader reader(descriptor, path);
-      std::unique_lock lock(mutex);
+      std::unique_lock lock(mutex_);
       for (;;) {
-        const bool last = finished;
+        const bool last = finished_;
         lock.unlock();
-        reader.drain(watch);
+        reader.Drain(watch);
         lock.lock();
         if (last) {
           return;
         }
-        wake.wait_for(lock, std::chrono::milliseconds(50));
+        wake_.wait_for(lock, std::chrono::milliseconds(50));
       }
     });
   }
@@ -270,11 +270,11 @@ class CaptureWatch {
   CaptureWatch& operator=(CaptureWatch&&) = delete;
   ~CaptureWatch() {
     {
-      const std::lock_guard lock(mutex);
-      finished = true;
+      const std::lock_guard lock(mutex_);
+      finished_ = true;
     }
-    wake.notify_all();
-    thread.join();
+    wake_.notify_all();
+    thread_.join();
   }
 };
 #ifdef _WIN32
@@ -302,7 +302,7 @@ struct HandleGuard {
       CloseHandle(handle);
     }
   }
-  [[nodiscard]] HANDLE get() const { return handle; }
+  [[nodiscard]] HANDLE Get() const { return handle; }
 };
 struct AttrListGuard {
   LPPROC_THREAD_ATTRIBUTE_LIST list = nullptr;
@@ -315,7 +315,7 @@ struct AttrListGuard {
     }
   }
 };
-std::wstring utf8_to_wide(std::string_view text) {
+std::wstring Utf8ToWide(std::string_view text) {
   if (text.empty()) {
     return {};
   }
@@ -329,7 +329,7 @@ std::wstring utf8_to_wide(std::string_view text) {
                       out.data(), needed);
   return out;
 }
-std::string quote_windows_command(const std::vector<std::string>& arguments) {
+std::string QuoteWindowsCommand(const std::vector<std::string>& arguments) {
   std::string command;
   for (size_t i = 0; i < arguments.size(); ++i) {
     if (i > 0) {
@@ -354,8 +354,8 @@ std::string quote_windows_command(const std::vector<std::string>& arguments) {
   }
   return command;
 }
-HandleGuard inheritable_file_handle(FILE* file) {
-  const intptr_t osf = _get_osfhandle(descriptor(file));
+HandleGuard InheritableFileHandle(FILE* file) {
+  const intptr_t osf = _get_osfhandle(Descriptor(file));
   // NOLINTNEXTLINE(performance-no-int-to-ptr)
   auto* const source = reinterpret_cast<HANDLE>(osf);
   if (osf == -1 || source == INVALID_HANDLE_VALUE) {
@@ -368,36 +368,36 @@ HandleGuard inheritable_file_handle(FILE* file) {
   }
   return HandleGuard(dup);
 }
-std::wstring wide_env_key(const std::wstring& entry) {
+std::wstring WideEnvKey(const std::wstring& entry) {
   if (entry.empty()) {
     return {};
   }
   const size_t eq = entry.find(L'=', entry[0] == L'=' ? 1U : 0U);
   return eq == std::wstring::npos ? entry : entry.substr(0, eq);
 }
-bool wide_ieq(const std::wstring& a, const std::wstring& b) {
+bool WideIeq(const std::wstring& a, const std::wstring& b) {
   return CompareStringOrdinal(a.data(), static_cast<int>(a.size()), b.data(),
                               static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
 }
-std::wstring build_windows_environment(
+std::wstring BuildWindowsEnvironment(
     const std::vector<std::string>* unset_environment,
     const std::vector<std::pair<std::string, std::string>>* set_environment) {
   std::vector<std::wstring> drop_keys{L"AGNI_REGISTRY_TOKEN",
                                       L"CRUX_REGISTRY_TOKEN"};
   if (unset_environment) {
     for (const auto& name : *unset_environment) {
-      drop_keys.push_back(utf8_to_wide(name));
+      drop_keys.push_back(Utf8ToWide(name));
     }
   }
   std::vector<std::pair<std::wstring, std::wstring>> updates;
   if (set_environment) {
     for (const auto& [name, value] : *set_environment) {
-      auto wname = utf8_to_wide(name);
-      auto wvalue = utf8_to_wide(value);
+      auto wname = Utf8ToWide(name);
+      auto wvalue = Utf8ToWide(value);
       drop_keys.push_back(wname);
       auto it = std::find_if(updates.begin(), updates.end(),
                              [&](const auto& existing) {
-                               return wide_ieq(existing.first, wname);
+                               return WideIeq(existing.first, wname);
                              });
       if (it != updates.end()) {
         it->second = std::move(wvalue);
@@ -422,10 +422,10 @@ std::wstring build_windows_environment(
     const size_t len = std::wcslen(cursor);
     std::wstring entry(cursor, len);
     cursor += len + 1;
-    const auto key = wide_env_key(entry);
+    const auto key = WideEnvKey(entry);
     const bool dropped =
         std::any_of(drop_keys.begin(), drop_keys.end(),
-                    [&](const std::wstring& k) { return wide_ieq(key, k); });
+                    [&](const std::wstring& k) { return WideIeq(key, k); });
     if (!dropped) {
       entries.push_back(std::move(entry));
     }
@@ -442,8 +442,8 @@ std::wstring build_windows_environment(
   }
   std::sort(entries.begin(), entries.end(),
             [](const std::wstring& a, const std::wstring& b) {
-              const auto ka = wide_env_key(a);
-              const auto kb = wide_env_key(b);
+              const auto ka = WideEnvKey(a);
+              const auto kb = WideEnvKey(b);
               return CompareStringOrdinal(
                          ka.data(), static_cast<int>(ka.size()), kb.data(),
                          static_cast<int>(kb.size()), TRUE) == CSTR_LESS_THAN;
@@ -460,7 +460,7 @@ std::wstring build_windows_environment(
   return block;
 }
 #else
-std::vector<std::string> build_posix_environment(
+std::vector<std::string> BuildPosixEnvironment(
     const std::vector<std::string>* unset_environment,
     const std::vector<std::pair<std::string, std::string>>* set_environment) {
   std::vector<std::string> drop_keys{"AGNI_REGISTRY_TOKEN",
@@ -505,12 +505,12 @@ std::vector<std::string> build_posix_environment(
   return entries;
 }
 #endif
-std::mutex& spawn_mutex() {
+std::mutex& SpawnMutex() {
   static std::mutex mu;
   return mu;
 }
 #ifdef _WIN32
-bool restrict_linker_cpus(HANDLE child, size_t budget) {
+bool RestrictLinkerCpus(HANDLE child, size_t budget) {
   DWORD_PTR parent_mask = 0, child_mask = 0, system_mask = 0;
   if (GetActiveProcessorGroupCount() != 1 ||
       !GetProcessAffinityMask(GetCurrentProcess(), &parent_mask,
@@ -526,7 +526,7 @@ bool restrict_linker_cpus(HANDLE child, size_t budget) {
          (allowed == child_mask || SetProcessAffinityMask(child, allowed));
 }
 #endif
-ProcessOutput capture_impl(
+ProcessOutput CaptureImpl(
     const std::vector<std::string>& arguments, size_t limit, bool tail,
     unsigned timeout_ms, const std::string* input,
     const std::vector<std::string>* unset_environment,
@@ -541,11 +541,11 @@ ProcessOutput capture_impl(
     throw std::runtime_error("cannot launch empty command");
   }
   std::wstring watched_path;  // Windows: the watched stdout capture's name
-  auto output = watch ? watched_temporary(watched_path) : temporary();
-  auto error = temporary();
+  auto output = watch ? WatchedTemporary(watched_path) : Temporary();
+  auto error = Temporary();
   File source(nullptr, &std::fclose);
   if (input) {
-    source = temporary();
+    source = Temporary();
     if (std::fwrite(input->data(), 1, input->size(), source.get()) !=
             input->size() ||
         std::fflush(source.get()) != 0 ||
@@ -560,11 +560,11 @@ ProcessOutput capture_impl(
 #ifdef _WIN32
   HandleGuard child_process;
   {
-    auto h_out = inheritable_file_handle(output.get());
-    auto h_err = inheritable_file_handle(error.get());
+    auto h_out = InheritableFileHandle(output.get());
+    auto h_err = InheritableFileHandle(error.get());
     HandleGuard h_in;
     if (source) {
-      h_in = inheritable_file_handle(source.get());
+      h_in = InheritableFileHandle(source.get());
     } else {
       SECURITY_ATTRIBUTES sa{};
       sa.nLength = sizeof(sa);
@@ -577,7 +577,7 @@ ProcessOutput capture_impl(
       }
       h_in = HandleGuard(nul);
     }
-    std::array<HANDLE, 3> handles{h_in.get(), h_out.get(), h_err.get()};
+    std::array<HANDLE, 3> handles{h_in.Get(), h_out.Get(), h_err.Get()};
     SIZE_T attr_size = 0;
     InitializeProcThreadAttributeList(nullptr, 1, 0, &attr_size);
     std::vector<std::uint8_t> attr_buffer(attr_size);
@@ -594,22 +594,22 @@ ProcessOutput capture_impl(
             nullptr, nullptr)) {
       throw std::runtime_error("cannot configure inherited handles");
     }
-    std::wstring wide_cmd = utf8_to_wide(quote_windows_command(arguments));
+    std::wstring wide_cmd = Utf8ToWide(QuoteWindowsCommand(arguments));
     std::wstring env_block;
     if (use_custom_env) {
-      env_block = build_windows_environment(unset_environment, set_environment);
+      env_block = BuildWindowsEnvironment(unset_environment, set_environment);
     }
     STARTUPINFOEXW si{};
     si.StartupInfo.cb = sizeof(si);
     si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    si.StartupInfo.hStdInput = h_in.get();
-    si.StartupInfo.hStdOutput = h_out.get();
-    si.StartupInfo.hStdError = h_err.get();
+    si.StartupInfo.hStdInput = h_in.Get();
+    si.StartupInfo.hStdOutput = h_out.Get();
+    si.StartupInfo.hStdError = h_err.Get();
     si.lpAttributeList = attr_list;
     PROCESS_INFORMATION pi{};
     BOOL launched = FALSE;
     {
-      const std::lock_guard<std::mutex> lock(spawn_mutex());
+      const std::lock_guard<std::mutex> lock(SpawnMutex());
       const DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW |
                           (use_custom_env ? CREATE_UNICODE_ENVIRONMENT : 0) |
                           (tune_priority ? CREATE_SUSPENDED : 0);
@@ -624,16 +624,16 @@ ProcessOutput capture_impl(
     const HandleGuard child_thread(pi.hThread);
     child_process = HandleGuard(pi.hProcess);
     if (tune_priority) {
-      tune_child(child_process.get());
+      TuneChild(child_process.Get());
       if (cpu_budget &&
-          !restrict_linker_cpus(child_process.get(), cpu_budget)) {
-        TerminateProcess(child_process.get(), 1);
-        WaitForSingleObject(child_process.get(), INFINITE);
+          !RestrictLinkerCpus(child_process.Get(), cpu_budget)) {
+        TerminateProcess(child_process.Get(), 1);
+        WaitForSingleObject(child_process.Get(), INFINITE);
         return {1, {}, "cannot apply the Windows linker CPU budget\n"};
       }
-      if (ResumeThread(child_thread.get()) == static_cast<DWORD>(-1)) {
-        TerminateProcess(child_process.get(), 1);
-        WaitForSingleObject(child_process.get(), INFINITE);
+      if (ResumeThread(child_thread.Get()) == static_cast<DWORD>(-1)) {
+        TerminateProcess(child_process.Get(), 1);
+        WaitForSingleObject(child_process.Get(), INFINITE);
         throw std::runtime_error("cannot resume " + arguments[0]);
       }
     }
@@ -641,20 +641,20 @@ ProcessOutput capture_impl(
   {
     std::optional<CaptureWatch> watching;
     if (watch) {
-      watching.emplace(descriptor(output.get()), watched_path, *watch);
+      watching.emplace(Descriptor(output.get()), watched_path, *watch);
     }
     const DWORD wait_limit =
         timeout_ms == 0 ? INFINITE : static_cast<DWORD>(timeout_ms);
     const bool late =
-        WaitForSingleObject(child_process.get(), wait_limit) != WAIT_OBJECT_0;
+        WaitForSingleObject(child_process.Get(), wait_limit) != WAIT_OBJECT_0;
     DWORD code = 0;
     if (late) {
-      TerminateProcess(child_process.get(), 1);
-      WaitForSingleObject(child_process.get(), INFINITE);
+      TerminateProcess(child_process.Get(), 1);
+      WaitForSingleObject(child_process.Get(), INFINITE);
       throw std::runtime_error(arguments[0] + " timed out after " +
-                               timeout_text(timeout_ms));
+                               TimeoutText(timeout_ms));
     }
-    GetExitCodeProcess(child_process.get(), &code);
+    GetExitCodeProcess(child_process.Get(), &code);
     status = static_cast<int>(code);
   }
 #else
@@ -667,16 +667,16 @@ ProcessOutput capture_impl(
   std::vector<std::string> env_entries;
   std::vector<char*> envp;
   if (use_custom_env) {
-    env_entries = build_posix_environment(unset_environment, set_environment);
+    env_entries = BuildPosixEnvironment(unset_environment, set_environment);
     envp.reserve(env_entries.size() + 1);
     for (auto& entry : env_entries) {
       envp.push_back(entry.data());
     }
     envp.push_back(nullptr);
   }
-  const int out_fd = descriptor(output.get());
-  const int err_fd = descriptor(error.get());
-  const int in_fd = source ? descriptor(source.get()) : -1;
+  const int out_fd = Descriptor(output.get());
+  const int err_fd = Descriptor(error.get());
+  const int in_fd = source ? Descriptor(source.get()) : -1;
   std::fflush(output.get());
   std::fflush(error.get());
   if (source) {
@@ -684,7 +684,7 @@ ProcessOutput capture_impl(
   }
   pid_t pid = -1;
   const auto spawn = [&] {
-    const std::lock_guard<std::mutex> lock(spawn_mutex());
+    const std::lock_guard<std::mutex> lock(SpawnMutex());
     pid = fork();
     if (pid == 0) {
       if (in_fd >= 0 && dup2(in_fd, 0) < 0) {
@@ -694,7 +694,7 @@ ProcessOutput capture_impl(
         _exit(127);
       }
       if (tune_priority) {
-        tune_child(nullptr);
+        TuneChild(nullptr);
       }
       if (use_custom_env) {
         execve(argv[0], const_cast<char* const*>(argv.data()), envp.data());
@@ -705,7 +705,7 @@ ProcessOutput capture_impl(
     }
   };
   if (user_program && !tune_priority) {
-    run_at_process_priority(
+    RunAtProcessPriority(
         spawn);  // not the lowered nice of a pool worker thread
   } else {
     spawn();  // toolchain child: inherits this thread's (possibly lowered) nice
@@ -734,7 +734,7 @@ ProcessOutput capture_impl(
           kill(pid, SIGKILL);
           waitpid(pid, &wait_status, 0);
           throw std::runtime_error(arguments[0] + " timed out after " +
-                                   timeout_text(timeout_ms));
+                                   TimeoutText(timeout_ms));
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
       }
@@ -746,27 +746,27 @@ ProcessOutput capture_impl(
   }
 #endif
   ProcessOutput result{status, {}, {}};
-  result.out = contents(output.get(), limit, result.truncated, tail);
-  result.err = contents(error.get(), limit, result.truncated, tail);
+  result.out = Contents(output.get(), limit, result.truncated, tail);
+  result.err = Contents(error.get(), limit, result.truncated, tail);
   return result;
 }
 }  // namespace
 
-ProcessOutput capture_process(
+ProcessOutput CaptureProcess(
     const std::vector<std::string>& arguments, size_t limit, bool tail,
     unsigned timeout_ms, const std::string* input,
     const std::vector<std::string>* unset_environment,
     const std::vector<std::pair<std::string, std::string>>* set_environment,
     const std::function<void(std::string_view)>* watch, bool tune_priority,
     bool user_program) {
-  return capture_impl(arguments, limit, tail, timeout_ms, input,
+  return CaptureImpl(arguments, limit, tail, timeout_ms, input,
                       unset_environment, set_environment, watch, tune_priority,
                       user_program, 0);
 }
 
-ProcessOutput capture_linker(const std::vector<std::string>& arguments,
+ProcessOutput CaptureLinker(const std::vector<std::string>& arguments,
                              size_t cpu_budget) {
-  return capture_impl(arguments, SIZE_MAX, false, 0, nullptr, nullptr, nullptr,
+  return CaptureImpl(arguments, SIZE_MAX, false, 0, nullptr, nullptr, nullptr,
                       nullptr, true, false, cpu_budget);
 }
 }  // namespace crux

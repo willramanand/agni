@@ -329,7 +329,7 @@ struct CheckIndex {
 };
 namespace {
 bool verify_incremental_mode() {
-    return environment_value("AGNI_INTERNAL_VERIFY_INCREMENTAL").value_or("") == "1";
+    return EnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL").value_or("") == "1";
 }
 
 // Non-replayable body effect (e.g. Closure) that still taints plain functions conservatively.

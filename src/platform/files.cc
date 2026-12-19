@@ -43,7 +43,7 @@ namespace {
 // HX1.7: `path` (canonical) is `root` or below it, component-wise; Windows
 // compares case-insensitively (the final path's case can differ from the root's
 // spelling).
-bool under_root(const std::filesystem::path& path,
+bool UnderRoot(const std::filesystem::path& path,
                 const std::filesystem::path& root) {
   auto r = root.begin(), p = path.begin();
   for (; r != root.end(); ++r, ++p) {
@@ -65,7 +65,7 @@ bool under_root(const std::filesystem::path& path,
 #ifdef _WIN32
 // The handle's own path as the OS resolved it (links, junctions and swaps
 // included); empty when it cannot be read.
-std::filesystem::path handle_path(HANDLE file) {
+std::filesystem::path HandlePath(HANDLE file) {
   std::wstring buffer(512, L'\0');
   for (int attempt = 0; attempt < 2; ++attempt) {
     const DWORD size = GetFinalPathNameByHandleW(
@@ -89,7 +89,7 @@ std::filesystem::path handle_path(HANDLE file) {
   return {};
 }
 #else
-std::filesystem::path handle_path(int file) {
+std::filesystem::path HandlePath(int file) {
 #if defined(__linux__)
   std::error_code error;
   auto path = std::filesystem::read_symlink(
@@ -106,7 +106,7 @@ std::filesystem::path handle_path(int file) {
 }
 #endif
 
-BoundedRead read_bounded_in(const std::filesystem::path& path, size_t limit,
+BoundedRead ReadBoundedIn(const std::filesystem::path& path, size_t limit,
                             const std::filesystem::path* confine) {
   BoundedRead result;
   // Stat first: refuse anything but a regular file before opening it (opening a
@@ -117,7 +117,7 @@ BoundedRead read_bounded_in(const std::filesystem::path& path, size_t limit,
     return result;
   }
   if (!std::filesystem::is_regular_file(status)) {
-    result.status = BoundedRead::NotRegular;
+    result.status = BoundedRead::kNotRegular;
     return result;
   }
   // The handle is re-checked after opening, so a path swapped after the stat is
@@ -137,19 +137,19 @@ BoundedRead read_bounded_in(const std::filesystem::path& path, size_t limit,
       !GetFileInformationByHandle(file, &information) ||
       (information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
     CloseHandle(file);
-    result.status = BoundedRead::NotRegular;
+    result.status = BoundedRead::kNotRegular;
     return result;
   }
   if (confine) {
     // The opened file, not the path checked earlier: a component swapped for a
     // junction / link since then shows in the handle's final path; a second
     // name is a hard link.
-    const auto opened = handle_path(file);
+    const auto opened = HandlePath(file);
     const auto verdict =
-        opened.empty() || !under_root(opened, *confine) ? BoundedRead::Outside
-        : information.nNumberOfLinks != 1               ? BoundedRead::HardLink
-                                                        : BoundedRead::Ok;
-    if (verdict != BoundedRead::Ok) {
+        opened.empty() || !UnderRoot(opened, *confine) ? BoundedRead::kOutside
+        : information.nNumberOfLinks != 1               ? BoundedRead::kHardLink
+                                                        : BoundedRead::kOk;
+    if (verdict != BoundedRead::kOk) {
       CloseHandle(file);
       result.status = verdict;
       return result;
@@ -159,7 +159,7 @@ BoundedRead read_bounded_in(const std::filesystem::path& path, size_t limit,
       (uint64_t{information.nFileSizeHigh} << 32) | information.nFileSizeLow;
   if (size > limit) {
     CloseHandle(file);
-    result.status = BoundedRead::TooLarge;
+    result.status = BoundedRead::kTooLarge;
     return result;
   }
   text.resize(std::min<uint64_t>(size + 1, wanted));
@@ -194,23 +194,23 @@ BoundedRead read_bounded_in(const std::filesystem::path& path, size_t limit,
   } while (file < 0 && errno == EINTR);
   if (file < 0) {
     if (confine && errno == ELOOP) {
-      result.status = BoundedRead::Outside;
+      result.status = BoundedRead::kOutside;
     }
     return result;
   }
   struct stat information{};
   if (::fstat(file, &information) != 0 || !S_ISREG(information.st_mode)) {
     ::close(file);
-    result.status = BoundedRead::NotRegular;
+    result.status = BoundedRead::kNotRegular;
     return result;
   }
   if (confine) {
-    const auto opened = handle_path(file);
-    const auto verdict = opened.empty() || !under_root(opened, *confine)
-                             ? BoundedRead::Outside
-                         : information.st_nlink != 1 ? BoundedRead::HardLink
-                                                     : BoundedRead::Ok;
-    if (verdict != BoundedRead::Ok) {
+    const auto opened = HandlePath(file);
+    const auto verdict = opened.empty() || !UnderRoot(opened, *confine)
+                             ? BoundedRead::kOutside
+                         : information.st_nlink != 1 ? BoundedRead::kHardLink
+                                                     : BoundedRead::kOk;
+    if (verdict != BoundedRead::kOk) {
       ::close(file);
       result.status = verdict;
       return result;
@@ -218,7 +218,7 @@ BoundedRead read_bounded_in(const std::filesystem::path& path, size_t limit,
   }
   if (static_cast<uint64_t>(information.st_size) > limit) {
     ::close(file);
-    result.status = BoundedRead::TooLarge;
+    result.status = BoundedRead::kTooLarge;
     return result;
   }
   text.resize(std::min<uint64_t>(static_cast<uint64_t>(information.st_size) + 1,
@@ -249,19 +249,19 @@ BoundedRead read_bounded_in(const std::filesystem::path& path, size_t limit,
   // A file that grew after the size check is caught here: never more than limit
   // + 1 bytes.
   if (total > limit) {
-    result.status = BoundedRead::TooLarge;
+    result.status = BoundedRead::kTooLarge;
     return result;
   }
   text.resize(total);
-  result.status = BoundedRead::Ok;
+  result.status = BoundedRead::kOk;
   result.text = std::move(text);
   return result;
 }
 }  // namespace
-BoundedRead read_bounded(const std::filesystem::path& path, size_t limit) {
-  return read_bounded_in(path, limit, nullptr);
+BoundedRead ReadBounded(const std::filesystem::path& path, size_t limit) {
+  return ReadBoundedIn(path, limit, nullptr);
 }
-std::optional<FileIdentity> file_identity(const std::filesystem::path& path) {
+std::optional<FileIdentity> GetFileIdentity(const std::filesystem::path& path) {
   FileIdentity identity;
 #ifdef _WIN32
   // As the MSVC STL's equivalent(): attributes-only open that follows links,
@@ -309,14 +309,14 @@ std::optional<FileIdentity> file_identity(const std::filesystem::path& path) {
 #endif
   return identity;
 }
-BoundedRead read_bounded_confined(const std::filesystem::path& path,
+BoundedRead ReadBoundedConfined(const std::filesystem::path& path,
                                   size_t limit,
                                   const std::filesystem::path& root) {
-  return read_bounded_in(path, limit, &root);
+  return ReadBoundedIn(path, limit, &root);
 }
-void internal_race_hook(const char* name) {
+void InternalRaceHook(const char* name) {
   static std::atomic<bool> done{false};
-  const auto spec = environment_value(name);
+  const auto spec = EnvironmentValue(name);
   if (!spec || done.exchange(true)) {
     return;
   }
@@ -334,24 +334,24 @@ void internal_race_hook(const char* name) {
                           ignored);
   std::filesystem::rename(utf8(spec->substr(bar + 1)), target, ignored);
 }
-std::string read_file(const std::filesystem::path& path, size_t limit) {
-  auto read = read_bounded(path, limit);
+std::string ReadWholeFile(const std::filesystem::path& path, size_t limit) {
+  auto read = ReadBounded(path, limit);
   switch (read.status) {
-    case BoundedRead::Ok:
+    case BoundedRead::kOk:
       return std::move(read.text);
-    case BoundedRead::TooLarge:
+    case BoundedRead::kTooLarge:
       throw std::runtime_error(path.string() + " exceeds the " +
                                std::to_string(limit) + "-byte read limit");
-    case BoundedRead::NotRegular:
+    case BoundedRead::kNotRegular:
       throw std::runtime_error(path.string() + " is not a regular file");
-    case BoundedRead::Unreadable:
-    case BoundedRead::Outside:
-    case BoundedRead::HardLink:
+    case BoundedRead::kUnreadable:
+    case BoundedRead::kOutside:
+    case BoundedRead::kHardLink:
       break;
   }
   throw std::runtime_error("cannot read " + path.string());
 }
-void stage_file(const std::filesystem::path& staged, const std::string& text,
+void StageFile(const std::filesystem::path& staged, const std::string& text,
                 [[maybe_unused]] const std::filesystem::path& like) {
   // A leftover staging entry is removed by name and never followed: writing
   // through a planted symlink or hard link would overwrite whatever it points
@@ -417,7 +417,7 @@ void stage_file(const std::filesystem::path& staged, const std::string& text,
     throw failed("write failed");
   }
 }
-bool remove_tree_or_warn(const std::filesystem::path& path) {
+bool RemoveTreeOrWarn(const std::filesystem::path& path) {
   std::error_code error;
   std::filesystem::remove_all(path, error);
   if (!error) {
@@ -428,21 +428,21 @@ bool remove_tree_or_warn(const std::filesystem::path& path) {
   return false;
 }
 namespace {
-enum class Entry { Missing, Plain, Link };
+enum class Entry { kMissing, kPlain, kLink };
 // The entry itself, never what it points at.
-Entry inspect_entry(const std::filesystem::path& path) {
+Entry InspectEntry(const std::filesystem::path& path) {
 #ifdef _WIN32
   const DWORD attributes = GetFileAttributesW(path.c_str());
   if (attributes == INVALID_FILE_ATTRIBUTES) {
     const DWORD code = GetLastError();
     if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND) {
-      return Entry::Missing;
+      return Entry::kMissing;
     }
     throw std::runtime_error("cannot inspect " + path.string() + " (error " +
                              std::to_string(code) + ")");
   }
   if (!(attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
-    return Entry::Plain;
+    return Entry::kPlain;
   }
   // Only name surrogates (symlinks, junctions, mount points) redirect to
   // another path; other tags (cloud-file placeholders, deduplication, WOF
@@ -451,25 +451,25 @@ Entry inspect_entry(const std::filesystem::path& path) {
   WIN32_FIND_DATAW data{};
   HANDLE find = FindFirstFileW(path.c_str(), &data);
   if (find == INVALID_HANDLE_VALUE) {
-    return Entry::Link;
+    return Entry::kLink;
   }
   FindClose(find);
-  return IsReparseTagNameSurrogate(data.dwReserved0) ? Entry::Link
-                                                     : Entry::Plain;
+  return IsReparseTagNameSurrogate(data.dwReserved0) ? Entry::kLink
+                                                     : Entry::kPlain;
 #else
   struct stat entry{};
   if (::lstat(path.c_str(), &entry) != 0) {
     if (errno == ENOENT) {
-      return Entry::Missing;
+      return Entry::kMissing;
     }
     throw std::runtime_error("cannot inspect " + path.string() + ": " +
                              std::strerror(errno));
   }
-  return S_ISLNK(entry.st_mode) ? Entry::Link : Entry::Plain;
+  return S_ISLNK(entry.st_mode) ? Entry::kLink : Entry::kPlain;
 #endif
 }
 }  // namespace
-void require_no_links(const std::filesystem::path& base,
+void RequireNoLinks(const std::filesystem::path& base,
                       const std::filesystem::path& relative,
                       std::string_view what) {
   auto at = base;
@@ -478,10 +478,10 @@ void require_no_links(const std::filesystem::path& base,
       continue;
     }
     at = at.empty() ? component : at / component;
-    switch (inspect_entry(at)) {
-      case Entry::Missing:
+    switch (InspectEntry(at)) {
+      case Entry::kMissing:
         return;
-      case Entry::Link:
+      case Entry::kLink:
         throw std::runtime_error("refusing to use " + std::string(what) + " " +
                                  (base / relative).string() + ": " +
                                  at.string() +
@@ -490,12 +490,12 @@ void require_no_links(const std::filesystem::path& base,
                                  "outside this directory; remove it (a build "
                                  "directory is always a real "
                                  "directory) or choose another location");
-      case Entry::Plain:
+      case Entry::kPlain:
         break;
     }
   }
 }
-bool same_path(const std::filesystem::path& a, const std::filesystem::path& b) {
+bool SamePath(const std::filesystem::path& a, const std::filesystem::path& b) {
   if (a == b) {
     return true;
   }
@@ -510,7 +510,7 @@ bool same_path(const std::filesystem::path& a, const std::filesystem::path& b) {
   return std::filesystem::weakly_canonical(a) ==
          std::filesystem::weakly_canonical(b);
 }
-void write_file(const std::filesystem::path& path, std::string_view text) {
+void WriteWholeFile(const std::filesystem::path& path, std::string_view text) {
   if (!path.parent_path().empty()) {
     std::filesystem::create_directories(path.parent_path());
   }
@@ -523,7 +523,7 @@ void write_file(const std::filesystem::path& path, std::string_view text) {
     throw std::runtime_error("cannot write " + path.string());
   }
 }
-void publish_file(const std::filesystem::path& staged,
+void PublishFile(const std::filesystem::path& staged,
                   const std::filesystem::path& destination) {
   std::error_code error;
   std::filesystem::rename(staged, destination, error);
@@ -546,7 +546,7 @@ void publish_file(const std::filesystem::path& staged,
                              error.message());
   }
 }
-void replace_file(const std::filesystem::path& path, const std::string& text) {
+void ReplaceFileContents(const std::filesystem::path& path, const std::string& text) {
   auto staged = path;
   staged += ".staged";
   // The name is predictable and may sit in an untrusted tree's cache slot:
@@ -555,8 +555,8 @@ void replace_file(const std::filesystem::path& path, const std::string& text) {
   if (!path.parent_path().empty()) {
     std::filesystem::create_directories(path.parent_path());
   }
-  stage_file(staged, text, path);
-  publish_file(staged, path);
+  StageFile(staged, text, path);
+  PublishFile(staged, path);
 }
 
 }  // namespace crux

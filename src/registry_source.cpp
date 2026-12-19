@@ -85,7 +85,7 @@ std::string ascii_lower(std::string_view s) {
 }
 
 std::optional<fs::path> abs_env_path(const char* name) {
-    const auto v = environment_value(name);
+    const auto v = EnvironmentValue(name);
     if (!v || v->empty()) {
         return std::nullopt;
     }
@@ -94,7 +94,7 @@ std::optional<fs::path> abs_env_path(const char* name) {
 }
 
 std::optional<fs::path> abs_agni_env_path(const char* suffix) {
-    const auto v = agni_env(suffix);
+    const auto v = AgniEnv(suffix);
     if (!v || v->empty()) {
         return std::nullopt;
     }
@@ -103,7 +103,7 @@ std::optional<fs::path> abs_agni_env_path(const char* suffix) {
 }
 
 bool allow_insecure_registry() {
-    if (const auto v = agni_env("ALLOW_INSECURE_REGISTRY")) {
+    if (const auto v = AgniEnv("ALLOW_INSECURE_REGISTRY")) {
         return *v == "1" || ascii_lower(*v) == "true";
     }
     return false;
@@ -309,7 +309,7 @@ void atomic_write_text(const fs::path& target, std::string_view content, bool ow
 #endif
     }
     try {
-        crux::publish_file(tmp, target);
+        crux::PublishFile(tmp, target);
     } catch (const std::exception& err) {
         fs::remove(tmp, ec);
         fail("PKG0003", err.what());
@@ -349,7 +349,7 @@ std::string find_curl_program() {
     constexpr char sep = ':';
     constexpr const char* name = "curl";
 #endif
-    const auto path_env = environment_value("PATH").value_or(std::string{});
+    const auto path_env = EnvironmentValue("PATH").value_or(std::string{});
     for (size_t start = 0; start <= path_env.size();) {
         auto end = path_env.find(sep, start);
         if (end == std::string::npos) {
@@ -457,7 +457,7 @@ HttpResponse http_request(const std::string& method, const std::string& url,
 
     static const std::vector<std::string> strip_env = {"AGNI_REGISTRY_TOKEN",
                                                        "CRUX_REGISTRY_TOKEN"};
-    const auto res = capture_process({curl_exe, "--config", "-"}, size_t{64} * 1024, false,
+    const auto res = CaptureProcess({curl_exe, "--config", "-"}, size_t{64} * 1024, false,
                                      http_timeout_ms, &cfg, &strip_env);
     if (res.exit_code != 0) {
         fail("PKG0002", "HTTP request failed for " + shown(url) + ": " + shown(res.err));
@@ -1800,7 +1800,7 @@ RegistryConfig resolve_registry_config(const fs::path& project_root, const std::
 
     std::string key = name_or_url;
     if (key.empty()) {
-        if (const auto env_url = agni_env("REGISTRY_URL"); env_url && !env_url->empty()) {
+        if (const auto env_url = AgniEnv("REGISTRY_URL"); env_url && !env_url->empty()) {
             key = *env_url;
         } else {
             key = chosen_default;
@@ -1838,7 +1838,7 @@ RegistryConfig resolve_registry_config(const fs::path& project_root, const std::
 }
 
 std::optional<std::string> load_registry_token(const RegistryConfig& cfg) {
-    if (const auto env_tok = agni_env("REGISTRY_TOKEN"); env_tok && !env_tok->empty()) {
+    if (const auto env_tok = AgniEnv("REGISTRY_TOKEN"); env_tok && !env_tok->empty()) {
         if (!valid_bearer_token_syntax(*env_tok)) {
             fail("PKG0003", "AGNI_REGISTRY_TOKEN contains invalid token characters");
         }
@@ -2790,7 +2790,7 @@ PublishSummary registry_publish(const fs::path& project_root, const std::string&
             probe = probe.parent_path();
         }
         if (!git_root.empty()) {
-            const auto out = capture_process({"git", "-C", root.string(), "status", "--porcelain",
+            const auto out = CaptureProcess({"git", "-C", root.string(), "status", "--porcelain",
                                               "--untracked-files=normal", "."},
                                              size_t{64} * 1024);
             if (out.exit_code == 0 && !trim_copy(out.out).empty()) {

@@ -337,7 +337,7 @@ class Loader final {
         const auto& path = fetched.candidate.path;
         // Test hook (P2 b6): AGNI_INTERNAL_PREFETCH_FAULT=<file name> throws from this guess's
         // task, so test_prefetch_fault_refetches shows the walk asks the filesystem itself.
-        static const auto fault = environment_value("AGNI_INTERNAL_PREFETCH_FAULT");
+        static const auto fault = EnvironmentValue("AGNI_INTERNAL_PREFETCH_FAULT");
         if (fault && path.filename().string() == *fault) {
             throw std::runtime_error("AGNI_INTERNAL_PREFETCH_FAULT");
         }
@@ -374,7 +374,7 @@ class Loader final {
                         } else if (const auto found_id =
                                        entry_identities.find(fetched.candidate.package);
                                    found_id != entry_identities.end()) {
-                            if (const auto identity = file_identity(fetched.canonical)) {
+                            if (const auto identity = GetFileIdentity(fetched.canonical)) {
                                 fetched.entry_equivalent = *identity == found_id->second;
                             }
                         }
@@ -407,7 +407,7 @@ class Loader final {
         fetched.weak = fetched.canonical;
         if (const auto found = entry_identities.find(fetched.candidate.package);
             found != entry_identities.end()) {
-            if (const auto identity = file_identity(fetched.canonical)) {
+            if (const auto identity = GetFileIdentity(fetched.canonical)) {
                 fetched.entry_equivalent = *identity == found->second;
             }
         }
@@ -438,8 +438,8 @@ class Loader final {
             fetched.source = std::make_unique<Source>(
                 Source{fetched.canonical.string(), std::move(cached.source_text), {}});
         } else {
-            auto read = read_bounded(fetched.canonical, source_size_limit());
-            if (read.status != BoundedRead::Ok) {
+            auto read = ReadBounded(fetched.canonical, source_size_limit());
+            if (read.status != BoundedRead::kOk) {
                 return; // the walk reads it again and reports
             }
             fetched.source = std::make_unique<Source>(
@@ -529,7 +529,7 @@ class Loader final {
             for (const auto& [id, package] : source_plan->packages) {
                 std::error_code error;
                 if (!package.entry.empty() && fs::is_regular_file(package.entry, error)) {
-                    if (const auto identity = file_identity(package.entry)) {
+                    if (const auto identity = GetFileIdentity(package.entry)) {
                         entry_identities.emplace(id, *identity);
                     }
                     if (const auto st = query_file_stat(package.entry)) {
@@ -538,7 +538,7 @@ class Loader final {
                 }
             }
         }
-        static const auto fault = environment_value("AGNI_INTERNAL_PREFETCH_FAULT");
+        static const auto fault = EnvironmentValue("AGNI_INTERNAL_PREFETCH_FAULT");
         std::set<fs::path> seen;
         std::set<fs::path> full_wanted;
         std::unordered_map<std::string, std::set<std::string>> symbol_wanted;
@@ -964,23 +964,23 @@ class Loader final {
             source.fail("E0891", "'" + written + "' is not a regular file (" + spelled + ")",
                         e.span);
         }
-        internal_race_hook("AGNI_INTERNAL_EMBED_RACE");
+        InternalRaceHook("AGNI_INTERNAL_EMBED_RACE");
         // HX1.7 (L1346 / L1348, D-C331): the read re-checks the opened handle, so a link
         // swapped in after the checks above is refused, and so is a hard link.
-        auto read = read_bounded_confined(path, embed_size_limit(), allowed);
-        if (read.status == BoundedRead::Outside) {
+        auto read = ReadBoundedConfined(path, embed_size_limit(), allowed);
+        if (read.status == BoundedRead::kOutside) {
             refuse("it resolves outside the package root (a link swapped in after the check)");
         }
-        if (read.status == BoundedRead::HardLink) {
+        if (read.status == BoundedRead::kHardLink) {
             refuse("the file has more than one name (hard link)");
         }
-        if (read.status == BoundedRead::TooLarge) {
+        if (read.status == BoundedRead::kTooLarge) {
             source.fail("E0892",
                         "'" + written + "' exceeds the embed limit of " +
                             std::to_string(embed_size_limit()) + " bytes (" + spelled + ")",
                         e.span);
         }
-        if (read.status != BoundedRead::Ok) {
+        if (read.status != BoundedRead::kOk) {
             source.fail("E0891", "cannot read '" + written + "' (" + spelled + ")", e.span);
         }
         if (e.literal == Expr::Literal::Text) {
@@ -1119,22 +1119,22 @@ class Loader final {
                                             std::to_string(max_files), " files"),
                                 e.span);
                 }
-                auto read = read_bounded_confined(canon, max_file, allowed);
-                if (read.status == BoundedRead::Outside) {
+                auto read = ReadBoundedConfined(canon, max_file, allowed);
+                if (read.status == BoundedRead::kOutside) {
                     refuse("'" + rel +
                            "' resolves outside the package root (a link swapped in after the "
                            "check)");
                 }
-                if (read.status == BoundedRead::HardLink) {
+                if (read.status == BoundedRead::kHardLink) {
                     refuse("'" + rel + "' has more than one name (hard link)");
                 }
-                if (read.status == BoundedRead::TooLarge) {
+                if (read.status == BoundedRead::kTooLarge) {
                     source.fail("E0892",
                                 msg_spelled("'", rel, "' exceeds the embed limit of ",
                                             std::to_string(max_file), " bytes"),
                                 e.span);
                 }
-                if (read.status != BoundedRead::Ok) {
+                if (read.status != BoundedRead::kOk) {
                     source.fail("E0891", msg_spelled("cannot read '", rel, "'"), e.span);
                 }
                 if (read.text.size() > max_total - total_bytes) {
@@ -1458,29 +1458,29 @@ class Loader final {
         bool source_cached = false;
         StageScope read_scope("load_modules.read");
         const auto before = !open && sources ? disk_stamp(path) : std::nullopt;
-        BoundedRead read{BoundedRead::Ok, {}};
+        BoundedRead read{BoundedRead::kOk, {}};
         if (!hit) {
             if (open) {
-                read = open->size() > source_size_limit() ? BoundedRead{BoundedRead::TooLarge, {}}
-                                                          : BoundedRead{BoundedRead::Ok, *open};
+                read = open->size() > source_size_limit() ? BoundedRead{BoundedRead::kTooLarge, {}}
+                                                          : BoundedRead{BoundedRead::kOk, *open};
             } else {
                 source_cached = daemon_lookup_module_ast(path, source_size_limit(), cached);
                 if (source_cached || !cached.source_text.empty()) {
-                    read = BoundedRead{BoundedRead::Ok, std::move(cached.source_text)};
+                    read = BoundedRead{BoundedRead::kOk, std::move(cached.source_text)};
                 } else {
-                    read = read_bounded(path, source_size_limit());
+                    read = ReadBounded(path, source_size_limit());
                 }
             }
         }
         const auto after = before ? disk_stamp(path) : std::nullopt;
         read_scope.stop();
-        if (read.status == BoundedRead::TooLarge) {
+        if (read.status == BoundedRead::kTooLarge) {
             return Opened::TooLarge;
         }
-        if (read.status == BoundedRead::NotRegular) {
+        if (read.status == BoundedRead::kNotRegular) {
             return Opened::NotRegular;
         }
-        if (read.status != BoundedRead::Ok) {
+        if (read.status != BoundedRead::kOk) {
             throw std::runtime_error("cannot read " + path.string());
         }
         auto loaded = std::make_unique<Unit>();
@@ -1903,13 +1903,13 @@ class Loader final {
                     ModuleAstLookup cached;
                     const bool source_cached =
                         daemon_lookup_module_ast(path, source_size_limit(), cached);
-                    BoundedRead read{BoundedRead::Ok, {}};
+                    BoundedRead read{BoundedRead::kOk, {}};
                     if (source_cached || !cached.source_text.empty()) {
-                        read = BoundedRead{BoundedRead::Ok, std::move(cached.source_text)};
+                        read = BoundedRead{BoundedRead::kOk, std::move(cached.source_text)};
                     } else {
-                        read = read_bounded(path, source_size_limit());
+                        read = ReadBounded(path, source_size_limit());
                     }
-                    if (read.status != BoundedRead::Ok) {
+                    if (read.status != BoundedRead::kOk) {
                         return &export_summary_cache.emplace(cache_key, std::move(summary))
                                     .first->second;
                     }
@@ -2088,8 +2088,8 @@ class Loader final {
                         hops_fresh = false;
                         break;
                     }
-                    const auto read = read_bounded(canon, source_size_limit());
-                    if (read.status != BoundedRead::Ok) {
+                    const auto read = ReadBounded(canon, source_size_limit());
+                    if (read.status != BoundedRead::kOk) {
                         hops_fresh = false;
                         break;
                     }
@@ -2637,8 +2637,8 @@ std::string shipped_std_text(std::string_view relative) {
     if (root.empty()) {
         return {};
     }
-    const auto read = read_bounded(root / fs::path(relative), 1U << 20U);
-    return read.status == BoundedRead::Ok ? read.text : std::string{};
+    const auto read = ReadBounded(root / fs::path(relative), 1U << 20U);
+    return read.status == BoundedRead::kOk ? read.text : std::string{};
 }
 
 namespace {
@@ -2843,7 +2843,7 @@ ProgramLinkDemands collect_program_link_demands(const Program& program, const Pa
             record_from_annotations(unit_idx, gl->annotations);
         }
     }
-    if (const auto fixture = environment_value("AGNI_INTERNAL_VENDOR_LINKS");
+    if (const auto fixture = EnvironmentValue("AGNI_INTERNAL_VENDOR_LINKS");
         fixture && !fixture->empty()) {
         for (const auto& unit : program.units) {
             append_fixture_vendor_links(*fixture, unit->module.name, out.vendor_needed);

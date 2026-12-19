@@ -84,7 +84,7 @@ std::optional<fs::path> env_path(const char* name) {
     std::unique_ptr<wchar_t, decltype(&std::free)> storage(value, &std::free);
     return value && *value ? std::optional<fs::path>(fs::path(value)) : std::nullopt;
 #else
-    const auto value = environment_value(name);
+    const auto value = EnvironmentValue(name);
     return value && !value->empty() ? std::optional<fs::path>(fs::path(*value)) : std::nullopt;
 #endif
 }
@@ -376,7 +376,7 @@ bool atomic_publish_best_effort(const fs::path& staged, const fs::path& destinat
     }
     // Fall back to publish_file (handles overwrite on Windows via ReplaceFile/MoveFileEx).
     try {
-        publish_file(staged, destination);
+        PublishFile(staged, destination);
         return true;
     } catch (const std::exception&) {
         std::error_code ignored;
@@ -394,7 +394,7 @@ bool write_and_publish_best_effort(const fs::path& destination, const std::strin
     const fs::path staged = destination.parent_path() / ("." + destination.filename().string() +
                                                          ".tmp-" + unique_temp_suffix());
     try {
-        stage_file(staged, content, destination);
+        StageFile(staged, content, destination);
     } catch (const std::exception&) {
         std::error_code ignored;
         fs::remove(staged, ignored);
@@ -574,7 +574,7 @@ class StdCacheLock {
 } // namespace
 
 uint64_t resolve_stdlib_cache_max_bytes() {
-    if (const auto raw = agni_env("STD_CACHE_MAX_MIB"); raw && !raw->empty()) {
+    if (const auto raw = AgniEnv("STD_CACHE_MAX_MIB"); raw && !raw->empty()) {
         if (*raw == "0") {
             return 0;
         }
@@ -587,10 +587,10 @@ uint64_t resolve_stdlib_cache_max_bytes() {
 
 std::optional<fs::path> resolve_stdlib_cache_dir(bool no_incremental, bool verify_incremental) {
     if (no_incremental || verify_incremental ||
-        environment_value("AGNI_INTERNAL_VERIFY_INCREMENTAL") == std::optional<std::string>("1")) {
+        EnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL") == std::optional<std::string>("1")) {
         return std::nullopt;
     }
-    if (const auto raw = agni_env("STD_CACHE"); raw && !raw->empty()) {
+    if (const auto raw = AgniEnv("STD_CACHE"); raw && !raw->empty()) {
         if (ascii_iequals(*raw, "off") || *raw == "0" || ascii_iequals(*raw, "false")) {
             return std::nullopt;
         }
@@ -781,11 +781,11 @@ bool StdlibCache::check_dir_safe(const fs::path& leaf) const {
     }
     try {
         if (root_.is_relative()) {
-            require_no_links({}, root_ / leaf, "stdlib cache");
+            RequireNoLinks({}, root_ / leaf, "stdlib cache");
         } else if (root_.has_relative_path()) {
-            require_no_links(root_.parent_path(), root_.filename() / leaf, "stdlib cache");
+            RequireNoLinks(root_.parent_path(), root_.filename() / leaf, "stdlib cache");
         } else {
-            require_no_links(root_, leaf, "stdlib cache");
+            RequireNoLinks(root_, leaf, "stdlib cache");
         }
         return true;
     } catch (const std::exception&) {
@@ -838,8 +838,8 @@ std::optional<FileDigest> StdlibCache::materialize_object(const Digest& cgu_key,
         if (!fs::is_regular_file(fs::symlink_status(meta_file, ec)) || ec) {
             return std::nullopt;
         }
-        const auto meta_read = read_bounded(meta_file, std_cache_max_meta_bytes);
-        if (meta_read.status != BoundedRead::Ok) {
+        const auto meta_read = ReadBounded(meta_file, std_cache_max_meta_bytes);
+        if (meta_read.status != BoundedRead::kOk) {
             return std::nullopt;
         }
         const auto meta = parse_std_object_meta(secret_, meta_read.text);
@@ -901,8 +901,8 @@ void StdlibCache::publish_object(const Digest& cgu_key, const fs::path& local_ob
         if (fs::is_regular_file(fs::symlink_status(meta_file, ec)) && !ec &&
             fs::is_regular_file(fs::symlink_status(obj_file, ec)) && !ec &&
             fs::file_size(obj_file, ec) == expected_size && !ec) {
-            const auto meta_read = read_bounded(meta_file, std_cache_max_meta_bytes);
-            if (meta_read.status == BoundedRead::Ok) {
+            const auto meta_read = ReadBounded(meta_file, std_cache_max_meta_bytes);
+            if (meta_read.status == BoundedRead::kOk) {
                 if (const auto meta = parse_std_object_meta(secret_, meta_read.text);
                     meta && meta->size == expected_size) {
                     const auto existing = hash_regular_file(obj_file, expected_size, nullptr);
@@ -962,8 +962,8 @@ std::optional<std::vector<std::string>> StdlibCache::get_callees(const Digest& b
         if (!fs::is_regular_file(fs::symlink_status(file, ec)) || ec) {
             return std::nullopt;
         }
-        const auto read = read_bounded(file, std_cache_max_callees_bytes);
-        if (read.status != BoundedRead::Ok) {
+        const auto read = ReadBounded(file, std_cache_max_callees_bytes);
+        if (read.status != BoundedRead::kOk) {
             return std::nullopt;
         }
         auto parsed = parse_std_callees(secret_, read.text, std_cache_max_callees_bytes);
@@ -1000,8 +1000,8 @@ void StdlibCache::publish_callees(const Digest& base_key,
         const fs::path file = root_ / shard / (hex + ".callees");
         std::error_code ec;
         if (fs::is_regular_file(fs::symlink_status(file, ec)) && !ec) {
-            const auto existing = read_bounded(file, text.size() + 1);
-            if (existing.status == BoundedRead::Ok && existing.text == text) {
+            const auto existing = ReadBounded(file, text.size() + 1);
+            if (existing.status == BoundedRead::kOk && existing.text == text) {
                 return;
             }
         }
@@ -1027,8 +1027,8 @@ std::optional<SummaryFile> StdlibCache::load_summaries(const Digest& ctx_key) co
         if (!fs::is_regular_file(fs::symlink_status(file, ec)) || ec) {
             return std::nullopt;
         }
-        const auto read = read_bounded(file, std_cache_max_summary_bytes);
-        if (read.status != BoundedRead::Ok) {
+        const auto read = ReadBounded(file, std_cache_max_summary_bytes);
+        if (read.status != BoundedRead::kOk) {
             return std::nullopt;
         }
         auto parsed = parse_summaries(secret_, read.text, std_cache_max_summary_bytes);
@@ -1058,8 +1058,8 @@ std::optional<SummaryReachMap> StdlibCache::load_reach(const Digest& ctx_key) co
         if (!fs::is_regular_file(fs::symlink_status(file, ec)) || ec) {
             return std::nullopt;
         }
-        const auto read = read_bounded(file, std_cache_max_summary_bytes);
-        if (read.status != BoundedRead::Ok) {
+        const auto read = ReadBounded(file, std_cache_max_summary_bytes);
+        if (read.status != BoundedRead::kOk) {
             return std::nullopt;
         }
         auto parsed = parse_summary_reach(secret_, read.text, std_cache_max_summary_bytes);
@@ -1146,8 +1146,8 @@ void StdlibCache::publish_summaries(const Digest& ctx_key, const SummaryFile& fr
             std::error_code ec;
             bool reach_same = false;
             if (fs::is_regular_file(fs::symlink_status(rpath, ec)) && !ec) {
-                const auto cur_reach = read_bounded(rpath, reach_text.size() + 1);
-                reach_same = cur_reach.status == BoundedRead::Ok && cur_reach.text == reach_text;
+                const auto cur_reach = ReadBounded(rpath, reach_text.size() + 1);
+                reach_same = cur_reach.status == BoundedRead::kOk && cur_reach.text == reach_text;
             }
             if (!reach_same) {
                 updated = write_and_publish_best_effort(rpath, reach_text) || updated;
@@ -1155,8 +1155,8 @@ void StdlibCache::publish_summaries(const Digest& ctx_key, const SummaryFile& fr
             const fs::path spath = summary_path(ctx_key);
             bool sum_same = false;
             if (fs::is_regular_file(fs::symlink_status(spath, ec)) && !ec) {
-                const auto cur_sum = read_bounded(spath, sum_text.size() + 1);
-                sum_same = cur_sum.status == BoundedRead::Ok && cur_sum.text == sum_text;
+                const auto cur_sum = ReadBounded(spath, sum_text.size() + 1);
+                sum_same = cur_sum.status == BoundedRead::kOk && cur_sum.text == sum_text;
             }
             if (!sum_same) {
                 updated = write_and_publish_best_effort(spath, sum_text) || updated;

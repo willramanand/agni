@@ -130,11 +130,11 @@ load_source_text(const Source& primary_source, const std::string& file,
         }
         return std::string_view(*found->second);
     }
-    if (!primary_source.path.empty() && same_path(fs::path(file), fs::path(primary_source.path))) {
+    if (!primary_source.path.empty() && SamePath(fs::path(file), fs::path(primary_source.path))) {
         return std::string_view(primary_source.text);
     }
-    auto read = read_bounded(fs::path(file), source_size_limit());
-    if (read.status != BoundedRead::Ok) {
+    auto read = ReadBounded(fs::path(file), source_size_limit());
+    if (read.status != BoundedRead::kOk) {
         cache.emplace(file, std::nullopt);
         return std::nullopt;
     }
@@ -220,7 +220,7 @@ bool resolve_color(std::string_view flag, bool json, bool for_stdout) {
     if (flag == "never") {
         return false;
     }
-    if (const auto env_color = agni_env("COLOR"); env_color && !env_color->empty()) {
+    if (const auto env_color = AgniEnv("COLOR"); env_color && !env_color->empty()) {
         if (*env_color == "always") {
             (void)enable_terminal_vt(for_stdout);
             return true;
@@ -229,10 +229,10 @@ bool resolve_color(std::string_view flag, bool json, bool for_stdout) {
             return false;
         }
     }
-    if (const auto no_color = environment_value("NO_COLOR"); no_color && !no_color->empty()) {
+    if (const auto no_color = EnvironmentValue("NO_COLOR"); no_color && !no_color->empty()) {
         return false;
     }
-    if (const auto term = environment_value("TERM"); term && *term == "dumb") {
+    if (const auto term = EnvironmentValue("TERM"); term && *term == "dumb") {
         return false;
     }
     const bool is_tty = for_stdout ? stdout_terminal() : progress::stderr_terminal();
@@ -247,7 +247,7 @@ DiagnosticStyle resolve_diagnostic_style(std::string_view style_flag, std::strin
     if (json) {
         return DiagnosticStyle::Short;
     }
-    const auto env_style = agni_env("DIAGNOSTIC_STYLE");
+    const auto env_style = AgniEnv("DIAGNOSTIC_STYLE");
     if ((style_flag.empty() || style_flag == "auto") && env_style) {
         style_flag = *env_style;
     }
@@ -260,7 +260,7 @@ DiagnosticStyle resolve_diagnostic_style(std::string_view style_flag, std::strin
     if (style_flag == "short") {
         return DiagnosticStyle::Short;
     }
-    const auto env_color = agni_env("COLOR");
+    const auto env_color = AgniEnv("COLOR");
     return progress::stderr_terminal() || color_flag == "always" ||
                    (env_color && *env_color == "always")
                ? DiagnosticStyle::Rich

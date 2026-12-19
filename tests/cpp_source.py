@@ -73,7 +73,7 @@ def check_ir_parser(root):
         if "LLVMParseIRInContext2" not in source and "ir_fault" not in source:
             continue
         code = compact(source)
-        reads = list(re.finditer(r'\bfault=ir_fault\(environment_value\("AGNI_INTERNAL_IR_FAULT"\)\);', code))
+        reads = list(re.finditer(r'\bfault=ir_fault\(EnvironmentValue\("AGNI_INTERNAL_IR_FAULT"\)\);', code))
         inputs.extend([path] * len(reads))
         for call in re.finditer(r"\bLLVMParseIRInContext2\)*\(", code):
             scopes = enclosing_blocks(code, call.start())

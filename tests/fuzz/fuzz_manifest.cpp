@@ -180,7 +180,7 @@ int write_seeds(const std::filesystem::path& directory) {
     namespace fs = std::filesystem;
     fs::create_directories(directory);
     const auto put = [&](const std::string& name, const std::string& bytes) {
-        crux::write_file(directory / name, bytes);
+        crux::WriteWholeFile(directory / name, bytes);
     };
     crux::Manifest valid;
     for (unsigned char i = 0; i < small_bound; ++i) {
@@ -239,7 +239,7 @@ int main(int argc, char** argv) {
     namespace fs = std::filesystem;
     size_t inputs = 0, accepted = 0, refused = 0;
     auto replay = [&](const fs::path& path) {
-        const auto text = crux::read_file(path);
+        const auto text = crux::ReadWholeFile(path);
         LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(text.data()), text.size());
         ++inputs;
         const auto name = path.filename().string();

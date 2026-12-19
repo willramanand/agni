@@ -394,7 +394,7 @@ std::string symbolize_log(const fs::path& executable, const std::string& log,
     // the timeout and output bounds are testable without a 30 s wait. The override is clamped
     // to >= 1 ms: process() reads 0 as "no timeout", so a 0 override would remove the bound (D529).
     std::string symbolizer = native_tools::symbolizer().string();
-    if (auto fake = environment_value("AGNI_INTERNAL_SYMBOLIZER")) {
+    if (auto fake = EnvironmentValue("AGNI_INTERNAL_SYMBOLIZER")) {
         symbolizer = *fake;
     }
     const auto timeout_ms = static_cast<unsigned>(
@@ -421,7 +421,7 @@ std::string symbolize_log(const fs::path& executable, const std::string& log,
     }
     ProcessOutput result{0, {}, {}};
     try {
-        result = capture_process(command, symbolize_limits::symbolizer_output, false, timeout_ms);
+        result = CaptureProcess(command, symbolize_limits::symbolizer_output, false, timeout_ms);
     } catch (const std::exception& error) {
         warning = std::string(error.what()) + "; frames left raw";
         return log;

@@ -32,13 +32,13 @@ namespace crux {
 namespace {
 // The timeout warning: whole seconds as "N s", anything else in milliseconds
 // (500 ms is not "0 s", 1500 ms is not "1 s").
-std::string timeout_text(unsigned timeout_ms) {
+std::string TimeoutText(unsigned timeout_ms) {
   return timeout_ms >= 1000 && timeout_ms % 1000 == 0
              ? std::to_string(timeout_ms / 1000) + " s"
              : std::to_string(timeout_ms) + " ms";
 }
 }  // namespace
-int process(const std::vector<std::string>& arguments, unsigned timeout_ms,
+int RunProcess(const std::vector<std::string>& arguments, unsigned timeout_ms,
             bool tool) {
   // Direct argv invocation: source paths are never interpreted by a shell.
   std::vector<const char*> argv;
@@ -94,7 +94,7 @@ int process(const std::vector<std::string>& arguments, unsigned timeout_ms,
   if (tool) {
     // P2 a6: Windows infers EcoQoS per process; a child of a high-QoS build is
     // not exempt.
-    tune_child(child);
+    TuneChild(child);
   }
   const bool late =
       WaitForSingleObject(child, timeout_ms == 0 ? 0xFFFFFFFFul : timeout_ms) !=
@@ -109,7 +109,7 @@ int process(const std::vector<std::string>& arguments, unsigned timeout_ms,
   CloseHandle(child);
   if (late) {
     throw std::runtime_error(arguments[0] + " timed out after " +
-                             timeout_text(timeout_ms));
+                             TimeoutText(timeout_ms));
   }
   return static_cast<int>(code);
 #else
@@ -119,7 +119,7 @@ int process(const std::vector<std::string>& arguments, unsigned timeout_ms,
   }
   if (pid == 0) {
     if (tool) {
-      tune_child(nullptr);
+      TuneChild(nullptr);
     }
     execv(argv[0], const_cast<char* const*>(argv.data()));
     _exit(127);
@@ -141,7 +141,7 @@ int process(const std::vector<std::string>& arguments, unsigned timeout_ms,
         kill(pid, SIGKILL);
         waitpid(pid, &status, 0);
         throw std::runtime_error(arguments[0] + " timed out after " +
-                                 timeout_text(timeout_ms));
+                                 TimeoutText(timeout_ms));
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
