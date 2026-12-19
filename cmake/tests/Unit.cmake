@@ -10,6 +10,10 @@ target_compile_options(agni-model-tests PRIVATE -Wall -Wextra -Wconversion -Wsha
 add_test(NAME model-lifetime COMMAND agni-model-tests)
 set_tests_properties(model-lifetime PROPERTIES LABELS fast)
 
+add_test(NAME project-dispatch COMMAND "${Python3_EXECUTABLE}" -IB
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_project_dispatch.py" "$<TARGET_FILE:agni>")
+set_tests_properties(project-dispatch PROPERTIES LABELS fast)
+
 # Value records have no frontend, backend or hashing library dependencies.
 add_executable(agni-cache-record-tests
   tests/base/digest_test.cc
