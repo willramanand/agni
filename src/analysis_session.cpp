@@ -1,7 +1,7 @@
 // Editor root recheck rules (history.md#editor-tooling-r3 R3c.2, D241-D244).
 #include "analysis_session.hpp"
 
-#include "build_cache.hpp"
+#include "source/filesystem_probe.h"
 
 #include <set>
 
@@ -18,7 +18,7 @@ const std::string* loader_overlay(const Program& program, const std::string& pat
     if (const auto* text = sources.text(fs::path(path))) {
         return text;
     }
-    const auto unit_bytes = probe_path_bytes(fs::path(path));
+    const auto unit_bytes = ProbePathBytes(fs::path(path));
     for (const auto& probe : program.inputs_log) {
         if (probe.kind == InputProbe::Canonical && probe.result == unit_bytes &&
             probe.path != probe.result) {
@@ -41,7 +41,7 @@ std::string loader_answer(const InputProbe& probe, const SourceProvider& sources
             if (sources.text(path)) {
                 return "1";
             }
-            return evaluate_probe(probe);
+            return EvaluateProbe(probe);
         }
         case InputProbe::Regular: {
             if (sources.text(path)) {
@@ -57,7 +57,7 @@ std::string loader_answer(const InputProbe& probe, const SourceProvider& sources
             }
             const auto value = sources.text(path) && !exists ? fs::weakly_canonical(path, error)
                                                              : fs::canonical(path, error);
-            return error ? "!" : probe_path_bytes(value);
+            return error ? "!" : ProbePathBytes(value);
         }
         case InputProbe::Equivalent: {
             const auto other = probe_path(probe.other);
@@ -68,7 +68,7 @@ std::string loader_answer(const InputProbe& probe, const SourceProvider& sources
         case InputProbe::WeaklyCanonical:
         case InputProbe::Directory:
         case InputProbe::DirListing:
-            return evaluate_probe(probe);
+            return EvaluateProbe(probe);
         }
     } catch (const std::exception&) {
         return "#";

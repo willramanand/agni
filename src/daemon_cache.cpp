@@ -5,6 +5,7 @@
 #include "daemon.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
+#include "source/filesystem_probe.h"
 
 #include <atomic>
 #include <chrono>
@@ -849,7 +850,7 @@ bool daemon_diff_warm_program(const WarmProgramEntry& entry, const Source& root_
             return false;
         }
         const auto& probe = entry.unique_probes[idx];
-        if (evaluate_probe(probe) != probe.result) {
+        if (EvaluateProbe(probe) != probe.result) {
             ok.store(false, std::memory_order_relaxed);
             return false;
         }

@@ -286,3 +286,5 @@ src/project.cpp,src/package/manifest_section.h,package,src/package/manifest_sect
 src/veyl_navigation.cpp,src/lsp/project_navigation.h,lsp,src/lsp/project_navigation.h,4,all,,extract project navigation
 src/main.cpp,src/driver/file_request.h,driver,src/driver/file_request.h,5,all,,extract file request
 src/main.cpp,src/driver/file_request.cc,driver,src/driver/file_request.cc,5,all,,extract file request
+src/build_cache.hpp,src/source/filesystem_probe.h,source,src/source/filesystem_probe.h,3,all,,filesystem probe operations
+src/build_cache.cpp,src/source/filesystem_probe.cc,source,src/source/filesystem_probe.cc,3,all,,filesystem probe operations

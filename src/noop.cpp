@@ -6,6 +6,7 @@
 #include "platform/environment.h"
 #include "platform/file_lock.h"
 #include "platform/files.h"
+#include "source/filesystem_probe.h"
 
 #include <algorithm>
 #include <atomic>
@@ -950,7 +951,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
                 }
             } else {
                 const auto& probe = recorded->probes[item - other_files];
-                equal = evaluate_probe(probe) == probe.result;
+                equal = EvaluateProbe(probe) == probe.result;
                 if (!equal && explain) {
                     const std::lock_guard<std::mutex> lock(explain_mu);
                     if (item < first_mismatch) {

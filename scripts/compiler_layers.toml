@@ -37,7 +37,7 @@ runtime = ""
 debug = "model"
 cache = "base base/concurrency cache/snapshot daemon driver model partition platform source support target"
 "cache/snapshot" = "base cache daemon model sema support platform"
-daemon = "base base/concurrency cache cache/snapshot driver model partition platform"
+daemon = "base base/concurrency cache cache/snapshot driver model partition platform source"
 package = "base base/concurrency cache diagnostics model platform protocol support target"
 cli = "driver/exports base base/concurrency cache cache/snapshot daemon diagnostics doc driver ffi ffi/bind_c format integrations/veyl lint lsp model package platform protocol support"
 driver = "driver/exports source target analysis backend backend/llvm backend/x64 base/concurrency borrow cache cache/snapshot cli daemon debug diagnostics doc ffi integrations/veyl ir language link lint model partition platform runtime sema support syntax"
@@ -46,7 +46,6 @@ driver = "driver/exports source target analysis backend backend/llvm backend/x64
 # a specific dependency path and a removal condition. Never match by basename.
 [debt]
 "hash.cpp" = { "platform/environment.h" = "Move user configuration into cache setup", "platform/files.h" = "Separate persistent cache key storage from hashing" }
-"analysis_session.cpp" = { "build_cache.hpp" = "Move cache admission to the session coordinator" }
 "arena.cpp" = { "async_checks.hpp" = "Move semantic predicates out of cloning", "stack.hpp" = "Separate recursion limits from workers" }
 "codegen/pool.cpp" = { "crux.hpp" = "Supply the worker context through the scheduler" }
 "crash.cpp" = { "crux.hpp" = "Separate environment and crash state", "progress.hpp" = "Inject the reporting sink" }

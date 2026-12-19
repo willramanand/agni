@@ -27,6 +27,7 @@
 #include "noop.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
+#include "source/filesystem_probe.h"
 #include "stack.hpp"
 #include "std_snapshot.hpp"
 #include "stdlib_cache.hpp"
@@ -986,16 +987,16 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
     require(!read_input_manifest(secret, directory / "missing", bound), "input: missing");
     // Probe replay answers what the loader recorded.
     write_bytes(directory / "a.agni", "x");
-    const auto bytes = [](const fs::path& p) { return probe_path_bytes(p); };
-    require(evaluate_probe({InputProbe::Exists, bytes(directory / "a.agni"), "", ""}) == "1" &&
-                evaluate_probe({InputProbe::Exists, bytes(directory / "b.agni"), "", ""}) == "0" &&
-                evaluate_probe({InputProbe::Regular, bytes(directory / "dir"), "", ""}) == "0" &&
-                evaluate_probe({InputProbe::Directory, bytes(directory / "dir"), "", ""}) == "1" &&
-                evaluate_probe({InputProbe::Equivalent, bytes(directory / "a.agni"),
-                                bytes(directory / "dir/../a.agni"), ""}) == "1" &&
-                evaluate_probe({InputProbe::Canonical, bytes(directory / "dir/../a.agni"), "",
-                                ""}) == bytes(fs::canonical(directory / "a.agni")) &&
-                evaluate_probe({InputProbe::Canonical, bytes(directory / "b.agni"), "", ""}) == "!",
+    const auto bytes = [](const fs::path& p) { return ProbePathBytes(p); };
+    require(EvaluateProbe({InputProbe::Exists, bytes(directory / "a.agni"), "", ""}) == "1" &&
+                EvaluateProbe({InputProbe::Exists, bytes(directory / "b.agni"), "", ""}) == "0" &&
+                EvaluateProbe({InputProbe::Regular, bytes(directory / "dir"), "", ""}) == "0" &&
+                EvaluateProbe({InputProbe::Directory, bytes(directory / "dir"), "", ""}) == "1" &&
+                EvaluateProbe({InputProbe::Equivalent, bytes(directory / "a.agni"),
+                               bytes(directory / "dir/../a.agni"), ""}) == "1" &&
+                EvaluateProbe({InputProbe::Canonical, bytes(directory / "dir/../a.agni"), "",
+                               ""}) == bytes(fs::canonical(directory / "a.agni")) &&
+                EvaluateProbe({InputProbe::Canonical, bytes(directory / "b.agni"), "", ""}) == "!",
             "probe replay");
     fs::remove_all(directory);
     std::cout << "ok input manifest format: " << text.size() << " bytes, " << grammar.size()

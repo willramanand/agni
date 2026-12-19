@@ -20,7 +20,7 @@ struct InputProbe {
         'l'  // sorted immediate entries + type tags digest of directory
   };
   Kind kind = Exists;
-  // Paths as UTF-8 bytes (probe_path_bytes); `other` only for Equivalent.
+  // Paths as UTF-8 bytes (ProbePathBytes); `other` only for Equivalent.
   std::string path, other;
   // "1" / "0" for the predicates, the path's UTF-8 bytes for the canonical
   // kinds, "!" when the query failed.

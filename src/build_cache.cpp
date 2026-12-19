@@ -7,6 +7,7 @@
 #include "daemon_cache.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
+#include "source/filesystem_probe.h"
 #include "summary.hpp"
 #include "typed_walk.hpp"
 #include "work_counts.hpp"
@@ -1636,133 +1637,6 @@ std::optional<std::vector<CopyRecord>> read_copies(const Digest& secret, const f
     }
 }
 
-std::string probe_path_bytes(const fs::path& path) {
-    const auto text = path.u8string();
-    return {reinterpret_cast<const char*>(text.data()), text.size()};
-}
-std::string directory_listing_probe(const fs::path& dir) {
-    std::error_code ec;
-    fs::directory_iterator it(dir, ec);
-    if (ec) {
-        return "!";
-    }
-    std::vector<std::string> items;
-    for (; it != fs::directory_iterator(); it.increment(ec)) {
-        if (ec) {
-            return "!";
-        }
-        std::error_code st_ec;
-        const auto st = it->symlink_status(st_ec);
-        char tag = 'o';
-        if (!st_ec) {
-            if (fs::is_symlink(st)) {
-                tag = 's';
-            } else if (fs::is_directory(st)) {
-                tag = 'd';
-            } else if (fs::is_regular_file(st)) {
-                tag = 'f';
-            }
-        }
-        std::string key = probe_path_bytes(it->path().filename());
-        key.push_back('\0');
-        key.push_back(tag);
-        items.push_back(std::move(key));
-    }
-    if (items.empty()) {
-        return "!empty";
-    }
-    std::sort(items.begin(), items.end());
-    Hasher hasher;
-    for (const auto& item : items) {
-        field(hasher, item);
-    }
-    return hasher.hex_digest();
-}
-namespace {
-bool path_exact_case(const fs::path& path) {
-    const auto fname = path.filename();
-    if (fname.empty() || fname == "." || fname == "..") {
-        return true;
-    }
-#ifdef _WIN32
-    const auto& native = fname.native();
-    if (native.find_first_of(L"*?") == std::wstring::npos) {
-        WIN32_FIND_DATAW data{};
-        const HANDLE handle = FindFirstFileW(path.c_str(), &data);
-        if (handle != INVALID_HANDLE_VALUE) {
-            FindClose(handle);
-            return std::wstring_view(data.cFileName) == native;
-        }
-        const DWORD err = GetLastError();
-        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
-            return false;
-        }
-        return true;
-    }
-#endif
-    const auto parent = path.parent_path();
-    if (parent.empty()) {
-        return true;
-    }
-    std::error_code dir_err;
-    fs::directory_iterator it(parent, dir_err);
-    for (const fs::directory_iterator end; !dir_err && it != end; it.increment(dir_err)) {
-        if (it->path().filename() == fname) {
-            return true;
-        }
-    }
-    return static_cast<bool>(dir_err);
-}
-} // namespace
-
-std::string evaluate_probe(const InputProbe& probe) {
-    try {
-        const fs::path path(
-            std::u8string(reinterpret_cast<const char8_t*>(probe.path.data()), probe.path.size()));
-        std::error_code error;
-        const auto flag = [&](bool value) { return error ? std::string("!") : value ? "1" : "0"; };
-        switch (probe.kind) {
-        case InputProbe::Exists: {
-            const bool value = fs::exists(path, error);
-            if (error) {
-                return "!";
-            }
-            return flag(value && path_exact_case(path));
-        }
-        case InputProbe::Regular: {
-            const bool value = fs::is_regular_file(path, error);
-            return flag(value);
-        }
-        case InputProbe::Directory: {
-            const bool value = fs::is_directory(path, error);
-            return flag(value);
-        }
-        case InputProbe::Canonical: {
-            const auto value = fs::canonical(path, error);
-            return error ? "!" : probe_path_bytes(value);
-        }
-        case InputProbe::WeaklyCanonical: {
-            const auto value = fs::weakly_canonical(path, error);
-            return error ? "!" : probe_path_bytes(value);
-        }
-        case InputProbe::Equivalent: {
-            const fs::path other(std::u8string(reinterpret_cast<const char8_t*>(probe.other.data()),
-                                               probe.other.size()));
-            const bool value = fs::equivalent(path, other, error);
-            return flag(value);
-        }
-        case InputProbe::DirListing: {
-            return directory_listing_probe(path);
-        }
-        }
-    } catch (const std::exception&) {
-        // A path the host cannot represent: never equal to a recorded result ("0", "1", "!" or
-        // an absolute path).
-        return "#";
-    }
-    return "!";
-}
-
 namespace {
 constexpr std::string_view input_header = "crux-input-manifest 1\n";
 constexpr std::string_view input_mac_domain = "crux-input-manifest-mac-1\n";
@@ -2305,7 +2179,7 @@ std::optional<StatIndex::DualResult> StatIndex::resolve(const fs::path& file, ui
             }
             const int64_t now_ns = wall_now_ns();
             if (stat_is_clean(*st_before, now_ns)) {
-                key = probe_path_bytes(file.lexically_normal());
+                key = ProbePathBytes(file.lexically_normal());
                 const std::shared_lock<std::shared_mutex> lock(mu_);
                 if (const auto found = entries_.find(key);
                     found != entries_.end() && found->second.stat == *st_before) {
@@ -2332,7 +2206,7 @@ std::optional<StatIndex::DualResult> StatIndex::resolve(const fs::path& file, ui
                                                          st_after->size == streamed->size &&
                                                          stat_is_clean(*st_after, wall_now_ns())) {
             if (key.empty()) {
-                key = probe_path_bytes(file.lexically_normal());
+                key = ProbePathBytes(file.lexically_normal());
             }
             if (!key.empty() && key.find('\n') == std::string::npos) {
                 const std::unique_lock<std::shared_mutex> lock(mu_);
@@ -2377,7 +2251,7 @@ StatIndex::cached_product_digest(const fs::path& file, uint64_t limit,
     if (!st || st->size > limit || !stat_is_clean(*st, wall_now_ns())) {
         return std::nullopt;
     }
-    const std::string key = probe_path_bytes(file.lexically_normal());
+    const std::string key = ProbePathBytes(file.lexically_normal());
     const std::shared_lock<std::shared_mutex> lock(mu_);
     const auto found = entries_.find(key);
     if (found == entries_.end() || !(found->second.stat == *st)) {
@@ -2396,7 +2270,7 @@ void StatIndex::seed_if_clean(const fs::path& file, const std::optional<FileStat
         !stat_is_clean(*st_after, wall_now_ns())) {
         return;
     }
-    const std::string key = probe_path_bytes(file.lexically_normal());
+    const std::string key = ProbePathBytes(file.lexically_normal());
     if (key.empty() || key.find('\n') != std::string::npos) {
         return;
     }

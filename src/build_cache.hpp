@@ -235,13 +235,6 @@ std::optional<Manifest> parse_manifest(const Digest& secret, std::string_view by
 std::optional<Manifest> read_manifest(const Digest& secret, const std::filesystem::path& file,
                                       size_t max_entries);
 
-std::string probe_path_bytes(const std::filesystem::path& path);
-// Deterministic digest of immediate directory entries + type tags ("!empty" when empty, "!" on
-// error).
-std::string directory_listing_probe(const std::filesystem::path& dir);
-// The probe's result now (same encoding as InputProbe::result); never throws on the filesystem.
-std::string evaluate_probe(const InputProbe& probe);
-
 // D42 / D64 no-op input manifest, one per build request (source, explicit output, options):
 //   "crux-input-manifest 1\n" "mac <hex64>\n" "context <hex64>\n" "output <field>\n"
 //   "cgus <hex64> <count>\n" "exe <hex64>\n" ("file <hex64> <size> <field>\n")+

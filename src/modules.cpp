@@ -8,6 +8,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "progress.hpp"
+#include "source/filesystem_probe.h"
 #include "stage_timer.hpp"
 #include "std_snapshot.hpp"
 #include "target.hpp"
@@ -954,7 +955,7 @@ class Loader final {
             }
             source.fail("E0891", "cannot find file '" + written + "' for " + spelled, e.span);
         }
-        note(InputProbe::Canonical, joined, probe_path_bytes(path));
+        note(InputProbe::Canonical, joined, ProbePathBytes(path));
         if (!within_root(path, allowed)) {
             refuse("it resolves outside the package root (symlink or junction escape)");
         }
@@ -1023,7 +1024,7 @@ class Loader final {
             }
             source.fail("E0891", "cannot find directory '" + written + "' for " + spelled, e.span);
         }
-        note(InputProbe::Canonical, joined, probe_path_bytes(dir_path));
+        note(InputProbe::Canonical, joined, ProbePathBytes(dir_path));
         if (!within_root(dir_path, allowed)) {
             refuse("it resolves outside the package root (symlink or junction escape)");
         }
@@ -1038,7 +1039,7 @@ class Loader final {
             std::string bytes;
         };
         std::set<std::string> visited_dirs;
-        visited_dirs.insert(probe_path_bytes(dir_path));
+        visited_dirs.insert(ProbePathBytes(dir_path));
         std::vector<CollectedEntry> collected;
         size_t total_bytes = 0;
         const size_t max_files = embed_dir_file_limit();
@@ -1054,7 +1055,7 @@ class Loader final {
         };
         auto walk = [&](auto& self, const fs::path& cur_dir,
                         const std::string& rel_prefix) -> void {
-            note(InputProbe::DirListing, cur_dir, directory_listing_probe(cur_dir));
+            note(InputProbe::DirListing, cur_dir, DirectoryListingProbe(cur_dir));
             std::error_code dir_ec;
             fs::directory_iterator it(cur_dir, dir_ec);
             if (dir_ec) {
@@ -1068,7 +1069,7 @@ class Loader final {
                                 e.span);
                 }
                 const auto entry_path = it->path();
-                const std::string name = probe_path_bytes(entry_path.filename());
+                const std::string name = ProbePathBytes(entry_path.filename());
                 const auto utf8 = crux_utf8_validate(
                     reinterpret_cast<const unsigned char*>(name.data()), name.size());
                 if (!utf8.valid) {
@@ -1089,7 +1090,7 @@ class Loader final {
                 std::error_code ce;
                 const auto canon = fs::canonical(entry_path, ce);
                 note(InputProbe::Canonical, entry_path,
-                     ce ? std::string("!") : probe_path_bytes(canon));
+                     ce ? std::string("!") : ProbePathBytes(canon));
                 if (ce) {
                     source.fail("E0891", msg_spelled("cannot resolve '", rel, "'"), e.span);
                 }
@@ -1100,7 +1101,7 @@ class Loader final {
                 std::error_code st_ec;
                 const bool child_dir = fs::is_directory(canon, st_ec);
                 if (!st_ec && child_dir) {
-                    const std::string key = probe_path_bytes(canon);
+                    const std::string key = ProbePathBytes(canon);
                     if (!visited_dirs.insert(key).second) {
                         refuse("symlink cycle at '" + rel + "'");
                     }
@@ -1317,8 +1318,8 @@ class Loader final {
     // Program::inputs_log, negative ones included, so the no-op fast path can replay it.
     void note(InputProbe::Kind kind, const fs::path& path, std::string result,
               const fs::path& other = {}) {
-        program.inputs_log.push_back({kind, probe_path_bytes(path),
-                                      other.empty() ? std::string() : probe_path_bytes(other),
+        program.inputs_log.push_back({kind, ProbePathBytes(path),
+                                      other.empty() ? std::string() : ProbePathBytes(other),
                                       std::move(result)});
     }
     void note(InputProbe::Kind kind, const fs::path& path, bool result,
@@ -1417,7 +1418,7 @@ class Loader final {
         if (error) {
             return Opened::Unusable;
         }
-        note(InputProbe::Canonical, requested_path, probe_path_bytes(path));
+        note(InputProbe::Canonical, requested_path, ProbePathBytes(path));
         if (!within_root(path, allowed_root)) {
             return Opened::Outside;
         }
@@ -1832,7 +1833,7 @@ class Loader final {
         if (error) {
             return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
         }
-        note(InputProbe::Canonical, requested_path, probe_path_bytes(path));
+        note(InputProbe::Canonical, requested_path, ProbePathBytes(path));
         if (!within_root(path, req.allowed_root)) {
             return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
         }
@@ -2094,7 +2095,7 @@ class Loader final {
                         break;
                     }
                     note(InputProbe::Regular, hop_path, true);
-                    note(InputProbe::Canonical, hop_path, probe_path_bytes(canon));
+                    note(InputProbe::Canonical, hop_path, ProbePathBytes(canon));
                     hop_files.emplace_back(canon, read.text);
                 }
                 if (hops_fresh) {
@@ -2431,7 +2432,7 @@ class Loader final {
         : entry(entry), root(fs::canonical(root)), source_plan(plan), sources(provider) {
         program.build = build;
         program.target = build.target;
-        note(InputProbe::Canonical, root, probe_path_bytes(this->root));
+        note(InputProbe::Canonical, root, ProbePathBytes(this->root));
         auto unit = std::make_unique<Unit>();
         unit->source = &entry;
         unit->module = std::move(module);
@@ -2470,8 +2471,7 @@ class Loader final {
             result = fs::weakly_canonical(path, error);
             weak_memo.emplace(path, Answer<fs::path>{result, error}); // package roots repeat
         }
-        note(InputProbe::WeaklyCanonical, path,
-             error ? std::string("!") : probe_path_bytes(result));
+        note(InputProbe::WeaklyCanonical, path, error ? std::string("!") : ProbePathBytes(result));
         return result;
     }
     std::string runtime_path(const Unit& unit) {
