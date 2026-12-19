@@ -1,0 +1,66 @@
+"""Prove the compiler include guard rejects private and transitive edges."""
+
+from collections import defaultdict
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import check_compiler_layers as layers
+
+
+class LayersTest(unittest.TestCase):
+    def test_forbidden_includes_through_textual_inputs(self):
+        for source, target in (("model", "integrations/veyl"), ("syntax", "backend/llvm"),
+                               ("lsp", "link"), ("model", "cache")):
+            with self.subTest(source=source, target=target):
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory).resolve()
+                    (root / "src").mkdir()
+                    (root / "src/a.cc").write_text('#include "b.inc"\n', encoding="utf-8")
+                    (root / "src/b.inc").write_text('#include "c.h"\n', encoding="utf-8")
+                    (root / "src/c.h").touch()
+                    owners = {"src/a.cc": source, "src/b.inc": "other", "src/c.h": target}
+                    # Both direct edges permitted. The full path must fail.
+                    rules = {source: {"other"}, "other": {target}, target: set()}
+                    edges = layers.source_edges(owners, root)
+                    with self.assertRaisesRegex(ValueError, "forbidden transitive"):
+                        layers.enforce(owners, edges, rules, {})
+
+    def test_exemption_is_exact_and_must_expire(self):
+        owners = {"old.cc": "syntax", "new.cc": "syntax", "storage.h": "cache"}
+        rules = {"syntax": set(), "cache": set()}
+        edges = defaultdict(set, {"old.cc": {"storage.h"}})
+        debt = {("old.cc", "storage.h"): "Move cache lookup into session"}
+        self.assertEqual(layers.enforce(owners, edges, rules, debt), set(debt))
+        edges["new.cc"].add("storage.h")
+        with self.assertRaisesRegex(ValueError, "new.cc"):
+            layers.enforce(owners, edges, rules, debt)
+        edges["new.cc"].clear()
+        edges["old.cc"] = {"new.cc"}
+        with self.assertRaisesRegex(ValueError, "stale"):
+            layers.enforce(owners, edges, rules, debt)
+
+    def test_migrated_leaf_must_not_inherit_old_exemptions(self):
+        edges = defaultdict(set, {"src/base/x.cc": {"old.h"}, "old.h": {"model.h"}})
+        owners = {"src/base/x.cc": "base", "old.h": "base", "model.h": "model"}
+        with self.assertRaisesRegex(ValueError, "base reaches"):
+            layers.enforce(owners, edges, {"base": set(), "model": set()},
+                           {("old.h", "model.h"): "Extract values"})
+
+    def test_ninja_requires_every_object_and_known_headers(self):
+        root = Path.cwd()
+        build = root / "build"
+        commands = [dict(file=str(root / "src/a.cc"), directory=str(build), output="a.o")]
+        edges = defaultdict(set, {"src/a.cc": {"src/a.h"}})
+        record = f"a.o: #deps 2, deps mtime 5 (VALID)\n    {root}/src/a.cc\n    {root}/src/a.h\n"
+        self.assertEqual(layers.verify_deps(build, commands, record, edges, root)["objects"], 1)
+        for broken in ("", record.replace("VALID", "STALE"), record.replace("a.h", "b.h"),
+                       record.replace("a.cc", "a.h")):
+            with self.subTest(record=broken), self.assertRaises(ValueError):
+                layers.verify_deps(build, commands, broken, edges, root)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -87,9 +87,14 @@ if [[ "$mode" == --quality ]]; then
   python3 -IB "$repo/scripts/check_compiler_graph.py" --build-dir build --config Release \
     --report build/compiler-graph.json
   python3 -IB "$repo/tests/test_compiler_graph.py"
+  python3 -IB "$repo/tests/test_compiler_layers.py"
+  python3 -IB "$repo/scripts/check_compiler_layers.py"
   ctest --test-dir build -R '^(check-cpp-tests|lowering-escapes|lowering-escapes-selftest|cpp-source-tests)$' \
     --no-tests=error --output-on-failure
   cmake --build build --target cpp-style
+  cmake --build build --parallel "$AGNI_BUILD_JOBS"
+  python3 -IB "$repo/scripts/check_compiler_layers.py" --build-dir build --config Release \
+    --report build/compiler-layers.json
   CRUX_TIDY_JOBS=2 cmake --build build --parallel "$AGNI_BUILD_JOBS" --target quality
   exit 0
 fi

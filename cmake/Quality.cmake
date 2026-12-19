@@ -1,3 +1,9 @@
+add_test(NAME compiler-layers COMMAND "${Python3_EXECUTABLE}" -IB
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_compiler_layers.py")
+add_test(NAME compiler-layer-tests COMMAND "${Python3_EXECUTABLE}" -IB
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler_layers.py")
+set_tests_properties(compiler-layers compiler-layer-tests PROPERTIES LABELS fast)
+
 add_custom_target(format-check COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_cpp.py" --build-dir "${CMAKE_CURRENT_BINARY_DIR}" --format-only VERBATIM)
 # Resolve generated includes through the build graph before launching Clang.
 add_custom_target(quality-inputs DEPENDS ${CRUX_BUILD_ID_HEADERS} "${CRUX_RUNTIME_INC}" "${CRUX_NATVIS_INC}")

@@ -15,7 +15,7 @@
 #             Steps: configure + incremental build (generates build_id.hpp and refreshes
 #             compile_commands.json, which clang-tidy needs); check-cpp (clang-format on every file,
 #             clang-tidy on the C++ sources changed in the range plus includers of changed headers,
-#             every source when a global tidy input changed); the 26-test core smoke set
+#             every source when a global tidy input changed); the 30-test core smoke set
 #             (original 22 tests ~65 s on Windows Debug at -j 8; serial 171 s, dominated by
 #             fuzz-replay-borrow 45 s, borrow-model 44 s (PROCESSORS 4, so -j 4 ran it alone:
 #             ~105 s), fuzz-replay-checker 34 s, formatter 22 s);
@@ -41,7 +41,7 @@ set -eu
 remote_name=${1:-origin}
 root=$(git rev-parse --show-toplevel)
 start=$(date +%s)
-PRE_PUSH_TESTS='^(type-parser|doc-comment|resolution-spans|doc-markdown|utf8-core|borrow-regions|lsp-interval-index|target-model|analysis-cancel|arch-table|hash|ir-builder|llvm-smoke|diagnostic-index|formatter|fmt-cx-cli|fuzz-replay-lexer|fuzz-replay-parser|fuzz-replay-checker|fuzz-replay-borrow|fuzz-replay-formatter|borrow-model|check-cpp-tests|lowering-escapes|lowering-escapes-selftest|cpp-source-tests)$'
+PRE_PUSH_TESTS='^(type-parser|doc-comment|resolution-spans|doc-markdown|utf8-core|borrow-regions|lsp-interval-index|target-model|analysis-cancel|arch-table|hash|ir-builder|llvm-smoke|diagnostic-index|formatter|fmt-cx-cli|fuzz-replay-lexer|fuzz-replay-parser|fuzz-replay-checker|fuzz-replay-borrow|fuzz-replay-formatter|borrow-model|check-cpp-tests|lowering-escapes|lowering-escapes-selftest|cpp-source-tests|compiler-graph-tests|compiler-layers|compiler-layer-tests|interner)$'
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) windows=1 ;;
   *) windows=0 ;;
@@ -61,7 +61,7 @@ cpp_gate_path() {
     scripts/build.ps1|scripts/build-linux.sh|scripts/check_cpp.py|scripts/check-cpp.ps1) return 0 ;;
     scripts/check_cpp_style.py|scripts/cpp-style.yaml|tests/test_cpp_style.py|.github/workflows/cpp-quality.yml) return 0 ;;
     scripts/ci-linux.sh|.github/workflows/linux.yml) return 0 ;;
-    scripts/check_compiler_graph.py|tests/test_compiler_graph.py|docs/architecture/compiler-sources.csv) return 0 ;;
+    scripts/compiler_layers.toml|scripts/check_compiler_layers.py|tests/test_compiler_layers.py|scripts/check_compiler_graph.py|tests/test_compiler_graph.py|docs/architecture/compiler-sources.csv) return 0 ;;
     features.toml|scripts/gen_features.py|scripts/gen_arch_intrinsics.py|scripts/gen_nonprintable.py) return 0 ;;
     tests/test_check_cpp.py|scripts/check_lowering_escapes.py|tests/test_lowering_escapes.py) return 0 ;;
     tests/cpp_source.py|tests/test_cpp_source.py|tests/test_build_identity.py|tests/test_lang_item_inventory.py) return 0 ;;
@@ -186,7 +186,7 @@ cpp_gate() {
     progress "Google C++ style"
     cmake --build "$build" --target cpp-style
   fi
-  progress "core smoke (26 tests)"
+  progress "core smoke (30 tests)"
   ctest --test-dir "$build" -R "$PRE_PUSH_TESTS" -j 8 --no-tests=error --output-on-failure
   progress "perf-gate"
   ctest --test-dir "$build" -C Fast -L '^perf-gate$' --no-tests=error --output-on-failure

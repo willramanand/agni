@@ -30,5 +30,6 @@ jobs:
           name: compiler-quality
           path: |
             ${{ runner.temp }}/agni-ci.*/build/compiler-graph.json
+            ${{ runner.temp }}/agni-ci.*/build/compiler-layers.json
             ${{ runner.temp }}/agni-ci.*/build/*coverage*.json
           if-no-files-found: error
