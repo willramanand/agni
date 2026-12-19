@@ -5,7 +5,6 @@
 #include "diagnostic_rules.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
-#include "progress.hpp"
 
 #include <algorithm>
 #include <array>
@@ -235,7 +234,7 @@ bool resolve_color(std::string_view flag, bool json, bool for_stdout) {
     if (const auto term = EnvironmentValue("TERM"); term && *term == "dumb") {
         return false;
     }
-    const bool is_tty = for_stdout ? stdout_terminal() : progress::stderr_terminal();
+    const bool is_tty = for_stdout ? stdout_terminal() : StderrIsTerminal();
     if (!is_tty) {
         return false;
     }
@@ -261,7 +260,7 @@ DiagnosticStyle resolve_diagnostic_style(std::string_view style_flag, std::strin
         return DiagnosticStyle::Short;
     }
     const auto env_color = AgniEnv("COLOR");
-    return progress::stderr_terminal() || color_flag == "always" ||
+    return StderrIsTerminal() || color_flag == "always" ||
                    (env_color && *env_color == "always")
                ? DiagnosticStyle::Rich
                : DiagnosticStyle::Short;

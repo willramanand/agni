@@ -51,7 +51,6 @@ driver = "driver/exports source target analysis backend backend/llvm backend/x64
 "codegen/pool.cpp" = { "crux.hpp" = "Supply the worker context through the scheduler" }
 "crash.cpp" = { "crux.hpp" = "Separate environment and crash state", "progress.hpp" = "Inject the reporting sink" }
 "crux.hpp" = { "platform/file_stat.h" = "Move input reuse facts to the session" }
-"diagnostic_render.cpp" = { "progress.hpp" = "Inject the progress sink" }
 "lowering/ir.cpp" = { "lowering/backend.hpp" = "Separate shared IR contracts from the lowering context" }
 "lowering/module.cpp" = { "summary.hpp" = "Supply partition facts directly" }
 "parser.cpp" = { "platform/environment.h" = "Pass parser options with the syntax request", "stack.hpp" = "Separate recursion limits from worker scheduling", "std_snapshot.hpp" = "Move restoration into the loader" }
