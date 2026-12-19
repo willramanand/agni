@@ -1,6 +1,6 @@
 # Compiler architecture and migration
 
-> Status — proposed. Reviewed at `478ce70c8`.
+> Status — in progress. Reviewed at `6596b1b6d`.
 
 Baseline revision `431577532c19de3199a405c5878f7e0c41b99ccd`.
 
@@ -50,10 +50,15 @@ native stage check and eight Veyl SDK tests passed against package revision
 
 ```text
 agni
+  agni_cli_route
   agni_compiler -> crux_codegen, crux_frontend, crux_runtime
+  agni_veyl_export -> crux_frontend
+  agni_veyl_project -> agni_veyl_symbols, agni_veyl_cache
+  crux_tool -> agni_veyl_navigation -> agni_veyl_cache
   crux_tool -> agni_formatter_objects -> agni_bootstrap -> agni_compiler
+  agni_bootstrap -> agni_veyl_export
   generated formatter archive
-crux_frontend -> agni_base, crux_blake3
+crux_frontend -> agni_base, agni_platform, crux_blake3
 agni-interner-tests -> agni_base
 ```
 
@@ -72,6 +77,50 @@ compiler identity. The split preserved the normalized target graph, compile
 commands, install rules, 334 Release and 337 Fast test definitions including
 properties. Four additional tests precede the split.
 
+## Boundaries in use
+
+The model owns typed arena allocation, pointer tags, declaration records and
+program identity. Use the smallest header defining a value. For example,
+the lowering pass includes `model/summary_stale.h` to signal an unavailable
+body without including summary storage. Module loading records filesystem
+observations in `source/filesystem_probe.h`. The driver resolves native library
+demands only after partitioning. Shared record layout and type shape live
+under `ir/`, and GPU constraints belong to semantic analysis.
+
+The command router borrows argument views through the synchronous frontend
+call. A project request captures the timing origin. A file request retains
+partially parsed diagnostic preferences on failure. A stale body summary
+unwinds a single attempt before publication. The daemon clears its captured
+output and reestablishes request state before retrying once. The next
+invocation starts with its own cache policy.
+
+Veyl is bound by the application. Both executables can export a model. Only
+the installed CLI builds and deploys projects. A workspace selection retains
+validated settings for reachable packages. Editor queries use the published
+index and borrowed document snapshots. They can refuse a stale edit without
+running the SDK. The graph checks examine both target edges and actual link
+libraries. The paired validation runner tests SDK-free behavior separately,
+then builds a native SDK from the selected packages and exercises both CLIs.
+
+## Verification checkpoints
+
+These are intermediate results. Repeat the affected checks after integration.
+
+| Revision or change | Evidence | Scope |
+| --- | --- | --- |
+| Baseline | 274 Linux Release selections and 26 Debug selections passed after environment corrections | Selected suites only. Windows vendor reproduction reached its 1,200-second limit on the unchanged compiler. |
+| Generator | Both architecture tables matched the corrected producer with Windows LLVM 23.1.1 | 4,809 x64 and 2,531 AArch64 entries |
+| Foundations | 37 Windows and 38 Linux focused tests passed | Release, including stage install, bootstrap consumers, ABI, layer and borrowing checks |
+| Veyl split | 49 Linux focused tests passed. The 11 SDK tests passed on Windows and Linux with each build and installed binary. | Windows package revision above and Linux SDK 0.5.1. The first Linux SDK run used the wrong output directory. Rerun against the SDK root under `work/veyl-sdk`. |
+| Model extraction | 106 layout and trait comparisons matched on each host. 72 headers passed double inclusion in isolation. | Structural checks only |
+| File requests | 1,181 literal values preserved across extraction. Eight malformed requests checked at both baseline entry points. | The request captures early diagnostic settings and preserves original validation order. |
+
+The Linux dependency scan immediately before and after model extraction used
+the same production command selection. The old umbrella reached 110 units.
+The program header reaches 76. Arena dependencies dropped from 110 to 87,
+and source-file dependencies from 111 to 85. This measures rebuild exposure.
+Paired wall-clock samples are pending a quiet host.
+
 ## Migration gates
 
 | Wave | Status | Owner and destination | Exit checks and principal risk |
@@ -79,10 +128,10 @@ properties. Four additional tests precede the split.
 | 0 | Partial | Build and release, source map | Both platforms, install, runtime, test and timing baselines. Distinguish environment errors from product differences. |
 | 1 | Partial | Quality, scripts and tests | Mixed layout, generated inputs, negative guards, generator freshness. Reject empty discovery. |
 | 2 | Partial | Build and base, CMake and interner | Header isolation, style, compiler identity, arena and bootstrap. Check consumer counts. |
-| 3 | Pending | Source, diagnostics, model and platform | Retain source lifetimes and IDs. Compare dependency closure and rebuild fan-out. |
-| 4 | Pending | Built-in Veyl integration | Link core alone. Compare model bytes, UI edits, navigation and both SDK modes. |
-| 5 | Pending | CLI, driver, package and daemon | Typed requests, lock ownership, retries, cancellation, publication and cleanup. |
-| 6 | Pending | Syntax, semantics, borrow, analysis, scheduling | Compare success and error surfaces, incremental facts, dense and sparse results. Move workers last. |
+| 3 | Partial | Source, diagnostics, model and platform | Retain source lifetimes and IDs. Compare dependency closure and rebuild fan-out. |
+| 4 | Partial | Built-in Veyl integration | Link core alone. Compare model bytes, UI edits, navigation and both SDK modes. |
+| 5 | Partial | CLI, driver, package and daemon | Typed requests, lock ownership, retries, cancellation, publication and cleanup. |
+| 6 | Partial | Syntax, semantics, borrow, analysis, scheduling | Compare success and error surfaces, incremental facts, dense and sparse results. Move workers last. |
 | 7 | Pending | Storage, layout, specialization, lowering, backends and link | Preserve golden formats, debugger behavior and ABI. Compare fast x64 and LLVM. |
 | 8 | Pending | Compiler maintainers | Retire migration exceptions, review control signals, run the complete matrix and paired timings. |
 
