@@ -5,7 +5,17 @@ add_library(crux_tool STATIC src/project.cpp src/c_source.cpp src/git_source.cpp
   src/lsp/features_navigation.cpp src/lsp/features_signature.cpp src/lsp/features_systems.cpp src/lsp/features_structure.cpp src/lsp/features_builtins.cpp
   src/lsp/features_symbols.cpp src/lsp/interval_index.cpp src/lsp/positions.cpp src/lsp/protocol.cpp src/lsp/server.cpp
   src/lsp/text_scan.cpp src/lsp/transport.cpp src/lsp/worker.cpp src/lsp/features_workspace.cpp src/lsp/features_rename.cpp src/lsp/features_tokens.cpp src/lsp/features_hints.cpp src/lsp/features_actions.cpp src/lsp/features_hierarchy.cpp
-  src/lsp/workspace.cpp src/integrations/veyl/project_build.cc src/integrations/veyl/symbol_index.cc src/integrations/veyl/navigation.cc)
+  src/lsp/workspace.cpp src/package/manifest_section.cc)
+# Project and editor consumers read settings and published revisions only.
+# Keep process execution, generation and deployment in the installed tool.
+add_library(agni_veyl_cache OBJECT src/integrations/veyl/manifest.cc src/integrations/veyl/cache.cc)
+target_include_directories(agni_veyl_cache SYSTEM PRIVATE third_party/tomlplusplus)
+target_link_libraries(agni_veyl_cache PUBLIC crux_frontend)
+target_compile_options(agni_veyl_cache PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_library(agni_veyl_navigation OBJECT src/integrations/veyl/navigation.cc)
+target_link_libraries(agni_veyl_navigation PUBLIC agni_veyl_cache crux_frontend)
+target_compile_options(agni_veyl_navigation PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_link_libraries(crux_tool PUBLIC agni_veyl_cache agni_veyl_navigation)
 add_dependencies(crux_tool agni_formatter_objects)
 target_include_directories(crux_tool PRIVATE "${AGNI_FMT_DIR}")
 target_link_libraries(crux_tool PUBLIC crux_frontend crux_noop crux_codegen agni_formatter)
@@ -14,8 +24,15 @@ if(WIN32)
 endif()
 target_include_directories(crux_tool SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(crux_tool PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_library(agni_veyl_symbols STATIC src/integrations/veyl/symbol_index.cc)
+target_link_libraries(agni_veyl_symbols PUBLIC crux_frontend)
+target_compile_options(agni_veyl_symbols PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_library(agni_veyl_project OBJECT src/integrations/veyl/project_build.cc src/integrations/veyl/deployment.cc)
+target_link_libraries(agni_veyl_project PUBLIC agni_veyl_symbols agni_veyl_cache crux_frontend)
+target_include_directories(agni_veyl_project SYSTEM PRIVATE third_party/tomlplusplus)
+target_compile_options(agni_veyl_project PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_executable(agni src/project_main.cpp src/terminal_menu.cpp src/project_symbolize.cpp src/bind_c/bind_c.cpp src/bind_c/libclang.cpp src/bind_c/manifest.cpp src/bind_c/overlay.cpp)
-target_link_libraries(agni PRIVATE crux_tool agni_compiler agni_veyl_export)
+target_link_libraries(agni PRIVATE crux_tool agni_compiler agni_veyl_export agni_veyl_project)
 target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(agni PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 

@@ -18,6 +18,7 @@
 #include "formatter.hpp"
 #include "hash.hpp"
 #include "integrations/veyl/model_export.h"
+#include "integrations/veyl/project_build.h"
 #include "lint_policy.hpp"
 #include "lsp.hpp"
 #include "lsp_json.hpp"
@@ -33,7 +34,6 @@
 #include "std_snapshot.hpp"
 #include "terminal_menu.hpp"
 #include "upgrade.hpp"
-#include "integrations/veyl/project_build.h"
 
 #include <algorithm>
 #include <array>
@@ -4953,11 +4953,11 @@ int run_project(int argc, char** argv) {
         }
         cp::attach_c_imports(*report.graph, combined_synthetic_imports,
                              interop_build.per_pkg_c_imports);
-        std::optional<cp::VeylBuild> ui;
-        if (entry_build_pkg.veyl) {
+        std::optional<cp::ProjectArtifacts> ui;
+        if (report.graph->project_inputs.contains(report.graph->entry)) {
             const auto began = std::chrono::steady_clock::now();
-            ui = cp::prepare_veyl(*report.graph, release, selected->name);
-            report.phases.push_back({"veyl", elapsed(began), ui->cached});
+            ui = cp::PrepareProjectInputs(*report.graph, release, selected->name);
+            report.phases.push_back({ui->phase, elapsed(began), ui->cached});
         }
         const auto compiler = crux::ExecutablePath();
         bool strict_build = false;
@@ -5131,7 +5131,7 @@ int run_project(int argc, char** argv) {
                                                        effective_copy_to.string());
                     }
                 }
-                cp::preflight_veyl(*ui, destination, ui_copy_to);
+                ui->Preflight(destination, ui_copy_to);
             }
             // H1.3a: the flag wins, else the root package's profile, else the profile default:
             // dev = full, release = none (D79, flipped at H1.4 once the budgets held: D298).
@@ -5587,7 +5587,7 @@ int run_project(int argc, char** argv) {
                 return out.exit_code;
             }
             if (ui && !checking && !copy_product) {
-                cp::deploy_veyl(*ui, destination, ui_copy_to, out.copied_artifacts);
+                ui->Deploy(destination, ui_copy_to, out.copied_artifacts);
             }
             if (is_unit_tests || is_bench_build || skip_run) {
                 out.exit_code = 0;
@@ -5719,7 +5719,7 @@ int run_project(int argc, char** argv) {
                 }
                 try {
                     if (ui) {
-                        cp::deploy_veyl(*ui, destination, ui_copy_to, out.copied_artifacts);
+                        ui->Deploy(destination, ui_copy_to, out.copied_artifacts);
                     }
                     copy_artifact(destination, "copy output");
                     if (!header.empty()) {

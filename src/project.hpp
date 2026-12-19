@@ -146,13 +146,7 @@ inline bool valid_c_symbol(std::string_view name) {
     }
     return true;
 }
-enum class VeylAssets { Profile, Embed, External };
-
-struct VeylOptions {
-    fs::path project, models;
-    std::string module = "ui";
-    VeylAssets assets = VeylAssets::Profile;
-};
+struct ProjectInputs;
 
 struct Package {
     std::string id, name, version, declaration;
@@ -215,7 +209,6 @@ struct Package {
     std::string build_dir, copy_to;
     fs::path build_dir_path, copy_to_path;
     std::vector<fs::path> build_env_bases;
-    std::shared_ptr<const VeylOptions> veyl;
     Package() = default;
     Package(const Package&) = default;
     Package& operator=(const Package&) = default;
@@ -225,6 +218,9 @@ struct Graph {
     fs::path logical_root;
     std::string entry;
     std::map<std::string, Package> packages;
+    // Opaque application inputs follow the resolved package identity, including
+    // lock reuse. They are never part of dependency resolution or serialized.
+    std::map<std::string, std::shared_ptr<const ProjectInputs>> project_inputs;
     bool reused_lock = false;
     // PK.1 workspaces (D-B20): `root` is the workspace root (where agni.lock lives) and `members`
     // the ids of its member packages, root package first; empty outside a workspace. A graph

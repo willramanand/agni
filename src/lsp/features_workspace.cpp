@@ -291,7 +291,7 @@ std::vector<Server::Site> Server::declaration_sites(const Analysis& analysis,
     return hits;
 }
 Json Server::references(Document& document, const Json& params) {
-    if (auto ui = veyl_request(document, params, VeylRequest::References)) {
+    if (auto ui = project_request(document, params, NavigationKind::kReferences)) {
         return std::move(*ui);
     }
     if (!current(document)) {

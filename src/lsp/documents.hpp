@@ -4,6 +4,7 @@
 #include "borrow_facts.hpp"
 #include "interval_index.hpp"
 #include "positions.hpp"
+#include "project_navigation.h"
 
 namespace crux::lsp {
 // Every open document's text as an immutable snapshot (D212): an analysis on the worker reads
@@ -37,7 +38,7 @@ struct HintMemo {
     std::vector<InlayHintItem> hints;
 };
 struct Analysis {
-    fs::path veyl_index;
+    std::optional<ProjectNavigation> navigation;
     int64_t version = 0;
     uint64_t generation = 0;
     std::unique_ptr<Source> source;
@@ -140,7 +141,7 @@ struct Document {
     mutable std::shared_ptr<const std::string> snapshot;
 };
 struct ProjectContext {
-    fs::path veyl_index;
+    std::optional<ProjectNavigation> navigation;
     std::unique_ptr<SourcePlan> plan;
     fs::path root;
     std::string note;

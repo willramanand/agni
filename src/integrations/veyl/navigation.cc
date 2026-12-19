@@ -1,10 +1,26 @@
+#include <cstddef>
+#include <exception>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "crux.hpp"
 #include "diagnostic_render.hpp"
-#include "lsp/server.hpp"
+#include "integrations/veyl/cache.h"
+#include "lsp/positions.hpp"
+#include "lsp/project_navigation.h"
+#include "lsp_json.hpp"
 #include "platform/files.h"
+#include "source/span.h"
 
 namespace crux::lsp {
 namespace {
-std::optional<Span> veyl_span(const Json& site) {
+std::optional<Span> VeylSpan(const Json& site) {
   auto first = site.integer_at("start");
   auto last = site.integer_at("end");
   if (!first || !last || *first < 0 || *last <= *first) {
@@ -15,7 +31,7 @@ std::optional<Span> veyl_span(const Json& site) {
 
 // Clients can present CRLF files with LF-only line endings. The LSP position
 // remains the same, but indexed byte spans must refer to the original buffer.
-bool same_lines(std::string_view left, std::string_view right) {
+bool SameLines(std::string_view left, std::string_view right) {
   const auto take = [](std::string_view& text) {
     if (text.starts_with("\r\n")) {
       text.remove_prefix(1);
@@ -37,26 +53,21 @@ struct IndexedFile {
   Json version;
   std::set<std::pair<size_t, size_t>> spans;
 };
-}  // namespace
-
-std::optional<Json> Server::veyl_request(Document& document, const Json& params,
-                                         VeylRequest kind) {
-  auto* analysis = current(document);
-  if (!analysis || analysis->veyl_index.empty()) {
-    return std::nullopt;
-  }
+std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
+  const auto& params = query.params;
+  const auto kind = query.kind;
+  const auto utf8 = query.utf8;
+  const auto document_changes = query.document_changes;
   const bool rename =
-      kind == VeylRequest::Rename || kind == VeylRequest::PrepareRename;
+      kind == NavigationKind::kRename || kind == NavigationKind::kPrepareRename;
   const auto reject = [&](const char* why) -> std::optional<Json> {
     if (rename) {
-      failure.emplace(RequestFailed,
-                      std::string("cannot rename Veyl declaration: ") + why);
+      query.refuse(std::string("cannot rename Veyl declaration: ") + why);
       return Json{};
     }
     return std::nullopt;
   };
   try {
-    const auto& index = analysis->veyl_index;
     auto data = parse_json(ReadWholeFile(index, 16 * size_t{1024} * 1024));
     const auto* symbols = data.get("symbols");
     const auto* hashes = data.get("sha256");
@@ -64,8 +75,8 @@ std::optional<Json> Server::veyl_request(Document& document, const Json& params,
         !hashes) {
       return std::nullopt;
     }
-    auto saved = ReadWholeFile(document.path, 16 * size_t{1024} * 1024);
-    if (!same_lines(saved, document.text)) {
+    auto saved = ReadWholeFile(query.path, 16 * size_t{1024} * 1024);
+    if (!SameLines(saved, query.text)) {
       return std::nullopt;
     }
     const LineIndex lines(saved);
@@ -77,10 +88,10 @@ std::optional<Json> Server::veyl_request(Document& document, const Json& params,
     Span hit;
     for (const auto& symbol : symbols->items()) {
       const auto test = [&](const Json& site) {
-        auto span = veyl_span(site);
+        auto span = VeylSpan(site);
         auto file = site.string_at("file");
         if (file && span && *cursor >= span->start && *cursor <= span->end &&
-            path_key(*file) == document.key) {
+            path_key(*file) == query.key) {
           match = &symbol;
           hit = *span;
         }
@@ -129,7 +140,7 @@ std::optional<Json> Server::veyl_request(Document& document, const Json& params,
                          context->get("includeDeclaration")->as_boolean();
     const auto collect = [&](const Json& site, bool declaration) {
       auto path = site.string_at("file");
-      auto span = veyl_span(site);
+      auto span = VeylSpan(site);
       if (!path || !span || !fs::path(*path).is_absolute()) {
         return false;
       }
@@ -143,19 +154,19 @@ std::optional<Json> Server::veyl_request(Document& document, const Json& params,
         return !declaration;  // never rewrite a generated wrapper
       }
       const auto key = path_key(file);
-      if (rename && !editable(key)) {
+      if (rename && !query.editable(key)) {
         return false;
       }
       auto [it, fresh] = files.try_emplace(key);
       auto& entry = it->second;
       if (fresh) {
-        if (auto open = documents.find(key); open != documents.end()) {
+        if (auto open = query.open(key)) {
           entry.text = ReadWholeFile(file, 16 * size_t{1024} * 1024);
-          if (!same_lines(entry.text, open->second.text)) {
+          if (!SameLines(entry.text, open->text)) {
             return false;
           }
-          entry.uri = open->second.uri;
-          entry.version = Json::number(open->second.version);
+          entry.uri = open->uri;
+          entry.version = Json::number(open->version);
         } else {
           entry.text = ReadWholeFile(file, 16 * size_t{1024} * 1024);
           entry.uri = path_uri(file);
@@ -190,10 +201,10 @@ std::optional<Json> Server::veyl_request(Document& document, const Json& params,
             "reference changed or outside the workspace, run agni check");
       }
     }
-    if (kind == VeylRequest::Definition) {
+    if (kind == NavigationKind::kDefinition) {
       return definition;
     }
-    if (kind == VeylRequest::Hover) {
+    if (kind == NavigationKind::kHover) {
       return Json::object()
           .set("range", lines.range(hit, utf8))
           .set("contents",
@@ -201,7 +212,7 @@ std::optional<Json> Server::veyl_request(Document& document, const Json& params,
                    .set("kind", Json::string("plaintext"))
                    .set("value", Json::string(*qualified + "\n" + *detail)));
     }
-    if (kind == VeylRequest::PrepareRename) {
+    if (kind == NavigationKind::kPrepareRename) {
       return Json::object()
           .set("range", lines.range(hit, utf8))
           .set("placeholder", Json::string(*name));
@@ -243,5 +254,13 @@ std::optional<Json> Server::veyl_request(Document& document, const Json& params,
   } catch (const std::exception&) {
     return reject("index unavailable, run agni check");
   }
+}
+}  // namespace
+
+std::optional<ProjectNavigation> LoadProjectNavigation(
+    project::Graph& graph, const std::function<void(const fs::path&)>& watch) {
+  auto index = project::AttachProjectCache(graph, watch);
+  if (index.empty()) return std::nullopt;
+  return ProjectNavigation{std::move(index), Query};
 }
 }  // namespace crux::lsp

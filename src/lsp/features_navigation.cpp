@@ -2086,7 +2086,7 @@ std::optional<std::pair<Span, std::string>> Server::layout_site(Analysis& analys
     return std::make_pair(best->span, "```agni\n" + code + "\n```\n\n" + note);
 }
 Json Server::hover(Document& document, const Json& params) {
-    if (auto ui = veyl_request(document, params, VeylRequest::Hover)) {
+    if (auto ui = project_request(document, params, NavigationKind::kHover)) {
         return std::move(*ui);
     }
     auto* analysis = current(document);
@@ -2411,7 +2411,7 @@ std::vector<Location> Server::requirement_sites(const Analysis& analysis, size_t
     return {};
 }
 Json Server::definition(Document& document, const Json& params) {
-    if (auto ui = veyl_request(document, params, VeylRequest::Definition)) {
+    if (auto ui = project_request(document, params, NavigationKind::kDefinition)) {
         return std::move(*ui);
     }
     auto* analysis = current(document);

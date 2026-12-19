@@ -1,5 +1,6 @@
 // UTF-8 offsets, generated aliases, UIX scoping and consumer-only refresh.
 #include "integrations/veyl/symbol_index.h"
+#include "project.hpp"
 
 #include "diagnostic_render.hpp"
 #include "lsp_json.hpp"
@@ -43,7 +44,6 @@ void run(const fs::path& root) {
     owner.root = fs::absolute(root);
     owner.source_root = owner.root / "src";
     owner.entry = owner.source_root / "main.agni";
-    owner.veyl = std::make_shared<project::VeylOptions>();
     const auto revision = owner.root / "revision";
     const auto src = owner.root / "generated";
     const auto input = owner.root / "ui/Settings.uix";
@@ -126,15 +126,15 @@ fn change(view: &Settings) {
         {"id":"app.types.Mode","file":"app/types.agni","native":"app::types::Mode","start":19,"end":52},
         {"id":"app.types.Mode.light","file":"app/types.agni","native":"app::types::Mode.light","start":40,"end":49}
     ]})");
-    auto refresh = [&]() { return project::index_veyl(owner, revision, src); };
+    auto refresh = [&]() { return project::IndexSymbols(owner, "ui", revision, src); };
     refresh();
     const auto file = revision / "symbols.json";
-    const auto notes = project::veyl_binding_notes(
+    const auto notes = project::BindingNotes(
         revision, fs::canonical(src), fs::canonical(wrapper).string() + ":2:20: error E0102");
     expect(notes.find("Settings.uix:6:8: note: source of demo.Settings.selected") !=
                std::string::npos,
            "missing related UIX declaration");
-    expect(project::veyl_binding_notes(revision, src, "user.agni:2:20: error").empty(),
+    expect(project::BindingNotes(revision, src, "user.agni:2:20: error").empty(),
            "unrelated diagnostic");
     auto stamp = fs::last_write_time(file);
     expect(!refresh() && fs::last_write_time(file) == stamp, "no-op rewrote index");

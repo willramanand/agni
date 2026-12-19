@@ -276,3 +276,11 @@ src/source.cpp,src/platform/subprocess.cc,platform,src/platform/subprocess.cc,3,
 src/source.cpp,src/platform/subprocess.h,platform,src/platform/subprocess.h,3,all,,extract platform contracts
 src/main.cpp,src/driver/file_export.h,driver/exports,src/driver/file_export.h,4,all,,extract export contract
 src/main.cpp,src/driver/file_export.cc,driver/exports,src/driver/file_export.cc,4,all,,extract export validation
+src/veyl_project.cpp,src/integrations/veyl/cache.cc,integrations/veyl,src/integrations/veyl/cache.cc,4,all,,extract cache
+src/veyl_project.cpp,src/integrations/veyl/cache.h,integrations/veyl,src/integrations/veyl/cache.h,4,all,,extract cache
+src/veyl_project.cpp,src/integrations/veyl/deployment.cc,integrations/veyl,src/integrations/veyl/deployment.cc,4,all,,extract deployment
+src/veyl_project.cpp,src/integrations/veyl/manifest.cc,integrations/veyl,src/integrations/veyl/manifest.cc,4,all,,extract manifest
+src/veyl_project.cpp,src/integrations/veyl/manifest.h,integrations/veyl,src/integrations/veyl/manifest.h,4,all,,extract manifest
+src/project.cpp,src/package/manifest_section.cc,package,src/package/manifest_section.cc,4,all,,extract manifest section
+src/project.cpp,src/package/manifest_section.h,package,src/package/manifest_section.h,4,all,,extract manifest section
+src/veyl_navigation.cpp,src/lsp/project_navigation.h,lsp,src/lsp/project_navigation.h,4,all,,extract project navigation

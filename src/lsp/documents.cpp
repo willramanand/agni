@@ -5,7 +5,6 @@
 #include "lint_policy.hpp"
 #include "platform/environment.h"
 #include "server.hpp"
-#include "integrations/veyl/project_build.h"
 
 namespace crux::lsp {
 namespace {
@@ -52,7 +51,7 @@ std::vector<Stamp> root_stamps(const fs::path& root) {
     return {stamp(root / "agni.toml"), stamp(root / "agni.lock")};
 }
 struct CachedGraph {
-    fs::path veyl_index;
+    std::optional<ProjectNavigation> navigation;
     cp::Graph graph;
     std::vector<Stamp> stamps;
 };
@@ -110,12 +109,9 @@ std::shared_ptr<const CachedGraph> resolved_graph(const fs::path& root) {
     // R6a.9e: c-import modules come from the build cache only (never libclang); a cold cache is
     // one PKG0002 "run agni build" project diagnostic.
     cp::attach_c_imports(entry->graph);
-    if (entry->graph.packages.at(entry->graph.entry).veyl) {
-        for (const auto* profile : {"dev", "release"}) {
-            entry->stamps.push_back(stamp(root / ".agni/veyl" / profile / "current.json"));
-        }
-        entry->veyl_index = cp::attach_cached_veyl(entry->graph);
-    }
+    entry->navigation = LoadProjectNavigation(entry->graph, [&](const fs::path& pointer) {
+        entry->stamps.push_back(stamp(pointer));
+    });
     std::lock_guard guard(cache.lock);
     cache.graphs[root] = entry;
     return entry;
@@ -254,7 +250,7 @@ ProjectContext project_context(const fs::path& file) {
             return context;
         }
         // The open document is analyzed as the root of its own package.
-        context.veyl_index = cached->veyl_index;
+        context.navigation = cached->navigation;
         context.plan = plan_for(graph, *owner, file);
         context.root = normal(owner->source_root);
     } catch (const cp::Error& error) {
@@ -529,7 +525,7 @@ std::shared_ptr<Analysis> analyze_once(const fs::path& path, const std::string& 
         result->context_note = std::move(context.note);
         result->outside_roots = context.outside_roots;
         result->project = project_identity(context);
-        result->veyl_index = std::move(context.veyl_index);
+        result->navigation = std::move(context.navigation);
         if (context.plan) {
             result->spellings = package_spellings(*context.plan);
         }
@@ -750,6 +746,27 @@ const std::string* Server::refusal(const std::string& file) const {
     auto found = documents.find(path_key(file));
     return found == documents.end() || found->second.refused.empty() ? nullptr
                                                                      : &found->second.refused;
+}
+std::optional<Json> Server::project_request(Document& document, const Json& params,
+                                             NavigationKind kind) {
+    auto* analysis = current(document);
+    if (!analysis || !analysis->navigation) {
+        return std::nullopt;
+    }
+    const auto& navigation = *analysis->navigation;
+    const NavigationQuery query{
+        kind, params, document.path, document.key, document.text, utf8, document_changes,
+        [&](const std::string& key) -> std::optional<OpenSnapshot> {
+            auto open = documents.find(key);
+            if (open == documents.end()) {
+                return std::nullopt;
+            }
+            const auto& doc = open->second;
+            return OpenSnapshot{doc.uri, doc.text, doc.version};
+        },
+        [&](const std::string& key) { return editable(key); },
+        [&](std::string reason) { failure.emplace(RequestFailed, std::move(reason)); }};
+    return navigation.request(navigation.index, query);
 }
 // The document's analysis for its current version, waiting for the worker when needed (D212):
 // a request never answers from another version's positions. Null for a refused document, or

@@ -1,4 +1,5 @@
 #include "project.hpp"
+#include "package/manifest_section.h"
 
 #include "git_source.hpp"
 #include "noop.hpp"
@@ -1104,7 +1105,8 @@ Package package_at(const fs::path& root, const fs::path& workspace,
                    const fs::path& logical_root = {}, const fs::path& workspace_logical = {},
                    const toml::table* replacement = nullptr,
                    const GitResolverFn* git_resolver = nullptr, bool resolve_dependencies = true,
-                   const RegistryResolverFn* registry_resolver = nullptr) {
+                   const RegistryResolverFn* registry_resolver = nullptr,
+                   std::shared_ptr<const ProjectInputs>* application_inputs = nullptr) {
     auto data = replacement ? *replacement : document(required_manifest_in(root));
     for (const auto& [key, unused] : data) {
         (void)unused;
@@ -1112,57 +1114,16 @@ Package package_at(const fs::path& root, const fs::path& workspace,
             key.str() != "native" && key.str() != "profile" && key.str() != "target" &&
             key.str() != "c-import" && key.str() != "c-interop" && key.str() != "c-source" &&
             key.str() != "features" && key.str() != "lib" && key.str() != "workspace" &&
-            key.str() != "veyl" && key.str() != "build") { // D-B20
+            key.str() != kProjectSection.name && key.str() != "build") { // D-B20
             fail("PKG0901", "unsupported manifest section: " + shown_key(key.str()) +
                                 "; arbitrary hooks are not executed");
         }
     }
     Package package;
     parse_build_table(data, fs::canonical(root), package);
-    if (data.contains("veyl")) {
-        if (fs::canonical(root) != fs::canonical(workspace)) {
-            fail("PKG0001", "[veyl] is a root project build input");
-        }
-        const auto* table = data["veyl"].as_table();
-        if (!table) {
-            fail("PKG0001", "[veyl] must be a table");
-        }
-        for (const auto& [key, value] : *table) {
-            if ((key.str() != "project" && key.str() != "module" && key.str() != "assets" &&
-                 key.str() != "models") ||
-                !value.is_string()) {
-                fail("PKG0001", "[veyl] accepts project, module, assets and models strings only");
-            }
-        }
-        auto opts = std::make_shared<VeylOptions>();
-        opts->project = contained(root, required(*table, "project"));
-        if (opts->project.extension() != ".json" || !fs::is_regular_file(opts->project)) {
-            fail("PKG0001", "[veyl].project must name a UIX project JSON file");
-        }
-        if (table->contains("module")) {
-            opts->module = required(*table, "module");
-            if (!c_import_identifier(opts->module) || opts->module == "std" ||
-                opts->module == "veyl" || opts->module == "veyl_types") {
-                fail("PKG0001", "[veyl].module must be a non-reserved module identifier");
-            }
-        }
-        if (table->contains("assets")) {
-            const auto mode = required(*table, "assets");
-            if (mode == "embed") {
-                opts->assets = VeylAssets::Embed;
-            } else if (mode == "external") {
-                opts->assets = VeylAssets::External;
-            } else {
-                fail("PKG0001", "[veyl].assets must be embed or external");
-            }
-        }
-        if (table->contains("models")) {
-            opts->models = contained(root, required(*table, "models"));
-            if (opts->models.extension() != ".toml" || !fs::is_regular_file(opts->models)) {
-                fail("PKG0001", "[veyl].models must name a model selector TOML file");
-            }
-        }
-        package.veyl = std::move(opts);
+    auto inputs = ReadProjectInputs(data, root, workspace, {required, contained, c_import_identifier});
+    if (application_inputs) {
+        *application_inputs = std::move(inputs);
     }
     // RF2.a2 (history.md#library-output): `[lib]`. Untrusted input: the three keys only, `kind` one
     // of two words, `name` a bounded file stem ([A-Za-z0-9_-], <= 64), `header` a contained `.h`
@@ -3176,9 +3137,10 @@ Graph fresh_graph(
             const auto eff_logical =
                 pkg_logical.empty() ? normalize_logical(canonical) : normalize_logical(pkg_logical);
             current_requirer_root = canonical;
+            std::shared_ptr<const ProjectInputs> extension;
             auto package = package_at(canonical, root, eff_logical, graph.logical_root,
                                       canonical == replaced_root ? replacement : nullptr, &resolver,
-                                      true, &reg_resolver);
+                                      true, &reg_resolver, &extension);
             if (need_restart) {
                 partial_child_root = canonical;
                 return {{}, false};
@@ -3196,6 +3158,9 @@ Graph fresh_graph(
                 fail("PKG0001",
                      "distinct package sources produced a colliding identity; no aliasing is "
                      "permitted");
+            }
+            if (extension) {
+                graph.project_inputs.emplace(id, std::move(extension));
             }
             return {id, true};
         };
@@ -3886,8 +3851,9 @@ std::optional<Graph> locked_selection(const fs::path& root, const toml::table& d
             return RegistryResolvedChoice{target.version, target.archive_sha256, target.checksum,
                                           cfg};
         };
+        std::shared_ptr<const ProjectInputs> extension;
         auto package = package_at(row.selected, root, row.logical_selected, eff_logical_root,
-                                  nullptr, &resolver, true, &reg_resolver);
+                                  nullptr, &resolver, true, &reg_resolver, &extension);
         if (!row.registry.empty() && !stale &&
             (package.name != row.name || package.version != row.version)) {
             fail("PKG0007", "locked registry archive manifest identity mismatch: expected " +
@@ -3927,6 +3893,9 @@ std::optional<Graph> locked_selection(const fs::path& root, const toml::table& d
         }
         package.dependencies = row.edges;
         graph.packages.emplace(id, std::move(package));
+        if (extension) {
+            graph.project_inputs.emplace(id, std::move(extension));
+        }
     }
     std::set<std::string> has_package_selector;
     for (const auto& [pkg_id, pkg] : graph.packages) {
