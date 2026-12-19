@@ -34,6 +34,7 @@
 #include "model/interface.h"
 #include "model/module.h"
 #include "model/program.h"
+#include "model/summary_stale.h"
 #include "model/surface_hash.h"
 #include "model/traits.h"
 #include "model/type.h"

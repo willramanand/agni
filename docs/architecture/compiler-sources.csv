@@ -361,3 +361,5 @@ src/crux.hpp,src/sema/linear.h,sema,src/sema/linear.h,3,all,,extract sema contra
 src/crux.hpp,src/syntax/path_spans.h,syntax,src/syntax/path_spans.h,3,all,,extract syntax contracts
 src/crux.hpp,src/analysis/resolution.h,analysis,src/analysis/resolution.h,3,all,,extract analysis contracts
 src/target.cpp,src/syntax/selection.cc,syntax,src/syntax/selection.cc,3,all,,extract syntax contracts
+src/summary.hpp,src/model/summary_stale.h,model,src/model/summary_stale.h,5,all,,share invalidation signal
+src/main.cpp,src/driver/summary_retry.h,driver,src/driver/summary_retry.h,5,all,,scope retries to one request

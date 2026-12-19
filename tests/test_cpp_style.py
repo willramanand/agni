@@ -126,7 +126,7 @@ class Style(unittest.TestCase):
         self.test.with_name(".clang-format").write_bytes(("\n".join(style.FORMAT) + "\n").encode())
         self.test.write_bytes(b'int main() { return 0; }\n')
         extra = ("src/platform/sample.cc", "tests/platform/sample_test.cc", "src/driver/sample.cc",
-                 "src/integrations/veyl/sample.cc", "src/package/sample.cc")
+                 "src/integrations/veyl/sample.cc", "src/package/sample.cc", "tests/driver/sample_test.cc")
         sources = [self.source, self.test]
         for relative in extra:
             source = self.root / relative
@@ -184,7 +184,7 @@ class Style(unittest.TestCase):
                 style.check(args, {})
 
     def test_all_migrated_headers_are_checked(self):
-        headers = ("src/platform", "tests/platform", "src/driver", "src/integrations/veyl", "src/package")
+        headers = ("src/platform", "tests/platform", "src/driver", "src/integrations/veyl", "src/package", "tests/driver")
         for i, directory in enumerate(headers):
             header = self.root / directory / "sample.h"
             header.parent.mkdir(parents=True)

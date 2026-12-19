@@ -8,6 +8,7 @@
 #include "model/function.h"
 #include "model/interface.h"
 #include "model/program.h"
+#include "model/summary_stale.h"
 #include "model/surface_hash.h"
 #include "model/unit.h"
 #include "platform/files.h"

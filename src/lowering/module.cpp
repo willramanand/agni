@@ -6,8 +6,8 @@
 #include "model/function.h"
 #include "model/link_name.h"
 #include "model/program.h"
+#include "model/summary_stale.h"
 #include "model/type.h"
-#include "summary.hpp"
 #include "target.hpp"
 
 #include <algorithm>

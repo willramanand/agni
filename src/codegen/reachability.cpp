@@ -4,6 +4,7 @@
 #include "model/link_name.h"
 #include "platform/environment.h"
 #include "platform/files.h"
+#include "model/summary_stale.h"
 #include "summary.hpp"
 #include "typed_walk.hpp"
 

@@ -1,3 +1,9 @@
+add_executable(agni-summary-retry-tests tests/driver/summary_retry_test.cc)
+target_include_directories(agni-summary-retry-tests PRIVATE src)
+target_compile_options(agni-summary-retry-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME summary-retry COMMAND agni-summary-retry-tests)
+set_tests_properties(summary-retry PROPERTIES LABELS fast)
+
 add_executable(agni-model-tests tests/model/model_lifetime_test.cc)
 target_link_libraries(agni-model-tests PRIVATE crux_frontend)
 target_compile_options(agni-model-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)

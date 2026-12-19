@@ -15,7 +15,7 @@ import check_cpp  # noqa: E402
 import cpp_source  # noqa: E402
 
 PILOTS = ("src/base", "tests/base", "src/platform", "tests/platform", "src/driver",
-          "src/integrations/veyl", "src/package")
+          "src/integrations/veyl", "src/package", "tests/driver")
 PROFILE = ROOT / "scripts/cpp-style.yaml"
 VERSIONS = {"23.1.1", "23.1.6", "23.1.7", "23.1.8"}
 CHECKS = {

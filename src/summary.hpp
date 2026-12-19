@@ -27,7 +27,6 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -155,14 +154,6 @@ std::optional<SummaryFile> read_summaries(const Digest& secret, const std::files
                                           const std::filesystem::path& size_file);
 // The source key a unit's body spans are recorded under (stable across builds with one context).
 Digest summary_source_key(const Digest& secret, std::string_view context, const Source& source);
-
-// Thrown after the frontend when a used summary proves stale (input digest differs, or a skipped
-// unit's CGU must be rebuilt): the driver reruns the build with summaries off.
-struct SummaryStale final : std::exception {
-    const char* what() const noexcept override {
-        return "stale module summary";
-    }
-};
 
 // L4.1 observations are per build. They never enter the wire format or decide eligibility.
 enum class SummaryEffect {

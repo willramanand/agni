@@ -36,6 +36,7 @@
 #include "driver/file_export.h"
 #include "driver/file_request.h"
 #include "driver/link_demands.h"
+#include "driver/summary_retry.h"
 #include "feature_inventory.inc"
 #include "ir/data_layout.h"
 #include "lint_policy.hpp"
@@ -47,6 +48,7 @@
 #include "model/interface.h"
 #include "model/module.h"
 #include "model/program.h"
+#include "model/summary_stale.h"
 #include "model/surface_hash.h"
 #include "model/type.h"
 #include "model/unit.h"
@@ -477,11 +479,6 @@ void spin_for(uint64_t milliseconds) {
         sink = sink + 1;
     }
 }
-// P2 b4: set once a build met a stale summary; its rerun records summaries but reads none.
-bool& summaries_retry() {
-    static bool retry = false;
-    return retry;
-}
 // Test-only (R3d.5): one JSON line per borrow fact, `{"kind":"move"|"loan", ...}`, byte spans.
 void write_borrow_facts(const std::string& path, const BorrowFacts& facts) {
     const auto span = [](Span s) {
@@ -570,7 +567,8 @@ bool package_snapshot_replace_bit_from_bundle(const PackageSnapshot& snap,
 }
 
 } // namespace
-static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
+static int run_compiler(int argc, char** argv, const FileExporter& exporter, FileAttempt attempt) {
+    const bool retry = attempt == FileAttempt::kWithoutSummaries;
     FileRequest file_request(argc, argv, exporter);
     std::unique_ptr<ModelSelection> models;
     Source source{"<command>", "", {}};
@@ -1109,7 +1107,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         const bool is_exec = file_request.command != "check" && !file_request.test_build && !file_request.bench_build && !library;
         const bool warm_program_eligible =
             daemon_is_server_process() && (file_request.command == "build" || file_request.command == "check") &&
-            !syntax_failed && !file_request.no_incremental && !summaries_retry() && fault == IrFault::None &&
+            !syntax_failed && !file_request.no_incremental && !retry && fault == IrFault::None &&
             !library && !file_request.test_build && !file_request.bench_build && !file_request.emit_llvm && !file_request.emit_obj &&
             file_request.layout_path.empty() && !file_request.lint_check && !file_request.doc_check && !file_request.check_conventions &&
             !file_request.doc_command && !fuzzer && file_request.panic_gate.entries.empty() &&
@@ -1504,7 +1502,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         // `AGNI_STD_CACHE` (eliminates redundant stdlib parse, check, and borrow-check on
         // cold and direct non-daemon builds).
         const bool std_snapshot_want =
-            !used_warm_program && std_snapshot_enabled() && !file_request.no_incremental && !summaries_retry() &&
+            !used_warm_program && std_snapshot_enabled() && !file_request.no_incremental && !retry &&
             !syntax_failed && fault == IrFault::None && file_request.layout_path.empty() && !file_request.lint_check &&
             !file_request.doc_check && !file_request.check_conventions && !file_request.doc_command &&
             !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
@@ -1544,7 +1542,7 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
         const bool pkg_snapshot_want =
             source_plan && source_plan->packages.size() > 1 && pkg_snapshot_enabled() &&
             file_request.std_root.empty() && !std_root_canon.empty() && !used_warm_program && !file_request.no_incremental &&
-            !summaries_retry() && !syntax_failed && fault == IrFault::None && file_request.layout_path.empty() &&
+            !retry && !syntax_failed && fault == IrFault::None && file_request.layout_path.empty() &&
             !file_request.lint_check && !file_request.doc_check && !file_request.check_conventions && !file_request.doc_command &&
             file_request.panic_gate.entries.empty() && file_request.panic_gate.allowlist_path.empty() &&
             file_request.test_modules_path.empty() && !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
@@ -1807,10 +1805,10 @@ static int run_compiler(int argc, char** argv, const FileExporter& exporter) {
             !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS") &&
             EnvironmentValue("AGNI_INTERNAL_SUMMARIES") != "off") {
             summaries.emplace();
-            summaries->read = !summaries_retry() && !file_request.no_incremental; // still recorded
+            summaries->read = !retry && !file_request.no_incremental; // still recorded
             summaries->trace = file_request.explain_cache || !file_request.timings_path.empty();
             if (!summaries->read) {
-                summaries->miss = summaries_retry() ? "stale_retry" : "bypassed";
+                summaries->miss = retry ? "stale_retry" : "bypassed";
             }
             summaries->context =
                 compiler_identity + "\n" + target_description_json(*selected) +
@@ -5198,7 +5196,6 @@ void reset_compiler_globals() {
     set_frontend_jobs(0);
     set_error_limit(default_error_limit);
     set_borrow_work_scale(default_borrow_work_scale);
-    summaries_retry() = false;
     clear_package_names();
     set_diagnostic_color(false);
     set_diagnostic_style(DiagnosticStyle::Short);
@@ -5381,23 +5378,21 @@ int run_daemon_serve_cli(int argc, char** argv, const FileExporter& exporter) {
                 cargv.push_back(nullptr);
                 try {
                     resp.exit_code = crux::run_on_frontend_stack([&] {
-                        try {
-                            return run_compiler(static_cast<int>(args_copy.size()), cargv.data(),
-                                                exporter);
-                        } catch (const crux::SummaryStale&) {
-                            // Clear attempt-1 output and reset per-run state before retrying.
-                            std::cout.flush();
-                            std::cerr.flush();
-                            out_buf.str("");
-                            out_buf.clear();
-                            err_buf.str("");
-                            err_buf.clear();
-                            reset_compiler_globals();
-                            SetStderrIsTerminalOverride(req.stderr_tty);
-                            summaries_retry() = true;
-                            return run_compiler(static_cast<int>(args_copy.size()), cargv.data(),
-                                                exporter);
-                        }
+                        return RunWithSummaryRetry(
+                            [&](FileAttempt attempt) {
+                                return run_compiler(static_cast<int>(args_copy.size()), cargv.data(),
+                                                    exporter, attempt);
+                            },
+                            [&] {
+                                std::cout.flush();
+                                std::cerr.flush();
+                                out_buf.str("");
+                                out_buf.clear();
+                                err_buf.str("");
+                                err_buf.clear();
+                                reset_compiler_globals();
+                                SetStderrIsTerminalOverride(req.stderr_tty);
+                            });
                     });
                 } catch (const std::exception& error) {
                     std::cerr << tool_name << ": fatal error: " << error.what() << '\n';
@@ -5506,12 +5501,9 @@ int RunCompilerCli(int argc, char** argv, const FileExporter& exporter) {
         // P2 b4: a stale module summary throws before anything is published; the build then
         // reruns once with summaries recorded but not read.
         return crux::run_on_frontend_stack([&] {
-            try {
-                return run_compiler(argc, argv, exporter);
-            } catch (const crux::SummaryStale&) {
-                summaries_retry() = true;
-                return run_compiler(argc, argv, exporter);
-            }
+            return RunWithSummaryRetry(
+                [&](FileAttempt attempt) { return run_compiler(argc, argv, exporter, attempt); },
+                [] {});
         });
     } catch (const std::exception& error) {
         const std::string_view brand = crux::tool_name;
