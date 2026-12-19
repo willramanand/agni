@@ -7,11 +7,18 @@
 #include "arch_intrinsics.hpp"
 #include "lowering/backend.hpp"
 #include "lowering/ir.hpp"
+#include "model/ast.h"
+#include "model/function.h"
 #include "target.hpp"
 
 #include <charconv>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace crux::lowering {
 namespace {

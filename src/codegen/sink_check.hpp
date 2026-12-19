@@ -4,11 +4,13 @@
 #pragma once
 
 #include "codegen/llvm_api.hpp"
-#include "crux.hpp"
+#include "lowering/api/options.h"
+#include "model/program.h"
 
 #include <string>
 
 namespace crux {
+struct Partition;
 // "" when `text` (TextSink output) and `built` (an LlvmSink module, names kept) agree, else
 // "mismatch in <entity>: text '<line>' vs llvm '<line>'" for the first entity that differs
 // (`@f`, `@g`, `%T`, or the whole line). `built` is cloned, never changed. `text` is parsed in its

@@ -3,6 +3,7 @@
 #include "hash.hpp"
 #include "platform/environment.h"
 #include "platform/subprocess.h"
+#include "support/tool_name.h"
 
 #include <algorithm>
 #include <cstdlib>

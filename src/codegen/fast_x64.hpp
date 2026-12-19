@@ -6,8 +6,9 @@
 // so the driver seamlessly falls back that CGU to LLVM.
 
 #include "codegen/cgu.hpp"
-#include "crux.hpp"
+#include "lowering/api/options.h"
 #include "lowering/builder.hpp"
+#include "model/program.h"
 #include "target.hpp"
 
 #include <string>

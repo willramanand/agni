@@ -17,10 +17,19 @@
 //      true)`) when only the entry module (`units[0]`) changed and all non-root files & probes
 //      match.
 
+#include "base/digest.h"
+#include "base/string_hash.h"
 #include "build_cache.hpp"
 #include "codegen/reachability.hpp"
-#include "crux.hpp"
+#include "diagnostics/diagnostic.h"
 #include "hash.hpp"
+#include "model/module.h"
+#include "model/program.h"
+#include "model/unit.h"
+#include "platform/file_stat.h"
+#include "source/input_probe.h"
+#include "source/source_file.h"
+#include "source/span.h"
 #include "std_snapshot.hpp"
 #include "summary.hpp"
 
@@ -33,6 +42,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>

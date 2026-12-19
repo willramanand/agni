@@ -1,13 +1,22 @@
 #include "lowering/builder.hpp"
 
 #include "lowering/sink.hpp"
+#include "model/function.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cctype>
+#include <functional>
 #include <iomanip>
+#include <limits>
+#include <memory>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace crux::lowering {
 const char* text(Attribute attribute) {

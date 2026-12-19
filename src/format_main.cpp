@@ -1,14 +1,21 @@
 #include "agni_fmt.h"
 #include "config.hpp"
+#include "diagnostics/stop.h"
 #include "formatter.hpp"
 #include "lint_policy.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "project.hpp"
+#include "protocol/json_string.h"
+#include "source/source_limits.h"
+#include "support/tool_name.h"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
 #include "utf8.h"
 
 #include <array>
 #include <cstdio>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>

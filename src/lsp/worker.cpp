@@ -1,7 +1,9 @@
 // The analysis worker thread (D212).
 #include "worker.hpp"
 
+#include "base/cancellation.h"
 #include "stack.hpp"
+#include "support/tool_name.h"
 #include "transport.hpp"
 
 namespace crux::lsp {

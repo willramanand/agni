@@ -2,15 +2,27 @@
 // 0 lexer, 1 parser, 2 checker, 3 borrow checker, 4 formatter.
 // With CRUX_LIBFUZZER the libFuzzer runtime supplies main(); otherwise a replay main runs the
 // harness over files and directories so the corpus doubles as a portable regression test.
-#include "crux.hpp"
+#include "borrow/check.h"
+#include "diagnostics/stop.h"
 #include "formatter.hpp"
+#include "model/type.h"
+#include "modules/load.h"
 #include "platform/files.h"
+#include "sema/check_program.h"
+#include "source/source_file.h"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 #ifndef CRUX_FUZZ_STAGE
 #error "define CRUX_FUZZ_STAGE"

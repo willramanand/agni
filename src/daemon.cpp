@@ -1,12 +1,13 @@
 #include "daemon.hpp"
 
 #include "compiler_identity.hpp"
-#include "crux.hpp"
 #include "daemon_cache.hpp"
 #include "hash.hpp"
 #include "native_tools.hpp"
 #include "platform/environment.h"
 #include "platform/process_tuning.h"
+#include "protocol/json_string.h"
+#include "support/tool_name.h"
 
 #include <algorithm>
 #include <array>
@@ -21,13 +22,19 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
+#include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef NOMINMAX

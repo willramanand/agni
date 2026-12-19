@@ -1,15 +1,22 @@
 #include "verify_incremental.hpp"
 
-#include "crux.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
+#include "support/fingerprint.h"
+#include "support/tool_name.h"
 
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <optional>
 #include <sstream>
+#include <string>
+#include <string_view>
 #include <system_error>
+#include <utility>
+#include <vector>
 #ifdef _WIN32
 #include <process.h>
 #include <stdlib.h>

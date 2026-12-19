@@ -5,7 +5,20 @@
 // survives a suspension; each `let x = await child;` (async_transform made every await one) is a
 // resume state that polls the child and returns `pending` until it is ready. Dropping the frame
 // at any state drops exactly the slots whose flags are set (drop_async_frame).
+#include "lang_items.hpp"
+#include "lowering/api/options.h"
 #include "lowering/backend.hpp"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/type.h"
+#include "source/source_file.h"
+
+#include <algorithm>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace crux::lowering {
 namespace {

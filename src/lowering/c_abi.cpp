@@ -35,13 +35,25 @@
 //   stack, no byval) and a result through sret (x8). Register exhaustion is the backend's.
 // - Every other target: the checker refuses records by value (E0609).
 #include "../layout.hpp" // src/layout.hpp (H3.1b engine), not lowering/layout.hpp
+#include "ir/data_layout.h"
 #include "lowering/backend.hpp"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/display.h"
+#include "model/function.h"
+#include "model/storage_layout.h"
+#include "model/type.h"
 #include "target.hpp"
 
 #include <algorithm>
 #include <cassert>
 #include <functional>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace crux::lowering {
 namespace {

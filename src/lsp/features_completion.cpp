@@ -3,8 +3,15 @@
 // that lookup failed (CompletionProbe) and the candidates are read from the checked Program.
 #include "../annotations.hpp"
 #include "../memory_ops.hpp"
+#include "analysis/resolution.h"
+#include "analysis/resolution_index.h"
 #include "docs.hpp"
+#include "model/display.h"
+#include "model/type.h"
+#include "sema/name_lookup.h"
 #include "server.hpp"
+#include "source/package_spelling.h"
+#include "syntax/path_spans.h"
 #include "text_scan.hpp"
 
 #include <algorithm>

@@ -1,6 +1,12 @@
 #include "doc/doc_comment.hpp"
 
-#include "crux.hpp"
+#include "diagnostics/diagnostic.h"
+#include "model/declarations.h"
+#include "model/module.h"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "syntax/token.h"
+#include "syntax/trivia.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -8,6 +14,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace crux::doc {

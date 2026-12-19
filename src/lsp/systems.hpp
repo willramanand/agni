@@ -1,6 +1,7 @@
 #pragma once
 // Systems hover (R3d.4, D262): layout, folded constants, `@target` state, `new` allocation sizes,
 // all for the configured target only.
+#include "analysis/resolution_index.h"
 #include "documents.hpp"
 
 #include <string_view>

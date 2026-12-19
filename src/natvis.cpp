@@ -1,5 +1,7 @@
 #include "natvis.hpp"
 
+#include "model/display.h"
+
 namespace crux {
 namespace {
 std::string escape(std::string_view text) {

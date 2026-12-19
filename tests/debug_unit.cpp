@@ -1,7 +1,7 @@
 // H1 debug-info unit checks (history.md#debug-sanitizers): `remap_path` (D294: last matching flag
 // wins, component boundary, Windows separators + case). Prints "ok ..." and exits 0, or the failure
 // and exits 1.
-#include "crux.hpp"
+#include "lowering/api/options.h"
 
 #include <cstdio>
 #include <exception>

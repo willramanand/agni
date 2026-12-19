@@ -1,6 +1,8 @@
 #pragma once
 
-#include "crux.hpp"
+#include "model/wide_constant.h"
+
+#include <string>
 
 namespace crux::lowering {
 // Textual LLVM IR helpers shared by every lowering file.

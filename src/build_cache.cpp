@@ -1,14 +1,31 @@
 #include "build_cache.hpp"
 
+#include "base/digest.h"
 #include "codegen/cgu.hpp"
 #include "codegen/pool.hpp"
 #include "codegen/reachability.hpp"
-#include "crux.hpp"
 #include "daemon_cache.hpp"
+#include "model/annotation.h"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/interface.h"
+#include "model/program.h"
+#include "model/projection.h"
+#include "model/surface_hash.h"
+#include "model/type.h"
+#include "model/type_name.h"
+#include "model/wide_constant.h"
 #include "platform/environment.h"
+#include "platform/file_stat.h"
 #include "platform/files.h"
+#include "sema/substitution.h"
 #include "source/filesystem_probe.h"
+#include "source/input_probe.h"
+#include "source/source_limits.h"
+#include "source/span.h"
 #include "summary.hpp"
+#include "target.hpp"
 #include "typed_walk.hpp"
 #include "work_counts.hpp"
 
@@ -19,16 +36,23 @@
 #include <chrono>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
+#include <tuple>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32

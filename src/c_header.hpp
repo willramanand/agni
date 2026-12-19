@@ -7,7 +7,7 @@
 // alignment and field offsets, so a C compiler that disagrees with Agni fails the host build; other
 // records reached only through a pointer become opaque handles. Deterministic bytes, LF line ends.
 
-#include "crux.hpp"
+#include "model/program.h"
 
 #include <string>
 

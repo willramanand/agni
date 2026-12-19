@@ -1,7 +1,7 @@
 #pragma once
 
-#include "crux.hpp"
 #include "model/clone.h"
+#include "model/program.h"
 
 namespace crux {
 // The editor retains checked trees for navigation and incremental rechecks.

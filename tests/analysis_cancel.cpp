@@ -1,12 +1,20 @@
 // Cooperative cancellation polls (D212, D240): every declaration in
 // recover(), every module step of the loader. The LSP tests stop analyses inside the test stall
 // hook, so these polls are guarded here: each case fails when its poll is removed.
-#include "crux.hpp"
+#include "base/cancellation.h"
+#include "diagnostics/recovery.h"
+#include "model/module.h"
+#include "modules/load.h"
+#include "sema/check_program.h"
+#include "source/source_file.h"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
 
 #include <atomic>
 #include <cstdio>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace {
 using namespace crux;

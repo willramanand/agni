@@ -1,6 +1,11 @@
 #pragma once
 
-#include "crux.hpp"
+#include "source/source_file.h"
+
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace crux {
 struct FormatOptions {

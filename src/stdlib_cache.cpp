@@ -1,10 +1,12 @@
 #include "stdlib_cache.hpp"
 
+#include "base/digest.h"
 #include "codegen/cgu.hpp"
-#include "crux.hpp"
 #include "daemon_cache.hpp"
+#include "model/program.h"
 #include "platform/environment.h"
 #include "platform/files.h"
+#include "source/span.h"
 
 #include <algorithm>
 #include <array>
@@ -13,12 +15,18 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef NOMINMAX

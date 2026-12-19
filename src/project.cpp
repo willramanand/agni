@@ -1,11 +1,15 @@
 #include "project.hpp"
-#include "package/manifest_section.h"
 
 #include "git_source.hpp"
 #include "noop.hpp"
+#include "package/manifest_section.h"
 #include "platform/environment.h"
 #include "platform/files.h"
+#include "protocol/json_string.h"
 #include "registry_source.hpp"
+#include "support/fingerprint.h"
+#include "support/tool_name.h"
+#include "syntax/identifier.h"
 #include "toml_include.hpp"
 
 #include <algorithm>
@@ -1121,7 +1125,8 @@ Package package_at(const fs::path& root, const fs::path& workspace,
     }
     Package package;
     parse_build_table(data, fs::canonical(root), package);
-    auto inputs = ReadProjectInputs(data, root, workspace, {required, contained, c_import_identifier});
+    auto inputs =
+        ReadProjectInputs(data, root, workspace, {required, contained, c_import_identifier});
     if (application_inputs) {
         *application_inputs = std::move(inputs);
     }

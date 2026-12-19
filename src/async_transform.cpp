@@ -3,15 +3,39 @@
 // initializer of its own `let $awaitN = await op;` statement (lowering emits one suspension point
 // per such statement and nothing else crosses one), then the operation type's frame is laid out:
 // a `$state` word plus a value field (and a drop flag when it needs cleanup) per local symbol.
+#include "transform/async_transform.h"
+
 #include "async_checks.hpp"
-#include "crux.hpp"
+#include "base/cancellation.h"
+#include "borrow/check.h"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
+#include "diagnostics/stop.h"
+#include "ir/data_layout.h"
+#include "model/annotation.h"
+#include "model/arena.h"
+#include "model/ast.h"
+#include "model/clone.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "sema/check_program.h"
+#include "source/source_file.h"
+#include "source/span.h"
 
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace crux {
 namespace {

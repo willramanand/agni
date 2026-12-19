@@ -7,10 +7,22 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
-#include "crux.hpp"
+#include "borrow/check.h"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/stop.h"
+#include "model/program.h"
+#include "modules/load.h"
+#include "sema/check_program.h"
+#include "source/source_file.h"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
+#include "target.hpp"
 
 namespace fs = std::filesystem;
 using namespace crux;

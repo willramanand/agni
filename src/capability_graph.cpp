@@ -1,14 +1,25 @@
 #include "capability_graph.hpp"
 
-#include "crux.hpp"
+#include "capabilities.hpp"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/generic_param.h"
+#include "model/traits.h"
+#include "model/type.h"
 #include "platform/environment.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
+#include <memory>
+#include <optional>
 #include <ranges>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace crux {

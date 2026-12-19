@@ -9,14 +9,16 @@
 #include <utility>
 
 #include "codegen/pool.hpp"
-#include "crux.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostics/diagnostic.h"
 #include "driver/file_export.h"
+#include "lowering/api/options.h"
 #include "noop.hpp"
 #include "platform/process_tuning.h"
 #include "progress.hpp"
 #include "source/source_file.h"
+#include "source/source_limits.h"
+#include "support/parse_count.h"
 #include "target.hpp"
 
 namespace crux {

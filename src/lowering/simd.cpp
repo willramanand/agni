@@ -4,6 +4,16 @@
 // round once per operation, like the scalars (H7.2).
 #include "lowering/backend.hpp"
 #include "lowering/ir.hpp"
+#include "model/arena.h"
+#include "model/ast.h"
+#include "model/type.h"
+#include "model/wide_constant.h"
+
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace crux::lowering {
 namespace {

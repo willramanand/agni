@@ -1,10 +1,22 @@
 #include "capability_graph.hpp"
 
-#include "crux.hpp"
+#include "capabilities.hpp"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/generic_param.h"
+#include "model/traits.h"
+#include "model/type.h"
+#include "modules/load.h"
+#include "sema/check_program.h"
+#include "source/source_file.h"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
 
+#include <array>
 #include <cstdio>
 #include <memory>
 #include <stdexcept>
+#include <unordered_map>
 #include <vector>
 
 namespace {

@@ -1,11 +1,14 @@
 #include "bind_c/overlay.hpp"
 
-#include "crux.hpp"
 #include "platform/files.h"
 #include "toml_include.hpp"
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <tuple>
 
 namespace crux::bind_c {

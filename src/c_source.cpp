@@ -7,6 +7,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
+#include "support/fingerprint.h"
 
 #include <algorithm>
 #include <cctype>

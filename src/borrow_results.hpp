@@ -1,9 +1,18 @@
 #pragma once
 
 #include "associated_projection.hpp"
-#include "crux.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
+#include "diagnostics/recovery.h"
+#include "model/ast.h"
+#include "model/function.h"
+#include "model/generic_param.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "sema/associated_types.h"
+#include "sema/instance_types.h"
+#include "sema/substitution.h"
+#include "source/source_file.h"
 
 #include <algorithm>
 #include <deque>

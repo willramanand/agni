@@ -1,13 +1,41 @@
 #include "std_snapshot.hpp"
 
+#include "base/digest.h"
+#include "base/string_hash.h"
+#include "capabilities.hpp"
 #include "capability_graph.hpp"
 #include "config.hpp"
-#include "crux.hpp"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
 #include "hash.hpp"
+#include "lang_items.hpp"
+#include "model/annotation.h"
+#include "model/arena.h"
+#include "model/ast.h"
+#include "model/body_checks.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/generic_param.h"
+#include "model/module.h"
+#include "model/program.h"
+#include "model/storage_layout.h"
+#include "model/store_plan.h"
+#include "model/surface_hash.h"
+#include "model/traits.h"
+#include "model/type.h"
+#include "model/type_name.h"
+#include "model/unit.h"
+#include "model/wide_constant.h"
 #include "platform/environment.h"
+#include "platform/file_stat.h"
 #include "platform/files.h"
+#include "sema/substitution.h"
+#include "source/package_spelling.h"
+#include "source/shipped_std.h"
+#include "source/source_file.h"
+#include "source/source_limits.h"
+#include "source/span.h"
+#include "target.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,13 +43,20 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
+#include <optional>
 #include <set>
+#include <string>
+#include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace crux {
 namespace fs = std::filesystem;

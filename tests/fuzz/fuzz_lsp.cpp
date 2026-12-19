@@ -16,6 +16,7 @@
 #include "lsp/server.hpp"
 #include "lsp/transport.hpp"
 #include "platform/files.h"
+#include "source/source_limits.h"
 
 #include <cstddef>
 #include <cstdint>

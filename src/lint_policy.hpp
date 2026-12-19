@@ -1,8 +1,16 @@
 #pragma once
-#include "crux.hpp"
+#include "diagnostics/diagnostic.h"
+#include "model/program.h"
+#include "modules/source_plan.h"
+#include "source/source_file.h"
 
 #include <array>
+#include <filesystem>
 #include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace crux {
 enum class Idiom : size_t {

@@ -16,10 +16,15 @@
 // tests/fuzz/summary/): files named accept-* must parse as raw bytes, refuse-* must not.
 // `crux-fuzz-summary --write-seeds <dir>` regenerates the seed corpus.
 
-#include "crux.hpp"
+#include "base/digest.h"
+#include "diagnostics/stop.h"
 #include "hash.hpp"
 #include "platform/files.h"
+#include "source/source_file.h"
+#include "source/span.h"
 #include "summary.hpp"
+#include "syntax/parser.h"
+#include "syntax/token.h"
 
 #include <cstdint>
 #include <cstdio>

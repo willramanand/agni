@@ -2,11 +2,17 @@
 // into body + tags. Usage: crux-doc-tests <tests/doc/basic.agni>
 #include "doc/doc_comment.hpp"
 
-#include "crux.hpp"
+#include "diagnostics/diagnostic.h"
 #include "doc/editor.hpp"
 #include "doc/model.hpp"
 #include "lsp/docs.hpp"
+#include "model/module.h"
 #include "platform/environment.h"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
+#include "syntax/trivia.h"
 
 #include <algorithm>
 #include <chrono>
@@ -16,6 +22,8 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 

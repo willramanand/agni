@@ -1,11 +1,20 @@
 #pragma once
 
-#include "crux.hpp"
+#include "model/ast.h"
+#include "model/body_checks.h"
+#include "model/function.h"
+#include "model/generic_param.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "source/span.h"
 #include "typed_walk.hpp"
 
+#include <memory>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace crux {

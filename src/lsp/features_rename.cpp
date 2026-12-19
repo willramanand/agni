@@ -3,7 +3,9 @@
 // non-identifiers, names already spelled in an affected scope and declarations outside the
 // workspace folders, and answers versioned documentChanges (`changes` for a client without
 // workspaceEdit.documentChanges). Builtin type names are refused as new names.
+#include "analysis/resolution_index.h"
 #include "server.hpp"
+#include "syntax/identifier.h"
 #include "text_scan.hpp"
 
 #include <algorithm>

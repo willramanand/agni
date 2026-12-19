@@ -1,5 +1,11 @@
 // textDocument/documentSymbol (syntax only).
+#include "diagnostics/stop.h"
+#include "model/display.h"
+#include "model/type.h"
 #include "server.hpp"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
+#include "syntax/path_spans.h"
 
 namespace crux::lsp {
 Json Server::symbol(const std::string& name, int kind, const std::string& detail,

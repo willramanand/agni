@@ -1,8 +1,26 @@
+#include "lowering/api/emit.h"
+#include "lowering/api/options.h"
 #include "lowering/backend.hpp"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/link_name.h"
+#include "model/program.h"
+#include "model/type.h"
 #include "summary.hpp"
+#include "target.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <functional>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace crux::lowering {
 namespace {

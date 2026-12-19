@@ -1,10 +1,16 @@
 #pragma once
 // Documents and analysis.
+#include "analysis/resolution_index.h"
 #include "analysis_session.hpp"
 #include "borrow_facts.hpp"
 #include "interval_index.hpp"
+#include "model/program.h"
+#include "modules/source_plan.h"
+#include "modules/source_provider.h"
 #include "positions.hpp"
 #include "project_navigation.h"
+#include "source/package_spelling.h"
+#include "syntax/layout.h"
 
 namespace crux::lsp {
 // Every open document's text as an immutable snapshot (D212): an analysis on the worker reads

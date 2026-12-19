@@ -1,7 +1,10 @@
 // Hover on builtin types and keywords (c-lsp-interp, R3 best-editor bar): one table of short docs
 // (size / align / range, one line each) with the manual section that explains them. Sizes are the
 // 64-bit layouts every target uses today (manual ch. 3 "Scalar types").
+#include "sema/name_lookup.h"
 #include "server.hpp"
+#include "syntax/lexer.h"
+#include "syntax/token.h"
 #include "text_scan.hpp"
 
 #include <algorithm>

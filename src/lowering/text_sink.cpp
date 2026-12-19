@@ -1,8 +1,13 @@
 #include "lowering/sink.hpp"
+#include "model/function.h"
 
 #include <algorithm>
 #include <cctype>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace crux::lowering {
 namespace {

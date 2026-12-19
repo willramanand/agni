@@ -4,18 +4,23 @@
 // handles (W1-W5, D27, D28).
 #pragma once
 
+#include "base/string_hash.h"
 #include "codegen/llvm_api.hpp"
-#include "crux.hpp"
+#include "lowering/api/options.h"
 #include "lowering/sink.hpp"
+#include "model/program.h"
 #include "target.hpp"
 
 #include <array>
 #include <deque>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace crux {
 class LlvmSink final : public lowering::Sink {

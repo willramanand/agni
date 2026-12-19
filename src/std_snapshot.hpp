@@ -18,9 +18,25 @@
 //     corruption, truncation, oversize file, symlink, or pointer/bounds mismatch falls back
 //     silently to normal `.agni` loading and self-heals on publish.
 
+#include "base/digest.h"
+#include "base/string_hash.h"
 #include "build_cache.hpp"
-#include "crux.hpp"
 #include "hash.hpp"
+#include "model/ast.h"
+#include "model/function.h"
+#include "model/generic_param.h"
+#include "model/module.h"
+#include "model/program.h"
+#include "model/surface_hash.h"
+#include "model/type.h"
+#include "modules/body_skips.h"
+#include "modules/source_plan.h"
+#include "platform/file_stat.h"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "syntax/layout.h"
+#include "syntax/token.h"
+#include "target.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -29,6 +45,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace crux {

@@ -1,4 +1,5 @@
 // textDocument/formatting and textDocument/rangeFormatting.
+#include "diagnostics/stop.h"
 #include "server.hpp"
 
 namespace crux::lsp {

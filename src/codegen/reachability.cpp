@@ -1,6 +1,7 @@
 #include "codegen/reachability.hpp"
 
 #include "codegen/cgu.hpp"
+#include "model/link_name.h"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "summary.hpp"

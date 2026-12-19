@@ -1,8 +1,12 @@
-#include "crux.hpp"
+#include "backend/ir_failure.h"
+
 #include "platform/files.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
+#include <optional>
+#include <string>
 
 namespace crux {
 namespace {

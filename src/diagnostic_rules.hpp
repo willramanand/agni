@@ -1,11 +1,17 @@
 #pragma once
 
-#include "crux.hpp"
+#include "diagnostics/diagnostic.h"
+#include "model/function.h"
+#include "source/package_spelling.h"
+#include "source/source_file.h"
+#include "source/span.h"
 
 #include <array>
 #include <initializer_list>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace crux::diagnostic_rules {
 // Rules describe a failing check. The code alone cannot establish its certainty.

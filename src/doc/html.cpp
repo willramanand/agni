@@ -2,13 +2,16 @@
 
 #include "doc/html.hpp"
 
-#include "crux.hpp"
 #include "doc/editor.hpp"
 #include "doc/markdown.hpp"
 #include "lsp_json.hpp"
+#include "protocol/json_string.h"
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
+#include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>

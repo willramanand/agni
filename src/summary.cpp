@@ -1,17 +1,37 @@
 #include "summary.hpp"
 
+#include "base/digest.h"
 #include "build_cache.hpp"
 #include "codegen/cgu.hpp"
-#include "crux.hpp"
+#include "model/arena.h"
+#include "model/ast.h"
+#include "model/function.h"
+#include "model/interface.h"
+#include "model/program.h"
+#include "model/surface_hash.h"
+#include "model/unit.h"
 #include "platform/files.h"
+#include "protocol/json_string.h"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "support/parse_count.h"
+#include "syntax/parser.h"
 
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <exception>
+#include <filesystem>
 #include <functional>
 #include <limits>
+#include <map>
 #include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace crux {
 namespace {

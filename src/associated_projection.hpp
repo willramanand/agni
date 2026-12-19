@@ -1,6 +1,8 @@
 #pragma once
 
-#include "crux.hpp"
+#include "model/declarations.h"
+#include "model/generic_param.h"
+#include "model/type.h"
 
 #include <optional>
 #include <string>

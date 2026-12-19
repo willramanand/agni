@@ -8,7 +8,12 @@
 // LLVM's own struct layout equals this one by construction and field indices do not move.
 // Later slices add `c struct` / `c union` (H3.1b2), packed (H3.2) and bitfields (H3.3).
 
-#include "crux.hpp"
+#include "model/annotation.h"
+#include "model/declarations.h"
+#include "model/program.h"
+#include "model/storage_layout.h"
+#include "source/source_file.h"
+#include "target.hpp"
 
 #include <cstdint>
 #include <vector>

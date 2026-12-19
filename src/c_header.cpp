@@ -1,6 +1,10 @@
 #include "c_header.hpp"
 
+#include "ir/data_layout.h"
 #include "layout.hpp"
+#include "source/package_spelling.h"
+#include "support/fingerprint.h"
+#include "support/tool_name.h"
 
 #include <algorithm>
 #include <map>

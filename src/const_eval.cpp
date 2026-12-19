@@ -1,6 +1,9 @@
 // L-7 slice 3: the `const fn` interpreter (const_eval.hpp).
 #include "const_eval.hpp"
 
+#include "model/display.h"
+#include "sema/reflection.h"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>

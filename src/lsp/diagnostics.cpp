@@ -3,6 +3,7 @@
 #include "../diagnostic_related.hpp"
 #include "../diagnostic_rules.hpp"
 #include "server.hpp"
+#include "support/tool_name.h"
 
 namespace crux::lsp {
 const std::string* Server::unit_text(const Analysis& analysis, const std::string& file) const {

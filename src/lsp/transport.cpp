@@ -2,6 +2,7 @@
 #include "transport.hpp"
 
 #include "positions.hpp"
+#include "support/tool_name.h"
 
 namespace crux::lsp {
 namespace {

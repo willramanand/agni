@@ -15,9 +15,17 @@
 //   - E0311 remove the unreachable / duplicate arm, E0006 close the block comment at EOF (D346);
 //   - lint & doc warnings: W0920 range `for`, W0921 redundant cast, W0922 unused import,
 //     W0701 `///` -> `//`, W0703 / W0707 / E0702 remove the tag (D377).
+#include "analysis/resolution_index.h"
 #include "diagnostic_rules.hpp"
+#include "diagnostics/stop.h"
+#include "model/display.h"
+#include "model/type.h"
 #include "reviewed_edit.hpp"
+#include "sema/name_lookup.h"
+#include "sema/receiver_view.h"
 #include "server.hpp"
+#include "syntax/lexer.h"
+#include "syntax/token.h"
 #include "text_scan.hpp"
 #include "workspace.hpp"
 

@@ -1,8 +1,15 @@
 #include "lowering/backend.hpp"
+#include "model/type.h"
+#include "model/wide_constant.h"
+#include "source/span.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace crux::lowering {
 std::string number(Wide n) {

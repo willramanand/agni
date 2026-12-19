@@ -1,7 +1,12 @@
 // textDocument/semanticTokens/{full,full/delta,range} (history.md#editor-tooling-r3 R3c.5, D220,
 // D251): resolved identifiers only, from the checker's references of this document plus the type
 // paths it resolved. Keywords, literals and comments stay with tree-sitter / TextMate.
+#include "analysis/resolution.h"
+#include "analysis/resolution_index.h"
 #include "server.hpp"
+#include "syntax/lexer.h"
+#include "syntax/path_spans.h"
+#include "syntax/token.h"
 
 namespace crux::lsp {
 namespace {

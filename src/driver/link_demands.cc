@@ -13,7 +13,11 @@
 #include <vector>
 
 #include "codegen/cgu.hpp"
-#include "crux.hpp"
+#include "diagnostics/stop.h"
+#include "model/annotation.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/unit.h"
 #include "platform/environment.h"
 #include "source/source_file.h"
 #include "source/span.h"

@@ -5,6 +5,8 @@
 #include "diagnostic_rules.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
+#include "source/source_limits.h"
+#include "support/tool_name.h"
 
 #include <algorithm>
 #include <array>
@@ -260,8 +262,7 @@ DiagnosticStyle resolve_diagnostic_style(std::string_view style_flag, std::strin
         return DiagnosticStyle::Short;
     }
     const auto env_color = AgniEnv("COLOR");
-    return StderrIsTerminal() || color_flag == "always" ||
-                   (env_color && *env_color == "always")
+    return StderrIsTerminal() || color_flag == "always" || (env_color && *env_color == "always")
                ? DiagnosticStyle::Rich
                : DiagnosticStyle::Short;
 }

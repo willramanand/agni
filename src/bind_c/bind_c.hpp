@@ -2,8 +2,8 @@
 #pragma once
 
 #include "bind_c/c_import_cache.hpp"
-#include "crux.hpp"
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>

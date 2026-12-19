@@ -10,8 +10,14 @@
 //   live invalid instantiations (`E0872`, `E0002`, D115 recheck) fail `agni build`.
 #pragma once
 
-#include "crux.hpp"
+#include "base/digest.h"
 #include "hash.hpp"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "source/span.h"
 
 #include <filesystem>
 #include <functional>

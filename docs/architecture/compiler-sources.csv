@@ -5,6 +5,8 @@ src/annotations.cpp,src/annotations.cpp,syntax,src/syntax/annotations.cc,6,all,c
 src/annotations.hpp,src/annotations.hpp,syntax,src/syntax/annotations.h,6,all,,relocate or retain
 src/arch_intrinsics.cpp,src/arch_intrinsics.cpp,target,src/target/arch_intrinsics.cc,3,all,crux_frontend,relocate or retain
 src/arch_intrinsics.hpp,src/arch_intrinsics.hpp,target,src/target/arch_intrinsics.h,3,all,,relocate or retain
+src/arena.cpp,src/model/arena.cc,model,src/model/arena.cc,3,all,crux-type-tests crux_frontend,relocate or retain
+src/arena.hpp,src/model/arena.h,model,src/model/arena.h,3,all,,relocate or retain
 src/associated_projection.hpp,src/associated_projection.hpp,sema,src/sema/associated_projection.h,6,all,,relocate or retain
 src/ast_codec.cpp,src/ast_codec.cpp,cache/snapshot,src/cache/snapshot/syntax_codec.cc,7,all,crux-ast-codec-tests crux_frontend,split by responsibility
 src/ast_codec.hpp,src/ast_codec.hpp,cache/snapshot,src/cache/snapshot/syntax_codec.h,7,all,,split by responsibility
@@ -128,6 +130,8 @@ src/interner.cpp,src/base/interner.cc,base,src/base/interner.cc,2,all,crux-type-
 src/interner.hpp,src/base/interner.h,base,src/base/interner.h,2,all,,relocate or retain
 src/ir_failure.cpp,src/ir_failure.cpp,backend,src/backend/ir_failure.cc,7,all,crux_frontend,relocate or retain
 src/lang_items.hpp,src/lang_items.hpp,language,src/language/lang_items.h,3,all,,relocate or retain
+src/layout.cpp,src/layout.cpp,ir,src/ir/record_layout.cc,3,all,crux_frontend,relocate or retain
+src/layout.hpp,src/layout.hpp,ir,src/ir/record_layout.h,3,all,,relocate or retain
 src/lint.cpp,src/lint.cpp,lint,src/lint/lint.cc,6,all,crux_frontend,split by responsibility
 src/lint_idioms.def,src/lint_idioms.def,lint,src/lint/lint_idioms.def,6,all,,relocate or retain
 src/lint_idioms.inc,src/lint_idioms.inc,lint,src/lint/lint_idioms.inc,6,all,,relocate or retain
@@ -311,8 +315,6 @@ src/crux.hpp,src/model/wide_constant.h,model,src/model/wide_constant.h,3,all,,ex
 src/crux.hpp,src/model/storage_layout.h,model,src/model/storage_layout.h,3,all,,extract model contracts
 src/source.cpp,src/model/type.cc,model,src/model/type.cc,3,all,,extract model contracts
 src/source.cpp,src/model/wide_constant.cc,model,src/model/wide_constant.cc,3,all,,extract model contracts
-src/arena.cpp,src/model/arena.cc,model,src/model/arena.cc,3,all,crux-type-tests crux_frontend,relocate or retain
-src/arena.hpp,src/model/arena.h,model,src/model/arena.h,3,all,,relocate or retain
 src/crux.hpp,src/model/borrow_traits.h,model,src/model/borrow_traits.h,3,all,,extract model contracts
 src/crux.hpp,src/model/link_name.h,model,src/model/link_name.h,3,all,,extract model contracts
 src/crux.hpp,src/model/store_plan.h,model,src/model/store_plan.h,3,all,,extract model contracts
@@ -321,7 +323,6 @@ src/crux.hpp,src/model/return_move.h,model,src/model/return_move.h,3,all,,extrac
 src/crux.hpp,src/model/function.h,model,src/model/function.h,3,all,,extract model contracts
 src/crux.hpp,src/model/declarations.h,model,src/model/declarations.h,3,all,,extract model contracts
 src/crux.hpp,src/model/clone.h,model,src/model/clone.h,3,all,,extract model contracts
-src/crux.hpp,src/crux.hpp,model,src/crux.hpp,3,all,,split by responsibility
 src/crux.hpp,src/model/module.h,model,src/model/module.h,3,all,,extract model contracts
 src/crux.hpp,src/model/unit.h,model,src/model/unit.h,3,all,,extract model contracts
 src/crux.hpp,src/modules/source_plan.h,modules,src/modules/source_plan.h,3,all,,extract modules contracts
@@ -332,8 +333,6 @@ src/crux.hpp,src/model/body_checks.h,model,src/model/body_checks.h,3,all,,extrac
 src/crux.hpp,src/model/program.h,model,src/model/program.h,3,all,,extract model contracts
 src/crux.hpp,src/modules/source_provider.h,modules,src/modules/source_provider.h,3,all,,extract modules contracts
 src/crux.hpp,src/modules/body_skips.h,modules,src/modules/body_skips.h,3,all,,extract modules contracts
-src/layout.cpp,src/layout.cpp,ir,src/ir/record_layout.cc,3,all,crux_frontend,relocate or retain
-src/layout.hpp,src/layout.hpp,ir,src/ir/record_layout.h,3,all,,relocate or retain
 src/crux.hpp,src/sema/name_lookup.h,sema,src/sema/name_lookup.h,3,all,,extract sema contracts
 src/crux.hpp,src/ir/data_layout.h,ir,src/ir/data_layout.h,3,all,,extract ir contracts
 src/crux.hpp,src/sema/substitution.h,sema,src/sema/substitution.h,3,all,,extract sema contracts
@@ -361,3 +360,4 @@ src/crux.hpp,src/sema/reflection.h,sema,src/sema/reflection.h,3,all,,extract sem
 src/crux.hpp,src/sema/linear.h,sema,src/sema/linear.h,3,all,,extract sema contracts
 src/crux.hpp,src/syntax/path_spans.h,syntax,src/syntax/path_spans.h,3,all,,extract syntax contracts
 src/crux.hpp,src/analysis/resolution.h,analysis,src/analysis/resolution.h,3,all,,extract analysis contracts
+src/target.cpp,src/syntax/selection.cc,syntax,src/syntax/selection.cc,3,all,,extract syntax contracts

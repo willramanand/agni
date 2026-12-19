@@ -2,6 +2,7 @@
 
 #include "doc/doc_comment.hpp"
 #include "doc/model.hpp"
+#include "syntax/lexer.h"
 
 #include <algorithm>
 #include <array>

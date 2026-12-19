@@ -1,8 +1,15 @@
 #include "codegen/panic_gate.hpp"
 
 #include "codegen/cgu.hpp"
-#include "crux.hpp"
+#include "diagnostics/diagnostic.h"
+#include "lowering/api/emit.h"
+#include "lowering/api/options.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/unit.h"
 #include "platform/files.h"
+#include "source/package_spelling.h"
+#include "source/source_file.h"
 
 #include <algorithm>
 #include <cctype>
@@ -10,9 +17,11 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace crux {
 namespace {

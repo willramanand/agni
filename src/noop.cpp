@@ -6,7 +6,10 @@
 #include "platform/environment.h"
 #include "platform/file_lock.h"
 #include "platform/files.h"
+#include "protocol/json_string.h"
 #include "source/filesystem_probe.h"
+#include "source/source_file.h"
+#include "support/fingerprint.h"
 
 #include <algorithm>
 #include <atomic>

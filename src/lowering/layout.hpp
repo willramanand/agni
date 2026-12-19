@@ -3,12 +3,14 @@
 // One Type -> IrType walker (D668), shared by lowering (ir_type / define_named) and the
 // checker's folded layout queries (memory::size_of / align_of / offset_of), so a folded
 // constant is the IR layout lowering emits by construction.
-#include "crux.hpp"
 #include "lowering/builder.hpp"
+#include "model/program.h"
+#include "model/type.h"
 
 #include <functional>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace crux::lowering {
 // Answers a named type that is no builtin (a user struct / enum, `void`); nullopt stops the walk.

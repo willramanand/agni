@@ -14,12 +14,15 @@
 #include <utility>
 #include <vector>
 
-#include "crux.hpp"
 #include "diagnostic_render.hpp"
+#include "diagnostics/stop.h"
 #include "lsp_json.hpp"
 #include "platform/files.h"
 #include "project.hpp"
 #include "source/source_file.h"
+#include "source/span.h"
+#include "syntax/lexer.h"
+#include "syntax/token.h"
 
 namespace crux::project {
 namespace {

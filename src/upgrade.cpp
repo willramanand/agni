@@ -10,13 +10,13 @@
 
 #include "codegen/link.hpp"
 #include "config.hpp"
-#include "crux.hpp"
 #include "diagnostic_render.hpp"
 #include "git_source.hpp"
 #include "lsp_json.hpp"
 #include "platform/environment.h"
 #include "platform/subprocess.h"
 #include "project.hpp"
+#include "support/tool_name.h"
 #include "upgrade.hpp"
 
 #include <algorithm>

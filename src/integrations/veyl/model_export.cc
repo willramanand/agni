@@ -15,14 +15,24 @@
 #include <utility>
 #include <vector>
 
-#include "crux.hpp"
 #include "diagnostics/diagnostic.h"
+#include "diagnostics/stop.h"
 #include "driver/file_export.h"
 #include "integrations/veyl/manifest.h"
+#include "model/declarations.h"
+#include "model/module.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "modules/load.h"
+#include "modules/source_provider.h"
 #include "owned_string.hpp"
 #include "platform/files.h"
+#include "protocol/json_string.h"
+#include "source/package_spelling.h"
 #include "source/source_file.h"
 #include "source/span.h"
+#include "target.hpp"
 #include "toml_include.hpp"
 
 namespace crux::veyl {

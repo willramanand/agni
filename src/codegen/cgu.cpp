@@ -1,10 +1,14 @@
 #include "codegen/cgu.hpp"
 
+#include "base/digest.h"
 #include "build_cache.hpp"
 #include "codegen/instances.hpp"
 #include "codegen/reachability.hpp"
-#include "crux.hpp"
 #include "hash.hpp"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
 #include "platform/environment.h"
 #include "summary.hpp"
 
@@ -13,6 +17,8 @@
 #include <filesystem>
 #include <iostream>
 #include <optional>
+#include <utility>
+#include <vector>
 
 namespace crux {
 namespace {

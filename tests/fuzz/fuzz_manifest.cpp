@@ -19,10 +19,11 @@
 // small byte bound and the real one; accepted means canonical and refused by a foreign secret.
 // Seeds named accept-input-* / refuse-input-* are checked against the raw input-manifest parse.
 
+#include "base/digest.h"
 #include "build_cache.hpp"
-#include "crux.hpp"
 #include "hash.hpp"
 #include "platform/files.h"
+#include "source/input_probe.h"
 
 #include <cstdint>
 #include <cstdio>

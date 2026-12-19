@@ -6,10 +6,14 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "codegen/cgu.hpp"
-#include "crux.hpp"
+#include "diagnostics/stop.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/unit.h"
 #include "source/source_file.h"
 
 namespace {

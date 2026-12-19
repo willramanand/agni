@@ -2,11 +2,11 @@
 
 #include "bind_c/c_import_cache.hpp"
 #include "bind_c/c_interop_config.hpp"
-#include "crux.hpp"
 #include "hash.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "platform/subprocess.h"
+#include "support/tool_name.h"
 #include "target.hpp"
 #include "toml_include.hpp"
 
@@ -14,6 +14,12 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace crux::bind_c {
 namespace fs = std::filesystem;

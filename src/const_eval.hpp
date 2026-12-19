@@ -4,11 +4,17 @@
 // integer and bool scalars: locals, arithmetic, comparisons, `if` / `while` / `break` /
 // `continue` / `return`, calls to other checked const fns. Fixed budget (D1055): 1M steps and
 // call depth 256 per top-level evaluation; going over is an error, never a hang.
-#include "crux.hpp"
+#include "model/ast.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/wide_constant.h"
+#include "source/span.h"
 
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace crux::const_eval {

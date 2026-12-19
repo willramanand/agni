@@ -1,16 +1,26 @@
 #include "base/interner.h"
+#include "base/string_hash.h"
 #include "borrow_cfg.hpp"
-#include "crux.hpp"
+#include "model/annotation.h"
 #include "model/arena.h"
+#include "model/ast.h"
+#include "model/function.h"
+#include "model/module.h"
+#include "model/type.h"
+#include "model/type_name.h"
+#include "source/span.h"
 
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace crux;

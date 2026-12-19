@@ -14,10 +14,12 @@
 // tests/fuzz/toml/ and tests/fuzz/config/). `crux-fuzz-config --write-seeds <dir>` writes the
 // valid manifest / lock / plan / formatter seeds the scratch package produces.
 
-#include "crux.hpp"
+#include "diagnostics/stop.h"
 #include "formatter.hpp"
+#include "modules/source_plan.h"
 #include "platform/files.h"
 #include "project.hpp"
+#include "source/source_file.h"
 
 #include <cstdint>
 #include <cstdio>

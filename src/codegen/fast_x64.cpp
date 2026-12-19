@@ -1,8 +1,12 @@
 #include "codegen/fast_x64.hpp"
 
-#include "crux.hpp"
+#include "lowering/api/options.h"
 #include "lowering/ir.hpp"
 #include "lowering/sink.hpp"
+#include "model/function.h"
+#include "model/program.h"
+#include "support/tool_name.h"
+#include "target.hpp"
 
 #include <algorithm>
 #include <array>

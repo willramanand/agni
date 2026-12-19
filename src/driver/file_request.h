@@ -9,9 +9,9 @@
 #include <vector>
 
 #include "codegen/panic_gate.hpp"
-#include "crux.hpp"
 #include "diagnostics/diagnostic.h"
 #include "driver/file_export.h"
+#include "lowering/api/options.h"
 
 namespace crux {
 struct Source;

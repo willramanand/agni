@@ -3,6 +3,8 @@
 //   - binding types: `: T` after a local binding written without a type;
 //   - parameter names: `name:` before each call argument, unless the argument is that name;
 //   - borrow sources: ` from p` after a borrow-returning signature that left `from` implied.
+#include "analysis/resolution_index.h"
+#include "sema/reflection.h"
 #include "server.hpp"
 #include "text_scan.hpp"
 

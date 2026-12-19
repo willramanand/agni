@@ -1,6 +1,23 @@
-#include "crux.hpp"
+#include "modules/source_plan.h"
+
+#include "diagnostics/stop.h"
 #include "platform/files.h"
+#include "source/source_file.h"
+#include "source/source_limits.h"
+#include "support/fingerprint.h"
+#include "target.hpp"
 #include "toml_include.hpp"
+
+#include <algorithm>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace crux {
 namespace fs = std::filesystem;

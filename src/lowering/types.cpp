@@ -1,7 +1,22 @@
 #include "../layout.hpp" // src/layout.hpp (H3.1b engine), not lowering/layout.hpp
 #include "lowering/backend.hpp"
 #include "lowering/layout.hpp"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/program.h"
+#include "model/storage_layout.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "model/wide_constant.h"
 #include "utf8.h"
+
+#include <algorithm>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace crux::lowering {
 std::optional<IrType> ir_shape(IrTypes& types, const Type& t, const NamedShape& named,

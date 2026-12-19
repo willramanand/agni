@@ -2,7 +2,9 @@
 // Doc checks (docs/history.md#crux-doc "Checks", "Tags"): tag names vs signatures and missing
 // docs on `pub` items, run by `agni check --doc-check` after the program checks (D309).
 
-#include "crux.hpp"
+#include "diagnostics/diagnostic.h"
+#include "model/program.h"
+#include "source/source_file.h"
 
 #include <filesystem>
 #include <vector>

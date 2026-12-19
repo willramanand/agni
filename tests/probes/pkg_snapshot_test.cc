@@ -8,15 +8,34 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
+#include "base/digest.h"
+#include "base/string_hash.h"
+#include "borrow/check.h"
 #include "build_cache.hpp"
-#include "crux.hpp"
+#include "diagnostics/stop.h"
 #include "hash.hpp"
+#include "model/arena.h"
+#include "model/program.h"
+#include "model/storage_layout.h"
+#include "model/surface_hash.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "modules/load.h"
+#include "sema/check_program.h"
+#include "source/source_file.h"
 #include "stack.hpp"
 #include "std_snapshot.hpp"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
+#include "target.hpp"
+#include "transform/async_transform.h"
 
 namespace fs = std::filesystem;
 using namespace crux;

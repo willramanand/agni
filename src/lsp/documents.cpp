@@ -1,10 +1,24 @@
 // Documents and analysis: the store, overlays, project context and
 // the document-sync notifications.
+#include "analysis/recheck.h"
+#include "analysis/resolution.h"
+#include "analysis/resolution_index.h"
 #include "async_checks.hpp"
+#include "base/cancellation.h"
+#include "borrow/check.h"
+#include "diagnostics/stop.h"
 #include "doc/check.hpp"
+#include "lint/lint.h"
 #include "lint_policy.hpp"
+#include "model/display.h"
 #include "platform/environment.h"
+#include "sema/check_program.h"
 #include "server.hpp"
+#include "source/package_spelling.h"
+#include "support/fingerprint.h"
+#include "support/tool_name.h"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
 
 namespace crux::lsp {
 namespace {
@@ -109,9 +123,8 @@ std::shared_ptr<const CachedGraph> resolved_graph(const fs::path& root) {
     // R6a.9e: c-import modules come from the build cache only (never libclang); a cold cache is
     // one PKG0002 "run agni build" project diagnostic.
     cp::attach_c_imports(entry->graph);
-    entry->navigation = LoadProjectNavigation(entry->graph, [&](const fs::path& pointer) {
-        entry->stamps.push_back(stamp(pointer));
-    });
+    entry->navigation = LoadProjectNavigation(
+        entry->graph, [&](const fs::path& pointer) { entry->stamps.push_back(stamp(pointer)); });
     std::lock_guard guard(cache.lock);
     cache.graphs[root] = entry;
     return entry;
@@ -577,9 +590,8 @@ std::shared_ptr<Analysis> analyze_once(const fs::path& path, const std::string& 
         if (!probing && result->complete && source.diagnostics.empty() && result->program) {
             // D-C219: lints of the open file (W0920 counting `for`, with a quick fix).
             try {
-                for (auto& d :
-                     lint_with_policy(*result->program, &source, false, context.plan.get(),
-                                      cp::kGeneratedSourceTree)) {
+                for (auto& d : lint_with_policy(*result->program, &source, false,
+                                                context.plan.get(), cp::kGeneratedSourceTree)) {
                     source.warnings.push_back(std::move(d));
                 }
             } catch (const std::runtime_error& error) {
@@ -749,14 +761,20 @@ const std::string* Server::refusal(const std::string& file) const {
                                                                      : &found->second.refused;
 }
 std::optional<Json> Server::project_request(Document& document, const Json& params,
-                                             NavigationKind kind) {
+                                            NavigationKind kind) {
     auto* analysis = current(document);
     if (!analysis || !analysis->navigation) {
         return std::nullopt;
     }
     const auto& navigation = *analysis->navigation;
     const NavigationQuery query{
-        kind, params, document.path, document.key, document.text, utf8, document_changes,
+        kind,
+        params,
+        document.path,
+        document.key,
+        document.text,
+        utf8,
+        document_changes,
         [&](const std::string& key) -> std::optional<OpenSnapshot> {
             auto open = documents.find(key);
             if (open == documents.end()) {

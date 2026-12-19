@@ -2,12 +2,14 @@
 
 #include "bind_c/c_interop_config.hpp"
 #include "bind_c/manifest.hpp"
-#include "crux.hpp"
 #include "hash.hpp"
 #include "lsp_json.hpp"
+#include "model/type.h"
 #include "native_tools.hpp"
 #include "platform/files.h"
 #include "platform/subprocess.h"
+#include "support/tool_name.h"
+#include "syntax/identifier.h"
 #include "target.hpp"
 
 #include <algorithm>

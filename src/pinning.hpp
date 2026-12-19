@@ -3,7 +3,11 @@
 // L10.4 flow-based pinning pass (P1-P5, E0211, structural fixed / @task::fixed).
 // Single shared post-check pass invoked after borrow checking (and before async_transform).
 
-#include "crux.hpp"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "source/source_file.h"
 
 #include <string>
 #include <unordered_map>

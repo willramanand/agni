@@ -2,10 +2,22 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
-#include "crux.hpp"
+#include "base/digest.h"
+#include "model/arena.h"
+#include "model/function.h"
+#include "model/module.h"
+#include "model/program.h"
+#include "modules/load.h"
+#include "source/shipped_std.h"
+#include "source/source_file.h"
 #include "std_snapshot.hpp"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
+#include "target.hpp"
 
 using namespace crux;
 namespace fs = std::filesystem;

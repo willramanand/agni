@@ -3,9 +3,17 @@
 // only the open document's unit (units[0]) of its previous analysis's program; every unit it
 // imports stays loaded and checked. The rules here decide when that equals a full analysis; any
 // doubt runs the full analysis instead, with the reason recorded.
-#include "crux.hpp"
+#include "model/module.h"
+#include "model/program.h"
+#include "modules/source_plan.h"
+#include "modules/source_provider.h"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "target.hpp"
 
 #include <filesystem>
+#include <string>
+#include <vector>
 
 namespace crux {
 // Where one loaded unit's text came from, for the next edit's reuse check: an open document

@@ -1,4 +1,13 @@
 #include "lowering/backend.hpp"
+#include "model/ast.h"
+#include "model/type.h"
+
+#include <algorithm>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace crux::lowering {
 std::string Backend::live(int symbol) {

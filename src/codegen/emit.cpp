@@ -3,11 +3,12 @@
 #include "codegen/llvm_api.hpp"
 #include "codegen/lto.hpp"
 #include "crash.hpp"
-#include "crux.hpp"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
 #include "noop.hpp"
 #include "platform/environment.h"
+#include "support/tool_name.h"
+#include "target.hpp"
 
 #include <algorithm>
 #include <array>

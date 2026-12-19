@@ -1,8 +1,10 @@
 #pragma once
 // The language server: inbox, documents, diagnostics, requests and dispatch.
+#include "analysis/resolution_index.h"
 #include "documents.hpp"
 #include "import_insertion.hpp"
 #include "protocol.hpp"
+#include "syntax/token.h"
 #include "worker.hpp"
 
 namespace crux::lsp {
@@ -88,7 +90,8 @@ class Server {
     void collect_overlays(Overlays& result) const;
     const std::string* refusal(const std::string& file) const;
     Analysis* current(Document& document);
-    std::optional<Json> project_request(Document& document, const Json& params, NavigationKind kind);
+    std::optional<Json> project_request(Document& document, const Json& params,
+                                        NavigationKind kind);
     // ----- analysis worker (D212) -----
     // The one job the worker holds, as the main thread submitted it.
     struct InFlight {

@@ -1,6 +1,10 @@
 #pragma once
 
-#include "crux.hpp"
+#include "model/display.h"
+#include "model/function.h"
+#include "model/type.h"
+
+#include <string>
 
 namespace crux {
 // IS1 A6: `fn Vec3.Mul<f32>.mul` keeps `Vec3.mul` as its name (receiver + method, so `Self` /

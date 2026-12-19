@@ -6,6 +6,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "source/filesystem_probe.h"
+#include "source/source_limits.h"
 
 #include <atomic>
 #include <chrono>

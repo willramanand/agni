@@ -2,8 +2,10 @@
 // call that holds the cursor and the argument it is in; the callee is resolved by the checker, from
 // the document's own analysis, else from one probe analysis of the text with the call's
 // arguments cut away (the call is closed there, so mid-edit text still resolves).
+#include "analysis/resolution_index.h"
 #include "doc/editor.hpp"
 #include "docs.hpp"
+#include "model/display.h"
 #include "server.hpp"
 #include "text_scan.hpp"
 

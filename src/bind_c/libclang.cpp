@@ -1,10 +1,12 @@
 #include "bind_c/libclang.hpp"
 
 #include "config.hpp"
-#include "crux.hpp"
+#include "model/function.h"
 #include "native_tools.hpp"
 #include "platform/environment.h"
 
+#include <filesystem>
+#include <string>
 #include <system_error>
 
 #ifdef _WIN32

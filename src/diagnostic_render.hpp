@@ -1,6 +1,9 @@
 #pragma once
 
-#include "crux.hpp"
+#include "diagnostics/diagnostic.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "source/source_file.h"
 
 #include <ostream>
 #include <string>

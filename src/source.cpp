@@ -1,13 +1,27 @@
+#include "base/cancellation.h"
 #include "config.hpp"
-#include "crux.hpp"
 #include "diagnostic_related.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
+#include "diagnostics/stop.h"
 #include "hash.hpp"
+#include "modules/source_plan.h"
 #include "native_tools.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "progress.hpp"
+#include "protocol/json_string.h"
+#include "source/package_spelling.h"
+#include "source/shipped_std.h"
+#include "source/source_file.h"
+#include "source/source_limits.h"
+#include "source/span.h"
+#include "support/fingerprint.h"
+#include "support/parse_count.h"
+#include "syntax/literals.h"
+#include "syntax/token.h"
 #include "utf8.h"
 
 #include <algorithm>
@@ -17,12 +31,23 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iomanip>
+#include <iostream>
 #include <limits>
+#include <map>
+#include <memory>
 #include <mutex>
+#include <optional>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 namespace crux {
 namespace {
 thread_local FailureMark failures;

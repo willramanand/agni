@@ -1,9 +1,9 @@
 #include "codegen/pool.hpp"
 
 #include "crash.hpp"
-#include "crux.hpp"
 #include "platform/environment.h"
 #include "stack.hpp"
+#include "support/parse_count.h"
 
 #include <algorithm>
 #include <atomic>
@@ -13,13 +13,18 @@
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX

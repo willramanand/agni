@@ -1,6 +1,6 @@
 #pragma once
 
-#include "crux.hpp"
+#include "model/type.h"
 
 namespace crux {
 

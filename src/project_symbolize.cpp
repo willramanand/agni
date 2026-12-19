@@ -8,17 +8,21 @@
 // bounds-checked, and any failure leaves the log as it was plus a warning. The pure parts
 // (scan_trace, rewrite_trace, executable_build_id) are what tests/fuzz/fuzz_symbolize.cpp fuzzes.
 #include "config.hpp"
-#include "crux.hpp"
 #include "native_tools.hpp"
 #include "platform/environment.h"
 #include "platform/subprocess.h"
 #include "project.hpp"
+#include "source/package_spelling.h"
+#include "source/source_limits.h"
 
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
 #include <fstream>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace crux::project {
 namespace {

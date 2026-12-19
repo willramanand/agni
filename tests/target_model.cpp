@@ -1,9 +1,18 @@
-#include "crux.hpp"
+#include "model/annotation.h"
 #include "noop.hpp"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
+#include "syntax/selection.h"
+#include "target.hpp"
 
 #include <cstdio>
 #include <filesystem>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace {
 void require(bool condition, const char* message) {

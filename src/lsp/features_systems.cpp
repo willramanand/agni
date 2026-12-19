@@ -1,5 +1,8 @@
 // Systems hover blocks (R3d.4, D262). Read-only over the checked program: layouts come from the
 // checker's nominal_layouts memo, so offsets here are the ones lowering uses.
+#include "analysis/resolution_index.h"
+#include "ir/data_layout.h"
+#include "sema/receiver_view.h"
 #include "systems.hpp"
 
 #include <array>

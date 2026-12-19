@@ -3,10 +3,17 @@
 // native build for a target the host cannot link (E0901), so test_c_scalars.py reads the C ABI
 // extension attributes (`signext` / `zeroext`, R6a.1 c_abi.cpp) of all six targets here and
 // compares them with `clang --target=<triple> -S -emit-llvm` of the same C prototypes.
+#include "borrow/check.h"
 #include "codegen/cgu.hpp"
-#include "crux.hpp"
+#include "lowering/api/emit.h"
+#include "model/program.h"
+#include "modules/load.h"
 #include "platform/files.h"
+#include "sema/check_program.h"
+#include "source/source_file.h"
 #include "stack.hpp"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
 #include "target.hpp"
 
 #include <cstdio>
@@ -16,6 +23,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 
 static int probe(int argc, char** argv) {
     const bool calls = std::strcmp(argv[1], "--calls") == 0;

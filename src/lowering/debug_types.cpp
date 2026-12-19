@@ -1,9 +1,20 @@
 // H1.2 (history.md#debug-sanitizers step 2): Agni types -> DebugType descriptions, and the variable
 // records for parameters + locals. Only reached at debug = full.
 #include "../layout.hpp" // src/layout.hpp (H3.1b engine), not lowering/layout.hpp
+#include "ir/data_layout.h"
+#include "lowering/api/options.h"
 #include "lowering/backend.hpp"
+#include "model/declarations.h"
+#include "model/display.h"
+#include "model/storage_layout.h"
+#include "model/type.h"
+#include "source/package_spelling.h"
 
+#include <algorithm>
 #include <memory>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace crux::lowering {
 namespace {

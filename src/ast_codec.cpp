@@ -1,5 +1,8 @@
 #include "ast_codec.hpp"
 
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
+
 #include <algorithm>
 #include <array>
 #include <cstring>

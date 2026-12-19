@@ -1,8 +1,23 @@
+#include "ir/data_layout.h"
+#include "lowering/api/options.h"
 #include "lowering/backend.hpp"
+#include "model/ast.h"
+#include "model/function.h"
+#include "model/interface.h"
+#include "model/program.h"
+#include "model/projection.h"
+#include "model/storage_layout.h"
+#include "model/type.h"
+#include "target.hpp"
 
 #include <algorithm>
 #include <iterator>
 #include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace crux::lowering {
 namespace {

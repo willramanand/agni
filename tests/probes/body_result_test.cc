@@ -4,10 +4,21 @@
 #include <cstdio>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
+
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/stop.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/unit.h"
+#include "source/source_file.h"
+#include "source/span.h"
 
 using namespace crux;
 

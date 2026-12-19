@@ -1,19 +1,51 @@
+#include "syntax/parser.h"
+
 #include "annotations.hpp"
-#include "crux.hpp"
 #include "diagnostic_rules.hpp"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
+#include "diagnostics/stop.h"
+#include "lang_items.hpp"
+#include "model/annotation.h"
+#include "model/arena.h"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/generic_param.h"
+#include "model/module.h"
+#include "model/type.h"
 #include "platform/environment.h"
+#include "source/source_file.h"
+#include "source/source_limits.h"
+#include "source/span.h"
 #include "stack.hpp"
 #include "std_snapshot.hpp"
+#include "syntax/identifier.h"
+#include "syntax/layout.h"
+#include "syntax/lexer.h"
+#include "syntax/literals.h"
+#include "syntax/token.h"
+#include "syntax/trivia.h"
+#include "target.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <deque>
 #include <fstream>
+#include <functional>
+#include <iostream>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace crux {
 static bool alpha(char c) {

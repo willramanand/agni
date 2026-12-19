@@ -4,22 +4,49 @@
 // W0922 (D1105): unused explicit `import`.
 // W0923-W0929: bad-practice and receiver-view lints suppressed by intentionality comments/docs.
 
+#include "lint/lint.h"
+
 #include "borrow_results.hpp"
+#include "capabilities.hpp"
 #include "capability_graph.hpp"
-#include "crux.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
+#include "diagnostics/diagnostic.h"
+#include "lang_items.hpp"
 #include "lint_policy.hpp"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/generic_param.h"
+#include "model/link_name.h"
+#include "model/program.h"
+#include "model/return_move.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "model/wide_constant.h"
+#include "modules/source_plan.h"
 #include "platform/environment.h"
+#include "sema/check_program.h"
+#include "sema/receiver_view.h"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "syntax/lexer.h"
+#include "syntax/token.h"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <filesystem>
+#include <functional>
 #include <initializer_list>
+#include <map>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace crux {

@@ -4,7 +4,8 @@
 // blocks of pointers into the existing statements and expressions, no new IR. borrow_ssa.hpp
 // computes liveness over it; the borrow checker prunes at its record points (sp3, D155).
 
-#include "crux.hpp"
+#include "model/ast.h"
+#include "model/type.h"
 
 #include <cstdint>
 #include <span>

@@ -2,6 +2,10 @@
 // analysis without code generation, and editor requests answered from checker data.
 #include "server.hpp"
 
+#include "source/package_spelling.h"
+#include "source/source_limits.h"
+#include "support/tool_name.h"
+
 namespace crux::lsp {
 // Only ids a request may carry (integer, or a string of at most 256 bytes) are remembered;
 // any other id could never match, and long ones would hold up to 4096 x 16 MiB.

@@ -7,10 +7,14 @@
 #include "bind_c/manifest.hpp"
 #include "bind_c/overlay.hpp"
 #include "config.hpp"
-#include "crux.hpp"
 #include "hash.hpp"
+#include "model/declarations.h"
+#include "model/type.h"
 #include "native_tools.hpp"
 #include "platform/files.h"
+#include "source/span.h"
+#include "support/tool_name.h"
+#include "syntax/identifier.h"
 #include "target.hpp"
 
 #include <algorithm>
@@ -23,7 +27,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <memory>

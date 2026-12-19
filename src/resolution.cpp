@@ -1,8 +1,31 @@
 // Editor resolution support: precise identifier spans and declaration rendering.
 // The checker records use sites through these helpers; diagnostics can also render generated types.
-#include "crux.hpp"
+#include "analysis/resolution.h"
+
+#include "analysis/resolution_index.h"
 #include "diagnostic_render.hpp"
+#include "diagnostics/diagnostic.h"
 #include "import_insertion.hpp"
+#include "lang_items.hpp"
+#include "model/declarations.h"
+#include "model/display.h"
+#include "model/function.h"
+#include "model/module.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "model/wide_constant.h"
+#include "source/package_spelling.h"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "syntax/path_spans.h"
+#include "target.hpp"
+
+#include <algorithm>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace crux {
 namespace {

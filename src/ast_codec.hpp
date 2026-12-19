@@ -17,8 +17,9 @@
 //   - Every vector/string `.reserve()` / `.resize()` bounds the declared count against remaining
 //     bytes first so truncated or malicious payloads cannot trigger OOM or UB.
 
-#include "crux.hpp"
+#include "base/digest.h"
 #include "hash.hpp"
+#include "model/module.h"
 
 #include <cstddef>
 #include <cstdint>

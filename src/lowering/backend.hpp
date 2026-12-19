@@ -3,9 +3,18 @@
 // Internal to src/lowering: the typed LLVM IR emitter behind crux::llvm_ir().
 #include "arch_intrinsics.hpp"
 #include "codegen/cgu.hpp"
+#include "lowering/api/options.h"
 #include "lowering/builder.hpp"
 #include "lowering/ir.hpp"
 #include "lowering/sink.hpp"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "source/source_file.h"
+#include "source/span.h"
 
 #include <memory>
 #include <optional>

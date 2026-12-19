@@ -1,7 +1,16 @@
 // The workspace index (history.md#editor-tooling-r3 R3c.3, D245-D249).
 #include "workspace.hpp"
 
+#include "analysis/resolution.h"
+#include "analysis/resolution_index.h"
+#include "base/cancellation.h"
+#include "diagnostics/stop.h"
+#include "modules/load.h"
 #include "platform/files.h"
+#include "sema/check_program.h"
+#include "source/package_spelling.h"
+#include "source/source_limits.h"
+#include "syntax/path_spans.h"
 
 #include <unordered_map>
 

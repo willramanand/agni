@@ -12,8 +12,16 @@
 // `--jobs N`.
 
 #include "codegen/pool.hpp"
-#include "crux.hpp"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/stop.h"
+#include "model/body_checks.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/type.h"
 #include "platform/environment.h"
+#include "source/source_file.h"
+#include "source/span.h"
 #include "summary.hpp"
 
 #include <algorithm>

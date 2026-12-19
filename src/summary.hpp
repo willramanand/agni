@@ -12,22 +12,33 @@
 // the recorded one) and a skipped unit's CGU must hit the store; otherwise the build restarts
 // with summaries off (SummaryStale), so a stale or wrong summary can cost time, never output.
 
+#include "base/digest.h"
 #include "build_cache.hpp"
-#include "crux.hpp"
+#include "diagnostics/diagnostic.h"
 #include "hash.hpp"
+#include "model/ast.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/surface_hash.h"
+#include "modules/body_skips.h"
+#include "source/source_file.h"
+#include "source/span.h"
 
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace crux {

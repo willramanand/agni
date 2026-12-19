@@ -2,14 +2,22 @@
 // `<kind> <start> <end>` lines (tokens in Token::Kind numbering, End included; trivia as
 // 8 + Trivia::Kind, merged in source order) so tests/test_fmt_cx.py can compare it with the
 // Crux formatter lexer in tools/fmt-cx/. On a lex error: `error <code> <start> <end>`, exit 1.
-#include "crux.hpp"
+#include "diagnostics/stop.h"
+#include "model/ast.h"
+#include "model/module.h"
+#include "source/source_file.h"
 #include "stack.hpp"
+#include "syntax/layout.h"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
+#include "syntax/trivia.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <string>
 #include <string_view>
 #include <vector>
 

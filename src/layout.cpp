@@ -1,5 +1,8 @@
 #include "layout.hpp"
 
+#include "ir/data_layout.h"
+#include "model/display.h"
+
 #include <algorithm>
 #include <limits>
 #include <string>

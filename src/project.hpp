@@ -1,10 +1,18 @@
 #pragma once
 
-#include "crux.hpp"
+#include "target.hpp"
 
 #include <array>
+#include <filesystem>
+#include <map>
 #include <memory>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace crux::project {
 namespace fs = std::filesystem;

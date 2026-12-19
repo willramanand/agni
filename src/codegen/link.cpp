@@ -1,7 +1,7 @@
 #include "codegen/link.hpp"
 
+#include "base/digest.h"
 #include "config.hpp"
-#include "crux.hpp"
 #include "native_tools.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"
@@ -15,13 +15,18 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef NOMINMAX

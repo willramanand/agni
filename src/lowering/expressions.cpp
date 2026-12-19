@@ -1,7 +1,30 @@
+#include "lowering/api/options.h"
 #include "lowering/backend.hpp"
+#include "model/annotation.h"
+#include "model/arena.h"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/display.h"
+#include "model/link_name.h"
+#include "model/type.h"
+#include "model/wide_constant.h"
+#include "sema/reflection.h"
+#include "source/span.h"
+#include "target.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <functional>
 #include <limits>
+#include <map>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace crux::lowering {
 namespace {

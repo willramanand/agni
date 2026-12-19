@@ -1,7 +1,9 @@
 #include "lint_policy.hpp"
 
+#include "diagnostics/stop.h"
 #include "formatter.hpp"
 #include "platform/files.h"
+#include "protocol/json_string.h"
 #include "toml_include.hpp"
 
 #include <algorithm>
@@ -396,9 +398,8 @@ LintResolver::LintResolver(const fs::path& package_root, std::string_view genera
 const LintPolicy& LintResolver::resolve(const fs::path& file) {
     const auto name = file.generic_string();
     if (name.empty() || name.front() == '<' || file.string().find("://") != std::string::npos ||
-        (!state->generated_tree.empty() &&
-         (name.starts_with(state->generated_tree) ||
-          name.find(state->nested_tree) != std::string::npos))) {
+        (!state->generated_tree.empty() && (name.starts_with(state->generated_tree) ||
+                                            name.find(state->nested_tree) != std::string::npos))) {
         return state->synthetic;
     }
     const auto full = fs::weakly_canonical(fs::absolute(file));

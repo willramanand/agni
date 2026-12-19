@@ -1,6 +1,5 @@
 #include "crash.hpp"
 
-#include "crux.hpp"
 #include "progress.hpp"
 
 #include <atomic>
@@ -8,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <utility>
 #include <vector>
 #ifdef _WIN32

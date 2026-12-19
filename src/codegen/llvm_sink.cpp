@@ -1,14 +1,22 @@
 #include "codegen/llvm_sink.hpp"
 
-#include "crux.hpp"
+#include "lowering/api/options.h"
+#include "model/program.h"
+#include "support/tool_name.h"
+#include "target.hpp"
 
 #include <algorithm>
 #include <bit>
 #include <cctype>
 #include <charconv>
 #include <cstring>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace crux {
 using lowering::AtomicOrder;

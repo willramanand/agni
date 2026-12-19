@@ -1,5 +1,5 @@
 #pragma once
-#include "crux.hpp"
+#include "model/program.h"
 
 #include <string>
 #include <string_view>

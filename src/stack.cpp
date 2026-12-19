@@ -1,14 +1,16 @@
 #include "stack.hpp"
 
-#include "crux.hpp"
 #include "platform/environment.h"
 #include "platform/process_tuning.h"
+#include "source/source_limits.h"
 
 #include <algorithm>
 #include <condition_variable>
 #include <exception>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 #ifdef _WIN32
 #ifndef NOMINMAX

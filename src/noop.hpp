@@ -3,10 +3,13 @@
 // avoids a compiler request (D70). The check does not depend on LLVM.
 #pragma once
 
+#include "base/digest.h"
 #include "build_cache.hpp"
-#include "crux.hpp"
+#include "diagnostics/diagnostic.h"
 #include "hash.hpp"
+#include "modules/source_plan.h"
 #include "platform/files.h"
+#include "source/source_limits.h"
 #include "stage_timer.hpp"
 #include "target.hpp"
 #include "work_counts.hpp"

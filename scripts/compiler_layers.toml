@@ -4,69 +4,75 @@
 base = ""
 support = ""
 platform = "base support"
-"base/concurrency" = "base platform"
+"base/concurrency" = "base platform support"
 protocol = "base"
 language = "base"
-target = "base support"
-source = "base diagnostics platform support"
-diagnostics = "base source model language target platform"
+target = "base support protocol"
+source = "base diagnostics platform support protocol"
+diagnostics = "base source model language target platform support"
 model = "language base target source diagnostics"
-syntax = "base language model diagnostics source target"
+syntax = "base language model diagnostics source target protocol"
 modules = "base analysis source diagnostics platform support target model syntax language base/concurrency"
 analysis = "model diagnostics syntax base target source language sema borrow modules"
-borrow = "base base/concurrency diagnostics model sema source"
-sema = "analysis base base/concurrency diagnostics ir language model syntax target"
-transform = "diagnostics model sema"
-lint = "borrow diagnostics format model sema support platform"
-format = "base lint model package support platform"
-doc = "base language model protocol source"
-lsp = "analysis base/concurrency borrow diagnostics doc ffi/bind_c lint lsp/internal protocol sema source syntax platform"
+borrow = "base base/concurrency diagnostics model sema source language protocol syntax target"
+sema = "analysis base base/concurrency diagnostics ir language model syntax target protocol source support"
+transform = "diagnostics model sema base borrow ir source"
+lint = "borrow diagnostics format model sema support platform language modules protocol source syntax"
+format = "base lint model package support platform diagnostics protocol source syntax"
+doc = "base language model protocol source diagnostics modules syntax"
+lsp = "analysis base/concurrency borrow diagnostics doc ffi/bind_c lint lsp/internal protocol sema source syntax platform base ir model modules support"
 "lsp/internal" = "format lsp package protocol support"
 "driver/exports" = "source"
-"driver/link" = "model partition platform source target"
-"integrations/veyl" = "driver/exports source base diagnostics lsp model package protocol support platform target"
-ir = "base model target"
-lowering = "base ir partition target model"
-partition = "base base/concurrency diagnostics model sema platform"
-link = "model platform support"
-backend = "backend/llvm model platform target"
-"backend/llvm" = "base/concurrency ir model platform support target"
-"backend/x64" = "ir model partition target"
-ffi = "ir model"
-"ffi/bind_c" = "base ffi model platform protocol support target"
+"driver/link" = "diagnostics model partition platform source target"
+"integrations/veyl" = "driver/exports source base diagnostics lsp model package protocol support platform target modules syntax"
+ir = "base model target source"
+lowering = "base ir partition target model language source"
+partition = "base base/concurrency diagnostics model sema platform ir language source support"
+link = "model platform support base"
+backend = "backend/llvm model platform target lowering support"
+"backend/llvm" = "base/concurrency ir model platform support target base lowering"
+"backend/x64" = "ir model partition target lowering support"
+ffi = "ir model source support"
+"ffi/bind_c" = "base ffi model platform protocol support target source syntax"
 runtime = ""
 debug = "model"
-cache = "base base/concurrency cache/snapshot daemon driver model partition platform source support target"
-"cache/snapshot" = "base cache daemon model sema support platform"
-daemon = "base base/concurrency cache cache/snapshot driver model partition platform source"
-package = "base base/concurrency cache diagnostics model platform protocol support target"
-cli = "driver/exports base base/concurrency cache cache/snapshot daemon diagnostics doc driver ffi ffi/bind_c format integrations/veyl lint lsp model package platform protocol support"
-driver = "driver/exports driver/link source target analysis backend backend/llvm backend/x64 base/concurrency borrow cache cache/snapshot cli daemon debug diagnostics doc ffi integrations/veyl ir language link lint model partition platform runtime sema support syntax"
+cache = "base base/concurrency cache/snapshot daemon driver model partition platform source support target diagnostics protocol"
+"cache/snapshot" = "base cache daemon model sema support platform language source target"
+daemon = "base base/concurrency cache cache/snapshot driver model partition platform diagnostics protocol source support"
+package = "base base/concurrency cache diagnostics model platform protocol support target syntax"
+cli = "driver/exports base base/concurrency cache cache/snapshot daemon diagnostics doc driver ffi ffi/bind_c format integrations/veyl lint lsp model package platform protocol support borrow modules sema source syntax"
+driver = "driver/exports driver/link analysis backend backend/llvm backend/x64 base/concurrency borrow cache cache/snapshot cli daemon debug diagnostics doc ffi integrations/veyl ir language link lint model partition platform runtime sema support syntax base lowering modules protocol source target transform"
 
 # Each exception has a single responsible module (the source file's owner),
 # a specific dependency path and a removal condition. Never match by basename.
 [debt]
 "hash.cpp" = { "platform/environment.h" = "Move user configuration into cache setup", "platform/files.h" = "Separate persistent cache key storage from hashing" }
-"arena.cpp" = { "async_checks.hpp" = "Move semantic predicates out of cloning", "stack.hpp" = "Separate recursion limits from workers" }
-"codegen/pool.cpp" = { "crux.hpp" = "Supply the worker context through the scheduler" }
-"crash.cpp" = { "crux.hpp" = "Separate environment and crash state", "progress.hpp" = "Inject the reporting sink" }
-"crux.hpp" = { "platform/file_stat.h" = "Move input reuse facts to the session" }
+"crash.cpp" = { "progress.hpp" = "Inject the reporting sink" }
 "lowering/ir.cpp" = { "lowering/backend.hpp" = "Separate shared IR contracts from the lowering context" }
 "lowering/module.cpp" = { "summary.hpp" = "Supply partition facts directly" }
 "parser.cpp" = { "platform/environment.h" = "Pass parser options with the syntax request", "stack.hpp" = "Separate recursion limits from worker scheduling", "std_snapshot.hpp" = "Move restoration into the loader" }
-"qualified_member.hpp" = { "crux.hpp" = "Move qualified member values into the language model" }
-"source.cpp" = { "crux.hpp" = "Separate text indexing from host operations", "progress.hpp" = "Extract reporting sinks" }
-"stack.cpp" = { "crux.hpp" = "Separate stack limits from worker state" }
-"target.cpp" = { "crux.hpp" = "Use plain target descriptors" }
-"modules.cpp" = { "daemon_cache.hpp" = "Inject source provider", "progress.hpp" = "Pass reporting sink", "stage_timer.hpp" = "Supply timing observer", "std_snapshot.hpp" = "Separate snapshot reuse from module resolution" }
+"source.cpp" = { "progress.hpp" = "Extract reporting sinks", "modules/source_plan.h" = "Bind already resolved package spellings", "syntax/token.h" = "Move decoding into the syntax implementation", "syntax/literals.h" = "Move decoding into the syntax implementation" }
+"modules.cpp" = { "daemon_cache.hpp" = "Inject source provider", "progress.hpp" = "Pass reporting sink", "stage_timer.hpp" = "Supply timing observer", "std_snapshot.hpp" = "Separate snapshot reuse from module resolution", "sema/check_program.h" = "Move semantic admission out of module discovery" }
 "body_result.hpp" = { "platform/environment.h" = "Pass analysis options through the checking session", "summary.hpp" = "Extract surface dependency facts" }
 "borrowing.cpp" = { "platform/environment.h" = "Pass engine selection through borrow options", "progress.hpp" = "Supply reporting observer", "summary.hpp" = "Separate borrow facts from storage", "work_counts.hpp" = "Inject counters" }
-"checker.cpp" = { "platform/environment.h" = "Move diagnostic switches into the check request", "progress.hpp" = "Supply reporting observer", "stage_timer.hpp" = "Pass timing observer", "summary.hpp" = "Separate surface facts from storage", "work_counts.hpp" = "Inject counters" }
+"checker.cpp" = { "platform/environment.h" = "Move diagnostic switches into the check request", "progress.hpp" = "Supply reporting observer", "stage_timer.hpp" = "Pass timing observer", "summary.hpp" = "Separate surface facts from storage", "work_counts.hpp" = "Inject counters", "platform/file_stat.h" = "Move disk reuse facts into the analysis session", "borrow/check.h" = "Move borrow scheduling into the pass coordinator", "transform/async_transform.h" = "Move async scheduling into the pass coordinator" }
 "codegen/cgu.cpp" = { "build_cache.hpp" = "Move cache lookup to the driver", "summary.hpp" = "Pass partition facts" }
-"codegen/instances.cpp" = { "build_cache.hpp" = "Move specialization reuse to the session", "summary.hpp" = "Pass partition facts", "work_counts.hpp" = "Inject counters" }
+"codegen/instances.cpp" = { "build_cache.hpp" = "Move specialization reuse to the session", "summary.hpp" = "Pass partition facts", "work_counts.hpp" = "Inject counters", "borrow/check.h" = "Move borrow scheduling into the pass coordinator", "transform/async_transform.h" = "Move async scheduling into the pass coordinator" }
 "codegen/emit.cpp" = { "noop.hpp" = "Move reuse decisions to the driver", "daemon.hpp" = "Pass per-request emission state", "daemon_cache.hpp" = "Move cache updates to the session" }
 "codegen/link.hpp" = { "build_cache.hpp" = "Pass a link plan without cache operations" }
 "codegen/llvm_api.cpp" = { "noop.hpp" = "Supply loader context" }
 "codegen/reachability.cpp" = { "summary.hpp" = "Pass reachability facts" }
 "upgrade.cpp" = { "codegen/link.hpp" = "Extract platform tool discovery" }
 "capability_graph.cpp" = { "platform/environment.h" = "Pass capability options from the checking session" }
+"model/arena.cc" = { "stack.hpp" = "Separate recursion limits from worker scheduling" }
+"model/unit.h" = { "platform/file_stat.h" = "Move disk reuse facts into the analysis session" }
+"analysis/recheck.h" = { "platform/file_stat.h" = "Move disk reuse facts into the analysis session" }
+"stack.cpp" = { "source/source_limits.h" = "Separate the lower-only override from source bounds" }
+"build_cache.cpp" = { "sema/substitution.h" = "Provide precomputed argument identities to the cache" }
+"lowering/expressions.cpp" = { "sema/reflection.h" = "Supply checked type and layout identifiers" }
+"summary.cpp" = { "syntax/parser.h" = "Move lazy body parsing to the frontend" }
+"summary.hpp" = { "modules/body_skips.h" = "Move body skip planning to the loader" }
+"noop.hpp" = { "modules/source_plan.h" = "Pass immutable package identities to the no-op check" }
+"std_snapshot.hpp" = { "modules/body_skips.h" = "Store snapshot input records independently of the loader", "modules/source_plan.h" = "Store snapshot input records independently of the loader", "syntax/layout.h" = "Separate parsed tokens from persisted snapshot facts", "syntax/token.h" = "Separate parsed tokens from persisted snapshot facts" }
+"ast_codec.cpp" = { "syntax/lexer.h" = "Restore parsed syntax in the loader", "syntax/parser.h" = "Restore parsed syntax in the loader" }
+"codegen/panic_gate.cpp" = { "lowering/api/emit.h" = "Move panic IR generation into the emission driver", "lowering/api/options.h" = "Move panic IR generation into the emission driver" }

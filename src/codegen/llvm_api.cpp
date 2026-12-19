@@ -3,6 +3,7 @@
 #include "config.hpp"
 #include "native_tools.hpp"
 #include "noop.hpp"
+#include "support/tool_name.h"
 
 #include <stdexcept>
 #include <system_error>

@@ -1,6 +1,8 @@
 #include "doc/model.hpp"
 
+#include "model/type.h"
 #include "qualified_member.hpp"
+#include "source/package_spelling.h"
 
 #include <algorithm>
 #include <cstdint>

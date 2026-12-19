@@ -3,12 +3,13 @@
 // define the runtime entry points, and built per optimization level x resource tracing.
 #include "runtime_embed.hpp"
 
-#include "crux.hpp"
+#include "target.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
