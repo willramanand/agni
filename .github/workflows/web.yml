@@ -57,6 +57,7 @@ jobs:
           npm ci
           npm run typecheck
           npm run build
+          npm test
           test -s dist/install.sh
           test -s dist/install.ps1
           grep -q 'optional-veyl-uix-projects' src/generated/manifest.ts
