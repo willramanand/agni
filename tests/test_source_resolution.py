@@ -197,7 +197,8 @@ class Editor(unittest.TestCase):
         registration, = message["params"]["registrations"]
         self.assertEqual(registration["method"], "workspace/didChangeWatchedFiles")
         self.assertEqual([w["globPattern"] for w in registration["registerOptions"]["watchers"]],
-                         ["**/*.agni", "**/agni.toml", "**/agni.lock", "**/docs/manual/13-diagnostics.md"])
+                         ["**/*.agni", "**/agni.toml", "**/agni.lock", "**/agni-lint.toml",
+                          "**/agni-fmt.toml", "**/docs/manual/13-diagnostics.md"])
 
     def test_overlay_lookup(self):
         main = put(self.root / "main.agni", MAIN)
