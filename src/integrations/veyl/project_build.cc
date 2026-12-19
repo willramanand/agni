@@ -1,4 +1,4 @@
-#include "veyl_project.hpp"
+#include "integrations/veyl/project_build.h"
 
 #include "config.hpp"
 #include "git_source.hpp"
@@ -9,7 +9,7 @@
 #include "platform/files.h"
 #include "platform/subprocess.h"
 #include "toml_include.hpp"
-#include "veyl_symbols.hpp"
+#include "integrations/veyl/symbol_index.h"
 
 #include <algorithm>
 #include <fstream>

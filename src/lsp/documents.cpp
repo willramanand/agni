@@ -5,7 +5,7 @@
 #include "lint_policy.hpp"
 #include "platform/environment.h"
 #include "server.hpp"
-#include "veyl_project.hpp"
+#include "integrations/veyl/project_build.h"
 
 namespace crux::lsp {
 namespace {

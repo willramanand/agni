@@ -5,7 +5,7 @@ add_library(crux_tool STATIC src/project.cpp src/c_source.cpp src/git_source.cpp
   src/lsp/features_navigation.cpp src/lsp/features_signature.cpp src/lsp/features_systems.cpp src/lsp/features_structure.cpp src/lsp/features_builtins.cpp
   src/lsp/features_symbols.cpp src/lsp/interval_index.cpp src/lsp/positions.cpp src/lsp/protocol.cpp src/lsp/server.cpp
   src/lsp/text_scan.cpp src/lsp/transport.cpp src/lsp/worker.cpp src/lsp/features_workspace.cpp src/lsp/features_rename.cpp src/lsp/features_tokens.cpp src/lsp/features_hints.cpp src/lsp/features_actions.cpp src/lsp/features_hierarchy.cpp
-  src/lsp/workspace.cpp src/veyl_project.cpp src/veyl_symbols.cpp src/veyl_navigation.cpp)
+  src/lsp/workspace.cpp src/integrations/veyl/project_build.cc src/integrations/veyl/symbol_index.cc src/integrations/veyl/navigation.cc)
 add_dependencies(crux_tool agni_formatter_objects)
 target_include_directories(crux_tool PRIVATE "${AGNI_FMT_DIR}")
 target_link_libraries(crux_tool PUBLIC crux_frontend crux_noop crux_codegen agni_formatter)

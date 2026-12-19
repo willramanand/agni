@@ -33,7 +33,7 @@
 #include "std_snapshot.hpp"
 #include "terminal_menu.hpp"
 #include "upgrade.hpp"
-#include "veyl_project.hpp"
+#include "integrations/veyl/project_build.h"
 
 #include <algorithm>
 #include <array>

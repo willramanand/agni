@@ -54,7 +54,7 @@ driver = "driver/exports analysis backend backend/llvm backend/x64 base/concurre
 "diagnostic_render.cpp" = { "progress.hpp" = "Inject the progress sink" }
 "lowering/ir.cpp" = { "lowering/backend.hpp" = "Separate shared IR contracts from the lowering context" }
 "lowering/module.cpp" = { "summary.hpp" = "Supply partition facts directly" }
-"lsp/documents.cpp" = { "veyl_project.hpp" = "Move project queries to the built-in adapter" }
+"lsp/documents.cpp" = { "integrations/veyl/project_build.h" = "Move project queries to the built-in adapter" }
 "parser.cpp" = { "platform/environment.h" = "Pass parser options with the syntax request", "stack.hpp" = "Separate recursion limits from worker scheduling", "std_snapshot.hpp" = "Move restoration into the loader" }
 "qualified_member.hpp" = { "crux.hpp" = "Move qualified member values into the language model" }
 "source.cpp" = { "crux.hpp" = "Separate text indexing from host operations", "progress.hpp" = "Extract reporting sinks" }
