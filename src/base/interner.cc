@@ -16,13 +16,13 @@
 namespace crux {
 namespace {
 
-uint64_t read_u64_unaligned(const char* p) noexcept {
+uint64_t ReadU64Unaligned(const char* p) noexcept {
   uint64_t v = 0;
   std::memcpy(&v, p, sizeof(v));
   return v;
 }
 
-uint64_t fmix64(uint64_t k) noexcept {
+uint64_t Mix64(uint64_t k) noexcept {
   k ^= k >> 33;
   k *= 0xff51afd7ed558ccdULL;
   k ^= k >> 33;
@@ -33,14 +33,14 @@ uint64_t fmix64(uint64_t k) noexcept {
 
 // Fast 64-bit hash with strong avalanche across both top 6 bits (shard) and low
 // 12 bits (TLS).
-uint64_t hash_sv64(std::string_view sv) noexcept {
+uint64_t HashString64(std::string_view sv) noexcept {
   const char* data = sv.data();
   size_t len = sv.size();
   uint64_t h = 0x9e3779b97f4a7c15ULL ^
                (static_cast<uint64_t>(len) * 0xbf58476d1ce4e5b9ULL);
   while (len >= 8) {
-    const uint64_t w = read_u64_unaligned(data);
-    h ^= fmix64(w);
+    const uint64_t w = ReadU64Unaligned(data);
+    h ^= Mix64(w);
     h = (h << 27) | (h >> 37);
     h = h * 5ULL + 0x52dce729ULL;
     data += 8;
@@ -52,7 +52,7 @@ uint64_t hash_sv64(std::string_view sv) noexcept {
             << (8 * i);
   }
   h ^= tail;
-  return fmix64(h);
+  return Mix64(h);
 }
 
 struct TlsCacheSlot {
@@ -64,10 +64,10 @@ struct TlsCacheSlot {
 }  // namespace
 
 size_t StringInterner::SvHash::operator()(std::string_view sv) const noexcept {
-  return static_cast<size_t>(hash_sv64(sv));
+  return static_cast<size_t>(HashString64(sv));
 }
 
-const std::string& StringInterner::empty_string() noexcept {
+const std::string& StringInterner::EmptyString() noexcept {
   static const std::string* s = []() noexcept {
     try {
       return new std::string();
@@ -78,7 +78,7 @@ const std::string& StringInterner::empty_string() noexcept {
   return *s;
 }
 
-StringInterner& StringInterner::instance() noexcept {
+StringInterner& StringInterner::Instance() noexcept {
   // Immortal singleton: avoids static destruction order issues while remaining
   // reachable from a static pointer root for leak sanitizers.
   static StringInterner* inst = []() noexcept {
@@ -97,7 +97,7 @@ StringInterner::StringInterner(bool is_singleton)
   for (auto& p : *pages_) {
     p.store(nullptr, std::memory_order_relaxed);
   }
-  seed_builtins();
+  SeedBuiltins();
 }
 
 StringInterner::~StringInterner() {
@@ -116,7 +116,7 @@ StringInterner::~StringInterner() {
   }
 }
 
-void StringInterner::seed_builtins() {
+void StringInterner::SeedBuiltins() {
   Page* page0 = new Page();
   page0->slots[kEmptySymbolId] = "";
   static constexpr const char* kBuiltins[kBuiltinSymbolCount] = {
@@ -134,12 +134,12 @@ void StringInterner::seed_builtins() {
   for (uint32_t i = 0; i < kBuiltinSymbolCount; ++i) {
     const SymbolId id = i + 1;
     const std::string_view sv(page0->slots[id]);
-    const uint64_t h = hash_sv64(sv);
+    const uint64_t h = HashString64(sv);
     shards_[h >> 58].map.emplace(sv, id);
   }
 }
 
-StringInterner::Page* StringInterner::ensure_page(uint32_t page_idx) {
+StringInterner::Page* StringInterner::EnsurePage(uint32_t page_idx) {
   Page* page = (*pages_)[page_idx].load(std::memory_order_acquire);
   if (page) {
     return page;
@@ -153,11 +153,11 @@ StringInterner::Page* StringInterner::ensure_page(uint32_t page_idx) {
   return page;
 }
 
-SymbolId StringInterner::intern(std::string_view sv) {
+SymbolId StringInterner::Intern(std::string_view sv) {
   if (sv.empty()) {
     return kEmptySymbolId;
   }
-  const uint64_t h = hash_sv64(sv);
+  const uint64_t h = HashString64(sv);
   thread_local std::array<TlsCacheSlot, kTlsCacheSize> tls_cache{};
   TlsCacheSlot* tls_slot = nullptr;
   if (is_singleton_) {
@@ -188,7 +188,7 @@ SymbolId StringInterner::intern(std::string_view sv) {
         }
       }
       const uint32_t page_idx = id >> kPageShift;
-      Page* page = ensure_page(page_idx);
+      Page* page = EnsurePage(page_idx);
       std::string& slot_str = page->slots[id & kPageMask];
       slot_str.assign(sv.data(), sv.size());
       shard.map.emplace(std::string_view(slot_str), id);

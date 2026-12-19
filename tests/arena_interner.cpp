@@ -1,7 +1,7 @@
 #include "arena.hpp"
+#include "base/interner.h"
 #include "borrow_cfg.hpp"
 #include "crux.hpp"
-#include "base/interner.h"
 
 #include <atomic>
 #include <cstdio>
@@ -55,7 +55,7 @@ void check_preseeded_builtins() {
         CHECK(tn.symbol_id() == i + 1);
         CHECK(tn == builtins[i]);
     }
-    CHECK(StringInterner::instance().size() >= 1 + kBuiltinSymbolCount);
+    CHECK(StringInterner::Instance().size() >= 1 + kBuiltinSymbolCount);
 
     // StringUnorderedMap transparent lookup compatibility with InternedString & TypeName.
     StringUnorderedMap<int> map;
@@ -126,7 +126,7 @@ void check_multithread_interner() {
                 unique_records.emplace_back(uq.id(), uniq_str);
             }
             for (const auto& [id, text] : unique_records) {
-                CHECK(StringInterner::instance().str(id) == text);
+                CHECK(StringInterner::Instance().str(id) == text);
                 CHECK(InternedString(text).id() == id);
             }
         });
@@ -377,7 +377,7 @@ void check_typed_slab_pool_exception_safety() {
 }
 
 void check_hybrid_long_type_name() {
-    const uint32_t size_before = StringInterner::instance().size();
+    const uint32_t size_before = StringInterner::Instance().size();
     const std::string long_a(700, 'a');
     const std::string long_b(700, 'b');
     {
@@ -409,7 +409,7 @@ void check_hybrid_long_type_name() {
         CHECK(a2 == long_a);
     }
     // Long (>512B) names must never leak into StringInterner.
-    CHECK(StringInterner::instance().size() == size_before);
+    CHECK(StringInterner::Instance().size() == size_before);
 }
 
 } // namespace

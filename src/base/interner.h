@@ -23,17 +23,11 @@ inline constexpr SymbolId kEmptySymbolId = 0;
 inline constexpr SymbolId kVoidSymbolId = 1;
 inline constexpr uint32_t kBuiltinSymbolCount = 19;
 
-// Thread-safe, lock-free-read string interner mapping strings to 32-bit
-// SymbolIds.
-// - SymbolId 0 is "" (empty string).
-// - SymbolId 1..19 are pre-seeded built-in type names matching
-// TypeName::builtin_text.
-// - Read table uses a 2-level segmented page array (4096 std::string slots per
-// page)
-//   so std::string addresses never move/reallocate and str(id) is zero-mutex
-//   acquire-load.
-// - Insertion uses 64 hash shards fronted by a 4096-slot lock-free thread_local
-// cache.
+// Maps strings to 32-bit IDs. Zero denotes the empty string. IDs 1 through 19
+// match TypeName::builtin_text. Each ID belongs to the table that issued it.
+// Pages never move, so references remain valid for the lifetime of the table.
+// Publish the ID to readers only after Intern returns. Reads use an acquire
+// load. Insertions use a thread-local cache and 64 shared hash shards.
 class StringInterner {
  public:
   static constexpr uint32_t kPageShift = 12;
@@ -53,19 +47,19 @@ class StringInterner {
   StringInterner(const StringInterner&) = delete;
   StringInterner& operator=(const StringInterner&) = delete;
 
-  static StringInterner& instance() noexcept;
+  static StringInterner& Instance() noexcept;
 
-  SymbolId intern(std::string_view sv);
+  SymbolId Intern(std::string_view sv);
 
   const std::string& str(SymbolId id) const noexcept {
     const uint32_t page_idx = id >> kPageShift;
     const uint32_t slot_idx = id & kPageMask;
     if (page_idx >= kMaxPages || !pages_) {
-      return empty_string();
+      return EmptyString();
     }
     const Page* page = (*pages_)[page_idx].load(std::memory_order_acquire);
     if (!page) {
-      return empty_string();
+      return EmptyString();
     }
     return page->slots[slot_idx];
   }
@@ -87,9 +81,9 @@ class StringInterner {
     std::unordered_map<std::string_view, SymbolId, SvHash, std::equal_to<>> map;
   };
 
-  static const std::string& empty_string() noexcept;
-  Page* ensure_page(uint32_t page_idx);
-  void seed_builtins();
+  static const std::string& EmptyString() noexcept;
+  Page* EnsurePage(uint32_t page_idx);
+  void SeedBuiltins();
 
   bool is_singleton_ = false;
   std::unique_ptr<std::array<std::atomic<Page*>, kMaxPages>> pages_;
@@ -99,8 +93,8 @@ class StringInterner {
   std::array<Shard, kShardCount> shards_{};
 };
 
-// 4-byte interned string handle, drop-in compatible with std::string_view /
-// const std::string&.
+// Four-byte handle into the process-wide table. Compiler APIs intentionally
+// accept text as a handle and borrow the stored bytes as a string or view.
 class InternedString {
   SymbolId id_ = kEmptySymbolId;
 
@@ -109,28 +103,31 @@ class InternedString {
 
  public:
   constexpr InternedString() noexcept = default;
+  // NOLINTNEXTLINE(google-explicit-constructor)
   InternedString(std::string_view sv)
-      : id_(StringInterner::instance().intern(sv)) {}
+      : id_(StringInterner::Instance().Intern(sv)) {}
+  // NOLINTNEXTLINE(google-explicit-constructor)
   InternedString(const std::string& s)
-      : id_(StringInterner::instance().intern(std::string_view(s))) {}
+      : id_(StringInterner::Instance().Intern(std::string_view(s))) {}
+  // NOLINTNEXTLINE(google-explicit-constructor)
   InternedString(const char* s)
-      : id_(s ? StringInterner::instance().intern(std::string_view(s))
+      : id_(s ? StringInterner::Instance().Intern(std::string_view(s))
               : kEmptySymbolId) {}
 
-  static constexpr InternedString from_id(SymbolId id) noexcept {
+  static constexpr InternedString FromId(SymbolId id) noexcept {
     return InternedString(RawTag{}, id);
   }
 
   InternedString& operator=(std::string_view sv) {
-    id_ = StringInterner::instance().intern(sv);
+    id_ = StringInterner::Instance().Intern(sv);
     return *this;
   }
   InternedString& operator=(const std::string& s) {
-    id_ = StringInterner::instance().intern(std::string_view(s));
+    id_ = StringInterner::Instance().Intern(std::string_view(s));
     return *this;
   }
   InternedString& operator=(const char* s) {
-    id_ = s ? StringInterner::instance().intern(std::string_view(s))
+    id_ = s ? StringInterner::Instance().Intern(std::string_view(s))
             : kEmptySymbolId;
     return *this;
   }
@@ -139,9 +136,11 @@ class InternedString {
   constexpr SymbolId symbol_id() const noexcept { return id_; }
 
   const std::string& str() const noexcept {
-    return StringInterner::instance().str(id_);
+    return StringInterner::Instance().str(id_);
   }
+  // NOLINTNEXTLINE(google-explicit-constructor)
   operator const std::string&() const noexcept { return str(); }
+  // NOLINTNEXTLINE(google-explicit-constructor)
   operator std::string_view() const noexcept { return str(); }
 
   constexpr bool empty() const noexcept { return id_ == kEmptySymbolId; }

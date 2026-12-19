@@ -1,9 +1,9 @@
 #pragma once
 #include "arena.hpp"
+#include "base/interner.h"
 #include "build_cache.hpp"
 #include "builtin_roles.hpp"
 #include "capabilities.hpp"
-#include "base/interner.h"
 #include "lang_items.hpp"
 #include "target.hpp"
 
@@ -624,7 +624,7 @@ class TypeName {
             return kEmptyBits;
         }
         if (value.size() <= kMaxInternedBytes) {
-            return (static_cast<uintptr_t>(StringInterner::instance().intern(value)) << 1) |
+            return (static_cast<uintptr_t>(StringInterner::Instance().Intern(value)) << 1) |
                    kInternedTag;
         }
         auto* p = new LongTypeName{1, std::string(value)};
@@ -700,7 +700,7 @@ class TypeName {
     }
     const std::string& str() const noexcept {
         if (is_interned()) {
-            return StringInterner::instance().str(static_cast<SymbolId>(bits_ >> 1));
+            return StringInterner::Instance().str(static_cast<SymbolId>(bits_ >> 1));
         }
         return long_ptr()->text;
     }
