@@ -9,7 +9,8 @@ Example (use an extracted toolchain with libLLVM-23.so as in ci-linux.sh):
 Supply both --agni-sha and --packages-sha for immutable Git validation.
 Without them, working copies or source exports are identified by content.
 Use --fetch-vendors instead of --vendor-cache to stage pinned archives online.
-Project resolution is always locked and offline. The runner has no publish step.
+Build a native Veyl SDK from the selected package tree and test both the build
+and installed CLI. Package selection is offline. The runner has no publish step.
 """
 
 import argparse
@@ -28,6 +29,9 @@ VERSIONS = ("23.1.6", "23.1.7")
 CHECK = "scripts/check_pins_and_locks.py"
 FIXTURES = "scripts/test_check_pins_and_locks.py"
 SQL = "sql-sqlite/agni.toml"
+SDK_PRODUCER = "packages/veyl/tools/sdk/build.cmake"
+SDK_INPUTS = ("VERSION", "bin/veyl", "lib/libveyl.so", "bindings/agni/veyl.agni", "bindings/agni/veyl_views.agni")
+INSTALLED = ("bin/agni", "share/agni/stdlib/std/math.agni")
 # A source export can contain prior compiler or editor outputs.
 EXCLUDE = {".git", ".agni", ".crux", "__pycache__", "node_modules", ".codex-attachments"}
 
@@ -142,6 +146,29 @@ def configure(agni, build, llvm, env):
             f"-DAGNI_LLVM_LIBRARY={llvm}/lib/libLLVM-23.so", f"-DAGNI_LIBCLANG_LIBRARY={llvm}/lib/libclang.so"]
 
 
+def validate_veyl(run, agni, packages, work, cli, record):
+    prefix = work / "installed"
+    installed = prefix / "bin/agni"
+    run(["cmake", "--install", work / "build", "--prefix", prefix])
+    record["installed"] = files_identity(prefix, INSTALLED)
+    py = [sys.executable, "-I", "-B"]
+    for compiler in (cli, installed):
+        for suite in ("test_veyl_sdk_free.py", "test_veyl_export.py"):
+            run([*py, agni / "tests" / suite, compiler], compiler=compiler)
+
+    producer = packages / SDK_PRODUCER
+    require(producer.is_file(), f"missing Veyl SDK producer: {producer}")
+    output = work / "veyl"
+    run(["cmake", f"-DAGNI={installed}", f"-DOUTPUT={output}", "-P", producer], compiler=installed)
+    sdk = output / "work/veyl-sdk"
+    record["veyl_sdk"] = files_identity(sdk, SDK_INPUTS)
+    for compiler in (cli, installed):
+        # Direct invocation makes a missing-SDK skip (77) a failing result.
+        run([*py, agni / "tests/test_veyl_project.py", compiler], compiler=compiler, sdk=sdk)
+    require(files_identity(sdk, SDK_INPUTS) == record["veyl_sdk"], "Veyl SDK changed during validation")
+    require(files_identity(prefix, INSTALLED) == record["installed"], "installed Agni changed during validation")
+
+
 def validate(args):
     agni, packages, llvm, work = (p.resolve() for p in (args.agni, args.packages, args.llvm_root, args.work))
     require(platform.system() == "Linux" and platform.machine() == "x86_64", "requires Linux x64")
@@ -174,13 +201,24 @@ def validate(args):
     def save():
         (work / "pair.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 
-    def run(cmd, cwd=work):
+    def run(cmd, cwd=work, *, compiler=None, sdk=None):
         argv = list(map(str, cmd))
         entry = {"cwd": str(cwd), "argv": argv}
+        command_env = env.copy()
+        if compiler:
+            # The SDK producer and the integration fixtures own their project
+            # build directories. Keep their outputs local to each fresh project.
+            command_env.pop("AGNI_BUILD_DIR")
+            command_env.update(AGNI_BIN=str(compiler),
+                               PATH=str(compiler.parent) + os.pathsep + env["PATH"])
+            if sdk:
+                command_env["AGNI_VEYL_SDK"] = str(sdk)
+            entry["environment_changes"] = {key: command_env.get(key) for key in
+                                            ("AGNI_BUILD_DIR", "AGNI_BIN", "PATH", "AGNI_VEYL_SDK")}
         record["commands"].append(entry)
         save()
         print("+", json.dumps(entry), flush=True)
-        result = subprocess.run(argv, cwd=cwd, env=env)
+        result = subprocess.run(argv, cwd=cwd, env=command_env)
         entry["exit"] = result.returncode
         save()
         result.check_returncode()
@@ -207,6 +245,7 @@ def validate(args):
     record["executables"] = files_identity(build, ["agni"])
     cache = ["--cache", args.vendor_cache.resolve()] if args.vendor_cache else ["--fetch"]
     run([sys.executable, "-I", "-B", agni / "scripts/stage_vendors.py", build, *cache])
+    validate_veyl(run, agni, packages, work, cli, record)
     for command in package_commands(packages, cli):
         run(command, packages)
         require(source_identity(packages, args.packages_sha) == record["inputs"]["packages"],

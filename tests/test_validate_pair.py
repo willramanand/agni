@@ -47,6 +47,7 @@ def discover_projects(root):
     return list(root.rglob("agni.toml")), set(root.rglob("agni.lock"))
 """)
         write(self.pkg / pair.FIXTURES)
+        write(self.pkg / pair.SDK_PRODUCER)
         for item in ("bin/clang", "bin/clang++", "bin/ld.lld", "bin/llvm-ar", "bin/llvm-nm",
                      "bin/llvm-symbolizer", "bin/llvm-readobj", "bin/llvm-objcopy", "lib/libLLVM-23.so", "lib/libclang.so"):
             write(self.llvm / item, item)
@@ -82,10 +83,41 @@ def discover_projects(root):
         # Only command formation and fail-closed orchestration. Actual compilation
         # and package checks run separately in the pair job.
         build = self.work / "build"
+        prefix = self.work / "installed"
+        installed = prefix / "bin/agni"
+        output = self.work / "veyl"
+        sdk = output / "work/veyl-sdk"
 
         def command(argv, *, cwd, env):
             self.assertNotIn("AGNI_COMPILER", env)
-            self.assertEqual(env["AGNI_BIN"], str(build / "agni"))
+            suite = Path(argv[-2]).name if len(argv) > 1 else ""
+            producing = argv[-1] == str(self.pkg / pair.SDK_PRODUCER)
+            if producing or suite.startswith("test_veyl_"):
+                compiler = installed if producing else Path(argv[-1])
+                self.assertEqual(env["AGNI_BIN"], str(compiler))
+                self.assertEqual(env["PATH"].split(os.pathsep)[0], str(compiler.parent))
+                self.assertNotIn("AGNI_BUILD_DIR", env)
+            else:
+                self.assertEqual(env["AGNI_BIN"], str(build / "agni"))
+                self.assertEqual(env["AGNI_BUILD_DIR"], str(self.work / "project-build"))
+            if suite == "test_veyl_project.py":
+                self.assertEqual(env["AGNI_VEYL_SDK"], str(sdk))
+                if mutation == "skipped" and argv[-1] == str(installed):
+                    return subprocess.CompletedProcess(argv, 77)
+                if mutation == "changed-sdk":
+                    write(sdk / "VERSION", "changed")
+            else:
+                self.assertNotIn("AGNI_VEYL_SDK", env)
+            if argv[:2] == ["cmake", "--install"]:
+                self.assertEqual(argv[2:], [str(build), "--prefix", str(prefix)])
+                if mutation != "missing-install":
+                    for item in pair.INSTALLED:
+                        write(prefix / item, item)
+            if producing:
+                self.assertEqual(argv[1:4], [f"-DAGNI={installed}", f"-DOUTPUT={output}", "-P"])
+                if mutation != "missing-sdk":
+                    for item in pair.SDK_INPUTS:
+                        write(sdk / item, item)
             self.assertEqual(env["AGNI_PACKAGES_DIR"], str(self.pkg / "packages"))
             self.assertNotIn("CRUX_PACKAGES_DIR", env)
             self.assertNotIn("CRUX_COMPILER", env)
@@ -110,7 +142,7 @@ def discover_projects(root):
             return subprocess.CompletedProcess(argv, 1 if mutation == "failed" else 0)
 
         with patch.dict(os.environ, AGNI_COMPILER="stale", AGNI_BIN="stale", CRUX_COMPILER="stale",
-                        AGNI_PACKAGES_DIR="wrong", CRUX_PACKAGES_DIR="other"), \
+                        AGNI_PACKAGES_DIR="wrong", CRUX_PACKAGES_DIR="other", AGNI_VEYL_SDK="stale"), \
                 patch.object(pair.platform, "system", return_value="Linux"), \
                 patch.object(pair.platform, "machine", return_value="x86_64"), \
                 patch.object(subprocess, "run", side_effect=command), contextlib.redirect_stdout(io.StringIO()):
@@ -124,6 +156,12 @@ def discover_projects(root):
         cmd = [entry["argv"] for entry in data["commands"]]
         self.assertEqual([line[-1] for line in cmd if "--agni" in line], [cli, cli])
         self.assertEqual(sum("--no-agni" in line for line in cmd), 2)
+        installed = str(self.work / "installed/bin/agni")
+        self.assertEqual(set(data["installed"]), set(pair.INSTALLED))
+        self.assertEqual(set(data["veyl_sdk"]), set(pair.SDK_INPUTS))
+        for suite in ("test_veyl_project.py", "test_veyl_sdk_free.py", "test_veyl_export.py"):
+            self.assertEqual([line[-1] for line in cmd if line[-2] == str(self.src / "tests" / suite)],
+                             [cli, installed])
         self.assertEqual(set(data["executables"]), {"agni"})
         self.assertEqual(data["executables"]["agni"]["path"], cli)
         self.assertEqual(sum("--test" in line for line in cmd), 6)
@@ -141,6 +179,8 @@ def discover_projects(root):
     def test_failures_cannot_validate(self):
         for case, reason in (("missing", FileNotFoundError), ("binary", ValueError),
                              ("stdlib", ValueError), ("locks", ValueError),
+                             ("missing-sdk", FileNotFoundError), ("missing-install", FileNotFoundError),
+                             ("changed-sdk", ValueError), ("skipped", subprocess.CalledProcessError),
                              ("failed", subprocess.CalledProcessError)):
             with self.subTest(case=case):
                 self.work = self.args.work = self.root / case
