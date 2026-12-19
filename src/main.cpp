@@ -29,6 +29,7 @@
 #include "doc/html.hpp"
 #include "doc/model.hpp"
 #include "feature_inventory.inc"
+#include "lint_policy.hpp"
 #include "lowering/ir.hpp"
 #include "native_tools.hpp"
 #include "natvis.hpp"
@@ -523,7 +524,7 @@ bool package_snapshot_replace_bit_from_bundle(const PackageSnapshot& snap,
 static int run_compiler(int argc, char** argv) {
     bool json = false, release = false, trace_resources = false, error_traces = false,
          emit_llvm = false, emit_obj = false, doc_check = false, check_conventions = false,
-         lint_check = false, deny_warnings = false;
+         lint_check = false, strict_build = false, deny_warnings = false;
     std::string command = argc > 1 ? argv[1] : "help", target = host;
     fs::path input, output, timings_path, emit_deps_path, module_root, source_plan_path, doc_out,
         std_root, layout_path, veyl_selector, veyl_out;
@@ -676,6 +677,8 @@ static int run_compiler(int argc, char** argv) {
                 doc_check = true;
             } else if (arg == "--check-conventions") {
                 check_conventions = true;
+            } else if (arg == "--strict-build") {
+                strict_build = lint_check = true;
             } else if (arg == "--lint") {
                 lint_check = true;
             } else if (arg == "--deny-warnings") {
@@ -1035,7 +1038,11 @@ static int run_compiler(int argc, char** argv) {
                             " doc|check FILE --check-conventions)",
                         {0, 0});
         }
-        if (lint_check && command != "check") {
+        if (strict_build &&
+            (source_plan_path.empty() || (command != "check" && command != "build"))) {
+            source.fail("E0005", "--strict-build requires a project build", {0, 0});
+        }
+        if (lint_check && !strict_build && command != "check") {
             source.fail("E0005",
                         "--lint is a check option (" + std::string(tool_name) +
                             " check FILE --lint)",
@@ -1487,7 +1494,7 @@ static int run_compiler(int argc, char** argv) {
             }
             write_file(emit_deps_path, format_depfile(dep_target, deps));
         };
-        if (input_hit) {
+        const auto use_existing_output = [&]() {
             // D42: nothing ran, nothing is rewritten (metadata.json untouched, LLVM never
             // loaded); every check passed when the manifest was written and its inputs are equal.
             if (!timings_path.empty()) {
@@ -1498,6 +1505,10 @@ static int run_compiler(int argc, char** argv) {
                 record && !record->empty()) {
                 write_file(*record, build_record_header(fs::absolute(input_hit->output), true));
             }
+            if (strict_build) {
+                source.report(json, checks, "build", target, std::cout, std::cerr, false, version);
+                return 0;
+            }
             const auto [out, err] =
                 noop_hit_report(request, json, target, input_hit->output, version);
             std::cout << out;
@@ -1506,6 +1517,10 @@ static int run_compiler(int argc, char** argv) {
                 return process({input_hit->output.string()});
             }
             return 0;
+        };
+        // Policy edits never invalidate native products. Validate before returning a cached build.
+        if (input_hit && !strict_build) {
+            return use_existing_output();
         }
         const WorkScope work_scope(timings_path.empty() ? nullptr : &timings.counters.work);
         if (build.cpu == "native") {
@@ -2822,9 +2837,23 @@ static int run_compiler(int argc, char** argv) {
             write_file(layout_path, layout_report(program));
         }
         if (lint_check) {
-            // D-C266: opt-in on the command line (the editor always lints the open file).
-            for (auto& d : lint(program)) {
-                source.warnings.push_back(std::move(d));
+            active = "lint";
+            try {
+                for (auto& d :
+                     lint_with_policy(program, nullptr, strict_build, source_plan.get())) {
+                    (d.lint_level >= LintLevel::Error ? source.diagnostics : source.warnings)
+                        .push_back(std::move(d));
+                }
+            } catch (const std::runtime_error& error) {
+                source.fail("E0005", "invalid lint policy: " + std::string(error.what()), {0, 0});
+            }
+            if (!source.diagnostics.empty()) {
+                throw Stop{};
+            }
+            checks[active] = "passed";
+            active.clear();
+            if (input_hit && strict_build) {
+                return use_existing_output();
             }
         }
         if (!panic_gate.entries.empty() || !panic_gate.allowlist_path.empty()) {
@@ -2916,7 +2945,10 @@ static int run_compiler(int argc, char** argv) {
         if (command == "check") {
             // Parametric check only: generic function bodies are instantiated on demand during
             // `build` for reachable instances (matching Rust monomorphization).
-            const bool denied_warnings = deny_warnings && !source.warnings.empty();
+            const bool denied_warnings =
+                deny_warnings &&
+                std::any_of(source.warnings.begin(), source.warnings.end(),
+                            [](const auto& d) { return d.lint_level != LintLevel::Info; });
             if (veyl_models && !denied_warnings) {
                 const auto artifacts = veyl::render(program, *veyl_models);
                 for (const auto& [name, bytes] : artifacts) {

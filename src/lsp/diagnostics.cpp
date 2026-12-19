@@ -179,7 +179,9 @@ Json Server::diagnostics(const Analysis& analysis) const {
     for (const auto& warning : source.warnings) { // D347: own-file doc checks, warning severity
         auto item = Json::object()
                         .set("range", lines.range(warning.span, utf8))
-                        .set("severity", Json::number(2))
+                        .set("severity", Json::number(warning.lint_level == LintLevel::Info    ? 3
+                                                      : warning.lint_level >= LintLevel::Error ? 1
+                                                                                               : 2))
                         .set("code", Json::string(warning.code))
                         .set("source", Json::string(std::string(tool_name)))
                         .set("message", Json::string(user_text(warning.message)));

@@ -2,6 +2,7 @@
 // the document-sync notifications.
 #include "async_checks.hpp"
 #include "doc/check.hpp"
+#include "lint_policy.hpp"
 #include "server.hpp"
 #include "veyl_project.hpp"
 
@@ -578,8 +579,18 @@ std::shared_ptr<Analysis> analyze_once(const fs::path& path, const std::string& 
         // program checked clean; W0700 (missing docs) stays a CI lint, not an as-you-type one.
         if (!probing && result->complete && source.diagnostics.empty() && result->program) {
             // D-C219: lints of the open file (W0920 counting `for`, with a quick fix).
-            for (auto& d : lint(*result->program, &source)) {
-                source.warnings.push_back(std::move(d));
+            try {
+                for (auto& d :
+                     lint_with_policy(*result->program, &source, false, context.plan.get())) {
+                    source.warnings.push_back(std::move(d));
+                }
+            } catch (const std::runtime_error& error) {
+                result->complete = false;
+                source.diagnostics.push_back(
+                    {"E0005",
+                     "lint policy unavailable, results incomplete: " + std::string(error.what()),
+                     {0, 0},
+                     std::nullopt});
             }
             for (auto& d : doc::check_docs(*result->program, {}, &source)) {
                 if (d.code != "W0700") {
@@ -1254,6 +1265,13 @@ void Server::did_change_watched_files(const Json& params) {
             manual = true;
             continue;
         }
+        if (same(path->filename(), "agni-fmt.toml")) {
+            continue; // Formatting reads the nearest settings on each request.
+        }
+        if (same(path->filename(), "agni-lint.toml")) {
+            mark_all_stale(); // The graph and lockfile did not change.
+            continue;
+        }
         if (path->extension() != ".agni") {
             forget_manual_uris();
             forget_project_contexts();
@@ -1274,8 +1292,8 @@ void Server::register_watchers() {
         return;
     }
     auto watchers = Json::array();
-    for (const auto* pattern :
-         {"**/*.agni", "**/agni.toml", "**/agni.lock", "**/docs/manual/13-diagnostics.md"}) {
+    for (const auto* pattern : {"**/*.agni", "**/agni.toml", "**/agni.lock", "**/agni-lint.toml",
+                                "**/agni-fmt.toml", "**/docs/manual/13-diagnostics.md"}) {
         watchers.push(Json::object().set("globPattern", Json::string(pattern)));
     }
     auto registration =

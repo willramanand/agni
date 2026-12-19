@@ -8022,6 +8022,18 @@ fn main():i32{
         result = self.invoke("check", source, "--lint", "--format", "json")
         data = self.envelope(result)
         self.assertEqual((result.returncode, data["status"]), (0, "success"), data)
+        # W0955 wins only where the index merely selects an element. Switching
+        # it off must restore the entire published W0920 result, including spans.
+        self.assertEqual([(d["code"], d["primary_span"]["start_line"]) for d in data["diagnostics"]
+                          if d["code"] in ("W0920", "W0955")],
+                         [("W0955", 2), ("W0920", 4), ("W0920", 5), ("W0920", 18)])
+        policy = source.parent / "agni-lint.toml"
+        policy.write_text('[rules]\nmanual_index_loop = "off"\n', encoding="utf-8")
+        try:
+            data = self.envelope(self.invoke("check", source, "--lint", "--format", "json"))
+            self.assertFalse(any(d["code"] == "W0955" for d in data["diagnostics"]))
+        finally:
+            policy.unlink()
         text = source.read_text()
         got = [(d["code"], d["severity"], d["primary_span"]["start_line"],
                 text[d["primary_span"]["start_byte"]:d["primary_span"]["end_byte"]], d["message"])

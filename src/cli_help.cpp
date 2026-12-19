@@ -34,6 +34,7 @@ constexpr Topic topics[] = {
      "  -j N               Set the number of code generation workers.\n"
      "  --release          Build with optimizations.\n"
      "  --timings PATH     Write timings as JSON.\n"
+     "Strict project builds check lint and formatting without writing source.\n"
      "See agni help files for library and object output, agni help projects\n"
      "for package settings, and agni help codegen for optimization options.",
      "agni build hello.agni --release -o hello\nagni build --locked --offline"},
@@ -55,8 +56,11 @@ constexpr Topic topics[] = {
      "  --separate-test-bins   Build separate test executables.\n"
      "Parallel tests precede @test::serial tests and tests/*.agni programs.",
      "agni test --offline --locked\nagni test parser --fail-fast"},
-    {"lint", "Check a package for compiler warnings.", "lint [--test] [--deny-warnings]",
+    {"lint", "Check a package for compiler warnings.",
+     "lint [--test] [--deny-warnings] | lint --policy [FILE] [--json]",
      "Use --test to include tests. Use --deny-warnings to fail on warnings.\n"
+     "Inspect agni-lint.toml settings with --policy. Strict projects check lint and formatting "
+     "during build.\n"
      "For a standalone file, use agni check FILE.agni --lint.",
      "agni lint --test"},
     {"fix", "Review or apply compiler fixes in a package.",

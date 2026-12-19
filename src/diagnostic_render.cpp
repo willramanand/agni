@@ -432,7 +432,9 @@ void render_diagnostics_human(const Source& primary_source,
 
     if (!all.empty()) {
         const size_t error_count = primary_source.diagnostics.size();
-        const size_t warning_count = primary_source.warnings.size();
+        const auto warning_count =
+            std::count_if(primary_source.warnings.begin(), primary_source.warnings.end(),
+                          [](const auto& d) { return d.lint_level != LintLevel::Info; });
         if (error_count > 0) {
             err << p.red_bold << "error" << p.reset << p.bold << ": aborting due to " << error_count
                 << " previous " << (error_count == 1 ? "error" : "errors");

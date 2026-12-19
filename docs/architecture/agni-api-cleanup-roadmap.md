@@ -1,6 +1,26 @@
 # Agni API cleanup roadmap
 
-> Status — proposed. Reviewed at `47315adec`.
+> The API work has a released baseline at Agni 0.6.0 and packages 0.3.0. The project policy follow-up is under local review.
+
+## Project policy follow-up
+
+See the [project policy guide](../manual/02-toolchain.md#project-policy) for the rule table and a two-member workspace. This extends API-12 and AS-04. Use a bounded, optional `agni-lint.toml` beside the manifest so that a severity change is independent of dependency resolution, lockfiles, target flags and native product identity. Keep the established `agni-fmt.toml` and formatter defaults.
+
+1. Record the released compiler and package inventory, existing suppressions, platform targets, generated sources and lockfile exceptions.
+2. Route the three high-confidence existing checks and two explicit restrictions through one rule catalog. Keep mandatory compiler diagnostics outside this policy. Test workspace locks, paths, scoped exceptions, safe edits and editor refresh.
+3. Check lint and formatting without writes on strict project builds, including cache hits. Keep the default build, plain check and run free of optional lint analysis. Require a separate inventory check for tests, additional targets, generated artifacts and packages.
+4. Apply the strict profile consistently to the first-party inventory. Regenerate derived sources from their actual generators. Preserve generation receipts and verify a second formatting and fix pass.
+5. Compare semantic errors, cache work, output bytes, explicit lint cost, formatting and editor latency separately. Run timing comparisons only in an approved quiet window. Require a pinned candidate and green package checks before enabling the new CI gate for publication.
+
+The compiler follow-up starts from Agni `51d4dab7` and packages `a294f0b8`. It adds [seventeen checked idioms](../manual/02-toolchain.md#idiom-checks) in four stages. The stages cover local expressions and guards, result and optional handling, iteration and allocation, and boolean call sites. Each rule has a positive case, a near miss and a compiling preferred form in `tests/test_lint_idioms.py`. The same suite exercises all five levels, exceptions, edit eligibility and precedence. The shared strict profile retains the idiom defaults. Team leads can promote individual rules after reviewing findings in their own corpus.
+
+The standard library adopts strict checks in its development tree. `tests/test_std_policy.py` checks the source boundary and direct roots independently of consumers. Generated sources remain under their generators. Verify the rendered public index against both source snapshots when updating the formatter.
+
+Keep repeated domain predicates, duplicate private helpers and drift between synchronous and asynchronous bodies for an explicit workspace review. Finding these requires comparing declarations across files and understanding deliberate differences in timing or recovery. Duplicate branch sequences and unnamed sentinels belong in human review until their effect and domain are known. Preserve W0928 for ignored typed errors. No ordinary check imposes nesting limits or bans cloning.
+
+Defer whole-program recursion, unconditional recursion without reliable control-flow evidence, allocation heuristics, arbitrary scripts and plugins. A profile never changes overflow, panic, ownership, visibility, optimization, specialization or calling conventions.
+
+Rollback starts by reverting policy adoption and its CI enforcement together. Keep intentional source fixes separate from generated output changes and restore generators together with their receipts. Revert compiler reporting and inspection last. Changing a profile alone does not require regenerating locks.
 
 The implementation uses Agni `bada95fbd` and packages `6310b2a9` as its starting point. See [verification and performance](agni-api-implementation.md#verification-and-performance-follow-up) for measured outcomes, limitations and rollback order. See the [implementation record](agni-api-implementation.md) for the fifteen language and library decisions, compiler regressions and CLI experiments.
 

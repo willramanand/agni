@@ -91,6 +91,12 @@
             "unsupported"
           ]
         },
+        "lint": {
+          "enum": [
+            "passed",
+            "failed"
+          ]
+        },
         "panics": {
           "enum": [
             "passed",

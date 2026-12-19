@@ -3417,7 +3417,7 @@ class Generator {
             signature += "(" + params + "): " + record;
             body = "        let com_this = com::this_ptr(self);\n"
                    "        var com_ret = memory::Uninit<" +
-                   record + ">.new();\n" + "        discard " + call +
+                   record + ">.new();\n" + "        " + call +
                    "com_this, com_ret.as_mut_ptr()" + args.substr(std::string("com_this").size()) +
                    ");\n" + "        return com_ret.assume_init();\n";
             break;

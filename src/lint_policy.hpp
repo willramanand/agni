@@ -1,0 +1,43 @@
+#pragma once
+#include "crux.hpp"
+
+#include <array>
+#include <map>
+
+namespace crux {
+enum class Idiom : size_t {
+    LastCoreRule = 4,
+#define AGNI_IDIOM(name, code, severity, description) name,
+#include "lint_idioms.def"
+#undef AGNI_IDIOM
+    Count
+};
+struct LintPolicy {
+    bool strict = false, configured = false;
+    std::filesystem::path root, member;
+    bool generated = false;
+    struct Setting {
+        LintLevel level = LintLevel::Warn;
+        std::string origin;
+    };
+    std::array<Setting, static_cast<size_t>(Idiom::Count)> settings;
+    LintLevel level(std::string_view rule) const;
+    std::string origin(std::string_view rule) const;
+};
+bool is_lint_rule(std::string_view name);
+std::string_view lint_rule_name(std::string_view code);
+class LintResolver {
+    struct State;
+    std::shared_ptr<State> state;
+
+  public:
+    explicit LintResolver(const std::filesystem::path& package_root = {});
+    const LintPolicy& resolve(const std::filesystem::path& file);
+};
+std::vector<Diagnostic> lint_with_policy(const Program& program, const Source* only,
+                                         bool check_format, const SourcePlan* plan);
+void check_lint_format(const Source& source, const LintPolicy& policy,
+                       std::vector<Diagnostic>& out);
+std::string describe_lint_policy(const LintPolicy& policy, const std::filesystem::path& file,
+                                 bool json);
+} // namespace crux

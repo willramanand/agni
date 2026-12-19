@@ -1,6 +1,7 @@
 #include "agni_fmt.h"
 #include "config.hpp"
 #include "formatter.hpp"
+#include "lint_policy.hpp"
 #include "project.hpp"
 #include "utf8.h"
 
@@ -428,8 +429,12 @@ int run_formatter(int argc, char** argv) {
                                                  "; outside a package, name files, directories "
                                                  "or @FILE lists");
             }
+            LintResolver policies;
             for (auto& source : sources) {
-                paths.emplace_back(std::move(source), false);
+                // An implicit package-wide write must preserve generated receipts.
+                if (!policies.resolve(source).generated) {
+                    paths.emplace_back(std::move(source), false);
+                }
             }
         } else {
             for (const auto& operand : operands) {

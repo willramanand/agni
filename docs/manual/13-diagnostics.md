@@ -657,6 +657,7 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `E0922` | reserved for invalid asynchronous destructors | |
 | `E0923` | value of `@task::not_across_await` type cannot be held across `await` | [26](26-async.md) |
 | `F0001` | formatter could not verify its output and left the source unchanged | [2](02-toolchain.md) |
+| `F0002` | strict build formatting check failed. Review the formatter settings and run `agni fmt` on the named file | [2](02-toolchain.md) |
 | `W0920` | lint (`--lint`, editor): counting C-style `for` that a range `for (i in a..b)` says the same way | [11](11-arrays-views.md) |
 | `W0921` | lint (`--lint`, editor): `x as T` passed to a `T` parameter or returned as `T` when `x` already is `T` or widens to it losslessly; the fix drops `as T` | [3](03-types.md) |
 | `W0922` | lint (`--lint`, editor): an `import` whose name the module never uses (not `pub import`; an import a method resolves through counts as used); the fix removes a flat import or a safely separable grouped name | [10](10-modules.md) |
@@ -675,8 +676,28 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `W0935` | lint (`--lint`, editor): redundant `ref` on an `Fn`/`FnMut`/`FnOnce` bound without `Transfer` (`Fn` bounds imply `ref`); the fix removes `ref` | [18](18-closures.md) |
 | `W0936` | lint (`--lint`, editor): outer method or field shadows a member of its `Deref` target; the outer member wins | [11](11-arrays-views.md) |
 | `W0937` | use of a `@deprecated` declaration, field, or variant | [27](27-annotations.md) |
-| `W0938` | lint (`--lint`, editor): needless `discard` on a non-result, non-linear, non-move-drop, non-borrow expression without an intentionality comment; the fix drops `discard` | 13 |
+| `W0938` | lint (`--lint`, editor): needless `discard` on a non-result, non-linear, non-move-drop, non-borrow expression where policy permits no exception; the fix drops `discard` | 13 |
 | `W0939` | lint (`--lint`, editor): redundant `move` in return position where the compiler already moves the returned value; the fix drops `move` | [5](05-ownership.md) |
+| `W0940` | project lint `recursion.direct` reports a resolved call to the enclosing function or method, even when it has a base case | [5](05-ownership.md) |
+| `W0941` | project lint `unsafe.explicit-block` reports an explicit `unsafe { ... }` block in checked source | [14](14-unsafe-raw-memory.md) |
+| `W0942` | invalid project lint exception, including a malformed, unknown, forbidden, stale or unused `agni:allow` directive | 13 |
+| `W0943` | lint `len_zero` reports an idiom. Compare a known unsigned length with zero using is_empty() when the operation is available | [2](02-toolchain.md) |
+| `W0944` | lint `manual_null_default` reports an idiom. Return an unchanged optional payload or a lazy fallback with ?? | [2](02-toolchain.md) |
+| `W0945` | lint `collapsible_if` reports an idiom. Combine two simple guards in evaluation order with && | [2](02-toolchain.md) |
+| `W0946` | lint `needless_bool_return` reports an idiom. Return the boolean condition directly or negate it | [2](02-toolchain.md) |
+| `W0947` | lint `duplicate_guard_body` reports an idiom. Share identical exits by combining adjacent guards with || | [2](02-toolchain.md) |
+| `W0948` | lint `branch_assignment` reports an idiom. Assign one plain local from an if expression | [2](02-toolchain.md) |
+| `W0949` | lint `else_after_exit` reports an idiom. Unindent a final alternate when the preceding paths all exit | [2](02-toolchain.md) |
+| `W0950` | lint `manual_try` reports an idiom. Use try to propagate the same error without changing the success value | [2](02-toolchain.md) |
+| `W0951` | lint `redundant_result_rewrap` reports an idiom. Return the identical result directly instead of unwrapping it and rebuilding ok | [2](02-toolchain.md) |
+| `W0952` | lint `manual_ok_or` reports an idiom. Convert a copyable optional with ok_or and an inert error | [2](02-toolchain.md) |
+| `W0953` | lint `nested_success_path` reports an idiom. Bind the successful value once and move subsequent work out of the success arm | [2](02-toolchain.md) |
+| `W0954` | lint `collapsible_match` reports an idiom. Destructure the payload in an exhaustive nested pattern | [2](02-toolchain.md) |
+| `W0955` | lint `manual_index_loop` reports an idiom. Iterate directly over a stable slice when the index only selects elements | [2](02-toolchain.md) |
+| `W0956` | lint `manual_while_range` reports an idiom. Replace a single monotone counter with a half-open range | [2](02-toolchain.md) |
+| `W0957` | lint `manual_iterator_loop` reports an idiom. Use while let to consume one infallible iterator step at a time | [2](02-toolchain.md) |
+| `W0958` | lint `reserve_after_new` reports an idiom. Construct the empty standard list with the requested capacity | [2](02-toolchain.md) |
+| `W0959` | lint `adjacent_boolean_arguments` reports an idiom. Identify consecutive boolean literals by their resolved parameter names | [2](02-toolchain.md) |
 | `W0700` | doc check: `pub` item without a `///` doc comment | 13 |
 | `E0700` | doc check: `W0700` in a `std` module (an error there) | 13 |
 | `W0701` | doc check: `///` block not directly above an item (blank line, `import`, after code) | 13 |
