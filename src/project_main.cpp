@@ -27,6 +27,7 @@
 #include "std_snapshot.hpp"
 #include "terminal_menu.hpp"
 #include "upgrade.hpp"
+#include "veyl_project.hpp"
 
 #include <algorithm>
 #include <array>
@@ -4913,6 +4914,12 @@ int run_project(int argc, char** argv) {
         }
         cp::attach_c_imports(*report.graph, combined_synthetic_imports,
                              interop_build.per_pkg_c_imports);
+        std::optional<cp::VeylBuild> ui;
+        if (entry_build_pkg.veyl) {
+            const auto began = std::chrono::steady_clock::now();
+            ui = cp::prepare_veyl(*report.graph, release, selected->name);
+            report.phases.push_back({"veyl", elapsed(began), ui->cached});
+        }
         const auto compiler = crux::executable_path();
         // RF1.h (F-002, D-B6): a library package (entry `lib.agni`, the `agni new --lib` layout)
         // has no `main`, so `build` checks it (no executable) instead of failing E0107.
@@ -5507,6 +5514,9 @@ int run_project(int argc, char** argv) {
                 out.exit_code = out.compiler->exit_code;
                 return out.exit_code;
             }
+            if (ui && !checking && !destination.empty()) {
+                cp::deploy_veyl(*ui, destination);
+            }
             if (is_unit_tests || is_bench_build || skip_run) {
                 out.exit_code = 0;
                 return 0; // L3 / G1b / test-bundle: caller drives the binary
@@ -5669,6 +5679,9 @@ int run_project(int argc, char** argv) {
                     }
                     throw;
                 }
+            }
+            if (ui && executable_command && !checking && !fuzz && !effective_copy_to.empty()) {
+                cp::deploy_veyl(*ui, effective_copy_to / destination.filename());
             }
             if (report.command == "run" || report.command == "test") {
                 phase_start = std::chrono::steady_clock::now();

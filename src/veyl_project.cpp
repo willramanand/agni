@@ -1,0 +1,421 @@
+#include "veyl_project.hpp"
+
+#include "config.hpp"
+#include "hash.hpp"
+#include "lsp_json.hpp"
+#include "toml_include.hpp"
+
+#include <algorithm>
+#include <fstream>
+#include <set>
+
+namespace crux::project {
+namespace {
+using lsp::Json;
+using lsp::parse_json;
+
+struct Sdk {
+    fs::path cli, runtime, veneer, version;
+};
+Sdk sdk_for(const std::string& target) {
+    if (target != host_target().name) {
+        throw Error("PKG0001", "[veyl] requires a native SDK for target " + target);
+    }
+    const auto custom = agni_env("VEYL_SDK");
+    const auto root =
+        custom ? fs::path(*custom) : executable_path().parent_path().parent_path() / "veyl-sdk";
+#ifdef _WIN32
+    const auto cli = root / "bin/veyl.exe";
+    const auto runtime = root / "bin/veyl.dll";
+    const auto system = "Windows";
+#elif defined(__linux__)
+    const auto cli = root / "bin/veyl";
+    const auto runtime = root / "lib/libveyl.so";
+    const auto system = "Linux";
+#else
+    throw Error("PKG0002", "[veyl] SDK unavailable for this platform");
+    const fs::path cli, runtime;
+    const auto system = "";
+#endif
+    const auto veneer = root / "bindings/agni/veyl.agni";
+    const auto version = root / "VERSION";
+    if (!root.is_absolute() || !fs::is_regular_file(cli) || !fs::is_regular_file(runtime) ||
+        !fs::is_regular_file(veneer) || !fs::is_regular_file(version)) {
+        throw Error("PKG0002",
+                    "install the Veyl SDK and set AGNI_VEYL_SDK to its absolute directory: " +
+                        root.string());
+    }
+    auto info = read_file(version, 4096);
+    std::erase(info, '\r');
+    if (info != std::string("Veyl 0.2.0\n") + system + "\nagni " CRUX_COMPILER_VERSION "\n") {
+        throw Error("PKG0002", "incompatible Veyl SDK platform or version in " + version.string());
+    }
+    return {cli, runtime, veneer, version};
+}
+
+void run(const std::vector<std::string>& command, const char* phase) {
+    auto result = capture_process(command, 1024 * 1024);
+    if (result.exit_code != 0) {
+        throw Error("PKG0002",
+                    std::string("Veyl ") + phase + " failed\n" + result.err + result.out);
+    }
+}
+
+void part(Hasher& key, std::string_view field) {
+    key.update(std::to_string(field.size())).update(":").update(field);
+}
+
+void watch(Hasher& key, const fs::path& path) {
+    part(key, path.generic_string());
+    if (fs::is_regular_file(path)) {
+        part(key, "file");
+        part(key, read_file(path));
+    } else if (fs::is_directory(path)) {
+        // UIX globs report each visited directory. Include new matches as well as deletions.
+        part(key, "directory");
+        std::set<std::string> names;
+        for (const auto& entry : fs::directory_iterator(path)) {
+            names.insert(entry.path().filename().generic_string() +
+                         (entry.is_directory() ? "/" : ""));
+        }
+        for (const auto& name : names) {
+            part(key, name);
+        }
+    } else {
+        part(key, "absent");
+    }
+}
+
+std::string inputs(const Package& package, const Sdk& sdk, const fs::path& revision,
+                   const std::string& target, bool embed) {
+    const auto& options = *package.veyl;
+    Hasher key;
+    part(key, target);
+    part(key, options.module);
+    part(key, embed ? "embedded" : "external");
+    for (const auto& path :
+         {sdk.version, sdk.cli, sdk.veneer, executable_path(), options.project}) {
+        watch(key, path);
+    }
+    if (!options.models.empty()) {
+        watch(key, options.models);
+        std::set<fs::path> files;
+        for (const auto& file : fs::recursive_directory_iterator(package.source_root)) {
+            if (file.path().extension() == ".agni" && file.is_regular_file()) {
+                files.insert(file.path());
+            }
+        }
+        for (const auto& file : files) {
+            watch(key, file);
+        }
+    }
+    auto deps = parse_json(read_file(revision / "inputs.json"));
+    auto paths = deps.get("inputs");
+    if (deps.integer_at("format") != 1 || !paths || !paths->is_array() || paths->items().empty()) {
+        throw Error("PKG0002", "invalid Veyl input report");
+    }
+    for (const auto& path : paths->items()) {
+        if (!path.is_string() || !fs::path(path.text()).is_absolute()) {
+            throw Error("PKG0002", "expected absolute Veyl input path");
+        }
+        watch(key, path.text());
+    }
+    return key.hex_digest();
+}
+
+std::string tree_hash(const fs::path& root) {
+    Hasher key;
+    std::set<fs::path> files;
+    for (const auto& entry : fs::recursive_directory_iterator(root)) {
+        if (entry.is_symlink()) {
+            throw Error("PKG0003", "unexpected link in Veyl artifacts: " + entry.path().string());
+        }
+        if (entry.is_regular_file()) {
+            files.insert(entry.path());
+        }
+    }
+    for (const auto& path : files) {
+        part(key, path.lexically_relative(root).generic_string());
+        part(key, read_file(path));
+    }
+    return key.hex_digest();
+}
+
+std::string facade(const fs::path& revision, bool embed) {
+    std::string code = "module lib;\npub import veyl::{App, Window, Bundle, Component, Instance, "
+                       "ModeFlags, VeylError, Subscription, Change, Changes, EventOrigin, "
+                       "MAX_PENDING_NOTICES, VeylReloadReport};\n";
+    std::map<std::string, std::vector<std::string>> components;
+    std::set<std::string> props;
+    const std::set<std::string> reserved{"App",
+                                         "Window",
+                                         "Bundle",
+                                         "Component",
+                                         "Instance",
+                                         "ModeFlags",
+                                         "VeylError",
+                                         "Subscription",
+                                         "Change",
+                                         "Changes",
+                                         "EventOrigin",
+                                         "MAX_PENDING_NOTICES",
+                                         "VeylReloadReport",
+                                         "BUNDLE",
+                                         "load",
+                                         "reload"};
+    for (const auto& file : fs::directory_iterator(revision / "meta")) {
+        auto name = file.path().filename().string();
+        if (!name.ends_with(".meta.json")) {
+            continue;
+        }
+        name.resize(name.size() - std::string_view(".meta.json").size());
+        auto meta = parse_json(read_file(file.path()));
+        auto component = meta.string_at("component");
+        if (!component || !fs::is_regular_file(revision / "src" / (name + ".agni"))) {
+            throw Error("PKG0002", "missing generated Agni component for " + name);
+        }
+        const auto type = component->substr(component->rfind('.') + 1);
+        components[type].push_back(name);
+        if (auto slots = meta.get("slots"); slots && slots->is_array()) {
+            for (const auto& slot : slots->items()) {
+                auto kind = slot.string_at("kind");
+                const auto writable = slot.get("writable");
+                if (kind && *kind == "prop" && writable && writable->as_boolean()) {
+                    props.insert(name);
+                }
+            }
+        }
+    }
+    if (components.empty()) {
+        throw Error("PKG0002", "no Veyl components generated");
+    }
+    for (auto& [type, modules] : components) {
+        std::sort(modules.begin(), modules.end());
+        for (const auto& module : modules) {
+            code += "pub import " + module + "::" + type;
+            const bool qualify = modules.size() > 1 || reserved.contains(type);
+            const auto alias = qualify ? module + "_" + type : type;
+            if (qualify) {
+                code += " as " + alias;
+            }
+            code += ";\n";
+            if (props.contains(module) && !components.contains(alias + "_Props")) {
+                code += "pub import " + module + "::" + type + "_Props";
+                if (qualify) {
+                    code += " as " + alias + "_Props";
+                }
+                code += ";\n";
+            }
+        }
+    }
+    if (embed) {
+        return code + R"(pub const BUNDLE: Slice<u8> = @build::embed("bundle.uib");
+pub fn load(app: &App): Bundle fails VeylError {
+    return app.bundle_load(BUNDLE);
+}
+)";
+    }
+    return code + R"(import std::env;
+import std::fs;
+import std::collection::ArrayList;
+
+fn read_bundle(): ArrayList<u8> fails VeylError {
+    let exe = match env::current_exe() {
+        ok(p) => move p,
+        err(_) => { return err(.not_found); },
+    };
+    var path = exe.to_string_lossy();
+    path.push_str(".uib");
+    let bytes = match fs::read_file(path.view()) {
+        ok(b) => move b,
+        err(_) => { return err(.not_found); },
+    };
+    return ok(move bytes);
+}
+
+pub fn load(app: &App): Bundle fails VeylError {
+    let bytes = try read_bundle();
+    return app.bundle_load(bytes.as_slice());
+}
+
+pub fn reload(app: &App, bundle: &Bundle): VeylReloadReport fails VeylError {
+    let bytes = try read_bundle();
+    return app.bundle_reload(bundle, bytes.as_slice());
+}
+)";
+}
+
+void generate(const Package& package, const Sdk& sdk, const fs::path& revision, bool embed) {
+    const auto& options = *package.veyl;
+    const auto src = revision / "src";
+    const auto bundle = revision / "bundle.uib";
+    std::vector<std::string> command{sdk.cli.string(),
+                                     "build",
+                                     options.project.string(),
+                                     "-o",
+                                     bundle.string(),
+                                     "--bindings-dir",
+                                     src.string(),
+                                     "--meta-dir",
+                                     (revision / "meta").string(),
+                                     "--lang",
+                                     "agni",
+                                     "--inputs",
+                                     (revision / "inputs.json").string()};
+    if (!options.models.empty()) {
+        auto selection = toml::parse(read_file(options.models, 1024 * 1024));
+        auto source = fs::weakly_canonical(options.models.parent_path() /
+                                           selection["source"].value_or(std::string{}));
+        auto rel = source.lexically_relative(package.source_root);
+        if (rel.empty() || *rel.begin() == ".." || source.extension() != ".agni" ||
+            selection["generated"].value_or(std::string("ui")) != options.module) {
+            throw Error("PKG0001", "[veyl].models requires a source in the project source tree and "
+                                   "matching generated module");
+        }
+        const auto models = revision / "models";
+        run({executable_path().string(), "check", source.string(), "--module-root",
+             package.source_root.string(), "--veyl-export", options.models.string(), "--veyl-out",
+             models.string()},
+            "model export");
+        command.insert(command.end(), {"--types", (models / "types.uix").string(), "--origins",
+                                       (models / "types.origin.json").string()});
+    }
+    run(command, "compilation");
+    fs::copy_file(sdk.veneer, src / "veyl.agni");
+    if (embed) {
+        fs::copy_file(bundle, src / "bundle.uib");
+    }
+    replace_file(src / "lib.agni", facade(revision, embed));
+}
+
+void attach(Graph& graph, const fs::path& src, bool verify) {
+    auto& owner = graph.packages.at(graph.entry);
+    Package generated;
+    generated.name = owner.veyl->module;
+    generated.id = "veyl_generated_" + generated.name;
+    generated.version = "0.2.0";
+    generated.root = generated.logical_root = generated.source_root = fs::canonical(src);
+    generated.entry = generated.root / "lib.agni";
+    if (!owner.veyl->models.empty()) {
+        generated.dependencies.emplace("veyl_host", graph.entry);
+    }
+    const auto id = generated.id;
+    if (!owner.dependencies.emplace(generated.name, id).second ||
+        !graph.packages.emplace(id, std::move(generated)).second) {
+        throw Error("PKG0001", "[veyl].module conflicts with a project dependency");
+    }
+    if (verify) {
+        // A project may import only a subset of its views. Check the full interface once.
+        Graph check = graph;
+        check.entry = id;
+        const auto plan = src.parent_path() / "check.toml";
+        replace_file(plan, source_plan(check, {}, {}));
+        run({executable_path().string(), "check", (src / "lib.agni").string(), "--source-plan",
+             plan.string()},
+            "binding check");
+    }
+}
+
+std::optional<fs::path> generation(const fs::path& cache, const Json& current, const char* key) {
+    const auto n = current.integer_at(key);
+    if (!n || *n < 1) {
+        return std::nullopt;
+    }
+    const auto path = cache / std::to_string(*n);
+    require_no_links(cache, path.filename(), "Veyl generation");
+    if (!fs::is_directory(path)) {
+        return std::nullopt;
+    }
+    return path;
+}
+
+bool matches(const Json& current, const char* field, const std::string& value) {
+    auto previous = current.string_at(field);
+    return previous && *previous == value;
+}
+
+void stage(const fs::path& source, const fs::path& destination, const fs::path& cache) {
+    require_no_links(destination.parent_path(), destination.filename(), "Veyl output");
+    const auto contents = read_file(source);
+    const auto digest = hash_hex(contents);
+    const auto stamp = cache / ("deploy-" + hash_hex(fs::absolute(destination).generic_string()));
+    if (fs::exists(destination)) {
+        const auto existing = hash_hex(read_file(destination));
+        if (existing == digest) {
+            return;
+        }
+        if (!fs::is_regular_file(stamp) || read_file(stamp, 128) != existing) {
+            throw Error("PKG0003",
+                        "refusing to replace unrelated Veyl output " + destination.string());
+        }
+    }
+    replace_file(destination, contents);
+    replace_file(stamp, digest);
+}
+} // namespace
+
+VeylBuild prepare_veyl(Graph& graph, bool release, const std::string& target) {
+    const auto& owner = graph.packages.at(graph.entry);
+    const auto& options = *owner.veyl;
+    const auto sdk = sdk_for(target);
+    const bool embed =
+        options.assets == VeylAssets::Embed || (options.assets == VeylAssets::Profile && release);
+    const auto relative = fs::path(".agni/veyl") / (release ? "release" : "dev");
+    require_no_links(owner.root, relative, "Veyl build directory");
+    const auto cache = owner.root / relative;
+    fs::create_directories(cache);
+    FileLock lock(cache / "generation.lock");
+    const auto pointer = cache / "current.json";
+    Json current;
+    std::optional<fs::path> previous;
+    bool hit = false;
+    const auto artifacts = [&](const fs::path& revision, bool cached) {
+        return VeylBuild{sdk.runtime, embed ? fs::path{} : revision / "bundle.uib",
+                         cache.parent_path(), cached};
+    };
+    std::optional<fs::path> revision;
+    if (fs::is_regular_file(pointer)) {
+        try {
+            current = parse_json(read_file(pointer, 16384));
+            revision = generation(cache, current, "revision");
+            previous = generation(cache, current, "sources");
+            hit = revision && previous && matches(current, "outputs", tree_hash(*revision)) &&
+                  matches(current, "bindings", tree_hash(*previous / "src")) &&
+                  matches(current, "inputs", inputs(owner, sdk, *revision, target, embed));
+        } catch (const std::exception&) {
+            // A missing or damaged local cache is a miss, never permission to use stale output.
+            previous.reset();
+        }
+    }
+    if (hit) {
+        attach(graph, *previous / "src", false);
+        return artifacts(*revision, true);
+    }
+    int64_t next = 1;
+    while (!fs::create_directory(cache / std::to_string(next))) {
+        ++next;
+    }
+    const auto fresh = cache / std::to_string(next);
+    generate(owner, sdk, fresh, embed);
+    const auto signature = tree_hash(fresh / "src");
+    const bool same = previous && fs::is_directory(*previous / "src") &&
+                      tree_hash(*previous / "src") == signature;
+    attach(graph, (same ? *previous : fresh) / "src", !same || !options.models.empty());
+    auto update = Json::object();
+    update.set("revision", Json::number(next));
+    update.set("sources", Json::number(same ? *current.integer_at("sources") : next));
+    update.set("inputs", Json::string(inputs(owner, sdk, fresh, target, embed)));
+    update.set("outputs", Json::string(tree_hash(fresh)));
+    update.set("bindings", Json::string(signature));
+    replace_file(pointer, update.dump());
+    return artifacts(fresh, false);
+}
+
+void deploy_veyl(const VeylBuild& build, const fs::path& binary) {
+    FileLock lock(build.cache / "deploy.lock");
+    stage(build.runtime, binary.parent_path() / build.runtime.filename(), build.cache);
+    if (!build.bundle.empty()) {
+        stage(build.bundle, binary.string() + ".uib", build.cache);
+    }
+}
+} // namespace crux::project

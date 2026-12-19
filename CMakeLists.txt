@@ -409,7 +409,7 @@ add_library(crux_tool STATIC src/project.cpp src/c_source.cpp src/git_source.cpp
   src/lsp/features_navigation.cpp src/lsp/features_signature.cpp src/lsp/features_systems.cpp src/lsp/features_structure.cpp src/lsp/features_builtins.cpp
   src/lsp/features_symbols.cpp src/lsp/interval_index.cpp src/lsp/positions.cpp src/lsp/protocol.cpp src/lsp/server.cpp
   src/lsp/text_scan.cpp src/lsp/transport.cpp src/lsp/worker.cpp src/lsp/features_workspace.cpp src/lsp/features_rename.cpp src/lsp/features_tokens.cpp src/lsp/features_hints.cpp src/lsp/features_actions.cpp src/lsp/features_hierarchy.cpp
-  src/lsp/workspace.cpp)
+  src/lsp/workspace.cpp src/veyl_project.cpp)
 add_dependencies(crux_tool agni_formatter_objects)
 target_include_directories(crux_tool PRIVATE "${AGNI_FMT_DIR}")
 target_link_libraries(crux_tool PUBLIC crux_frontend crux_noop crux_codegen agni_formatter)
@@ -1303,6 +1303,9 @@ if(BUILD_TESTING)
   add_test(NAME veyl-model-export COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_veyl_export.py"
     "$<TARGET_FILE:agni>")
   set_tests_properties(veyl-model-export PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME veyl-project COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_veyl_project.py"
+    "$<TARGET_FILE:agni>")
+  set_tests_properties(veyl-project PROPERTIES LABELS integration TIMEOUT 600 SKIP_RETURN_CODE 77)
   add_test(NAME l0-4-daemon-ast COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l0_4_daemon_ast.py"
     "$<TARGET_FILE:crux-ast-codec-tests>" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-l0-4-daemon-ast-work")
   set_tests_properties(l0-4-daemon-ast PROPERTIES LABELS fast TIMEOUT 180)

@@ -3,6 +3,7 @@
 #include "crux.hpp"
 
 #include <array>
+#include <memory>
 #include <string_view>
 
 namespace crux::project {
@@ -145,6 +146,14 @@ inline bool valid_c_symbol(std::string_view name) {
     }
     return true;
 }
+enum class VeylAssets { Profile, Embed, External };
+
+struct VeylOptions {
+    fs::path project, models;
+    std::string module = "ui";
+    VeylAssets assets = VeylAssets::Profile;
+};
+
 struct Package {
     std::string id, name, version, declaration;
     // R6a.9e: `[c-import.<name>]` tables of this package, by name (root package only builds them).
@@ -206,6 +215,7 @@ struct Package {
     std::string build_dir, copy_to;
     fs::path build_dir_path, copy_to_path;
     std::vector<fs::path> build_env_bases;
+    std::shared_ptr<const VeylOptions> veyl;
     Package() = default;
     Package(const Package&) = default;
     Package& operator=(const Package&) = default;

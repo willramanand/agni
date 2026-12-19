@@ -1,0 +1,233 @@
+"""Run with an installed Veyl SDK. Each test starts with a source-only Agni project."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+AGNI = Path(sys.argv.pop(1)).resolve()
+SDK = os.environ.get("AGNI_VEYL_SDK")
+EXE = ".exe" if os.name == "nt" else ""
+RUNTIME = "veyl.dll" if os.name == "nt" else "libveyl.so"
+MANIFEST = """[package]
+name = "hello"
+version = "0.1.0"
+entry = "src/main.agni"
+
+[veyl]
+project = "ui/veyl.json"
+module = "ui"
+"""
+SETTINGS = """@ui 2
+@component sample.Settings
+@import "./Types.uix" as types
+@prop tabs: list<types.Tab>
+@state selected: i64 = 0
+@event navigated(id: i64, label: string)
+<column>
+    @foreach (tab in tabs; key = tab.id) {
+        <button on:click={selected = tab.id; emit navigated(tab.id, tab.label)}>{tab.label}</button>
+    }
+    <text>{selected}</text>
+</column>
+"""
+TYPES = """@ui 2
+@module sample.types
+@record Tab { id: i64; label: string }
+"""
+CLIENT = """module main;
+import ui::{App, Settings, VeylError, load};
+import std::io;
+
+fn launch() fails VeylError {
+    let app = try App.open_beside_exe();
+    let window = try app.window_create(null);
+    let bundle = try load(&app);
+    let settings = try Settings.mount_from(&window, &bundle);
+    try settings.set_selected(701);
+    assert(try settings.get_selected() == 701);
+    discard io::println("Settings ready");
+    return ok();
+}
+
+fn main(): i32 {
+    match launch() {
+        ok() => { return 0; },
+        err(_) => { return 1; },
+    }
+}
+"""
+MODELS = """module app::types;
+import std::string::String;
+
+pub enum UserRole: i32 impl Copy {
+    viewer = 0,
+    editor = 1,
+    administrator = 2,
+}
+
+pub struct User {
+    pub id: i64;
+    pub name: String;
+    pub email: String?;
+    pub role: UserRole;
+    private_note: String;
+    pub(pkg) local_note: String;
+}
+
+pub fn user(email: String?): User {
+    return User {
+        id: 8, name: String.from("Rae"), email: move email, role: .editor,
+        private_note: String.new(), local_note: String.new()
+    };
+}
+"""
+SELECT = """source = "src/app/types.agni"
+module = "app.types"
+generated = "ui"
+enums = ["app::types::UserRole"]
+
+[records]
+"app::types::User" = ["id", "name", "email", "role"]
+"""
+PROFILE = """@component app.Profile
+@import app::types::{User, UserRole}
+@prop user: User
+@state role: UserRole = UserRole.viewer
+<text>{user.name}</text>
+"""
+NATIVE = """module main;
+import ui::{App, Profile, Profile_Props, VeylError, load};
+import app::types::{user, UserRole};
+import std::io;
+
+fn launch() fails VeylError {
+    let app = try App.open_beside_exe();
+    let window = try app.window_create(null);
+    let bundle = try load(&app);
+    let props = Profile_Props { user: user(null) };
+    let profile = try Profile.mount_with(&window, &bundle, &props);
+    let (data, _) = try profile.get_user(0);
+    assert(data.id == 8 && data.email == null);
+    let role = UserRole.editor;
+    try profile.set_role(&role);
+    assert(try profile.get_role() == UserRole.editor);
+    discard io::println("Profile ready");
+    return ok();
+}
+
+fn main(): i32 {
+    match launch() {
+        ok() => { return 0; },
+        err(_) => { return 1; },
+    }
+}
+"""
+
+class VeylProject(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="agni ui ")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.cache = self.root / ".agni/veyl/dev"
+        self.write("agni.toml", MANIFEST)
+        self.write("src/main.agni", CLIENT)
+        self.write("ui/veyl.json", '{"uiVersion":2,"components":["Types.uix","Settings.uix"]}')
+        self.write("ui/Types.uix", TYPES)
+        self.write("ui/Settings.uix", SETTINGS)
+
+    def write(self, name, content):
+        path = self.root / name
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_text(content, encoding="utf8")
+
+    def agni(self, *args, fail=None, sdk=SDK):
+        env = dict(os.environ, AGNI_VEYL_SDK=str(sdk), AGNI_DAEMON="off",
+                   AGNI_JOBS="1", AGNI_BUILD_JOBS="1", AGNI_FRONTEND_THREADS="1")
+        proc = subprocess.run([AGNI, *args, "--offline"], cwd=self.root, env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if fail:
+            self.assertNotEqual(proc.returncode, 0, proc.stdout)
+            self.assertIn(fail, proc.stdout)
+        else:
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+        return proc.stdout
+
+    def current(self):
+        return json.loads((self.cache / "current.json").read_text())
+
+    def test_external_and_incremental(self):
+        self.agni("fetch")
+        self.agni("check", "--locked")
+        first = self.current()
+        generated = self.cache / str(first["sources"]) / "src/sample_settings.agni"
+        original = generated.read_bytes()
+        mtime = generated.stat().st_mtime_ns
+        self.agni("build", "--locked", "-j", "1")
+        self.assertIn("Settings ready", self.agni("run", "--locked", "-j", "1"))
+        self.assertEqual(first, self.current())
+        app = self.root / ".agni/build/dev" / ("hello" + EXE)
+        sidecar = Path(str(app) + ".uib")
+        self.assertTrue(app.with_name(RUNTIME).is_file())
+        before = sidecar.read_bytes()
+        self.write("ui/Settings.uix", SETTINGS + "<style>\ncolumn { background-color: #3366ffff; }\n</style>\n")
+        self.agni("build", "--locked", "-j", "1")
+        styled = self.current()
+        self.assertNotEqual(styled["revision"], first["revision"])
+        self.assertEqual(styled["sources"], first["sources"])
+        self.assertEqual(mtime, generated.stat().st_mtime_ns)
+        self.assertNotEqual(before, sidecar.read_bytes())
+        sidecar.unlink()
+        self.agni("build", "--locked", "-j", "1")
+        self.assertTrue(sidecar.is_file())
+        self.assertEqual(self.current(), styled)
+        self.write("ui/Types.uix", TYPES.replace("label: string", "label: Missing"))
+        self.agni("check", fail="Types.uix:3:")
+        self.assertEqual(styled, self.current())
+        self.write("ui/Types.uix", TYPES)
+        generated.write_bytes(b"broken wrapper")
+        self.agni("check")
+        repaired = self.current()
+        self.assertEqual((self.cache / str(repaired["sources"]) / "src/sample_settings.agni").read_bytes(), original)
+        self.write("ui/Settings.uix", SETTINGS.replace("navigated(", "changed("))
+        self.agni("check")
+        self.assertNotEqual(repaired["bindings"], self.current()["bindings"])
+
+    def test_embedded_models(self):
+        self.write("agni.toml", MANIFEST + 'assets = "embed"\nmodels = "models.toml"\n')
+        self.write("ui/veyl.json", '{"uiVersion":2,"namespace":"app","sourceRoot":"src","components":["src/**/*.uix"]}')
+        self.write("ui/src/Profile.uix", PROFILE)
+        self.write("models.toml", SELECT)
+        self.write("src/app/types.agni", MODELS)
+        self.write("src/main.agni", NATIVE)
+        self.assertIn("Profile ready", self.agni("run", "-j", "1"))
+        first = self.current()
+        self.assertFalse(list((self.root / ".agni/build/dev").glob("*.uib")))
+        rev = self.cache / str(first["revision"])
+        self.assertNotIn("private_note", (rev / "models/types.uix").read_text())
+        self.assertNotIn("pub struct User {", (rev / "src/veyl_types/app/types/user.agni").read_text())
+        self.write("src/app/types.agni", MODELS.replace("administrator = 2", "administrator = 42"))
+        self.agni("check")
+        second = self.current()
+        self.assertNotEqual(first["bindings"], second["bindings"])
+        self.write("models.toml", SELECT.replace('"email"', '"private_note"'))
+        self.agni("check", fail="private_note")
+        self.assertEqual(second, self.current())
+
+    def test_opt_in_only(self):
+        self.agni("check", sdk="missing", fail="AGNI_VEYL_SDK")
+        self.write("agni.toml", MANIFEST + 'exec = "ignored"\n')
+        self.agni("check", fail="[veyl] accepts")
+        self.write("agni.toml", MANIFEST.split("[veyl]")[0])
+        self.write("src/main.agni", "module main;\nfn main(): i32 { return 0; }\n")
+        self.agni("check", sdk="missing")
+        self.assertFalse(self.cache.exists())
+
+
+if __name__ == "__main__":
+    if not SDK:
+        print("AGNI_VEYL_SDK is required for SDK integration tests")
+        sys.exit(77)
+    unittest.main()
