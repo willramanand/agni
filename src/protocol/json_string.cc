@@ -1,6 +1,7 @@
 #include "protocol/json_string.h"
 
 #include <iomanip>
+#include <ios>
 #include <sstream>
 #include <string>
 

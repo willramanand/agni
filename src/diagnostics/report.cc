@@ -16,7 +16,6 @@
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
-#include "hash.hpp"
 #include "platform/files.h"
 #include "protocol/json_string.h"
 #include "source/package_spelling.h"
