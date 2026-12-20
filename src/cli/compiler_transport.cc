@@ -135,7 +135,7 @@ std::expected<void, project::Error> CompilerTransport::Execute(
     }
     out.compiler->m_Err = translated + out.compiler->m_Err;
 #else
-    out.compiler->err = request.noop_explain + out.compiler->err;
+    out.compiler->m_Err = request.noop_explain + out.compiler->m_Err;
 #endif
   }
   out.phases.push_back(
