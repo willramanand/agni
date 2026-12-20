@@ -242,6 +242,12 @@ target_compile_options(agni-closure-tests PRIVATE -Wall -Wextra -Wconversion -Ws
 add_test(NAME closure-captures COMMAND agni-closure-tests)
 set_tests_properties(closure-captures PROPERTIES LABELS fast)
 
+add_executable(agni-number-tests tests/sema/numeric_literals_test.cc)
+target_link_libraries(agni-number-tests PRIVATE crux_frontend)
+target_compile_options(agni-number-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME numeric-literals COMMAND agni-number-tests)
+set_tests_properties(numeric-literals PROPERTIES LABELS fast)
+
 # BLAKE3 vectors, streaming, cache secret, deep interface hash (fast-builds P1c 14a).
 add_executable(crux-hash-tests tests/hash.cpp)
 target_link_libraries(crux-hash-tests PRIVATE crux_frontend crux_codegen crux_noop)
