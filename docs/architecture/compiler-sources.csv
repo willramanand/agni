@@ -514,3 +514,16 @@ src/main.cpp,src/driver/object_build.h,driver,src/driver/object_build.h,5,all,,e
 src/borrowing.cpp,src/borrow/static_defs.h,borrow,src/borrow/static_defs.h,6,all,,split by responsibility
 src/borrowing.cpp,src/borrow/static_defs.cc,borrow,src/borrow/static_defs.cc,6,all,crux_frontend,split by responsibility
 src/borrowing.cpp,src/borrow/tables.h,borrow,src/borrow/tables.h,6,all,,split by responsibility
+src/borrowing.cpp,src/borrow/engine.h,borrow,src/borrow/engine.h,6,all,,split by responsibility
+src/borrowing.cpp,src/borrow/access.cc,borrow,src/borrow/access.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/result_paths.cc,borrow,src/borrow/result_paths.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/store_loans.cc,borrow,src/borrow/store_loans.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/return_loans.cc,borrow,src/borrow/return_loans.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/local_state.cc,borrow,src/borrow/local_state.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/loan_regions.cc,borrow,src/borrow/loan_regions.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/scope_exit.cc,borrow,src/borrow/scope_exit.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/store_values.cc,borrow,src/borrow/store_values.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/moves.cc,borrow,src/borrow/moves.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/evaluate.cc,borrow,src/borrow/evaluate.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/transfer.cc,borrow,src/borrow/transfer.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/branch_join.cc,borrow,src/borrow/branch_join.cc,6,all,crux_frontend,split by responsibility
