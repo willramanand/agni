@@ -36,7 +36,7 @@ bool At(crux::Span span, std::size_t start, std::size_t end) {
 }
 
 void CheckScanReport() {
-  crux::Source source{"scan.agni", "fn main() {}", {}};
+  crux::Source source{"scan.agni", "module demo; fn main() {}", {}};
   const auto tokens = crux::Lex(source);
   std::ostringstream report;
   crux::Parse(source, tokens, {.scan_report = &report});
