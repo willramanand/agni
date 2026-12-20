@@ -1,0 +1,673 @@
+#include "sema/CheckerInternal.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace crux {
+
+// `T.from_be(v)` / `T.from_le(v)` / `T.from_{le,be,ne}_bytes(b)` with T an integer type
+// name: {T, the member}, else nothing.
+std::optional<std::pair<Type, std::string>> Checker::int_static(const Expr& e) const {
+    if (!simple_type_member_call(e) || e.type_args || scopes.HasLocalRoot(e.text)) {
+        return std::nullopt;
+    }
+    const auto dot = e.text.find('.');
+    if (dot == std::string::npos || e.text.find('.', dot + 1) != std::string::npos) {
+        return std::nullopt;
+    }
+    const Type t{e.text.substr(0, dot)};
+    std::string member = e.text.substr(dot + 1);
+    if (!t.integer() ||
+        (member != "from_be" && member != "from_le" && member != "from_le_bytes" &&
+         member != "from_be_bytes" && member != "from_ne_bytes")) {
+        return std::nullopt;
+    }
+    return std::pair{t, std::move(member)};
+}
+// A const initializer's `K.op(..)` / `(e).op(..)` with op an integer method: checked as
+// the method (its constant receiver folds); false leaves `e` untouched.
+bool Checker::int_constant_call(E& e) {
+    const auto dot = e->text.find_last_of('.');
+    const IntegerMethod* info = nullptr;
+    if (e->kind == Expr::Call && dot != std::string::npos && !e->type_args) {
+        info = FindIntegerMethod(std::string_view(e->text).substr(dot + 1));
+        if (!info) {
+            return false;
+        }
+        auto object = make_expr();
+        object->kind = Expr::Name;
+        object->text = e->text.substr(0, dot);
+        object->module_segments = e->module_segments;
+        object->span = e->span;
+        const auto self_hint = hint_uncached(object);
+        if (!self_hint || !IsIntegerReceiver(*self_hint)) {
+            return false;
+        }
+        info->RegisterHint(*self_hint);
+        invalidate_hint(e.get());
+        e->text = e->text.substr(dot + 1);
+        e->kind = Expr::MethodCall;
+        e->args.insert(e->args.begin(), std::move(object));
+    }
+    return e->kind == Expr::MethodCall && int_method(e, info);
+}
+// `x.count_ones()` .. on an integer receiver (MethodCall) or `T.from_be(v)` .. (Call);
+// false when `e` is neither.
+// H7.1 (spec 5 SIMD and numeric hardware rule 6, D904): compiler-known bit / byte
+// methods on every integer type. `x.op(..)` and `T.from_*(v)` become Expr::PointerMethod
+// "int.<op>" (args = the integer or byte array [+ the u32 rotate count], cast_type = the
+// integer type T); a constant operand folds here, so constants and run time agree.
+bool Checker::int_method(E& e, const IntegerMethod* info) {
+    Type t;
+    std::string op;
+    if (auto found = int_static(*e)) {
+        t = found->first;
+        op = std::move(found->second);
+        if (e->args.size() != 1) {
+            s.fail("E0127",
+                   e->text + " takes one " +
+                       display_type(op.ends_with("_bytes") ? IntegerBytesType(t) : t) + " value",
+                   e->span);
+        }
+        expression(e->args[0], op.ends_with("_bytes") ? IntegerBytesType(t) : t);
+        if (op == "from_be" || op == "from_le") {
+            dereference(e->args[0]);
+        }
+    } else if (e->kind == Expr::MethodCall && !e->args.empty()) {
+        const auto self_hint = hint(e->args[0]);
+        if (!self_hint || !IsIntegerReceiver(*self_hint)) {
+            return false;
+        }
+        if (!info) {
+            info = FindIntegerMethod(e->text);
+            if (!info) {
+                return false;
+            }
+        }
+        info->RegisterHint(*self_hint);
+        op = e->text;
+        if (e->type_args) {
+            s.fail("E0127", "'" + op + "' is not generic; drop the type arguments", e->span);
+        }
+        if (e->args.size() != (info->count ? 2u : 1u)) {
+            s.fail("E0127",
+                   op + (info->count ? " takes one u32 argument" : " takes no arguments"),
+                   e->span);
+        }
+        expression(e->args[0]);
+        dereference(e->args[0]);
+        t = e->args[0]->type;
+        if (info->unsigned_only && t.signed_int()) {
+            s.fail("E0102",
+                   op + " needs an unsigned integer; `" + display_type(t) +
+                       "` is signed (cast to the unsigned type of the same width)",
+                   e->span);
+        }
+        if (info->count) {
+            expression(e->args[1], Type{"u32"});
+            dereference(e->args[1]);
+        }
+    } else {
+        return false;
+    }
+    e->kind = Expr::PointerMethod;
+    e->type = info ? info->ResultType(t) : t;
+    e->cast_type = t;
+    e->is_place = false;
+    e->text = "int." + op;
+    if (e->type.integer() || e->type.name == "bool") {
+        const auto& arg = e->args[0];
+        const bool counted = e->args.size() == 2;
+        if (arg->constant && (!counted || e->args[1]->constant)) {
+            if (const auto folded = FoldIntegerMethod(
+                    program, s, op, *arg->constant, counted ? *e->args[1]->constant : Wide{0},
+                    t, e->span)) {
+                e->constant = *folded;
+            }
+        } else if (op.ends_with("_bytes") && op.starts_with("from_") &&
+                   arg->kind == Expr::ArrayLiteral) {
+            if (const auto folded = FoldIntegerBytes(op, *arg, t)) {
+                e->constant = *folded;
+            }
+        }
+    }
+    return true;
+}
+// H7.7 (D-H7.10, D920-D923): compiler-known math methods on `f32` / `f64`.
+// `x.op(..)` becomes Expr::PointerMethod "float.<op>" (args = the receiver + its operands,
+// cast_type = the float type). Transcendentals call the correctly-rounded crux_math_*
+// runtime members; the rest are exact IEEE operations. f16 / bf16 have none yet (debt).
+Type Checker::float_method_type(Type receiver, const FloatMethod& method, Span span) {
+    while (receiver.reference()) {
+        receiver = *receiver.element;
+    }
+    if (method.returns_pair) {
+        return program.navigating ? Type::tuple({receiver, receiver})
+                                  : MakeTuple(program, &unit, {receiver, receiver}, span);
+    }
+    return receiver;
+}
+// `x.sqrt()` .. on an f32 / f64 receiver; false when `e` is not one.
+bool Checker::float_method(E& e) {
+    if (e->kind != Expr::MethodCall || e->args.empty()) {
+        return false;
+    }
+    const auto self_hint = hint(e->args[0]);
+    const auto* method = self_hint ? FindFloatMethod(*self_hint, e->text) : nullptr;
+    if (!method) {
+        return false;
+    }
+    // Register the inferred pair before argument checking, including on failures.
+    if (method->returns_pair) {
+        float_method_type(*self_hint, *method);
+    }
+    const std::string op = e->text;
+    using FloatArgs = FloatMethod::Args;
+    const FloatArgs args = method->args;
+    if (e->type_args) {
+        s.fail("E0127", "'" + op + "' is not generic; drop the type arguments", e->span);
+    }
+    expression(e->args[0]);
+    dereference(e->args[0]);
+    const Type t = e->args[0]->type;
+    const size_t count = args == FloatArgs::kNone ? 0 : args == FloatArgs::kSameTwo ? 2 : 1;
+    const Type operand = args == FloatArgs::kI32 ? Type{"i32"} : t;
+    if (e->args.size() != count + 1) {
+        s.fail("E0127",
+               op + (count == 0   ? std::string(" takes no arguments")
+                     : count == 1 ? " takes one " + display_type(operand) + " argument"
+                                  : " takes two " + display_type(operand) + " arguments"),
+               e->span);
+    }
+    for (size_t i = 1; i <= count; ++i) {
+        expression(e->args[i], operand);
+        dereference(e->args[i]);
+        if (!(e->args[i]->type == operand)) {
+            s.fail("E0102",
+                   op + " expects " + display_type(operand) + ", found " +
+                       display_type(e->args[i]->type),
+                   e->args[i]->span);
+        }
+    }
+    // so-0 (h7-7f nit): constant bounds that always panic P0011 (lo > hi or a NaN bound) are
+    // E0501, like the other constant forms of a runtime panic.
+    if (op == "clamp" && e->args.size() == 3 && e->args[1]->floating_constant &&
+        e->args[2]->floating_constant &&
+        !(*e->args[1]->floating_constant <= *e->args[2]->floating_constant)) {
+        s.fail("E0501",
+               "clamp bounds are constant and always panic P0011: needs lo <= hi, neither NaN",
+               e->span);
+    }
+    e->kind = Expr::PointerMethod;
+    e->type = float_method_type(t, *method, e->span);
+    e->cast_type = t;
+    e->is_place = false;
+    e->text = "float." + op;
+    return true;
+}
+// H7.3 (spec SIMD rule 3): a lane-wise binary operator on two values of one Simd type. No
+// `==` / `<` (vectors implement neither Eq nor Order): compares are `lanes_*` methods.
+void Checker::simd_binary(E& e, bool logical, bool compare, bool shift) {
+    const auto& op = e->text;
+    const Type t = e->args[0]->type;
+    if (logical || compare) {
+        s.fail("E0102",
+               "Simd values have no '" + op +
+                   "'; compare lanes with lanes_eq / lanes_ne / lanes_lt / lanes_le / "
+                   "lanes_gt / lanes_ge (a lane mask)",
+               e->span);
+    }
+    // H7.7f (D909 overruled, D928): one operand may be a scalar of the lane type exactly
+    // (no implicit conversion); it becomes `simd.splat(x)`, so lowering sees two vectors.
+    // A shift count may be a scalar; a shifted scalar may not.
+    const Type& right = e->args[1]->type;
+    const size_t scalar = !t.simd() ? 0 : !right.simd() ? 1 : 2;
+    const Type vector = scalar == 0 ? right : t;
+    if (scalar == 2 ? !(right == t)
+                    : !vector.simd() || !(e->args[scalar]->type == *vector.element) ||
+                          (shift && scalar == 0)) {
+        const std::string found =
+            "found `" + display_type(t) + "` and `" + display_type(right) + "`";
+        if (scalar != 2 && vector.simd() && !(shift && scalar == 0)) {
+            s.fail("E0102",
+                   "operator '" + op + "' broadcasts a scalar of the lane type `" +
+                       display_type(*vector.element) + "` only (no implicit conversion); " +
+                       found,
+                   e->args[scalar]->span);
+        }
+        s.fail("E0102",
+               "operator '" + op + "' needs two values of one Simd type" +
+                   (shift ? std::string(" or a lane-type scalar shift count")
+                          : std::string(" or a Simd and a lane-type scalar")) +
+                   "; " + found,
+               e->span);
+    }
+    if (scalar != 2) {
+        auto splat = make_expr();
+        splat->kind = Expr::PointerMethod;
+        splat->text = "simd.splat";
+        splat->span = e->args[scalar]->span;
+        splat->type = vector;
+        splat->cast_type = vector;
+        splat->is_place = false;
+        splat->args.push_back(std::move(e->args[scalar]));
+        e->args[scalar] = std::move(splat);
+    }
+    const Type& lane = *vector.element;
+    const bool wrapping = op == "+%" || op == "-%" || op == "*%";
+    if (lane.floating() ? op != "+" && op != "-" && op != "*" && op != "/"
+                        : !(wrapping || shift || op == "+" || op == "-" || op == "*" ||
+                            op == "/" || op == "%" || op == "&" || op == "|" || op == "^")) {
+        s.fail("E0102",
+               "operator '" + op + "' does not apply to `" + display_type(vector) + "` lanes",
+               e->span);
+    }
+    e->type = vector;
+}
+// H7.3 (spec 5 SIMD and numeric hardware rules 2-4, history.md#simd Lane semantics):
+// compiler-known methods of `Simd<T, N>`. `v.op(..)` and `X.splat(x)` / `X.from_array(a)` (X a
+// `TxN` alias) become Expr::PointerMethod "simd.<op>" (args = the receiver first, then the
+// arguments; cast_type = the receiver's Simd type). No constant folding: a Simd value is
+// never a constant (lowering builds it per lane, also at O0).
+Type Checker::simd_receiver(Type receiver) {
+    while (receiver.reference()) {
+        receiver = *receiver.element;
+    }
+    return receiver;
+}
+// `f32x4.splat(x)` / `f32x4.from_array(a)` / `f32x4.load(xs, i)`: {the Simd type, the
+// member}, else nothing.
+std::optional<std::pair<Type, std::string>> Checker::simd_static(const Expr& e) const {
+    if (!simple_type_member_call(e) || e.type_args || scopes.HasLocalRoot(e.text)) {
+        return std::nullopt;
+    }
+    const auto dot = e.text.find('.');
+    if (dot == std::string::npos || e.text.find('.', dot + 1) != std::string::npos) {
+        return std::nullopt;
+    }
+    const auto root = e.text.substr(0, dot);
+    std::string member = e.text.substr(dot + 1);
+    if (member != "splat" && member != "from_array" && member != "load") {
+        return std::nullopt;
+    }
+    if (const auto alias = SimdAlias(root); alias && !ShadowsSimd(program, unit, root)) {
+        return std::pair{Type::simd_of(canonical_type(alias->first), alias->second),
+                         std::move(member)};
+    }
+    // `type V3 = Simd<f32, 3>;` names a Simd of any lane count (spec SIMD rule 1): the only
+    // spelling with static members when N is not a `TxN` name.
+    if (const auto named = FindVisibleAlias(program, unit, root);
+        named && named->alias.generics.empty() && named->alias.resolved &&
+        named->alias.resolved->simd()) {
+        return std::pair{*named->alias.resolved, std::move(member)};
+    }
+    return std::nullopt;
+}
+void Checker::simd_arity(const E& e, size_t count, const std::string& what) {
+    if (e->args.size() != count + 1) {
+        s.fail("E0127", e->text + " takes " + what, e->span);
+    }
+}
+void Checker::simd_lanes_need(const E& e, const Type& t, bool ok, const std::string& what) {
+    if (!ok) {
+        s.fail("E0102",
+               e->text + " needs " + what + " lanes; `" + display_type(t) + "` has " +
+                   display_type(*t.element) + " lanes",
+               e->span);
+    }
+}
+// `v.op(..)` on a Simd receiver (MethodCall) or `X.splat(x)` / `X.from_array(a)` (Call);
+// false when `e` is neither.
+bool Checker::simd_method(E& e) {
+    Type t;
+    std::string op;
+    if (auto found = simd_static(*e)) {
+        t = found->first;
+        op = std::move(found->second);
+        if (op == "load") {
+            // Bounds-checked unaligned load of lanes xs[i .. i + N] (P0006).
+            if (e->args.size() != 2) {
+                s.fail("E0127",
+                       e->text + " takes a " + display_type(SimdView(t, false)) +
+                           " and a usize index",
+                       e->span);
+            }
+            expression(e->args[0], SimdView(t, false));
+            expression(e->args[1], Type{"usize"});
+            dereference(e->args[1]);
+        } else if (e->args.size() != 1) {
+            s.fail("E0127",
+                   e->text + " takes one " +
+                       display_type(op == "splat" ? *t.element
+                                                  : Type::array(*t.element, t.length)) +
+                       " value",
+                   e->span);
+        }
+        if (op != "load") {
+            expression(e->args[0],
+                       op == "splat" ? *t.element : Type::array(*t.element, t.length));
+        }
+        e->kind = Expr::PointerMethod;
+        e->type = t;
+        e->cast_type = t;
+        e->is_place = false;
+        e->text = "simd." + op;
+        return true;
+    }
+    if (e->kind != Expr::MethodCall || e->args.empty()) {
+        return false;
+    }
+    const auto self_hint = hint(e->args[0]);
+    const auto* method = self_hint ? FindSimdMethod(*self_hint, e->text) : nullptr;
+    if (!method) {
+        return false;
+    }
+    method->RegisterHint(*self_hint);
+    op = e->text;
+    if (e->type_args) {
+        s.fail("E0127", "'" + op + "' is not generic; drop the type arguments", e->span);
+    }
+    expression(e->args[0]);
+    dereference(e->args[0]);
+    t = e->args[0]->type;
+    const Type& lane = *t.element;
+    Type produced = method->ResultType(t);
+    const auto same_operands = [&](size_t count) {
+        simd_arity(e, count,
+                   count == 1 ? "one " + display_type(t) + " argument"
+                              : std::to_string(count) + " " + display_type(t) + " arguments");
+        for (size_t i = 1; i <= count; ++i) {
+            expression(e->args[i], t);
+            dereference(e->args[i]);
+        }
+    };
+    if (op.starts_with("lanes_") || op == "min" || op == "max") {
+        same_operands(1);
+    } else if (op == "mul_add") {
+        simd_lanes_need(e, t, lane.floating(), "float");
+        same_operands(2);
+    } else if (const int extra = method->lane_math_args; extra >= 0) {
+        // H7.8: per-lane crux_math_* (same bits as the scalar method on each lane).
+        simd_lanes_need(e, t, lane.floating() && !lane.half(), "f32 or f64");
+        if (extra == 0) {
+            simd_arity(e, 0, "no arguments");
+        } else {
+            same_operands(1);
+            if (e->args.size() == 2 && !(e->args[1]->type == t)) {
+                s.fail("E0102",
+                       op + " expects " + display_type(t) + ", found " +
+                           display_type(e->args[1]->type),
+                       e->args[1]->span);
+            }
+        }
+    } else if (op == "sqrt" || op == "floor" || op == "ceil" || op == "round" ||
+               op == "trunc") {
+        simd_lanes_need(e, t, lane.floating(), "float");
+        simd_arity(e, 0, "no arguments");
+    } else if (op == "abs") {
+        simd_lanes_need(e, t, lane.floating() || lane.signed_int(), "signed integer or float");
+        simd_arity(e, 0, "no arguments");
+    } else if (op == "reduce_and" || op == "reduce_or" || op == "reduce_xor") {
+        simd_lanes_need(e, t, lane.integer(), "integer");
+        simd_arity(e, 0, "no arguments");
+    } else if (op == "store") {
+        // Bounds-checked unaligned store of the lanes to ys[i .. i + N] (P0006).
+        simd_arity(e, 2, "a " + display_type(SimdView(t, true)) + " and a usize index");
+        expression(e->args[1], SimdView(t, true));
+        expression(e->args[2], Type{"usize"});
+        dereference(e->args[2]);
+    } else if (op.starts_with("reduce_") || op == "to_array") {
+        simd_arity(e, 0, "no arguments");
+    } else if (op == "any" || op == "all") {
+        simd_lanes_need(e, t, lane.integer(), "integer (mask)");
+        simd_arity(e, 0, "no arguments");
+    } else if (op == "select") {
+        // D897 / D908: `mask.select(a, b)` picks a's lane where the mask lane's sign bit is
+        // set, else b's; a and b are one Simd type with N lanes of the mask's width.
+        simd_lanes_need(e, t, lane.integer(), "integer (mask)");
+        simd_arity(e, 2, "two Simd arguments of one type");
+        expression(e->args[1]);
+        dereference(e->args[1]);
+        produced = e->args[1]->type;
+        if (!produced.simd() || produced.length != t.length ||
+            produced.element->bits() != lane.bits()) {
+            s.fail("E0102",
+                   "select on a `" + display_type(t) + "` mask needs Simd operands of " +
+                       std::to_string(t.length) + " lanes of " + std::to_string(lane.bits()) +
+                       " bits, found `" + display_type(produced) + "`",
+                   e->args[1]->span);
+        }
+        expression(e->args[2], produced);
+        dereference(e->args[2]);
+    } else if (op == "shuffle") {
+        simd_shuffle(e, t, produced);
+    }
+    e->kind = Expr::PointerMethod;
+    e->type = produced;
+    e->cast_type = t;
+    e->is_place = false;
+    e->text = "simd." + op;
+    return true;
+}
+// `a.shuffle([i0, ..])` / `a.shuffle(b, [i0, ..])` (spec SIMD rule 4): a constant index
+// array of M = 1..64 entries, each < N (one input) or < 2N (lanes of a, then b), else
+// E0852. The two-input form keeps b; the one-input form passes a twice (lowering). The
+// indices land in the array literal's constants; `shuffled` becomes `Simd<T, M>`.
+void Checker::simd_shuffle(E& e, const Type& t, Type& shuffled) {
+    if (e->args.size() != 2 && e->args.size() != 3) {
+        s.fail("E0127", "shuffle takes `[indices]` or `other, [indices]`", e->span);
+    }
+    const bool pair = e->args.size() == 3;
+    if (pair) {
+        expression(e->args[1], t);
+        dereference(e->args[1]);
+    }
+    auto& indices = e->args.back();
+    if (indices->kind != Expr::ArrayLiteral || indices->args.empty() ||
+        indices->args.size() > 64) {
+        s.fail("E0852",
+               "shuffle indices must be an array literal of 1 to 64 constant lane numbers",
+               indices->span);
+    }
+    const uint64_t limit = pair ? 2 * t.length : t.length;
+    for (auto& index : indices->args) {
+        expression(index, Type{"usize"});
+        if (!index->constant || *index->constant < 0 ||
+            *index->constant >= static_cast<Wide>(limit)) {
+            s.fail("E0852",
+                   index->constant
+                       ? "shuffle index " +
+                             std::to_string(static_cast<uint64_t>(*index->constant)) +
+                             " is outside lanes 0.." + std::to_string(limit - 1)
+                       : std::string("shuffle index must be a constant lane number"),
+                   index->span);
+        }
+    }
+    indices->type = Type::array(Type{"usize"}, indices->args.size());
+    shuffled = Type::simd_of(*t.element, indices->args.size());
+}
+// H3.1c (D-C63): `a == b` / `a != b` on one distinct D compare the representations (both
+// operands wrapped in "distinct_repr", the T compare lowers as usual); any other operator
+// is refused: D inherits no arithmetic or ordering.
+void Checker::distinct_compare(E& e, const Structure& d, const Type& type) {
+    // A borrowed operand (`a: &D`, `a == b`) compares its pointee, as operator_call does.
+    for (auto& arg : e->args) {
+        if (const auto given = hint(arg); given && given->reference()) {
+            expression(arg);
+            dereference(arg);
+            coerce(arg, type);
+        } else {
+            expression(arg, type);
+        }
+    }
+    const auto& op = e->text;
+    // Walk a distinct-of-distinct chain (`distinct Key: Id; distinct Id: u64`) down to the base
+    // representation: one "distinct_repr" per link, so the T compare lowers as usual.
+    std::vector<Type> chain;
+    std::set<std::string> seen{d.name};
+    chain.push_back(d.fields[0].type);
+    while (const auto* link = DistinctStructure(program, chain.back())) {
+        if (!seen.insert(link->name).second) {
+            break; // a cycle is the recursive by-value E0102's to report
+        }
+        chain.push_back(link->fields[0].type);
+    }
+    const Type& repr = chain.back();
+    // R6a.7 slice 3 (spec 14): a c enum also takes `&` / `|` / `^` within itself (flags);
+    // the T operation is wrapped back into E below.
+    const bool bitwise = d.c_enum && (op == "&" || op == "|" || op == "^");
+    if (op != "==" && op != "!=" && !bitwise) {
+        s.fail("E0102",
+               "operator '" + op + "' is not defined on distinct type '" + d.name +
+                   "' (only == / != come from its representation; use .repr())",
+               e->span);
+    }
+    if (!repr.numeric() && !repr.character() && !repr.pointer() && repr.name != "bool") {
+        s.fail("E0102",
+               "'" + op + "' on distinct type '" + d.name + "' needs it on " +
+                   display_type(repr),
+               e->span);
+    }
+    for (auto& arg : e->args) {
+        for (const Type& link : chain) {
+            auto wrapped = make_expr();
+            wrapped->kind = Expr::PointerMethod;
+            wrapped->text = "distinct_repr";
+            wrapped->span = arg->span;
+            wrapped->type = link;
+            wrapped->args.push_back(std::move(arg));
+            arg = std::move(wrapped);
+        }
+    }
+    e->type = Type{"bool"};
+    if (bitwise) {
+        e->type = repr;
+        auto wrapped = make_expr();
+        wrapped->kind = Expr::PointerMethod;
+        wrapped->text = "distinct_repr";
+        wrapped->span = e->span;
+        wrapped->type = type;
+        wrapped->args.push_back(std::move(e));
+        e = std::move(wrapped);
+    }
+}
+void Checker::backed_enum_compare(E& e, const Enumeration& en, const Type& type) {
+    for (auto& arg : e->args) {
+        if (const auto given = hint(arg); given && given->reference()) {
+            expression(arg);
+            dereference(arg);
+            coerce(arg, type);
+        } else {
+            expression(arg, type);
+        }
+    }
+    for (auto& arg : e->args) {
+        auto wrapped = make_expr();
+        wrapped->kind = Expr::PointerMethod;
+        wrapped->text = "distinct_repr";
+        wrapped->span = arg->span;
+        wrapped->type = *en.repr_type;
+        wrapped->args.push_back(std::move(arg));
+        arg = std::move(wrapped);
+    }
+    e->type = Type{"bool"};
+}
+// H2.2c (D573, D574, D660): `Slice.from_raw_parts([anchor,] p, len)` /
+// `SliceMut.from_raw_parts_mut([anchor,] p, len)`, unsafe. Rewritten to Expr::PointerMethod
+// (text = the method name, args as written). The view borrows the anchor reference when
+// given, else the pointer's own place (scoped like `&p`), so it never outlives either.
+// DF.3c (D772): `SliceMut.from_raw_parts_split(anchor, p, len)` is the split anchor: the
+// view holds the anchor's own loans (no new reborrow, anchor not moved), so several views
+// cut from one named `&mut` anchor are siblings that never conflict with each other; the
+// caller promises they are disjoint (the unsafe obligation).
+void Checker::raw_view(E& e) {
+    const bool split = e->text == "SliceMut.from_raw_parts_split";
+    const bool mut = split || e->text == "SliceMut.from_raw_parts_mut";
+    const std::string spelled = e->text;
+    if (split && e->args.size() != 3) {
+        s.fail("E0127", "SliceMut.from_raw_parts_split takes (anchor, pointer, length)",
+               e->span);
+    }
+    if (split && e->args[0]->kind != Expr::Name) {
+        s.fail("E0102",
+               "a split anchor must be a named `&mut` reference or view (a local or "
+               "parameter), not an expression",
+               e->args[0]->span);
+    }
+    if (unsafe_depth == 0) {
+        diagnostic_rules::require_unsafe(
+            s,
+            "'" + spelled +
+                "' requires an `unsafe { }` block (p must be non-null, aligned and point "
+                "to len initialized values in one allocation" +
+                (mut ? std::string(", not aliased while the view lives") : "") + ")",
+            e->span);
+    }
+    if (e->args.size() != 2 && e->args.size() != 3) {
+        s.fail("E0127", spelled + " takes ([anchor,] pointer, length)", e->span);
+    }
+    const bool anchored = e->args.size() == 3;
+    if (anchored) {
+        expression(e->args[0]);
+        const auto& anchor = e->args[0]->type;
+        if (mut ? anchor.form != Type::MutableReference : !anchor.reference()) {
+            s.fail("E0102",
+                   spelled + "'s anchor must be " +
+                       (mut ? "a `&mut` reference" : "a reference") + " the view borrows from",
+                   e->args[0]->span);
+        }
+    }
+    auto& pointer = e->args[anchored ? 1 : 0];
+    expression(pointer);
+    if (!pointer->type.pointer()) {
+        s.fail("E0102", spelled + " takes a raw pointer to the first element", pointer->span);
+    }
+    if (mut && pointer->type.form != Type::Pointer) {
+        s.fail("E0102", spelled + " needs a `T*`, not `const T*`", pointer->span);
+    }
+    const Type element = *pointer->type.element;
+    if (element == Type{"void"}) {
+        s.fail("E0102", spelled + " needs a sized pointee; cast `void*` with cast<u8>() first",
+               pointer->span);
+    }
+    if (e->type_args) { // RF1.j (F-016): `Slice<T>.from_raw_parts`: T is the element
+        if (const auto* code = BuiltinArgumentError(*e, 1)) {
+            s.fail(code, spelled + " takes one type argument (the element)", e->span);
+        }
+        const Type written = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
+        if (written != element) {
+            s.fail("E0102",
+                   spelled + "<" + display_type(written) + "> needs a pointer to `" +
+                       display_type(written) + "`, found `" + display_type(pointer->type) + "`",
+                   pointer->span);
+        }
+        e->type_args = nullptr;
+        e->type_args_on_type = false;
+    }
+    // RF1.j (F-016, D1028): an unanchored view of `p.cast<u8>()` / `p.add(n)` borrows the
+    // root pointer place `p`, as if the chain were bound to a local first.
+    if (!anchored && !pointer->is_place && !raw_view_pointer_root(*pointer)) {
+        diagnostic_rules::fail(
+            s, diagnostic_rules::pointer_anchor, pointer->span,
+            "a view without an anchor borrows its pointer; bind the pointer to a local "
+            "first or pass an anchor",
+            "borrow-pointer",
+            "The checker needs a stable pointer location. Bind the pointer before "
+            "constructing the view and keep its backing storage alive.",
+            {}, {{"expression", pointer->span, "this pointer expression has no tracked root"}});
+    }
+    expression(e->args[anchored ? 2 : 1], Type{"usize"});
+    e->kind = Expr::PointerMethod;
+    e->text = split ? "from_raw_parts_split" : mut ? "from_raw_parts_mut" : "from_raw_parts";
+    e->type = Type::compose(mut ? Type::MutableReference : Type::SharedReference,
+                            Type::array(element, Type::unsized));
+    e->is_place = false;
+}
+
+}  // namespace crux
