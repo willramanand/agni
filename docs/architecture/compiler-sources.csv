@@ -634,3 +634,5 @@ src/checker.cpp,src/sema/member_lookup.h,sema,src/sema/member_lookup.h,6,all,,re
 src/checker.cpp,src/sema/member_lookup.cc,sema,src/sema/member_lookup.cc,6,all,crux_frontend,resolve qualified names and re-exported symbols
 src/checker.cpp,src/sema/types/aliases.h,sema,src/sema/types/aliases.h,6,all,,look up visible aliases and recover written C type spelling
 src/checker.cpp,src/sema/types/aliases.cc,sema,src/sema/types/aliases.cc,6,all,crux_frontend,look up visible aliases and recover written C type spelling
+src/checker.cpp,src/ir/checked_shape.h,ir,src/ir/checked_shape.h,6,all,,compute the IR shape of a checked type
+src/checker.cpp,src/ir/checked_shape.cc,ir,src/ir/checked_shape.cc,6,all,crux_frontend,compute the IR shape of a checked type

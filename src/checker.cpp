@@ -21,6 +21,7 @@
 #include "diagnostics/stop.h"
 #include "hash.hpp"
 #include "import_insertion.hpp"
+#include "ir/checked_shape.h"
 #include "ir/data_layout.h"
 #include "ir/type_storage.h"
 #include "language/builtin_roles.h"
@@ -1479,29 +1480,6 @@ using LocalNames = std::function<bool(const std::string&)>;
 Type resolve_type(Program& program, Unit& unit, const Type& type, Span span,
                   const LocalNames* locals);
 Type result_shape(Program& program, const Unit& unit, const Type& result, Span span);
-// H2.3a (D666, D668): the IR shape lowering gives `t`, from the walker lowering itself uses
-// (ir/type_shape.h IrShape + NamedBody), named structs / enums expanded to their literal
-// bodies, so IrTypes answers LLVM's alloc size and ABI alignment (one datalayout family,
-// tests/layout_probe.cpp). Empty when the type is not laid out yet: a generic parameter
-// (lowering answers per instance), void, an unsized array or an unknown name.
-std::optional<lowering::IrType> laid_out(lowering::IrTypes& types, const Program& program,
-                                         const Type& t, std::set<std::string>& open) {
-    const lowering::NamedShape named = [&](const Type& user) -> std::optional<lowering::IrType> {
-        if (user.name == "void") {
-            return std::nullopt;
-        }
-        const std::string name = user.name.str();
-        if (!open.insert(name).second) {
-            return std::nullopt; // a by-value cycle is refused where the type is declared
-        }
-        auto body = lowering::NamedBody(types, program, name, [&](const Type& field) {
-            return laid_out(types, program, field, open);
-        });
-        open.erase(name);
-        return body;
-    };
-    return lowering::IrShape(types, t, named, true);
-}
 // H3.1b3 (D702, D692 leftover): folds the named const arguments of `directives` (`@layout::
 // align(PAGE)`) into `number` with the parser's literal range rules; E0802 when the name is no
 // folded non-negative integer const of the argument's range. Constants are checked first.
@@ -2244,7 +2222,7 @@ bool plain_rule(const Program& program, const Type& t, std::set<std::string>& op
                    "`";
         };
         std::set<std::string> layout_open;
-        const auto laid = laid_out(types, program, field.type, layout_open);
+        const auto laid = CheckedIrShape(types, program, field.type, layout_open);
         std::string inner;
         if (!plain_rule(program, field.type, open, why ? &inner : nullptr)) {
             open.erase(name);
@@ -2261,7 +2239,7 @@ bool plain_rule(const Program& program, const Type& t, std::set<std::string>& op
     }
     open.erase(name);
     std::set<std::string> layout_open;
-    const auto whole = laid_out(types, program, t, layout_open);
+    const auto whole = CheckedIrShape(types, program, t, layout_open);
     if (!whole) {
         return fail([&] { return shown() + " has no layout here"; });
     }
@@ -3154,7 +3132,7 @@ uint64_t offset_path(const Program& program, const Unit& unit, const Type& root,
     }
     lowering::IrTypes types;
     std::set<std::string> open;
-    const auto laid = laid_out(types, program, root, open);
+    const auto laid = CheckedIrShape(types, program, root, open);
     if (!laid) {
         source.fail("E0834",
                     "offset_of needs a laid-out struct; `" +
@@ -3187,7 +3165,7 @@ uint64_t offset_path(const Program& program, const Unit& unit, const Type& root,
             own.reserve(record->fields.size());
             for (const auto& member : record->fields) {
                 std::set<std::string> member_open;
-                const auto shape = laid_out(types, program, member.type, member_open);
+                const auto shape = CheckedIrShape(types, program, member.type, member_open);
                 own.push_back(
                     layout::FieldLayout({types.alloc_size(*shape), types.alignment(*shape)},
                                          *record, member, *program.target));
@@ -3198,7 +3176,7 @@ uint64_t offset_path(const Program& program, const Unit& unit, const Type& root,
             continue;
         }
         std::set<std::string> step_open;
-        const auto parent = laid_out(types, program, parents[i], step_open);
+        const auto parent = CheckedIrShape(types, program, parents[i], step_open);
         offset += lowering::FieldOffset(types, *parent, {indices[i]});
     }
     return offset;
@@ -3429,7 +3407,7 @@ const_eval::Generics const_generics_of(Program& program, lowering::IrTypes& type
             },
             [&program, &types](const std::string& query, const Type& t) -> std::optional<Wide> {
                 std::set<std::string> open;
-                const auto laid = laid_out(types, program, t, open);
+                const auto laid = CheckedIrShape(types, program, t, open);
                 if (!laid) {
                     return std::nullopt;
                 }
@@ -3753,7 +3731,7 @@ LengthFold fold_length_node(Program& program, Unit& unit, const Expr& e, const L
             }
             lowering::IrTypes types;
             std::set<std::string> open;
-            const auto laid = laid_out(types, program, t, open);
+            const auto laid = CheckedIrShape(types, program, t, open);
             if (!laid) {
                 source.fail("E0102",
                             "memory::" + *query + "<" + display_diagnostic_type(program, t) +
@@ -4459,7 +4437,7 @@ std::optional<std::string> crux::reflect_descriptor(const Program& program, cons
     }
     lowering::IrTypes types;
     std::set<std::string> open;
-    const auto laid = laid_out(types, program, t, open);
+    const auto laid = CheckedIrShape(types, program, t, open);
     if (!laid) {
         why = "reflect struct " + display_diagnostic_type(program, t) + " has no layout here";
         return std::nullopt;
@@ -4474,7 +4452,7 @@ std::optional<std::string> crux::reflect_descriptor(const Program& program, cons
             continue;
         }
         std::set<std::string> field_open;
-        const auto shape = laid_out(types, program, field.type, field_open);
+        const auto shape = CheckedIrShape(types, program, field.type, field_open);
         text += field.name + '\0';
         text += std::to_string(lowering::FieldOffset(types, *laid, {i})) + '\0';
         text += std::to_string(shape ? types.alloc_size(*shape) : 0) + '\0';
@@ -7962,9 +7940,9 @@ std::string byte_cast_instance_error(const Program& program, const std::string& 
     }
     lowering::IrTypes types;
     std::set<std::string> open;
-    const auto a = laid_out(types, program, from, open);
+    const auto a = CheckedIrShape(types, program, from, open);
     open.clear();
-    const auto b = laid_out(types, program, to, open);
+    const auto b = CheckedIrShape(types, program, to, open);
     const auto size = [&](const std::optional<lowering::IrType>& t) {
         return t ? std::to_string(types.alloc_size(*t)) + " bytes" : std::string("not sized");
     };
@@ -9312,7 +9290,7 @@ bool meta_has_hidden(const Program& program, const Type& type, const std::string
 uint64_t meta_field_offset(const Program& program, const Type& type, size_t field_index) {
     lowering::IrTypes types;
     std::set<std::string> open;
-    const auto laid = laid_out(types, program, type, open);
+    const auto laid = CheckedIrShape(types, program, type, open);
     if (!laid) {
         return 0;
     }
@@ -19739,7 +19717,7 @@ class Checker {
     // D666 / D668: one layout walker (laid_out), the IrTypes kept for the folded answers.
     lowering::IrTypes layout_types;
     std::optional<lowering::IrType> layout_type(const Type& t, std::set<std::string>& open) {
-        return laid_out(layout_types, program, t, open);
+        return CheckedIrShape(layout_types, program, t, open);
     }
     // H9.2b (D-C69): E0872 unless `t` is a table type (symbol_table_shape); `call` names
     // the call in the message.
@@ -28277,7 +28255,7 @@ class Checker {
         }
         lowering::IrTypes types;
         std::set<std::string> open;
-        const auto laid = laid_out(types, program, g.type, open);
+        const auto laid = CheckedIrShape(types, program, g.type, open);
         if (!laid) {
             s.fail("E0862", "static type '" + display_type(g.type) + "' has no fixed layout",
                    g.span);
@@ -28304,7 +28282,7 @@ class Checker {
         std::set<std::string> open;
         if ((init->kind == Expr::ArrayLiteral || init->kind == Expr::ArrayRepeat) &&
             type.form == Type::Array && type.element && type.length != Type::unsized) {
-            const auto element = laid_out(types, program, *type.element, open);
+            const auto element = CheckedIrShape(types, program, *type.element, open);
             const uint64_t width = element ? types.alloc_size(*element) : 0;
             if (init->kind == Expr::ArrayLiteral) {
                 if (init->args.size() != type.length) {
@@ -28341,7 +28319,7 @@ class Checker {
                 static_image(init->args[0], *type.element, offset, g);
                 return true;
             }
-            const auto laid = laid_out(types, program, type, open);
+            const auto laid = CheckedIrShape(types, program, type, open);
             if (!laid) {
                 return false;
             }
@@ -28356,7 +28334,7 @@ class Checker {
                 static_cast<size_t>(init->symbol) < found->second->variants.size()) {
                 const auto& en = *found->second;
                 const size_t vi = static_cast<size_t>(init->symbol);
-                const auto laid = laid_out(types, program, type, open);
+                const auto laid = CheckedIrShape(types, program, type, open);
                 if (!laid) {
                     return false;
                 }
@@ -28398,7 +28376,7 @@ class Checker {
         if (spelled.substr(0, spelled.find('<')) != own.name) {
             return false;
         }
-        const auto laid = laid_out(types, program, type, open);
+        const auto laid = CheckedIrShape(types, program, type, open);
         const auto field_at = [&](std::string_view name) {
             for (size_t i = 0; i < record.fields.size(); ++i) {
                 if (record.fields[i].name == name) {
@@ -28645,7 +28623,7 @@ class Checker {
                             GlobalDeclaration& g, Span span) {
         lowering::IrTypes types;
         std::set<std::string> open;
-        const auto laid = laid_out(types, program, type, open);
+        const auto laid = CheckedIrShape(types, program, type, open);
         if (!laid) {
             s.fail("E0862", "static type '" + display_type(type) + "' has no fixed layout", span);
         }
@@ -28689,7 +28667,7 @@ class Checker {
             }
         }
         if (type.form == Type::Array && type.element && type.length != Type::unsized) {
-            const auto elem = laid_out(types, program, *type.element, open);
+            const auto elem = CheckedIrShape(types, program, *type.element, open);
             const uint64_t elem_width = elem ? types.alloc_size(*elem) : 0;
             for (size_t i = 0; i < v.parts.size() && i < type.length; ++i) {
                 static_const_value(v.parts[i], *type.element, offset + i * elem_width, g, span);
@@ -28797,7 +28775,7 @@ class Checker {
         }
         lowering::IrTypes types;
         std::set<std::string> open;
-        const auto laid = laid_out(types, program, type, open);
+        const auto laid = CheckedIrShape(types, program, type, open);
         const uint64_t width = laid ? types.alloc_size(*laid) : 0;
         if (offset + width > g.image.size()) {
             s.fail("E0862", "static initializer does not fit its type", init->span);
@@ -32016,7 +31994,7 @@ class Phases {
         if (c_record(program, resolved)) {
             lowering::IrTypes types;
             std::set<std::string> open;
-            const auto laid = laid_out(types, program, resolved, open);
+            const auto laid = CheckedIrShape(types, program, resolved, open);
             return !laid || types.alloc_size(*laid) != 0;
         }
         return false;
@@ -32042,7 +32020,7 @@ class Phases {
         if (const auto* record = c_record(program, resolved)) {
             lowering::IrTypes types;
             std::set<std::string> open;
-            const auto laid = laid_out(types, program, resolved, open);
+            const auto laid = CheckedIrShape(types, program, resolved, open);
             if (laid && types.alloc_size(*laid) == 0) {
                 unit.source->fail("E0609",
                                   std::string(record->c_union ? "c union" : "c struct") + " '" +
