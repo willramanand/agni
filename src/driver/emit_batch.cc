@@ -343,6 +343,19 @@ void EmissionBatch::Run(FileSession& session,
         }
       }
     });
+    // Report escaped worker signals (SummaryStale) and internal errors before
+    // scheduled outcome checks so skipped LLVM/pool CGUs (!outcome.ran) never
+    // mask an earlier or later failure.
+    for (const std::size_t cgu : artifacts.misses) {
+      if (escaped_by_cgu[cgu]) {
+        std::rethrow_exception(escaped_by_cgu[cgu]);
+      }
+    }
+    for (const std::size_t cgu : artifacts.misses) {
+      if (outcomes[cgu].internal_error.has_value()) {
+        source.fail("E9000", *outcomes[cgu].internal_error, {0, 0});
+      }
+    }
     for (std::size_t miss = 0; miss < artifacts.misses.size(); ++miss) {
       const std::size_t cgu = artifacts.misses[miss];
       const auto& outcome = outcomes[cgu];
@@ -355,12 +368,6 @@ void EmissionBatch::Run(FileSession& session,
       }
       if (check_sinks_enabled) {
         timings.stages["sink_check"] += outcome.sink_check_ms;
-      }
-      if (escaped_by_cgu[cgu]) {
-        std::rethrow_exception(escaped_by_cgu[cgu]);
-      }
-      if (outcome.internal_error.has_value()) {
-        source.fail("E9000", *outcome.internal_error, {0, 0});
       }
       timings.counters.functions_lowered += outcome.counts.functions;
       timings.counters.ir_instructions += outcome.counts.instructions;
