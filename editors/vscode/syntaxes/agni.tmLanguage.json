@@ -36,7 +36,7 @@
           "captures": { "1": { "name": "punctuation.definition.comment.agni" } }
         },
         {
-          "comment": "Block comments do not nest (src/parser.cpp).",
+          "comment": "Block comments do not nest (src/syntax/lexer.cc).",
           "name": "comment.block.agni",
           "begin": "/\\*",
           "end": "\\*/",
@@ -333,7 +333,7 @@
       ]
     },
     "numbers": {
-      "comment": "Mirrors lex() in src/parser.cpp: separators, hex/binary bodies, alphanumeric type suffixes.",
+      "comment": "Mirrors lex() in src/syntax/lexer.cc: separators, hex/binary bodies, alphanumeric type suffixes.",
       "patterns": [
         {
           "name": "constant.numeric.float.agni",
@@ -476,7 +476,7 @@
           "captures": { "1": { "name": "storage.modifier.const.agni" } }
         },
         {
-          "comment": "`&raw x` / `&raw mut x` (D595): mirrors src/parser.cpp raw_address_follows: raw iff the next token is a word other than a keyword (`mut` `true` `false` `null` `move` `new` `match` `try` `await` count as operands), a number / char / text literal, `*` or `(` (D661); else (`&raw as T`, `&raw - 1`, `&raw [0]`, `&raw.f`) a borrow of a name `raw`.",
+          "comment": "`&raw x` / `&raw mut x` (D595): mirrors src/syntax/parser_cursor.cc raw_address_follows: raw iff the next token is a word other than a keyword (`mut` `true` `false` `null` `move` `new` `match` `try` `await` count as operands), a number / char / text literal, `*` or `(` (D661); else (`&raw as T`, `&raw - 1`, `&raw [0]`, `&raw.f`) a borrow of a name `raw`.",
           "match": "(?<=&)\\s*(raw)\\b(?=\\s+(?!(?:fn|pub|public|module|import|let|var|const|type|if|else|while|for|return|break|continue|as|own|struct|enum|fails|defer|drop|unsafe|extern|export|async|spawn|tasks|interface|impl|distinct|discard|reflect|inline|noinline)\\b)[A-Za-z_0-9]|\\s*[\"'*(]|\\s*\\$\")",
           "captures": { "1": { "name": "storage.modifier.raw.agni" } }
         }

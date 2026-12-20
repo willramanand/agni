@@ -1,4 +1,4 @@
-// External scanner: `float_literal` exactly as lex() in src/parser.cpp reads a number.
+// External scanner: `float_literal` exactly as lex() in src/syntax/lexer.cc reads a number.
 // A regex token cannot say "a `.` not followed by `.`" (no lookahead), so `1.` / `1._0` (floats
 // to the compiler) and `0..10` (integer + range) need this scanner. Anything that is not a float
 // returns false and the grammar's `integer_literal` regex takes the number.

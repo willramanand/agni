@@ -45,7 +45,7 @@ export function findMain(text: string): number {
 
 /**
  * [start, end) ranges of comments and text literals in source order, scanned like the lexer in
- * src/parser.cpp: `//` to the line end, `/*` to the first `*\/` (or the end), `"` to the closing
+ * src/syntax/lexer.cc: `//` to the line end, `/*` to the first `*\/` (or the end), `"` to the closing
  * quote with `\` escapes; a text literal never spans a line (E0007), so it stops at a newline.
  */
 export function nonCode(text: string): Array<[number, number]> {

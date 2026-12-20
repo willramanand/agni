@@ -552,8 +552,10 @@ fn main(): i32 {
 
 - D-C250 (user-overridable): foreign spellings keep their existing code and add one related `note:` (no new
   E-codes); `unsafe impl I for T` moved from E0901 to E0701 (same as `impl I for T`). Notes live in
-  `src/parser.cpp` (`fail_note`, `foreign_token_note`, `validate_identifier`, tail `;`, `|x|`, `unsafe impl`),
-  `src/source.cpp` (`'a` in `scan_char_literal`), `src/checker.cpp` (`foreign_type_note`: `Vec`, `str`, `String`
+  `src/syntax/parser_internal.h` (`fail_note`), `src/syntax/parser_cursor.cc`
+  (`foreign_token_note`, `validate_identifier`), `src/syntax/statements.cc` (tail `;`),
+  `src/syntax/expressions.cc` (`|x|`), `src/syntax/declarations.cc` (`unsafe impl`),
+  `src/syntax/literals.cc` (`'a` in `scan_char_literal`), `src/checker.cpp` (`foreign_type_note`: `Vec`, `str`, `String`
   unimported, `Box`, `Option`). Test: `tests/test_compiler.py` `test_foreign_spelling_notes`.
 - This page: ctest `agents-doctest` (`tests/test_manual.py --docs docs/agents`). A language change that breaks a
   block fails there: fix the block in the same commit.

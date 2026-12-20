@@ -2,7 +2,7 @@
  * Tree-sitter grammar for Agni (syntax only).
  *
  * The grammar recognizes syntax; it does not decide meaning. It follows the shared
- * compiler parser (src/parser.cpp) and the representative grammar in
+ * compiler parser (src/syntax/parser.cc) and the representative grammar in
  * docs/Agni_Language_Spec.md section 20, and also accepts approved forward syntax
  * that the compiler still rejects as unsupported (generic arguments, pointer and array
  * types, array literals, indexing, interfaces, conformances, closures, `extern C`/`export C`,
@@ -19,7 +19,7 @@
 /// <reference types="tree-sitter-cli/dsl" />
 // @ts-check
 
-// Operator precedence mirrors Parser::precedence in src/parser.cpp. `as` binds tighter
+// Operator precedence mirrors Parser::precedence in src/syntax/expressions.cc. `as` binds tighter
 // than every binary operator; prefix operators (`-`, `!`, `&`, `*`, `move`, `try`, ...)
 // take an operand at cast level; calls, member access and indexing bind tightest.
 const PREC = {
@@ -67,7 +67,7 @@ module.exports = grammar({
   word: $ => $.identifier,
 
   // `float_literal` (`1.5`, `1.`, `1._0`, `1e5`, suffixes) comes from src/scanner.c, which
-  // mirrors lex() in src/parser.cpp: a `.` not followed by `.` makes a float, so `0..10` stays
+  // mirrors lex() in src/syntax/lexer.cc: a `.` not followed by `.` makes a float, so `0..10` stays
   // an integer + range. A regex token cannot look ahead past the `.`.
   externals: $ => [$.float_literal],
 
@@ -800,7 +800,7 @@ module.exports = grammar({
     ),
 
     // Every expression form except a trailing named initializer (`Name { ... }`), which
-    // `match` and `if let` scrutinees do not accept (src/parser.cpp: named_initializer).
+    // `match` and `if let` scrutinees do not accept (src/syntax/expressions.cc: named_initializer).
     _scrutinee: $ => choice(
       $.generic_expression,
       $.identifier,
@@ -1005,7 +1005,7 @@ module.exports = grammar({
 
     // `&raw x` / `&raw mut x` / `&raw *p` / `&raw (*p).f` (H2.1b, D595, D661: `raw` is contextual
     // right after `&`).
-    // Mirrors src/parser.cpp raw_address_follows: the raw form iff the next token is `mut`, a
+    // Mirrors src/syntax/parser_cursor.cc raw_address_follows: the raw form iff the next token is `mut`, a
     // non-keyword word, an operand keyword (`true` `false` `null` `move` `new` `match` `try`
     // `await`), a number / char / text literal, `*` or `(` (D661: `&raw (*p).f`, `&raw(x)`);
     // anything else borrows a name `raw`. GLR keeps both readings: this rule's +1 picks the raw
@@ -1235,7 +1235,7 @@ module.exports = grammar({
 
     // ---------------------------------------------------------------- literals
 
-    // Mirrors lex() in src/parser.cpp: `0x`/`0b` bodies and alphanumeric type suffixes
+    // Mirrors lex() in src/syntax/lexer.cc: `0x`/`0b` bodies and alphanumeric type suffixes
     // (`0x2a_i32`, `42u8`) belong to the token; the checker validates them.
     integer_literal: _ => token(/[0-9][0-9A-Za-z_]*/),
 
@@ -1296,7 +1296,7 @@ module.exports = grammar({
       choice(/u\{[0-9A-Fa-f]*\}/, /[^\r\n]/),
     )),
 
-    // Mirrors scan_char_literal (src/source.cpp): `'x'`, `b'x'`, `'\n'`, `'\u{1F600}'`, `b'\xFF'`.
+    // Mirrors scan_char_literal (src/syntax/literals.cc): `'x'`, `b'x'`, `'\n'`, `'\u{1F600}'`, `b'\xFF'`.
     // Validation (empty, several scalars, bad escapes, non-ASCII `b'..'`) is the compiler's job
     // (E0008 / E0009); the token only needs to end at the closing quote.
     char_literal: _ => token(seq(

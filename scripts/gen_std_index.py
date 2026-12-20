@@ -95,7 +95,7 @@ IMPORT_TOKEN = re.compile(r"//[^\n]*|/\*.*?\*/|::|\w+|\S", re.DOTALL)
 
 
 def import_heads(source: str, start: int) -> tuple[list[str], int]:
-    """Flatten a public import tree as in parser.cpp import_tree (D1104)."""
+    """Flatten a public import tree as in syntax/declarations.cc import_tree (D1104)."""
     tokens = (m for m in IMPORT_TOKEN.finditer(source, start)
               if not m[0].startswith(("//", "/*")))
     token = next(tokens, None)

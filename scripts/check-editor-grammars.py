@@ -44,7 +44,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GRAMMAR = ROOT / "editors" / "tree-sitter-agni"
 TESTS = ROOT / "tests"
 
-# Compiler diagnostics that mean "this text is not valid syntax" (src/parser.cpp).
+# Compiler diagnostics that mean "this text is not valid syntax" (src/syntax/parser.cc).
 SYNTAX_CODES = {"E0003", "E0004", "E0006", "E0007", "E0100-lex", "E0106"}
 VALID_CASE_STATUSES = {"run_success", "compile_success", "runtime_trap", "binding_success",
                        "header_and_manifest_success", "cache_contract_success"}

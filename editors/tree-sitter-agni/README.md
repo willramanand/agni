@@ -1,6 +1,6 @@
 # tree-sitter-agni
 
-Syntax-only tree-sitter grammar for Agni. It follows the accepted syntax of `src/parser.cpp`
+Syntax-only tree-sitter grammar for Agni. It follows the accepted syntax of `src/syntax/parser.cc`
 and the language specification, plus planned forward syntax (interfaces, generics, async,
 closures, arrays, C interop layouts) so editors keep highlighting code written ahead of the
 compiler. It never decides validity: the compiler and `agni lsp` do.
