@@ -1,0 +1,174 @@
+#include "modules/load.h"
+
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <system_error>
+
+#include "diagnostics/diagnostic.h"
+#include "model/ast.h"
+#include "model/module.h"
+#include "model/program.h"
+#include "model/unit.h"
+#include "modules/source_provider.h"
+#include "source/input_probe.h"
+#include "source/source_file.h"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
+#include "target.hpp"
+
+namespace
+{
+namespace Fs = std::filesystem;
+
+struct DiskSources final : crux::SourceProvider
+{
+    [[nodiscard]]
+    auto Text(const Fs::path&) const noexcept -> const std::string* override
+    {
+        return nullptr;
+    }
+};
+
+[[nodiscard]]
+auto Write(const Fs::path& path, std::string_view contents) -> bool
+{
+    std::ofstream file(path, std::ios::binary);
+    file << contents;
+    file.close();
+    return file.good();
+}
+
+[[nodiscard]]
+auto ParseFixture(crux::Source& source) -> crux::Module
+{
+    auto module = crux::Parse(source, crux::Lex(source));
+    // Text literals add an implicit standard string view import. Isolate the
+    // embed walk from the installed library and its transitive source probes.
+    module.imports.clear();
+    return module;
+}
+
+[[nodiscard]]
+auto ReadInputs(const Fs::path& root) -> bool
+{
+    std::error_code error;
+    if (!Fs::create_directories(root / "assets" / "pictures", error))
+    {
+        return false;
+    }
+    const std::string k_Binary("a\0b", 3);
+    if (!Write(root / "assets" / "z", "last") || !Write(root / "assets" / "pictures" / "logo", k_Binary) ||
+        !Write(root / "assets" / "a", "first"))
+    {
+        return false;
+    }
+    crux::Source entry{(root / "main.agni").string(),
+                       R"(module app;
+           fn read() {
+               let bytes = @build::embed("assets/pictures/logo");
+               let dir = @build::embed_dir("assets");
+           })",
+                       {}};
+    entry.validate();
+    const auto k_Program = crux::LoadProgram(entry, ParseFixture(entry), root);
+    if (!entry.diagnostics.empty() || k_Program.units.size() != 1)
+    {
+        return false;
+    }
+    const auto& unit = *k_Program.units.front();
+    if (unit.embedded.size() != 4 || unit.embedded[0].bytes != k_Binary || unit.embedded[1].bytes != "first" ||
+        unit.embedded[2].bytes != k_Binary || unit.embedded[3].bytes != "last" || unit.module.embeds.size() != 2)
+    {
+        return false;
+    }
+    const auto& entries = unit.module.embeds[1].node->args;
+    if (entries.size() != 6 || entries[0]->text != "a" || entries[1]->text != "first" ||
+        entries[2]->text != "pictures/logo" || entries[3]->text != k_Binary || entries[4]->text != "z" ||
+        entries[5]->text != "last")
+    {
+        return false;
+    }
+    unsigned listings = 0;
+    for (const auto& probe : k_Program.inputs_log)
+    {
+        if (probe.kind == crux::InputProbe::DirListing)
+        {
+            ++listings;
+        }
+    }
+    return listings == 2;
+}
+
+[[nodiscard]]
+auto RecoverInOrder(const Fs::path& root) -> bool
+{
+    if (!Write(root / "invalid.txt", "\xff") || !Write(root / "valid.txt", "ok"))
+    {
+        return false;
+    }
+    crux::Source entry{(root / "other.agni").string(),
+                       R"(module other;
+        fn read() {
+            let reserved = @build::embed("NUL.txt");
+            let missing = @build::embed("absent");
+            let invalid = @build::embed_text("invalid.txt");
+            let valid = @build::embed_text("valid.txt");
+        })",
+                       {}};
+    entry.validate();
+    const DiskSources k_Files;
+    const auto k_Program =
+        crux::LoadProgramPartial(entry, ParseFixture(entry), root, nullptr, crux::host_target(), k_Files);
+    if (entry.diagnostics.size() != 3 || entry.diagnostics[0].code != "E0890" || entry.diagnostics[1].code != "E0891" ||
+        entry.diagnostics[2].code != "E0894" || k_Program.units.size() != 1)
+    {
+        return false;
+    }
+    const auto& unit = *k_Program.units.front();
+    if (unit.module.embeds.size() != 4 || unit.embedded.size() != 1 || unit.embedded[0].bytes != "ok")
+    {
+        return false;
+    }
+    for (const auto& site : unit.module.embeds)
+    {
+        if (site.node->embed_pending)
+        {
+            return false;
+        }
+    }
+    return unit.module.embeds[0].node->text.empty() && unit.module.embeds[1].node->text.empty() &&
+           unit.module.embeds[2].node->text.empty() && unit.module.embeds[3].node->text == "ok";
+}
+} // namespace
+
+auto main() -> int
+{
+    std::error_code error;
+    const auto k_Temp = Fs::temp_directory_path(error);
+    if (error)
+    {
+        return 1;
+    }
+    const auto k_Stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto k_Root = k_Temp / ("agni-embedded-inputs-" + std::to_string(k_Stamp));
+    if (!Fs::create_directory(k_Root, error))
+    {
+        return 1;
+    }
+    const bool k_Read = ReadInputs(k_Root);
+    const bool k_Recovered = RecoverInOrder(k_Root);
+    Fs::remove_all(k_Root, error);
+    if (!k_Read)
+    {
+        std::fputs("Embedded bytes, order or directory probes differ\n", stderr);
+    }
+    if (!k_Recovered)
+    {
+        std::fputs("Embed diagnostics or later recovery differ\n", stderr);
+    }
+    return k_Read && k_Recovered && !error ? 0 : 1;
+}

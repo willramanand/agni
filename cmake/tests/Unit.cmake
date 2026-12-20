@@ -643,6 +643,11 @@ target_link_libraries(agni-module-load-tests PRIVATE crux_frontend crux_noop)
 target_compile_options(agni-module-load-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME module-load COMMAND agni-module-load-tests)
 
+add_executable(agni-embedded-inputs-tests tests/modules/EmbeddedInputsTests.cpp)
+target_link_libraries(agni-embedded-inputs-tests PRIVATE crux_frontend crux_noop)
+target_compile_options(agni-embedded-inputs-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME embedded-inputs COMMAND agni-embedded-inputs-tests)
+
 add_executable(agni-snapshot-format-tests tests/cache/snapshot_format_test.cc)
 target_link_libraries(agni-snapshot-format-tests PRIVATE crux_frontend crux_noop)
 target_compile_options(agni-snapshot-format-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
