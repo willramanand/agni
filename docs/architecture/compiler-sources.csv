@@ -1125,3 +1125,5 @@ src/checker.cpp,src/sema/body/AsyncOperations.hpp,sema,src/sema/body/AsyncOperat
 src/checker.cpp,src/sema/body/AsyncOperations.cpp,sema,src/sema/body/AsyncOperations.cpp,6,all,crux_frontend,create async operations and poll methods for direct calls and conformance replay
 src/checker.cpp,src/sema/conformance/Rules.hpp,sema,src/sema/conformance/Rules.hpp,6,all,,validate conditional requirements and associated ownership for both conformance syntaxes
 src/checker.cpp,src/sema/conformance/Rules.cpp,sema,src/sema/conformance/Rules.cpp,6,all,crux_frontend,validate conditional requirements and associated ownership for both conformance syntaxes
+src/checker.cpp,src/sema/conformance/AssociatedConstants.hpp,sema,src/sema/conformance/AssociatedConstants.hpp,6,all,,track associated constant claims and resolve their declared types in the declaring interface scope
+src/checker.cpp,src/sema/conformance/AssociatedConstants.cpp,sema,src/sema/conformance/AssociatedConstants.cpp,6,all,crux_frontend,track associated constant claims and resolve their declared types in the declaring interface scope

@@ -96,6 +96,7 @@
 #include "sema/body/worker_context.h"
 #include "sema/body/worker_outcome.h"
 #include "sema/check_program.h"
+#include "sema/conformance/AssociatedConstants.hpp"
 #include "sema/conformance/Rules.hpp"
 #include "sema/conformance/AssociatedChecks.hpp"
 #include "sema/conformance/DefaultMethods.hpp"
@@ -20971,7 +20972,7 @@ class Phases {
             Source* operationSource = checkers[index] ? unit->source : nullptr;
             check_statements(*unit, operationSource);
             check_conformances(*unit, operationSource);
-            check_unclaimed_consts(*unit);
+            constants_.CheckUnclaimed(recovery_, *unit);
         }
         associated_checks_.CheckBounds(program);
         c_symbols.CheckSignatures();
@@ -21049,107 +21050,8 @@ class Phases {
     // (interface module.name, target) -> the type argument lists declared in the unit being
     // checked, by its impls and its list conformances alike (one conformance each, E0418).
     std::map<std::pair<std::string, std::string>, std::vector<std::vector<Type>>> declared;
-    // R4-11 (D1011): an interface const's type, resolved once in the interface's unit (no
-    // type parameter of the user in scope); `Self` there is E0901.
-    const Type& associated_const_type(Unit& owner, const Interface& interface,
-                                      const AssociatedConst& r) {
-        auto& slot = const_cast<AssociatedConst&>(r);
-        if (!slot.resolved) {
-            const auto* scope = program.type_parameters;
-            program.type_parameters = nullptr;
-            struct Restore {
-                Program& program;
-                const std::vector<GenericParam>* scope;
-                ~Restore() {
-                    program.type_parameters = scope;
-                }
-            } restore{program, scope};
-            if (MentionsRequirementSelf(interface, r.type)) {
-                owner.source->fail("E0901",
-                                   "an interface constant typed by `Self` is not supported; "
-                                   "give `" +
-                                       r.name + "` a concrete scalar type",
-                                   r.span);
-            }
-            slot.resolved = ResolveType(program, owner, r.type, r.span);
-        }
-        return *slot.resolved;
-    }
-    // R4-11 (D1011): the conformance `written impl I` (in `unit`) gives every `const NAME: T;`
-    // of I as the module constant `written.NAME` of type T (E0412 missing, E0413 another type);
-    // recorded for `T.NAME` in generic instances (program.associated_consts).
-    std::map<const Constant*, const Interface*> claimed_consts;
     AssociatedChecks associated_checks_;
-    void check_associated_consts(Unit& unit, Unit* interface_unit, const Interface& interface,
-                                 const std::string& written, const std::string& key,
-                                 const std::string& what, Span span) {
-        if (interface.constants.empty()) {
-            return;
-        }
-        auto& source = *unit.source;
-        std::map<std::string, const Constant*> found;
-        for (const auto& r : interface.constants) {
-            const Constant* given = nullptr;
-            for (const auto& c : unit.module.constants) {
-                if (c.name == written + '.' + r.name) {
-                    given = &c;
-                }
-            }
-            if (!given) {
-                std::string message = what + " is missing associated constant '" + r.name;
-                message.append("'; add `const ").append(written).append(".").append(r.name);
-                message.append(": ").append(display_type(r.type)).append(" = ..;`");
-                source.fail(MissingRequirementDiagnostic(source, interface, written,
-                                                MissingRequirement::Kind::AssocConst, r.name,
-                                                std::move(message), span));
-            }
-            // D1016: one `const X.N` cannot serve two interfaces that both declare N.
-            if (const auto [at, fresh] = claimed_consts.emplace(given, &interface);
-                !fresh && at->second != &interface) {
-                std::string message = "associated constant '" + r.name + "' is declared by both ";
-                message.append(at->second->name).append(" and ").append(interface.name);
-                message.append(", which ").append(written).append(" implements; one `const ");
-                message.append(written).append(".").append(r.name);
-                message.append("` cannot serve both (rename one of them)");
-                source.fail("E0416", message, given->span);
-            }
-            if (given->poisoned) {
-                continue;
-            }
-            const Type& want =
-                associated_const_type(interface_unit ? *interface_unit : unit, interface, r);
-            if (given->type != want) {
-                source.fail("E0413",
-                            "associated constant '" + given->name + "' has type " +
-                                display_type(given->type) + ", but " + what + " requires " +
-                                display_type(want),
-                            given->span);
-            }
-            found.emplace(r.name, given);
-        }
-        if (&unit == program.units[0].get() &&
-            !program.associated_consts.contains({&interface, key})) {
-            program.root_associated_consts.emplace(&interface, key);
-        }
-        program.associated_consts[{&interface, key}] = std::move(found);
-    }
-    // R4-11: a `const X.NAME` no conformance of the module claimed names no requirement.
-    void check_unclaimed_consts(Unit& unit) {
-        for (auto& c : unit.module.constants) {
-            const auto dot = c.name.find('.');
-            if (dot == std::string::npos || claimed_consts.contains(&c)) {
-                continue;
-            }
-            recovery_.Check(*unit.source, c, [&] {
-                unit.source->fail("E0413",
-                                  "'" + c.name.substr(dot + 1) +
-                                      "' is not an associated constant of an interface "
-                                      "this module's conformances of '" +
-                                      c.name.substr(0, dot) + "' declare",
-                                  c.span);
-            });
-        }
-    }
+    AssociatedConstants constants_;
     void check_statements(Unit& unit, Source* operationSource) {
         auto& module = unit.module;
         auto& source = *unit.source;
@@ -21304,7 +21206,7 @@ class Phases {
                             what + " is missing associated type '" + r.name + "'", impl.span));
                     }
                 }
-                check_associated_consts(unit, owner, *interface, impl.target.name.str(), key, what,
+                constants_.Check(program, unit, owner, *interface, impl.target.name.str(), key, what,
                                         impl.span);
                 // D475: `T.Name` maps through this once a generic instance binds T.
                 if (&unit == program.units[0].get() &&
@@ -21658,7 +21560,7 @@ class Phases {
                 continue;
             }
             recovery_.Check(source, decl, [&] {
-                const Interface& interface = *entry.interface.m_Interface;
+                Interface& interface = *entry.interface.m_Interface;
                 const auto& target = *decl.resolved_target;
                 const std::string path = decl.interface_type.name;
                 auto requirement_site = [&](Diagnostic d, Span span, const char* what) {
@@ -21690,7 +21592,7 @@ class Phases {
                             r.span, "associated type declared here");
                     }
                 }
-                check_associated_consts(unit, entry.interface.m_Owner, interface,
+                constants_.Check(program, unit, entry.interface.m_Owner, interface,
                                         decl.target.name.str(), entry.key,
                                         display_type(target) + " impl " + path, decl.span);
                 // Keyed by the template for a generic target (project_associated maps it).
