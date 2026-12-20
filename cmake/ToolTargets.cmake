@@ -137,7 +137,7 @@ add_library(agni_cli_route STATIC src/cli/command_route.cc src/cli/project_reque
 target_include_directories(agni_cli_route PUBLIC src)
 target_compile_features(agni_cli_route PRIVATE cxx_std_23)
 set_target_properties(agni_cli_route PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_cli_route PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(agni_cli_route PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 add_executable(agni src/cli/main.cc src/cli/daemon_command.cc src/cli/symbolize_command.cc
   src/cli/relay.cc src/cli/project_options.cc src/cli/project_report.cc
   src/cli/compiler_inputs.cc src/cli/clean_command.cc src/cli/fix_command.cc
