@@ -232,7 +232,7 @@ int main(int argc, char** argv) {
         const int base_nice = getpriority(PRIO_PROCESS, 0);
         require(errno == 0, "getpriority failed");
         if (base_nice < 10) {
-            Agni::SetProcessPriority(Agni::ProcessPriority::kBelowNormal);
+            Agni::SetProcessPriority(Agni::ProcessPriority::BelowNormal);
             std::string tool_nice, user_nice, failure;
             std::thread worker([&] {
                 try {
@@ -242,7 +242,7 @@ int main(int argc, char** argv) {
                         failure = tool.error();
                         return;
                     }
-                    tool_nice = tool->out;
+                    tool_nice = tool->m_Out;
                     const auto user =
                         Agni::TryCaptureProcess({self, "--print-nice"}, SIZE_MAX, false, 0, nullptr,
                                                 nullptr, nullptr, nullptr, false, true);
@@ -250,7 +250,7 @@ int main(int argc, char** argv) {
                         failure = user.error();
                         return;
                     }
-                    user_nice = user->out;
+                    user_nice = user->m_Out;
                 } catch (const std::exception& e) {
                     failure = e.what();
                 }

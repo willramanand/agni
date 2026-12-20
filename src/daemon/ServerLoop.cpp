@@ -415,13 +415,13 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
     const fs::path sock_path(endpoint_addr);
     if (!ensure_secure_socket_dir(sock_path.parent_path())) {
         std::fprintf(stderr, "%s: daemon: cannot secure socket directory %s\n",
-                     std::string(tool_name).c_str(), sock_path.parent_path().c_str());
+                     std::string(k_ToolName).c_str(), sock_path.parent_path().c_str());
         return 1;
     }
     struct sockaddr_un addr{};
     if (endpoint_addr.size() >= sizeof(addr.sun_path)) {
         std::fprintf(stderr, "%s: daemon: socket path exceeds sun_path limit\n",
-                     std::string(tool_name).c_str());
+                     std::string(k_ToolName).c_str());
         return 1;
     }
 
