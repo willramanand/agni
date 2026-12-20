@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <vector>
 
-#include "borrow_place.hpp"
+#include "borrow/place.h"
 
 namespace crux::borrow_internal {
 

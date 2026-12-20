@@ -17,7 +17,7 @@ struct Function;
 // (also a body refused over its budget, D100). `root_only` (editor root
 // recheck): borrow-checks units[0] alone, the other units' results staying as
 // computed; valid only after a full pass set program.borrows_checked. `facts`
-// (borrow_facts.hpp, D260): when set, receives the move / loan facts of every
+// (borrow/facts.h, D260): when set, receives the move / loan facts of every
 // body checked; a failing body's facts stop at its error.
 struct BorrowFacts;
 void check_borrows(Program& program, uint64_t& work, bool root_only = false,

@@ -18,8 +18,8 @@
 #include "borrow/options.h"
 #include "borrow/places.h"
 #include "borrow/work.h"
-#include "borrow_sparse.hpp"
-#include "borrow_view.hpp"
+#include "borrow/sparse.h"
+#include "borrow/view.h"
 #include "model/type.h"
 #include "source/span.h"
 
@@ -447,7 +447,7 @@ inline uint64_t facts(const Deferred& action) {
   }
   return total;
 }
-// The dense flow state behind the rule code's view (borrow_view.hpp, sp4 D156).
+// The dense flow state behind the rule code's view (borrow/view.h, sp4 D156).
 struct StateTraits {
   using Locals = borrow_internal::Locals;
   using Local = borrow_internal::Local;

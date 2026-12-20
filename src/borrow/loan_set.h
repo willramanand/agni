@@ -14,8 +14,8 @@
 
 #include "borrow/options.h"
 #include "borrow/places.h"
-#include "borrow_place.hpp"
-#include "borrow_sparse.hpp"
+#include "borrow/place.h"
+#include "borrow/sparse.h"
 #include "source/span.h"
 
 namespace crux {

@@ -4,7 +4,7 @@
 #include "base/digest.h"
 #include "body_result.hpp"
 #include "borrow/check.h"
-#include "borrow_facts.hpp"
+#include "borrow/facts.h"
 #include "build_cache.hpp"
 #include "build_id.hpp"
 #include "c_header.hpp"
@@ -68,7 +68,7 @@
 #include "native_tools.hpp"
 #include "natvis.hpp"
 #include "noop.hpp"
-#include "pinning.hpp"
+#include "borrow/pinning.h"
 #include "platform/environment.h"
 #include "platform/file_lock.h"
 #include "platform/file_stat.h"
@@ -654,7 +654,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             active = "ownership";
             timings.measure("reference_loans", [&] {
                 // Test-only (R3d.5 contract test): AGNI_INTERNAL_BORROW_FACTS=<file> writes the
-                // borrow facts (borrow_facts.hpp) as JSON lines, also when the check fails.
+                // borrow facts (borrow/facts.h) as JSON lines, also when the check fails.
                 const auto facts_file = EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
                 if (!facts_file) {
                     check_borrows(program, timings.counters.borrow_work);

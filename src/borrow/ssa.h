@@ -8,7 +8,7 @@
 // point of the edge's target, so a prune there visits the dying symbols only, not every live
 // holder.
 
-#include "borrow_cfg.hpp"
+#include "borrow/cfg.h"
 
 #include <cstdint>
 #include <unordered_map>

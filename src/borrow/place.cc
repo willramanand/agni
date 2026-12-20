@@ -1,4 +1,4 @@
-#include "borrow_place.hpp"
+#include "borrow/place.h"
 
 namespace crux::borrow_place {
 

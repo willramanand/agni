@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <optional>
 
-#include "borrow_results.hpp"
+#include "borrow/results.h"
 #include "diagnostics/diagnostic.h"
 
 namespace crux {

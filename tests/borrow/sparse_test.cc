@@ -2,7 +2,7 @@
 // (`borrow_sparse::Regions`) on its own: base hash-consing, pair union memo, keyed phi
 // keep / replace / self-grow, materialize through cycles. Prints "ok" and exits 0, or prints
 // the failed check and exits 1.
-#include "borrow_sparse.hpp"
+#include "borrow/sparse.h"
 
 #include <algorithm>
 #include <cstdint>

@@ -94,7 +94,7 @@ class LangItemInventory(unittest.TestCase):
             if source == 'lsp/features_navigation.cpp':
                 # Hover doc card heuristic for doc::ContractLevel mirrors src/doc/json.cpp.
                 text = re.sub(r'iface\.name != "(?:Eq|Order|Hash|Describe|Operation)"', '', text)
-            if source == 'pinning.cpp':
+            if source == 'borrow/pinning.cpp':
                 # Checked alongside `lookup.op_iface` resolved via `LangItem::Operation`.
                 text = re.sub(
                     r'f->conformance_qualifier\s*&&\s*lookup\.op_iface\s*&&\s*'

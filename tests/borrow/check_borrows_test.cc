@@ -9,7 +9,7 @@
 #include <string_view>
 
 #include "borrow/check.h"
-#include "borrow_facts.hpp"
+#include "borrow/facts.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
 #include "model/function.h"

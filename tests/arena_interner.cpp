@@ -1,6 +1,6 @@
 #include "base/interner.h"
 #include "base/string_hash.h"
-#include "borrow_cfg.hpp"
+#include "borrow/cfg.h"
 #include "model/annotation.h"
 #include "model/arena.h"
 #include "model/ast.h"

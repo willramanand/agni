@@ -8,7 +8,7 @@
 #include <exception>
 #include <utility>
 
-#include "borrow_undo.hpp"
+#include "borrow/undo.h"
 
 namespace crux::borrow_internal {
 
@@ -193,7 +193,7 @@ auto dovetail(H h_query, C c_query) -> decltype(h_query()) {
 // E0002 must not depend on a test hook.
 struct MeterPause {
   // sp6h (sp6g3b review): memo / index fills made while paused are undone too,
-  // so a hook's rerun never pre-pays the metered pass (borrow_undo.hpp).
+  // so a hook's rerun never pre-pays the metered pass (borrow/undo.h).
   borrow_undo::MemoUndoScope undo;
   uint64_t work = borrow_work(), budget = borrow_budget(),
            limit = dovetail_limit();

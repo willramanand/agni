@@ -5,7 +5,7 @@
 // oracle (D176). Left here: the per-transfer write log the static-defs hook reads (sp6h) and the
 // loan region table (`Regions`, sp6e1) the engine's RefSet holds.
 
-#include "borrow_undo.hpp"
+#include "borrow/undo.h"
 
 #include <algorithm>
 #include <array>

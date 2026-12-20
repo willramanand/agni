@@ -6,7 +6,7 @@
 // each node built, each memo probe and each place-trie step charges the work meter, so a table's
 // size is bounded by the body's units (budget O(source), D107).
 
-#include "borrow_undo.hpp"
+#include "borrow/undo.h"
 
 #include <algorithm>
 #include <bit>

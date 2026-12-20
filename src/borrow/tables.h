@@ -15,8 +15,8 @@
 
 #include "borrow/loan_set.h"
 #include "borrow/places.h"
-#include "borrow_cfg.hpp"
-#include "borrow_place.hpp"
+#include "borrow/cfg.h"
+#include "borrow/place.h"
 #include "model/ast.h"
 #include "model/function.h"
 #include "model/type.h"

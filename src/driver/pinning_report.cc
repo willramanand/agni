@@ -7,7 +7,7 @@
 #include "diagnostics/stop.h"
 #include "model/program.h"
 #include "model/unit.h"
-#include "pinning.hpp"
+#include "borrow/pinning.h"
 #include "source/source_file.h"
 
 namespace crux {

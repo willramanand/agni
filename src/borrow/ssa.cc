@@ -1,4 +1,4 @@
-#include "borrow_ssa.hpp"
+#include "borrow/ssa.h"
 
 #include <algorithm>
 #include <iterator>
@@ -35,7 +35,7 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter) : graph(graph) 
     // Loop forest (Havlak-style, union-find): heads innermost first (an inner head is built
     // after its outer one, so a larger index), each natural loop found by a backward search from
     // its latches that steps over already-collapsed inner loops. The builder's first edge into a
-    // head is the entry edge (borrow_cfg.cpp: `edge(current, head)` right after `block()`).
+    // head is the entry edge (borrow/cfg.cc: `edge(current, head)` right after `block()`).
     std::vector<uint32_t> innermost(count, none), parent(count, none), rep(count);
     std::vector<bool> head(count, false);
     for (uint32_t b = 0; b < count; ++b) {

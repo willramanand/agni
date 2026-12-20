@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "borrow_cfg.hpp"
+#include "borrow/cfg.h"
 
 namespace crux {
 struct Expr;
@@ -130,7 +130,7 @@ class StaticDefs {
 };
 
 // sp6i slice 2 (sp6 §8, D167, D422): shared loop-head phis. The loop forest
-// over the forward graph (borrow_ssa.cpp's union-find: a head's first
+// over the forward graph (borrow/ssa.cc's union-find: a head's first
 // predecessor is its entry edge, inner heads have larger indexes) laid out so
 // each loop is one contiguous position range, and per symbol the sorted
 // positions of the blocks whose static-defs rows name it. A head h shares its

@@ -1,6 +1,6 @@
-#include "pinning.hpp"
+#include "borrow/pinning.h"
 
-#include "borrow_cfg.hpp"
+#include "borrow/cfg.h"
 #include "diagnostic_rules.hpp"
 
 #include <algorithm>

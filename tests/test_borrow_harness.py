@@ -23,7 +23,7 @@ import borrow_calibrate  # noqa: E402
 import borrow_diff  # noqa: E402
 import borrow_shapes  # noqa: E402
 import borrow_bench  # noqa: E402
-from cpp_source import borrow_sources, compact  # noqa: E402
+from cpp_source import borrow_sources, compact, without_comments  # noqa: E402
 from work_dir import work_dir  # noqa: E402
 
 COMPILER = Path(sys.argv[1]).resolve()
@@ -730,13 +730,15 @@ def check_state_access(case, root):
         if path == root / "borrow/view.h":
             continue
         if hit := member.search(source):
-            case.fail(f"{path}: State member use outside borrow_view.hpp: {hit[0]}")
+            case.fail(f"{path}: State member use outside borrow/view.h: {hit[0]}")
     case.assertEqual(aliases, 1, "expected the borrow view's State alias")
 
 
 def check_fact_hooks(case, root):
-    code = "\n".join(compact(path.read_text(encoding="utf-8")) for path in borrow_sources(root))
-    case.assertIn('#include"borrow_facts.hpp"', code)
+    sources = [path.read_text(encoding="utf-8") for path in borrow_sources(root)]
+    include = re.compile(r'^\s*#\s*include\s*"borrow/facts\.h"\s*$', re.M)
+    case.assertTrue(any(include.search(without_comments(text)) for text in sources))
+    code = "\n".join(map(compact, sources))
     case.assertEqual(code.count("record_move(source,e.span,e.args[0]->span);"), 2)  # whole + field
     case.assertEqual(code.count("record_loan(source,loan.span,loan.mut);"), 1)
     case.assertIn("record_loan_use(source,loan.span,loan.mut,e.span);", code)
@@ -780,7 +782,7 @@ class BorrowSourceTests(unittest.TestCase):
             nested = src / "borrow/engine"
             nested.mkdir(parents=True)
             (src / "borrow/check_borrows.cc").write_text(
-                '#include "borrow_facts.hpp"\nvoid check_borrows(BorrowFacts* facts) {}', encoding="utf-8")
+                '#include "borrow/facts.h"\nvoid check_borrows(BorrowFacts* facts) {}', encoding="utf-8")
             state = nested / "state.h"
             alias = "using State = borrow_view::Dense<StateTraits>;"
             state.write_text(alias, encoding="utf-8")
@@ -798,6 +800,11 @@ class BorrowSourceTests(unittest.TestCase):
                 check_state_access(self, src)
             nested_view.unlink()
             check_fact_hooks(self, src)
+            entry = src / "borrow/check_borrows.cc"
+            entry.write_text("// " + entry.read_text(encoding="utf-8"), encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                check_fact_hooks(self, src)
+            entry.write_text(entry.read_text(encoding="utf-8").removeprefix("// "), encoding="utf-8")
             state.write_text(alias + "\nreturn access . held_ ;", encoding="utf-8")
             with self.assertRaises(AssertionError):
                 check_state_access(self, src)
@@ -807,18 +814,18 @@ class BorrowSourceTests(unittest.TestCase):
 
 
 class SeamTests(unittest.TestCase):
-    """sp4 (D156): rule code reaches a flow state only through borrow_view.hpp's methods."""
+    """sp4 (D156): rule code reaches a flow state only through borrow/view.h's methods."""
 
     def test_borrow_seam(self):
         check_state_access(self, ROOT / "src")
-        view = (ROOT / "src" / "borrow_view.hpp").read_text(encoding="utf-8")
+        view = (ROOT / "src" / "borrow/view.h").read_text(encoding="utf-8")
         private = compact(view).split("private:", 1)[1].split("public:", 1)[0]
         for member in ("Locals storage;", "Ids borrowers_;", "std::vector<Held> held_;", "bool reachable_"):
             self.assertIn(compact(member), private)
 
 
 class FactsTests(unittest.TestCase):
-    """R3d.5 (D260): the borrow export seam. Every engine fills borrow_facts.hpp at its move / loan
+    """R3d.5 (D260): the borrow export seam. Every engine fills borrow/facts.h at its move / loan
     points; sp6 keeps these hooks (history.md#editor-r3d Notes `### R3d.5`)."""
 
     PROGRAM = ("module facts;\nstruct Item {\n    value: i32;\n}\nfn take(item: own Item): i32 {\n"

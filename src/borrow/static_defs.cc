@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "borrow_cfg.hpp"
+#include "borrow/cfg.h"
 #include "language/lang_items.h"
 #include "model/ast.h"
 #include "model/function.h"
@@ -543,7 +543,7 @@ ShareForest::ShareForest(const borrow_cfg::Forward& graph,
       return;
     }
   }
-  // Layout (borrow_ssa.cpp): each loop's blocks and inner loops in block order.
+  // Layout (borrow/ssa.cc): each loop's blocks and inner loops in block order.
   const uint32_t root = count;
   std::vector<std::vector<uint32_t>> children(count + 1);
   for (uint32_t b = 0; b < count; ++b) {

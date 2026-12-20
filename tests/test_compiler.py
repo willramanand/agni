@@ -6632,7 +6632,7 @@ fn main(): i32 {
 
     def test_sparse_crosscheck_meter(self):
         # R4a+ sp6h (sp6g3b review should): CROSSCHECK's reruns run off the meter and their memo /
-        # index fills are undone (borrow_undo.hpp), so units and the E0002 budget point are the
+        # index fills are undone (borrow/undo.h), so units and the E0002 budget point are the
         # same with the hook on or off. Old code: the reruns pre-filled memos (chain n=15: 2810
         # units plain, 2616 with CROSSCHECK; live borrowers ~7K fewer near the budget).
         plain={}

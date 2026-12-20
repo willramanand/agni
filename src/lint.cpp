@@ -6,7 +6,7 @@
 
 #include "lint/lint.h"
 
-#include "borrow_results.hpp"
+#include "borrow/results.h"
 #include "capability_graph.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"

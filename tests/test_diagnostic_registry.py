@@ -189,7 +189,8 @@ class Registry(unittest.TestCase):
         # A split pass can emit diagnostics without going through the driver.
         passes = [path for path in source_paths(root)
                   if path.relative_to(root).parts[0] in {"sema", "borrow"}]
-        results = rule_files(root, ("borrow_results",), {".hpp", ".h"})
+        results = [root / "borrow/results.h"]
+        self.assertTrue(results[0].is_file(), str(results[0]))
         for path in sorted(set(borrowing + checker + passes + parser)):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r'\bfail\s*\(\s*"E020[347]"', str(path))
         for path in sorted(set(borrowing + checker + passes + results)):
@@ -198,7 +199,7 @@ class Registry(unittest.TestCase):
     def test_typed_sites_during_move(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
-            for name in ("borrow/check_borrows.cc", "borrow/borrow_results.h", "syntax/parser.cc",
+            for name in ("borrow/check_borrows.cc", "borrow/results.h", "syntax/parser.cc",
                          "checker.cpp", "sema/check_program.cc", "other/checker.cc",
                          "sema/passes/signatures.cc", "syntax/declarations.cc", "borrow/impl/loan.h"):
                 path = root / name
@@ -206,7 +207,7 @@ class Registry(unittest.TestCase):
                 path.touch()
             self.check_typed_sites(root)
             for name, code in (("other/checker.cc", 'fail("E0203");'),
-                               ("borrow/borrow_results.h", '"E0902"'),
+                               ("borrow/results.h", '"E0902"'),
                                ("sema/passes/signatures.cc", '"E0202"'),
                                ("syntax/declarations.cc", 'fail("E0204");'),
                                ("borrow/impl/loan.h", 'fail("E0207");')):

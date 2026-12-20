@@ -1,7 +1,7 @@
 #pragma once
 
 // Per-function control-flow graph over the checked AST (history.md#r4-foundations R4a a3, D104):
-// blocks of pointers into the existing statements and expressions, no new IR. borrow_ssa.hpp
+// blocks of pointers into the existing statements and expressions, no new IR. borrow/ssa.h
 // computes liveness over it; the borrow checker prunes at its record points (sp3, D155).
 
 #include "model/ast.h"

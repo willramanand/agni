@@ -2,7 +2,7 @@
 // Documents and analysis.
 #include "analysis/resolution_index.h"
 #include "analysis_session.hpp"
-#include "borrow_facts.hpp"
+#include "borrow/facts.h"
 #include "interval_index.hpp"
 #include "model/program.h"
 #include "modules/source_plan.h"
