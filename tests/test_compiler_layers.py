@@ -16,7 +16,10 @@ class LayersTest(unittest.TestCase):
                                ("lsp", "link"), ("model", "cache"),
                                ("backend/x64", "backend/llvm"), ("backend/x64", "link"),
                                ("link", "backend/x64"), ("link", "backend/llvm"), ("link", "driver"),
-                               ("link", "cache"), ("cache/products", "cache")):
+                               ("link", "cache"), ("cache/products", "cache"),
+                               ("backend/llvm", "backend/x64"), ("backend/llvm", "daemon"),
+                               ("backend/llvm", "link"), ("backend/llvm", "driver"),
+                               ("backend/llvm", "cache")):
             with self.subTest(source=source, target=target):
                 with tempfile.TemporaryDirectory() as directory:
                     root = Path(directory).resolve()

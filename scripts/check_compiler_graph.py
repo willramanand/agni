@@ -98,6 +98,8 @@ def inspect_targets(targets, entries):
         graph[name] = {
             "type": target["type"],
             "sources": sorted(sources),
+            "include_dirs": sorted({item["path"] for group in target.get("compileGroups", [])
+                                    for item in group.get("includes", [])}),
             "generated": sorted(outputs),
             "dependencies": sorted(dep["id"].split("::@")[0]
                                    for dep in target.get("dependencies", [])),
@@ -210,7 +212,7 @@ def check_fast_x64(graph, owners, rows):
         require(not blocked.intersection(graph[node]["sources"]), f"{node} mixes backend sources")
         for lib in graph[node]["libraries"]:
             name = lib.replace("\\", "/").strip('"').split("/")[-1]
-            require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:llvm[\w.-]*|crux_codegen|agni_link|agni_veyl_\w+)"
+            require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:llvm[\w.-]*|crux_codegen|agni_link|agni_llvm|agni_veyl_\w+)"
                                      r"(?:\.(?:lib|a|so))?", name, re.I),
                     f"{node} links {name} in fast x64 oracle")
 
@@ -246,9 +248,53 @@ def check_native_link(graph, owners, rows):
             require(not blocked.intersection(graph[node]["sources"]), f"{node} mixes native link sources")
             for lib in graph[node]["libraries"]:
                 name = lib.replace("\\", "/").strip('"').split("/")[-1]
-                require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:llvm[\w.-]*|crux_codegen|agni_fast_x64|"
+                require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:llvm[\w.-]*|crux_codegen|agni_llvm|agni_fast_x64|"
                                          r"agni_veyl_\w+|crux_tool)(?:\.(?:lib|a|so))?", name, re.I),
                         f"{node} links {name} in native link oracle")
+
+
+def check_llvm(graph, owners, rows):
+    target = "agni_llvm"
+    archive = graph.get(target)
+    require(archive and archive["type"] == "STATIC_LIBRARY", "missing LLVM backend archive")
+    units = {path for path in owners if path.startswith("src/backend/llvm/")}
+    require(units, "empty LLVM implementation inventory")
+    compare(set(archive["sources"]), units, "LLVM backend sources")
+    for path in units:
+        require(owners[path] == [target], f"{path} must belong only to {target}")
+    require(target in graph["agni_compiler"]["dependencies"], "compiler missing LLVM backend")
+    frontend = closure(graph, "crux_frontend")
+    require(target not in frontend, "frontend reaches LLVM backend")
+    compare(closure(graph, target), frontend | {target}, "LLVM backend dependencies")
+    probes = {"agni-llvm-emission-tests", "agni-llvm-sink-resources-tests", "crux-llvm-sink-tests"}
+    for probe in sorted(probes):
+        compare(closure(graph, probe), frontend | {target, probe}, f"{probe} dependencies")
+    compare(closure(graph, "crux-llvm-smoke"), frontend | {target, "crux-llvm-smoke", "agni_link"},
+            "LLVM smoke dependencies")
+    consumers = probes | {"crux-llvm-smoke", "agni", "agni_bootstrap"}
+    for name in sorted(consumers):
+        libraries = {lib.replace("\\", "/").strip('"').split("/")[-1].lower()
+                     for lib in graph[name]["libraries"]}
+        require(target in closure(graph, name) and libraries.intersection({"agni_llvm.lib", "libagni_llvm.a"}),
+                f"{name} missing LLVM backend archive")
+
+    # CMake expands PUBLIC includes into consuming targets' compile groups.
+    # Disallow the vendored C API outside this small set of private consumers.
+    allowed = probes | {"crux-llvm-smoke", "agni-llvm-ownership-tests", target, "agni_compiler"}
+    exposed = {name for name, node in graph.items() if any(
+        path.replace("\\", "/").rstrip("/").lower().endswith("/third_party/llvm/include")
+        for path in node["include_dirs"])}
+    compare(exposed, allowed, "LLVM C header consumers")
+    blocked = {r["current"] for r in rows if r["owner"] in
+               {"backend/x64", "link", "integrations/veyl", "cli", "package"}}
+    for name in frontend | probes | {target}:
+        require(not blocked.intersection(graph[name]["sources"]), f"{name} mixes LLVM backend sources")
+    # LLVM itself must load lazily through the API table, never as an import.
+    for name, node in graph.items():
+        for lib in node["libraries"]:
+            leaf = lib.replace("\\", "/").strip('"').split("/")[-1]
+            require(not re.fullmatch(r"(?:-l:?)?(?:lib)?llvm[\w.-]*", leaf, re.I),
+                    f"{name} links LLVM directly: {lib}")
 
 
 def check_veyl(graph, owners, rows):
@@ -293,7 +339,8 @@ def check_veyl(graph, owners, rows):
         frontend_only = consumer in {"crux_frontend", "crux-cancel-tests", "agni_veyl_navigation",
                                      "veyl-symbol-tests"}
         if frontend_only:
-            require(not reachable.intersection({"crux_codegen", "agni_fast_x64", "agni_link", "agni_compiler", "crux_tool"}),
+            require(not reachable.intersection({"crux_codegen", "agni_fast_x64", "agni_link", "agni_llvm",
+                                                "agni_compiler", "crux_tool"}),
                     f"{consumer} reaches a backend or driver")
         for target in reachable:
             if frontend_only:
@@ -301,7 +348,7 @@ def check_veyl(graph, owners, rows):
                         f"{consumer} reaches LLVM via {target}")
             for library in graph[target]["libraries"]:
                 name = library.replace("\\", "/").strip('"').split("/")[-1]
-                match = re.fullmatch(r"(?:-l:?)?(?:lib)?(agni_veyl_\w+|crux_codegen|agni_fast_x64|agni_link|llvm\w*)"
+                match = re.fullmatch(r"(?:-l:?)?(?:lib)?(agni_veyl_\w+|crux_codegen|agni_fast_x64|agni_link|agni_llvm|llvm\w*)"
                                      r"(?:\.(?:lib|a|so))?", name, re.I)
                 if match:
                     key = match[1].lower()
@@ -341,6 +388,7 @@ def audit(build, config, src, tests, rows, windows):
     check_platform(graph, owners)
     check_fast_x64(graph, owners, rows)
     check_native_link(graph, owners, rows)
+    check_llvm(graph, owners, rows)
     check_veyl(graph, owners, rows)
     check_generated(graph, paths, config, multi, windows)
     manifest = build / "generated/identity-inputs.txt"

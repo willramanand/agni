@@ -63,7 +63,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         def fixture():
             graph = graph_fixture()
             owners = {}
-            rows = [dict(current="src/codegen/lto.cpp", owner="backend/llvm")]
+            rows = [dict(current="src/backend/llvm/optimization.cc", owner="backend/llvm")]
             for name, files in {
                 "agni_veyl_export": ["model_export.cc"], "agni_veyl_cache": ["cache.cc", "manifest.cc"],
                 "agni_veyl_navigation": ["navigation.cc"], "agni_veyl_symbols": ["symbol_index.cc"],
@@ -92,7 +92,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         for target, field, value in (
                 ("crux_frontend", "dependencies", "agni_veyl_export"),
                 ("crux-cancel-tests", "dependencies", "crux_codegen"),
-                ("crux_frontend", "sources", "src/codegen/lto.cpp"),
+                ("crux_frontend", "sources", "src/backend/llvm/optimization.cc"),
                 ("crux-cancel-tests", "libraries", "-l:libagni_veyl_export.a"),
                 ("crux-cancel-tests", "libraries", "C:/build/LLVM.lib"),
                 ("agni_veyl_navigation", "dependencies", "agni_veyl_project"),
@@ -212,6 +212,56 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         owners[unit].append("crux_codegen")
         with self.assertRaisesRegex(ValueError, "must belong only"):
             gate.check_native_link(graph, owners, rows)
+
+    def test_llvm_boundary(self):
+        unit = "src/backend/llvm/emit.cc"
+        target = "agni_llvm"
+        include = r"C:\src\third_party\llvm\include"
+        probe = "agni-llvm-emission-tests"
+
+        def fixture():
+            graph = graph_fixture()
+            for node in graph.values():
+                node.update(sources=[], include_dirs=[])
+            graph[target] = dict(type="STATIC_LIBRARY", sources=[unit], dependencies=["crux_frontend"],
+                                 libraries=[], include_dirs=[include])
+            graph["agni_compiler"]["dependencies"].append(target)
+            graph["agni_compiler"]["include_dirs"].append(include)
+            for name in ("crux_frontend", "agni_link", "agni-llvm-ownership-tests"):
+                graph[name] = dict(sources=[], dependencies=[], libraries=[], include_dirs=[])
+            graph["agni-llvm-ownership-tests"]["include_dirs"].append(include)
+            for name in (probe, "agni-llvm-sink-resources-tests", "crux-llvm-sink-tests", "crux-llvm-smoke"):
+                graph[name] = dict(sources=[], dependencies=[target], libraries=["Release/agni_llvm.lib"],
+                                   include_dirs=[include])
+            graph["crux-llvm-smoke"]["dependencies"].append("agni_link")
+            for name in ("agni", "agni_bootstrap"):
+                graph[name]["libraries"].append('"path with spaces/libagni_llvm.a"')
+            return graph, {unit: [target]}, [dict(owner="backend/x64", current="src/elf.cc")]
+
+        gate.check_llvm(*fixture())
+        for name, field, addition in (
+                (target, "dependencies", "agni_link"),
+                ("crux_frontend", "dependencies", target),
+                (probe, "dependencies", "crux_tool"),
+                ("crux_frontend", "include_dirs", include),
+                ("agni", "include_dirs", "/tmp/root/third_party/llvm/include/"),
+                (target, "sources", "tests/extra.cc"),
+                ("crux_frontend", "sources", "src/elf.cc"),
+                (probe, "libraries", "-lLLVM"),
+                ("agni", "libraries", "/lib/libLLVM-23.so.1"),
+                ("agni_bootstrap", "libraries", r"C:\bin\LLVM-C.lib")):
+            graph, owners, rows = fixture()
+            graph[name][field].append(addition)
+            with self.subTest(name=name, addition=addition), self.assertRaises(ValueError):
+                gate.check_llvm(graph, owners, rows)
+        graph, owners, rows = fixture()
+        graph["agni"]["libraries"].pop()
+        with self.assertRaisesRegex(ValueError, "missing LLVM backend archive"):
+            gate.check_llvm(graph, owners, rows)
+        graph, owners, rows = fixture()
+        owners[unit].append("crux_frontend")
+        with self.assertRaisesRegex(ValueError, "must belong only"):
+            gate.check_llvm(graph, owners, rows)
 
     def test_platform_boundary(self):
         def fixture():
