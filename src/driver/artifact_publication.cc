@@ -15,7 +15,7 @@
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "base/digest.h"
-#include "build_cache.hpp"
+#include "cache/manifest.h"
 #include "codegen/cgu.hpp"
 #include "daemon.hpp"
 #include "driver/cache_state.h"

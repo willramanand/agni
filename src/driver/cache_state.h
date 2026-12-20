@@ -5,8 +5,10 @@
 #include <vector>
 
 #include "base/digest.h"
-#include "build_cache.hpp"
+#include "cache/manifest.h"
+#include "cache/object_store.h"
 #include "cache/products.h"
+#include "cache/stat_index.h"
 namespace crux {
 struct FileRequest;
 struct NoopProbe;

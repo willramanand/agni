@@ -17,13 +17,14 @@
 #include <vector>
 
 #include "base/digest.h"
-#include "build_cache.hpp"
+#include "cache/files.h"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/pointer_lookup.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/snapshot/snapshot_writer.h"
 #include "cache/snapshot/source_stamp.h"
+#include "cache/surface_dependencies.h"
 #include "capability_graph.hpp"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"

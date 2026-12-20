@@ -4,7 +4,7 @@
 
 #include "backend/ir_failure.h"
 #include "base/digest.h"
-#include "build_cache.hpp"
+#include "cache/stat_index.h"
 #include "driver/file_request.h"
 #include "driver/noop_probe.h"
 #include "driver/snapshot_plan.h"

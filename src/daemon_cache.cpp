@@ -8,6 +8,10 @@
 #include "source/filesystem_probe.h"
 #include "base/digest.h"
 #include "platform/file_stat.h"
+#include "cache/files.h"
+#include "cache/stat_index.h"
+#include "cache/surface_dependencies.h"
+#include "hash.hpp"
 #include "source/source_limits.h"
 
 #include <atomic>

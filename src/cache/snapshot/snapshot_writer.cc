@@ -20,7 +20,6 @@
 #include <vector>
 
 #include "base/digest.h"
-#include "build_cache.hpp"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/manifest.h"

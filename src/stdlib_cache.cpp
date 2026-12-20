@@ -6,6 +6,8 @@
 #include "model/program.h"
 #include "platform/environment.h"
 #include "platform/files.h"
+#include "cache/products.h"
+#include "hash.hpp"
 #include "source/span.h"
 
 #include <algorithm>

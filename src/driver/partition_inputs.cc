@@ -14,7 +14,8 @@
 
 #include "base/concurrency/worker_limits.h"
 #include "base/digest.h"
-#include "build_cache.hpp"
+#include "cache/cgu_keys.h"
+#include "cache/instance_verdict.h"
 #include "codegen/cgu.hpp"
 #include "codegen/instances.hpp"
 #include "codegen/reachability.hpp"

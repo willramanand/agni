@@ -18,7 +18,6 @@
 
 #include "base/digest.h"
 #include "base/string_hash.h"
-#include "build_cache.hpp"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/model_reader.h"
 #include "cache/snapshot/package_store.h"
@@ -26,6 +25,7 @@
 #include "cache/snapshot/references.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/snapshot/source_stamp.h"
+#include "cache/surface_dependencies.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/body_checks.h"

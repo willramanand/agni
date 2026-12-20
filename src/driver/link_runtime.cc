@@ -8,8 +8,8 @@
 #include <string_view>
 #include <system_error>
 
-#include "build_cache.hpp"
 #include "cache/products.h"
+#include "cache/stat_index.h"
 #include "driver/build_identity.h"
 #include "driver/cache_state.h"
 #include "driver/file_plan.h"

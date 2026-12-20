@@ -1,7 +1,9 @@
 #include "summary.hpp"
 
 #include "base/digest.h"
-#include "build_cache.hpp"
+#include "cache/cgu_keys.h"
+#include "cache/surface_dependencies.h"
+#include "hash.hpp"
 #include "codegen/cgu.hpp"
 #include "model/arena.h"
 #include "model/ast.h"

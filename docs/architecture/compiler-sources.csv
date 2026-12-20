@@ -22,7 +22,6 @@ src/bind_c/overlay.hpp,src/bind_c/overlay.hpp,ffi/bind_c,src/ffi/bind_c/overlay.
 src/body_result.hpp,src/body_result.hpp,sema,src/sema/body_result.h,6,all,,relocate or retain
 src/bootstrap.cpp,src/bootstrap.cpp,cli,src/cli/bootstrap_main.cc,5,all,agni_bootstrap,relocate or retain
 src/build_cache.cpp,src/build_cache.cpp,cache,src/cache/build_cache.cc,7,all,crux_frontend,split by responsibility
-src/build_cache.hpp,src/build_cache.hpp,cache,src/cache/build_cache.h,7,all,,split by responsibility
 src/builtin_roles.hpp,src/language/builtin_roles.h,language,src/language/builtin_roles.h,3,all,,relocate or retain
 src/c_header.cpp,src/c_header.cpp,ffi,src/ffi/c_header.cc,3,all,crux_frontend,relocate or retain
 src/c_header.hpp,src/c_header.hpp,ffi,src/ffi/c_header.h,3,all,,relocate or retain
@@ -750,3 +749,12 @@ src/checker.cpp,src/sema/types/construction.h,sema,src/sema/types/construction.h
 src/checker.cpp,src/sema/effects/replay.h,sema,src/sema/effects/replay.h,6,all,,decode and replay ordered body effects
 src/checker.cpp,src/sema/effects/replay.cc,sema,src/sema/effects/replay.cc,6,all,crux_frontend,decode and replay ordered body effects
 src/checker.cpp,src/sema/effects/decode.cc,sema,src/sema/effects/decode.cc,6,all,crux_frontend,decode and replay ordered body effects
+src/build_cache.hpp,src/cache/manifest.h,cache,src/cache/manifest.h,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/input_manifest.h,cache,src/cache/input_manifest.h,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/stat_index.h,cache,src/cache/stat_index.h,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/object_store.h,cache,src/cache/object_store.h,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/partition_memo.h,cache,src/cache/partition_memo.h,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/instance_verdict.h,cache,src/cache/instance_verdict.h,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/surface_dependencies.h,cache,src/cache/surface_dependencies.h,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/files.h,cache,src/cache/files.h,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/cgu_keys.h,cache,src/cache/cgu_keys.h,7,all,,split by responsibility

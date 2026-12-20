@@ -8,7 +8,7 @@
 #include <system_error>
 #include <vector>
 
-#include "build_cache.hpp"
+#include "cache/object_store.h"
 #include "hash.hpp"
 #include "integrations/veyl/project_build.h"
 #include "noop.hpp"

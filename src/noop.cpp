@@ -12,6 +12,12 @@
 #include "source/filesystem_probe.h"
 #include "source/source_file.h"
 #include "base/digest.h"
+#include "cache/input_manifest.h"
+#include "cache/manifest.h"
+#include "cache/products.h"
+#include "cache/stat_index.h"
+#include "hash.hpp"
+#include "platform/file_stat.h"
 #include "support/fingerprint.h"
 
 #include <algorithm>

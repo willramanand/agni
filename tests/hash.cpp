@@ -16,7 +16,12 @@
 
 #include "base/digest.h"
 #include "borrow/check.h"
-#include "build_cache.hpp"
+#include "cache/cgu_keys.h"
+#include "cache/input_manifest.h"
+#include "cache/manifest.h"
+#include "cache/object_store.h"
+#include "cache/stat_index.h"
+#include "cache/surface_dependencies.h"
 #include "cache/products.h"
 #include "backend/x64/object_fixtures_test.h"
 #include "link/coff_inspection.h"

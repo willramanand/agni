@@ -16,7 +16,6 @@
 #include <vector>
 
 #include "base/digest.h"
-#include "build_cache.hpp"
 #include "cache/snapshot/syntax_codec.h"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"

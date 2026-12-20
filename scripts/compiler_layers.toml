@@ -55,8 +55,8 @@ driver = "cache/products driver/exports driver/link analysis backend backend/llv
 "borrow/options.cc" = { "platform/environment.h" = "Pass engine selection through borrow options" }
 "borrow/check_borrows.cc" = { "progress.hpp" = "Supply reporting observer", "summary.hpp" = "Separate borrow facts from storage", "work_counts.hpp" = "Inject counters" }
 "checker.cpp" = { "platform/environment.h" = "Move diagnostic switches into the check request", "progress.hpp" = "Supply reporting observer", "stage_timer.hpp" = "Pass timing observer", "summary.hpp" = "Separate surface facts from storage", "work_counts.hpp" = "Inject counters", "platform/file_stat.h" = "Move disk reuse facts into the analysis session", "borrow/check.h" = "Move borrow scheduling into the pass coordinator", "transform/async_transform.h" = "Move async scheduling into the pass coordinator" }
-"codegen/cgu.cpp" = { "build_cache.hpp" = "Move cache lookup to the driver", "summary.hpp" = "Pass partition facts" }
-"codegen/instances.cpp" = { "build_cache.hpp" = "Move specialization reuse to the session", "summary.hpp" = "Pass partition facts", "work_counts.hpp" = "Inject counters", "borrow/check.h" = "Move borrow scheduling into the pass coordinator", "transform/async_transform.h" = "Move async scheduling into the pass coordinator" }
+"codegen/cgu.cpp" = { "cache/partition_memo.h" = "Move cache lookup to the driver", "summary.hpp" = "Pass partition facts" }
+"codegen/instances.cpp" = { "cache/instance_verdict.h" = "Move specialization reuse to the session", "cache/partition_memo.h" = "Move specialization reuse to the session", "summary.hpp" = "Pass partition facts", "work_counts.hpp" = "Inject counters", "borrow/check.h" = "Move borrow scheduling into the pass coordinator", "transform/async_transform.h" = "Move async scheduling into the pass coordinator" }
 "codegen/reachability.cpp" = { "summary.hpp" = "Pass reachability facts" }
 "capability_graph.cpp" = { "platform/environment.h" = "Pass capability options from the checking session" }
 "model/unit.h" = { "platform/file_stat.h" = "Move disk reuse facts into the analysis session" }

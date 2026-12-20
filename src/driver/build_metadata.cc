@@ -12,7 +12,6 @@
 
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
-#include "build_cache.hpp"
 #include "codegen/cgu.hpp"
 #include "config.hpp"
 #include "daemon_cache.hpp"

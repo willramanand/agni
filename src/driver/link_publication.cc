@@ -12,7 +12,7 @@
 
 #include "backend/ir_failure.h"
 #include "base/digest.h"
-#include "build_cache.hpp"
+#include "cache/object_store.h"
 #include "cache/products.h"
 #include "driver/build_identity.h"
 #include "driver/cache_state.h"

@@ -22,7 +22,8 @@
 //     `publish_file`): any corruption, truncation, oversize file, symlink, or I/O contention falls
 //     back cleanly to local compilation without failing the build.
 
-#include "build_cache.hpp"
+#include "base/digest.h"
+#include "cache/products.h"
 #include "codegen/reachability.hpp"
 #include "hash.hpp"
 #include "cache/snapshot/snapshot_store.h"

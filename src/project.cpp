@@ -10,6 +10,8 @@
 #include "support/fingerprint.h"
 #include "support/tool_name.h"
 #include "syntax/identifier.h"
+#include "cache/stat_index.h"
+#include "hash.hpp"
 #include "toml_include.hpp"
 
 #include <algorithm>

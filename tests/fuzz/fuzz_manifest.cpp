@@ -20,7 +20,8 @@
 // Seeds named accept-input-* / refuse-input-* are checked against the raw input-manifest parse.
 
 #include "base/digest.h"
-#include "build_cache.hpp"
+#include "cache/input_manifest.h"
+#include "cache/manifest.h"
 #include "hash.hpp"
 #include "platform/files.h"
 #include "source/input_probe.h"

@@ -4,7 +4,8 @@
 #pragma once
 
 #include "base/digest.h"
-#include "build_cache.hpp"
+#include "cache/products.h"
+#include "cache/stat_index.h"
 #include "diagnostics/diagnostic.h"
 #include "hash.hpp"
 #include "modules/source_plan.h"

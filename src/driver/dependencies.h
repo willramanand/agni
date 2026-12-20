@@ -6,11 +6,11 @@
 #include <string_view>
 #include <vector>
 
+#include "cache/input_manifest.h"
 #include "source/input_probe.h"
 
 namespace crux {
 struct FileRequest;
-struct InputFile;
 struct Program;
 
 // Deduplicate repeated queries from multiple importers, in first-seen order.

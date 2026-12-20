@@ -5,7 +5,12 @@
 #include <string>
 #include <string_view>
 
-#include "build_cache.hpp"
+#include "cache/input_manifest.h"
+#include "cache/instance_verdict.h"
+#include "cache/manifest.h"
+#include "cache/partition_memo.h"
+#include "cache/stat_index.h"
+#include "cache/surface_dependencies.h"
 #include "hash.hpp"
 #include "model/program.h"
 #include "model/type.h"

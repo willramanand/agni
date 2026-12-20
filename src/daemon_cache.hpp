@@ -19,7 +19,7 @@
 
 #include "base/digest.h"
 #include "base/string_hash.h"
-#include "build_cache.hpp"
+#include "cache/stat_index.h"
 #include "codegen/reachability.hpp"
 #include "diagnostics/diagnostic.h"
 #include "hash.hpp"

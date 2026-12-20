@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "build_cache.hpp"
+#include "cache/manifest.h"
 #include "codegen/cgu.hpp"
 #include "driver/build_identity.h"
 #include "driver/cache_state.h"

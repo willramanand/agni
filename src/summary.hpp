@@ -13,7 +13,6 @@
 // with summaries off (SummaryStale), so a stale or wrong summary can cost time, never output.
 
 #include "base/digest.h"
-#include "build_cache.hpp"
 #include "diagnostics/diagnostic.h"
 #include "hash.hpp"
 #include "model/ast.h"

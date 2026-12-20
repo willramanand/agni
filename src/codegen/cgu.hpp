@@ -195,7 +195,7 @@ inline CrossUnitCallee decode_cross_unit_callee(std::string_view entry) {
 // another unit lowers as its own copy (lowering/module.cpp import_body): an instance no own
 // function placed, a private function reached from a copy, or a small (<= 1 KB source or
 // `inline`, not `noinline`) copyable one. Nothing = a call to the external symbol. The build
-// cache keys each CGU on these answers (build_cache.hpp copy_key), so this is the one place
+// cache keys each CGU on these answers (cache/cgu_keys.h copy_key), so this is the one place
 // that decides.
 std::optional<size_t> copied_from(const Partition& partition, const Function& f);
 // G0.3 A4: overload considering depth-0 loop-hot eligibility (`loop_called` callee <=

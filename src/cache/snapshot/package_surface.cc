@@ -13,10 +13,10 @@
 #include <vector>
 
 #include "base/digest.h"
-#include "build_cache.hpp"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/model_writer.h"
 #include "cache/snapshot/pointer_lookup.h"
+#include "cache/surface_dependencies.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/function.h"

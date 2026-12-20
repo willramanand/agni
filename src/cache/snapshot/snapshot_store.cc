@@ -16,7 +16,6 @@
 
 #include "base/digest.h"
 #include "base/string_hash.h"
-#include "build_cache.hpp"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/manifest.h"
@@ -24,6 +23,7 @@
 #include "cache/snapshot/program_tables.h"
 #include "cache/snapshot/references.h"
 #include "cache/snapshot/source_stamp.h"
+#include "cache/stat_index.h"
 #include "capability_graph.hpp"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"

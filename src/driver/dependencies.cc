@@ -7,7 +7,7 @@
 #include <tuple>
 #include <vector>
 
-#include "build_cache.hpp"
+#include "cache/input_manifest.h"
 #include "driver/file_export.h"
 #include "driver/file_request.h"
 #include "link/vendor_notices.h"

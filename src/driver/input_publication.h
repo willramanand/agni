@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "base/digest.h"
-#include "build_cache.hpp"
+#include "cache/input_manifest.h"
 #include "cache/products.h"
 
 namespace crux {

@@ -1,7 +1,7 @@
 #include "codegen/cgu.hpp"
 
 #include "base/digest.h"
-#include "build_cache.hpp"
+#include "cache/partition_memo.h"
 #include "codegen/instances.hpp"
 #include "codegen/reachability.hpp"
 #include "hash.hpp"
