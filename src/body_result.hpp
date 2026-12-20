@@ -418,26 +418,4 @@ BodyMergeStats run_parallel_body_checks(
     return stats;
 }
 
-struct BodyCheckRunStats {
-    uint64_t tasks = 0;
-    uint64_t workers = 1;
-    uint64_t fallbacks = 0;
-    uint64_t deferred_waves = 0;
-    uint64_t unique_instances = 0;
-    uint64_t deduped_instances = 0;
-};
-
-inline BodyCheckRunStats& body_check_run_stats_slot() noexcept {
-    static thread_local BodyCheckRunStats slot;
-    return slot;
-}
-
-inline void set_last_body_check_run_stats(const BodyCheckRunStats& stats) noexcept {
-    body_check_run_stats_slot() = stats;
-}
-
-inline BodyCheckRunStats last_body_check_run_stats() noexcept {
-    return body_check_run_stats_slot();
-}
-
 } // namespace crux

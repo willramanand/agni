@@ -6,7 +6,11 @@ namespace crux {
 struct Program;
 struct Unit;
 struct Type;
-void check(Program& program, bool executable);
+struct BodyCheckRunStats;
+// If supplied, stats are reset before the first phase and reflect this check
+// alone even when checking stops before all bodies finish.
+void check(Program& program, bool executable,
+           BodyCheckRunStats* stats = nullptr);
 // Check a standalone dependency for serialization, retaining its entry module's
 // obligations.
 void check_package_for_snapshot(Program& program);

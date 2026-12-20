@@ -18,6 +18,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "model/wide_constant.h"
+#include "sema/body/run_stats.h"
 #include "sema/check_program.h"
 #include "source/source_file.h"
 #include "source/span.h"
@@ -59,6 +60,18 @@ void Require(bool value, const char* message) {
   if (!value) {
     throw std::runtime_error(message);
   }
+}
+
+void TestBodyStats() {
+  Program program;
+  AddUnit(program, "module app; fn main() {}");
+  program.order = {0};
+  BodyCheckRunStats stats{8, 8, 8, 8, 8, 8};
+  check(program, false, &stats);
+  Require(stats.tasks == 0 && stats.workers == 1 && stats.fallbacks == 0 &&
+              stats.deferred_waves == 0 && stats.unique_instances == 0 &&
+              stats.deduped_instances == 0,
+          "serial body counters retained another request's work");
 }
 
 void TestBatch() {
@@ -183,6 +196,7 @@ void TestItemPaths() {
 int main() {
   try {
     crux::TestBodyEdit();
+    crux::TestBodyStats();
     crux::TestBatch();
     crux::TestRollback();
     crux::TestFallback(crux::kPlain,

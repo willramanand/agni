@@ -952,3 +952,4 @@ src/checker.cpp,src/sema/generics/interface_bounds.cc,sema,src/sema/generics/int
 src/checker.cpp,src/sema/generics/callable_bounds.h,sema,src/sema/generics/callable_bounds.h,6,all,,validate callable kind and lending requirements
 src/checker.cpp,src/sema/generics/callable_bounds.cc,sema,src/sema/generics/callable_bounds.cc,6,all,crux_frontend,validate callable kind and lending requirements
 src/checker.cpp,src/sema/generics/instance_bounds.cc,sema,src/sema/generics/instance_bounds.cc,6,all,crux_frontend,check concrete instance obligations and defer unresolved traits
+src/body_result.hpp,src/sema/body/run_stats.h,sema,src/sema/body/run_stats.h,6,all,,Per attempt semantic worker statistics

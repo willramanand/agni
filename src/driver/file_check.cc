@@ -7,7 +7,6 @@
 #include <unordered_set>
 
 #include "base/digest.h"
-#include "body_result.hpp"
 #include "borrow/check.h"
 #include "borrow/facts.h"
 #include "c_header.hpp"
@@ -33,6 +32,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "protocol/json_string.h"
+#include "sema/body/run_stats.h"
 #include "sema/check_program.h"
 #include "source/source_file.h"
 #include "source/span.h"
@@ -122,8 +122,7 @@ void RestoreInstanceVerdicts(const FileRequest& file_request,
     }
   }
 }
-void RecordBodyWork(Timings& timings) {
-  const auto bstats = last_body_check_run_stats();
+void RecordBodyWork(Timings& timings, const BodyCheckRunStats& bstats) {
   timings.counters.parallel_body_tasks = bstats.tasks;
   timings.counters.parallel_body_workers = bstats.workers;
   timings.counters.parallel_body_fallbacks = bstats.fallbacks;
@@ -133,11 +132,12 @@ void CheckTypes(FileSession& session, const FilePlan& file_plan,
                 ModuleLoad& modules, SnapshotPlan& snapshots, Program& program,
                 BodySummaries* summaries, bool is_exec) {
   auto& timings = session.timings;
+  BodyCheckRunStats body_stats;
   try {
-    set_last_body_check_run_stats({});
-    timings.measure("resolve_and_typecheck", [&] { check(program, is_exec); });
+    timings.measure("resolve_and_typecheck",
+                    [&] { check(program, is_exec, &body_stats); });
   } catch (const Stop&) {
-    RecordBodyWork(timings);
+    RecordBodyWork(timings, body_stats);
     if (!((modules.std_hydrated_units > 0 || modules.pkg_hydrated_units > 0) &&
           program.snapshot_reclaim_failed)) {
       throw;
@@ -146,10 +146,10 @@ void CheckTypes(FileSession& session, const FilePlan& file_plan,
   if ((modules.std_hydrated_units > 0 || modules.pkg_hydrated_units > 0) &&
       program.snapshot_reclaim_failed) {
     modules.ReloadFromSource(session, file_plan, snapshots, summaries, program);
-    set_last_body_check_run_stats({});
-    timings.measure("resolve_and_typecheck", [&] { check(program, is_exec); });
+    timings.measure("resolve_and_typecheck",
+                    [&] { check(program, is_exec, &body_stats); });
   }
-  RecordBodyWork(timings);
+  RecordBodyWork(timings, body_stats);
   const std::size_t total_hydrated =
       modules.std_hydrated_units + modules.pkg_hydrated_units;
   timings.counters.modules_checked =

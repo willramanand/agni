@@ -70,6 +70,7 @@
 #include "sema/body/intrinsic_methods.h"
 #include "sema/body/materialize.h"
 #include "sema/body/numeric_literals.h"
+#include "sema/body/run_stats.h"
 #include "sema/body/schedule.h"
 #include "sema/body/wave_diagnostics.h"
 #include "sema/body/worker_context.h"
@@ -31304,7 +31305,7 @@ class Phases {
             program.body_summaries->EnterUnit(program, index, ParseLazyBody); // P2 b4
         }
     }
-    void bodies(CheckIndex& check_scope) {
+    void bodies(CheckIndex& check_scope, BodyCheckRunStats& total_stats) {
         program.checking_phase = Program::phase_bodies;
         check_scope.PrepareBodies();
         program.nominal_contains_array = std::make_unique<StringUnorderedMap<bool>>();
@@ -31389,12 +31390,10 @@ class Phases {
                 checkers[index]->check_void_calls();
                 CheckResultLayouts(program, unit, ActiveWorkerLayouts());
             }
-            set_last_body_check_run_stats(BodyCheckRunStats{0, 1, 0, 0, 0, 0});
         } else {
             std::vector<UnitPrefixCapture> prefix_captures(program.units.size());
             const auto batches = PlanBodyBatches(program, order);
 
-            BodyCheckRunStats total_stats;
             int32_t initial_base_symbol = 1 << 16;
             for (const auto& batch : batches) {
                 if (batch.empty()) {
@@ -31546,7 +31545,6 @@ class Phases {
                     prefix_captures[index].Restore(*unit.source);
                     adopt_failures(*unit.source, unit_diag_start);
                     if (prefix_captures[index].stopped) {
-                        set_last_body_check_run_stats(total_stats);
                         throw Stop{};
                     }
                     if (!prefix_captures[index].entered) {
@@ -31582,12 +31580,10 @@ class Phases {
                         adopt_failures(*unit.source, d0);
                         checkers[index]->commit_worker_outcome(fn, out, br, true);
                         if (out.stopped) {
-                            set_last_body_check_run_stats(total_stats);
                             throw Stop{};
                         }
                         if (const size_t limit = error_limit();
                             limit != 0 && unit.source->diagnostics.size() >= limit) {
-                            set_last_body_check_run_stats(total_stats);
                             if (unit.source->diagnostics.back().code != "E0002") {
                                 unit.source->fail("E0002", error_limit_note(limit),
                                                   unit.source->diagnostics.back().span);
@@ -31602,11 +31598,9 @@ class Phases {
                         std::max(initial_base_symbol, checkers[index]->max_symbol_id() + 1);
                 }
                 if (any_prefix_stopped) {
-                    set_last_body_check_run_stats(total_stats);
                     throw Stop{};
                 }
             } // for batch : batches
-            set_last_body_check_run_stats(total_stats);
         }
         // UA.2 & UA.4: eager E0806 / meta::Record check for concrete generic calls and
         // derived interface default bodies (errors reported at call / conformance site).
@@ -32786,7 +32780,11 @@ class Phases {
     }
 };
 
-void run_phases(Program& program, bool executable, CheckScope scope) {
+void run_phases(Program& program, bool executable, CheckScope scope,
+                BodyCheckRunStats* stats = nullptr) {
+    if (stats) {
+        *stats = {};
+    }
     const bool root_only = scope == CheckScope::kRootOnly;
     // Every unit keeps checking after an error (D201); its diagnostics reach the entry source
     // once, in report order, so the first is the one a stop-at-first checker would report (D202).
@@ -32836,7 +32834,10 @@ void run_phases(Program& program, bool executable, CheckScope scope) {
         timed("propagate", [&] { phases.propagate(); });
         timed("traits", [&] { phases.traits(); });
         timed("annotations_declare", [&] { phases.annotations_declare(); });
-        timed("bodies", [&] { phases.bodies(check_scope); });
+        timed("bodies", [&] {
+            BodyCheckRunStats local;
+            phases.bodies(check_scope, stats ? *stats : local);
+        });
         collect_consumed_surfaces(program);
         program.phases_complete = true;
     } catch (const Stop&) {
@@ -32851,9 +32852,9 @@ void run_phases(Program& program, bool executable, CheckScope scope) {
     }
 }
 } // namespace
-void check(Program& program, bool executable) {
+void check(Program& program, bool executable, BodyCheckRunStats* stats) {
     program.borrows_checked = false;
-    run_phases(program, executable, CheckScope::kFull);
+    run_phases(program, executable, CheckScope::kFull, stats);
 }
 void check_package_for_snapshot(Program& program) {
     program.borrows_checked = false;
