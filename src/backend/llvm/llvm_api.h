@@ -1,10 +1,10 @@
-// Run-time binding of the LLVM C API (fast-builds P1b D19). Agni never links LLVM: it loads the
-// selected absolute LLVM 23 library on first use, resolves every entry point listed in
-// llvm_api.inc, and checks the version. A build that never reaches LLVM (cache hit) never loads it.
+// Run-time binding of the LLVM C API (fast-builds P1b D19). Agni never links
+// LLVM: it loads the selected absolute LLVM 23 library on first use, resolves
+// every entry point listed in llvm_api.inc, and checks the version. A build
+// that never reaches LLVM (cache hit) never loads it.
 #ifndef AGNI_SRC_BACKEND_LLVM_LLVM_API_H_
 #define AGNI_SRC_BACKEND_LLVM_LLVM_API_H_
 
-#include <filesystem>
 #include <llvm-c/Analysis.h>
 #include <llvm-c/Comdat.h>
 #include <llvm-c/Core.h>
@@ -16,32 +16,35 @@
 #include <llvm-c/Target.h>
 #include <llvm-c/TargetMachine.h>
 #include <llvm-c/Transforms/PassBuilder.h>
+
+#include <filesystem>
 #include <string>
 
-// R10.3: vendored third_party/llvm/MANIFEST omits llvm-c/BitWriter.h, while LLVM-C.lib /
-// libLLVM-23.so already export LLVMWriteBitcodeToMemoryBuffer.
+// R10.3: vendored third_party/llvm/MANIFEST omits llvm-c/BitWriter.h, while
+// LLVM-C.lib / libLLVM-23.so already export LLVMWriteBitcodeToMemoryBuffer.
 extern "C" LLVMMemoryBufferRef LLVMWriteBitcodeToMemoryBuffer(LLVMModuleRef M);
 
 namespace crux {
 struct LlvmApi {
-// The argument names a member and a global function: it cannot be parenthesized.
-// NOLINTNEXTLINE(bugprone-macro-parentheses)
+// The argument names a member and a global function: it cannot be
+// parenthesized. NOLINTNEXTLINE(bugprone-macro-parentheses)
 #define CRUX_LLVM_FN(name) decltype(&::name) name = nullptr;
 // NOLINTNEXTLINE(bugprone-macro-parentheses)
 #define CRUX_LLVM_INIT(name) void (*name)() = nullptr;
 #include "backend/llvm/llvm_api.inc"
 };
 
-// Loads `library` (an absolute path; no PATH / cwd search) and resolves every symbol of the
-// table. Returns "" on success, else "cannot load LLVM library <p>: <os error>" or
-// "LLVM library <p> lacks <sym>". On success the library stays loaded for the life of the process;
-// on a missing symbol it is unloaded again and `api` is left empty.
+// Loads `library` (an absolute path; no PATH / cwd search) and resolves every
+// symbol of the table. Returns "" on success, else "cannot load LLVM library
+// <p>: <os error>" or "LLVM library <p> lacks <sym>". On success the library
+// stays loaded for the life of the process; on a missing symbol it is unloaded
+// again and `api` is left empty.
 std::string load_llvm_api(const std::filesystem::path& library, LlvmApi& api);
 // "" when `major` is 23, else "LLVM library is <v>, agni needs 23.x".
 std::string check_llvm_version(unsigned major, unsigned minor, unsigned patch);
 // The table for the selected LLVM 23 library, loaded and version-checked once.
 // Throws std::runtime_error with the load / version message on failure.
 const LlvmApi& llvm_api();
-} // namespace crux
+}  // namespace crux
 
 #endif  // AGNI_SRC_BACKEND_LLVM_LLVM_API_H_
