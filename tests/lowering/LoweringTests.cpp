@@ -128,6 +128,18 @@ auto CheckImports() -> bool
     {
         return false;
     }
+    // Each body spans 128 bytes. Charge the first imported body once,
+    // even though both call sites resolve to its definition.
+    budget.max_bytes_per_cgu = 255;
+    if (!k_Check({"inner", "outer"}, "declare hidden void @inner()"))
+    {
+        return false;
+    }
+    budget.max_bytes_per_cgu = 256;
+    if (!k_Check({"inner", "outer"}, "define internal void @inner.copy()"))
+    {
+        return false;
+    }
     budget.max_clones_per_cgu = 1;
     if (!k_Check({"inner", "outer"}, "declare hidden void @inner()"))
     {
@@ -143,7 +155,18 @@ auto CheckImports() -> bool
     {
         return false;
     }
+    budget.hot_max_bytes_per_cgu = 127;
+    if (!k_Check({"outer"}, "declare hidden void @outer()"))
+    {
+        return false;
+    }
+    budget.hot_max_bytes_per_cgu = 128;
+    if (!k_Check({"inner", "outer"}, "define internal void @outer.copy()"))
+    {
+        return false;
+    }
     budget.hot_max_clones_per_cgu = 0;
+    budget.hot_max_bytes_per_cgu = budget.loop_hot_max_bytes;
     if (!k_Check({"outer"}, "declare hidden void @outer()"))
     {
         return false;
