@@ -315,6 +315,7 @@ add_library(agni_lowering STATIC
   src/lowering/c_abi.cpp
   src/lowering/expressions.cpp
   src/lowering/Matching.cpp
+  src/lowering/NumericOperations.cpp
   src/lowering/simd.cpp
   src/lowering/math_fast.cpp
   src/lowering/arch.cpp
