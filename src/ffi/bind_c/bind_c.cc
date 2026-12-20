@@ -3466,7 +3466,7 @@ class Generator {
   // `counted`: the method has a count-like integer parameter (count_name,
   // D-C359), so a pointer is proved only when overlay `[[single]]` names it
   // (`single`).
-  ComParam ComParam(const ComSlot& slot, int index, CXType arg,
+  ComParam MapComParam(const ComSlot& slot, int index, CXType arg,
                     std::string& reason, bool counted, bool single) {
     const auto raw = [&]() -> ComParam {
       const auto mapped = MapParam(arg, reason);
@@ -3678,7 +3678,7 @@ class Generator {
       const bool single = overlay_ && overlay_->single_params.contains(key);
       const ComParam form =
           text_in ? ComParam{"&bstr::Bstr", "#.as_raw()"}
-                  : ComParam(slot, i, arg, reason, counted, single);
+                  : MapComParam(slot, i, arg, reason, counted, single);
       if (form.type.empty()) {
         return std::nullopt;
       }
@@ -4685,7 +4685,7 @@ PreparedRequest PrepareRequest(Options& options) {
         tool_dig,
     };
     req.cache_paths =
-        CImportCachePaths(options.cache_dir, options.target, req.key_input);
+        BuildCImportCachePaths(options.cache_dir, options.target, req.key_input);
   }
   return req;
 }

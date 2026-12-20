@@ -732,7 +732,7 @@ std::string ComputeCImportRequestKey(const CImportRequestKeyInput& input) {
   return hasher.GetHexDigest();
 }
 
-CImportCachePaths CImportCachePaths(const fs::path& cache_dir,
+CImportCachePaths BuildCImportCachePaths(const fs::path& cache_dir,
                                     std::string_view target_profile,
                                     const CImportRequestKeyInput& input) {
   const std::string req_hash = ComputeCImportRequestKey(input);

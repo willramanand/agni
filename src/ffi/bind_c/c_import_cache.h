@@ -38,7 +38,7 @@ struct CImportCacheHit {
 std::string ComputeCImportRequestKey(const CImportRequestKeyInput& input);
 
 // Returns `<cache_dir>/<target_profile>-<req_hash>.{cx,manifest.toml}`.
-CImportCachePaths CImportCachePaths(const std::filesystem::path& cache_dir,
+CImportCachePaths BuildCImportCachePaths(const std::filesystem::path& cache_dir,
                                     std::string_view target_profile,
                                     const CImportRequestKeyInput& input);
 
