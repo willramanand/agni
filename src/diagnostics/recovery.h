@@ -7,14 +7,19 @@
 #include <vector>
 
 #include "base/cancellation.h"
+#include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
 #include "source/source_file.h"
 #include "source/source_limits.h"
 
 namespace crux {
 
-// Failures this thread reported through Source::fail, and the source of the
-// last one.
+// Record one error in thread report order and continue. Use this only when
+// the operation can still finish, e.g. registering a conformance despite a
+// mismatched safety marker. Source::fail records the same way and raises Stop.
+void RecordFailure(Source& source, Diagnostic&& diagnostic);
+
+// Failures recorded by this thread and the source of the last one.
 struct FailureMark {
   uint64_t count = 0;
   Source* source = nullptr;

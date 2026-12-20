@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
 #include "language/lang_items.h"
 #include "model/declarations.h"
@@ -55,14 +57,8 @@ void CheckConformanceSafety(Source& source, bool unsafeMarker, const Interface& 
         message += interface.name;
         message += " is safe";
     }
-    try
-    {
-        source.fail(interface.unsafe_interface ? "E0422" : "E0102", message, span);
-    }
-    catch (const Stop&)
-    { // NOLINT(bugprone-empty-catch): reported; checking
-      // goes on
-    }
+    RecordFailure(source,
+                  Diagnostic{interface.unsafe_interface ? "E0422" : "E0102", message, span, source.locate(span)});
 }
 auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span span,
                       const std::function<Type()>& selfType) -> ResolvedInterface

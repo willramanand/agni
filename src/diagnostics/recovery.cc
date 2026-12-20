@@ -22,10 +22,13 @@ thread_local FailureMark failures;
                                Span span) {
   fail(Diagnostic{std::move(code), std::move(message), span, locate(span)});
 }
-[[noreturn]] void Source::fail(Diagnostic diagnostic) {
+void RecordFailure(Source& source, Diagnostic&& diagnostic) {
   diagnostic.sequence = ++failures.count;
-  failures.source = this;
-  diagnostics.push_back(std::move(diagnostic));
+  failures.source = &source;
+  source.diagnostics.push_back(std::move(diagnostic));
+}
+[[noreturn]] void Source::fail(Diagnostic diagnostic) {
+  RecordFailure(*this, std::move(diagnostic));
   throw Stop{};
 }
 FailureMark last_failure() { return failures; }

@@ -64,7 +64,7 @@ struct Diagnostic {
   Span span;
   std::optional<Location> location;
   std::vector<std::pair<Location, std::string>> related = {};
-  // Report order on this thread (Source::fail numbers each diagnostic); merges
+  // Report order on this thread (RecordFailure numbers each error); merges
   // across units keep it, so the first diagnostic is the first one reported
   // (D202).
   std::uint64_t sequence = 0;
