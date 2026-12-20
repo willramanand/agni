@@ -11,15 +11,13 @@ namespace crux::x64 {
 // a failed lowering or encoding attempt.
 
 struct FastX64Unsupported final : public std::exception {
-    std::string reason;
-    explicit FastX64Unsupported(std::string msg) : reason(std::move(msg)) {}
-    const char* what() const noexcept override {
-        return reason.c_str();
-    }
+  std::string reason;
+  explicit FastX64Unsupported(std::string msg) : reason(std::move(msg)) {}
+  const char* what() const noexcept override { return reason.c_str(); }
 };
 
 [[noreturn]] inline void Unsupported(std::string msg) {
-    throw FastX64Unsupported(std::move(msg));
+  throw FastX64Unsupported(std::move(msg));
 }
 
 }  // namespace crux::x64
