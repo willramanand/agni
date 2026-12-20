@@ -48,6 +48,7 @@
 #include "driver/module_load.h"
 #include "driver/noop_probe.h"
 #include "driver/link_demands.h"
+#include "driver/link_inputs.h"
 #include "driver/link_runtime.h"
 #include "driver/link_staging.h"
 #include "driver/object_build.h"
@@ -365,79 +366,10 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             const size_t link_threads = default_codegen_workers(SIZE_MAX, file_request.opt_level, file_request.jobs);
             const SharedDependencyPlan shared_plan{file_request, file_plan, build_identity, program, cgus,
                                                    artifacts, runtime, staging, cache_state, timings, link_threads};
-            const auto [dev_deps_result, in_dev_deps_cgu, in_dev_deps_vendor] =
-                shared_plan.Prepare(windows_os, use_persistent_link_cache);
-            std::vector<std::string> link_inputs;
-            link_inputs.reserve(cgu_count + 4);
-            // Phase 4B: at O0 executable links with >= 4 `shipped_std` CGUs (not already in
-            // `dev-deps`), collapse those stdlib objects into a single verified deterministic
-            // static archive (cached under `<cache_root>/bundles/` in incremental mode, staged
-            // under `--no-incremental` so `--verify-incremental` stays byte-identical).
-            std::optional<fs::path> std_bundle_path;
-            std::vector<bool> bundled_cgu(cgu_count, false);
-            if (!file_plan.optimize && file_request.library_kind.empty() && file_request.sanitize.empty()) {
-                std::vector<StdBundleMember> std_members;
-                for (size_t i = 0; i < cgu_count; ++i) {
-                    if (is_std_cache_eligible(program, cgus, i) && !in_dev_deps_cgu[i]) {
-                        std_members.push_back(StdBundleMember{artifacts.keys[i], artifacts.digests[i], artifacts.objects[i]});
-                    }
-                }
-                if (std_members.size() >= kStdBundleMinObjects) {
-                    StageScope bundle_stage("std_bundle");
-                    std_bundle_path = PrepareStdBundle(
-                        cache_state.secret, file_plan.triple, file_plan.selected->arch, std::move(std_members),
-                        use_persistent_link_cache ? file_request.cache_root : fs::path{},
-                        staging.path / (coff_indexed_bundle ? "std-bundle.lib" : "std-bundle.a"),
-                        use_persistent_link_cache ? &cache_state.stat_index : nullptr, coff_indexed_bundle);
-                    if (std_bundle_path) {
-                        for (size_t i = 0; i < cgu_count; ++i) {
-                            if (is_std_cache_eligible(program, cgus, i) && !in_dev_deps_cgu[i]) {
-                                bundled_cgu[i] = true;
-                            }
-                        }
-                    }
-                }
-            }
-            bool bundle_inserted = false;
-            for (size_t i = 0; i < cgu_count; ++i) {
-                if (in_dev_deps_cgu[i]) {
-                    continue;
-                }
-                if (bundled_cgu[i]) {
-                    if (!bundle_inserted) {
-                        if (coff_indexed_bundle) {
-                            link_inputs.push_back(std_bundle_path->string());
-                        } else {
-                            link_inputs.emplace_back("--whole-archive");
-                            link_inputs.push_back(std_bundle_path->string());
-                            link_inputs.emplace_back("--no-whole-archive");
-                        }
-                        bundle_inserted = true;
-                    }
-                    continue;
-                }
-                link_inputs.push_back(artifacts.objects[i].string());
-            }
-            if (!dev_deps_result || !dev_deps_result->includes_runtime) {
-                link_inputs.push_back(runtime.linked_runtime.string());
-            }
-            for (size_t v = 0; v < runtime.vendored.archives.size(); ++v) {
-                if (!in_dev_deps_vendor[v]) {
-                    link_inputs.push_back(runtime.vendored.archives[v].string());
-                }
-            }
-            // VG G3a (PK.2): compiled host C / C++ archives from [c-source.*].
-            for (const auto& archive : file_request.link_archives) {
-                link_inputs.push_back(archive);
-            }
-            if (dev_deps_result) {
-                link_inputs.push_back(dev_deps_result->link_input.string());
-            }
-            link_inputs.push_back(runtime.linked_int128.string());
-            for (const size_t size : artifacts.sizes) {
-                timings.counters.link_input_bytes += size;
-            }
-            timings.counters.link_input_bytes += file_plan.runtime_bytes.size() + file_plan.int128_bytes.size();
+            const auto shared = shared_plan.Prepare(windows_os, use_persistent_link_cache);
+            const auto& dev_deps_result = shared.result;
+            const auto link_inputs = OrderLinkInputs(shared_plan, shared, coff_indexed_bundle,
+                                                    use_persistent_link_cache);
             // Over ~300 objects the line can pass Windows' 32767-character limit: LinkCommand
             // then moves it to a response file in staging (link-checked, under the output lock).
             // H1.1: a debug build on Windows links its CodeView into `<output>.pdb` (ELF keeps
