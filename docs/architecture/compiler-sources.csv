@@ -501,3 +501,5 @@ src/borrowing.cpp,src/borrow/loan_set.cc,borrow,src/borrow/loan_set.cc,6,all,cru
 src/borrowing.cpp,src/borrow/flow_state.h,borrow,src/borrow/flow_state.h,6,all,,split by responsibility
 src/borrowing.cpp,src/borrow/flow_state.cc,borrow,src/borrow/flow_state.cc,6,all,crux_frontend,split by responsibility
 src/main.cpp,src/backend/llvm/ownership.h,backend/llvm,src/backend/llvm/ownership.h,7,all,,own LLVM result lifetime
+src/checker.cpp,src/sema/body/closure_scan.cc,sema,src/sema/body/closure_scan.cc,6,all,crux_frontend,scan nested capture uses and shadowing
+src/checker.cpp,src/sema/body/closure_scan.h,sema,src/sema/body/closure_scan.h,6,all,,scan nested capture uses and shadowing

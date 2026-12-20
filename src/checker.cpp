@@ -60,6 +60,7 @@
 #include "progress.hpp"
 #include "protocol/json_string.h"
 #include "sema/associated_types.h"
+#include "sema/body/closure_scan.h"
 #include "sema/check_program.h"
 #include "sema/context.h"
 #include "sema/declaration_index.h"
@@ -17093,186 +17094,6 @@ class Checker {
                    span);
         }
     }
-    // R4d d3 (D746): the outer names a closure body uses, scanned once before any rewrite.
-    // `assigned` = an assignment / `&mut` place root; `receiver` = a method call receiver
-    // (`x.m(..)`); `called` = `x(..)`. Names the body binds itself are recorded in `rebound`.
-    // d3 slice 5 (D750): `nested` scans a closure literal inside the body (by its `$closure<N>`
-    // name); its captures that are this closure's outer names become this closure's captures
-    // too (same flags), so the inner env chains through this one's `$env`.
-    static void scan_closure(Function& f, std::vector<std::string>& rebound,
-                             const std::function<Function*(const std::string&)>& nested) {
-        if (!f.closure || !f.body) {
-            return;
-        }
-        // Captures that come only from a nested literal's merge: when this body rebinds the name,
-        // the inner use may be this closure's own local, so the capture is dropped after the scan
-        // (closure_value::source_of then finds the local, or refuses a real outer use).
-        std::vector<std::string> merged_only;
-        const auto capture = [&](const std::string& text,
-                                 bool via_merge = false) -> Function::Capture* {
-            const auto root = text.substr(0, text.find('.'));
-            if (std::ranges::find(f.closure_outer, root) == f.closure_outer.end()) {
-                return nullptr;
-            }
-            for (const auto& p : f.parameters) {
-                if (p.name == root) {
-                    return nullptr;
-                }
-            }
-            for (auto& c : f.closure_captures) {
-                if (c.name == root) {
-                    if (!via_merge) {
-                        std::erase(merged_only, root);
-                    }
-                    return &c;
-                }
-            }
-            if (via_merge) {
-                merged_only.push_back(root);
-            }
-            Function::Capture made;
-            made.name = root;
-            f.closure_captures.push_back(std::move(made));
-            return &f.closure_captures.back();
-        };
-        // d4 (D751): every `[move x]` entry is a capture, used in the body or not (the env owns
-        // and drops it).
-        for (const auto& name : f.closure_moves) {
-            if (auto* c = capture(name)) {
-                c->moved = true;
-            }
-        }
-        const auto place_root = [&](const Expr* place) {
-            bool deref = false, nested = false;
-            while (place &&
-                   (place->kind == Expr::Member || place->kind == Expr::Index ||
-                    place->kind == Expr::Dereference) &&
-                   !place->args.empty()) {
-                deref = deref || place->kind == Expr::Dereference;
-                nested = true;
-                place = place->args[0].get();
-            }
-            if (place && place->kind == Expr::Name) {
-                if (auto* c = capture(place->text)) {
-                    // d3 slice 4: `*x = v` / `x.f = v` write through x (a `&mut T` capture
-                    // reborrows exclusively); only `x = v` / `x.f` assign the binding itself.
-                    nested = nested || place->text.find('.') != std::string::npos;
-                    c->written_through = c->written_through || nested;
-                    c->assigned = c->assigned || !deref;
-                }
-            }
-        };
-        // A match arm's block body is a statement; `expr` reaches it through `walk_stmt`.
-        std::function<void(const Stmt*)> walk_stmt;
-        const auto expr = [&](const auto& self, const Expr* e) -> void {
-            if (!e) {
-                return;
-            }
-            if (e->kind == Expr::Name && e->text.starts_with("$closure")) {
-                if (const auto* g = nested(e->text); g && g != &f) {
-                    for (const auto& gc : g->closure_captures) {
-                        if (auto* c = capture(gc.name, true)) {
-                            c->assigned = c->assigned || gc.assigned;
-                            c->receiver = c->receiver || gc.receiver;
-                            c->called = c->called || gc.called;
-                            c->written_through = c->written_through || gc.written_through;
-                            // d4 slice 3 (D753): an inner `[move x]` moves x out of this env.
-                            c->consumed = c->consumed || gc.moved;
-                            c->methods.insert(c->methods.end(), gc.methods.begin(),
-                                              gc.methods.end());
-                            c->passed.insert(c->passed.end(), gc.passed.begin(), gc.passed.end());
-                        }
-                    }
-                }
-            } else if (e->kind == Expr::Name) {
-                capture(e->text);
-            } else if (e->kind == Expr::Call && !e->text.empty()) {
-                if (auto* c = capture(e->text)) {
-                    const auto dot = e->text.find('.');
-                    if (dot == std::string::npos) {
-                        c->called = true;
-                    } else if (e->text.find('.', dot + 1) == std::string::npos) {
-                        c->methods.push_back(e->text.substr(dot + 1));
-                    } else {
-                        c->receiver = true;
-                    }
-                }
-                if (e->text.find('.') == std::string::npos) {
-                    for (size_t i = 0; i < e->args.size(); ++i) {
-                        const Expr* arg = e->args[i].get();
-                        if (arg && arg->kind == Expr::Name) {
-                            if (auto* c = capture(arg->text)) {
-                                c->passed.emplace_back(e->text, i);
-                            }
-                        }
-                    }
-                }
-            } else if (e->kind == Expr::Borrow && e->text == "&mut" && !e->args.empty()) {
-                place_root(e->args[0].get());
-            } else if (e->kind == Expr::Move && !e->args.empty() && e->args[0] &&
-                       e->args[0]->kind == Expr::Name) {
-                // d4 (D751): `move x` / `move x.f` on a capture consumes it (FnOnce when moved).
-                if (auto* c = capture(e->args[0]->text)) {
-                    c->consumed = true;
-                }
-            }
-            for (const auto& a : e->args) {
-                self(self, a.get());
-            }
-            for (const auto& arm : e->arms) {
-                self(self, arm->guard.get());
-                self(self, arm->expr.get());
-                for (const auto& b : arm->bindings) {
-                    rebound.push_back(b);
-                }
-                walk_stmt(arm->body.get());
-            }
-        };
-        const auto stmt = [&](const auto& self, const Stmt* st) -> void {
-            if (!st) {
-                return;
-            }
-            if (st->kind == Stmt::Assign) {
-                place_root(st->place.get());
-            }
-            if (st->kind == Stmt::Binding || st->kind == Stmt::For || st->kind == Stmt::ConstFor ||
-                st->kind == Stmt::IfLet) {
-                rebound.push_back(st->name);
-            }
-            expr(expr, st->expr.get());
-            expr(expr, st->condition.get());
-            expr(expr, st->place.get());
-            for (const auto& child : st->statements) {
-                self(self, child.get());
-            }
-            self(self, st->body.get());
-            self(self, st->otherwise.get());
-            self(self, st->init.get());
-            self(self, st->increment.get());
-        };
-        walk_stmt = [&](const Stmt* st) { stmt(stmt, st); };
-        stmt(stmt, f.body.get());
-        // A callee the closure itself binds (a fn-typed parameter, capture or local spelled like
-        // a module fn) is not that module fn: `$param.f` / `$outer.f` resolve by the binding's
-        // `fn(..)` type in `passes_mutably`, a body local is unknown (empty).
-        for (auto& c : f.closure_captures) {
-            for (auto& slot : c.passed) {
-                auto& callee = slot.first;
-                if (std::ranges::find(rebound, callee) != rebound.end()) {
-                    callee.clear();
-                } else if (std::ranges::any_of(f.parameters,
-                                               [&](const auto& p) { return p.name == callee; })) {
-                    callee.insert(0, "$param.");
-                } else if (std::ranges::find(f.closure_outer, callee) != f.closure_outer.end()) {
-                    callee.insert(0, "$outer.");
-                }
-            }
-        }
-        std::erase_if(f.closure_captures, [&](const Function::Capture& c) {
-            return std::ranges::find(merged_only, c.name) != merged_only.end() &&
-                   std::ranges::find(rebound, c.name) != rebound.end();
-        });
-    }
     // The environment parameter must be by value before we check a body that returns
     // an owned capture. Only a noncopyable projection consumes it. A closure returning
     // x.id from an owned x can still be called repeatedly when id is Copy.
@@ -17505,7 +17326,7 @@ class Checker {
         if (!f->closure_scanned) {
             std::vector<std::string> rebound;
             f->closure_scanned = true; // before the scan: a nested literal never loops back
-            scan_closure(*f, rebound,
+            ScanClosure(*f, rebound,
                          [&](const std::string& inner) { return capturing_closure(inner, span); });
             for (const auto& c : f->closure_captures) {
                 if (std::ranges::find(rebound, c.name) != rebound.end()) {
@@ -18254,7 +18075,7 @@ class Checker {
     // D746: does `x.m(..)` on a T take `self: &mut T`? A method found on a struct decides; an
     // unknown one (enum, impl, interface, missing) is conservatively mutating.
     // H4.6: does `callee(..)` take argument `index` as `&mut`? A free function of this module by
-    // name; a closure parameter (`$param.f`) or capture (`$outer.f`, scan_closure) by its
+    // name; a closure parameter (`$param.f`) or capture (`$outer.f`, ScanClosure) by its
     // `fn(..)` pointer type. Anything else (a body local, an Fn-bounded value) is unknown: no.
     template <typename Sources>
     bool passes_mutably(const Function& closure, const Sources& sources, const std::string& callee,
@@ -31509,7 +31330,7 @@ class Checker {
             if (!f.closure_scanned) {
                 std::vector<std::string> rebound;
                 f.closure_scanned = true;
-                scan_closure(f, rebound, [&](const std::string& inner) {
+                ScanClosure(f, rebound, [&](const std::string& inner) {
                     return capturing_closure(inner, f.span);
                 });
             }
