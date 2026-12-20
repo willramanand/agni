@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/codegen/arch_intrinsics.inc: the std::arch vendor intrinsic table (H7.5, D-H7.7).
+"""Generate src/target/arch_intrinsics.inc: the std::arch vendor intrinsic table (H7.5, D-H7.7).
 
 Inputs (history.md#simd "std::arch generator inputs (H7.5)", D899): the pinned clang (23.1.1 @6dfe1677)
 and its own resource headers. Surface = `-ast-dump` over immintrin.h (name, C signature,
@@ -1044,7 +1044,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--clang")
     parser.add_argument("--out-dir", default=os.path.join(os.path.dirname(__file__), "..", "src",
-                                                          "codegen"))
+                                                          "target"))
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--arch", choices=sorted(ARCHES), help="only this table")
     args = parser.parse_args()

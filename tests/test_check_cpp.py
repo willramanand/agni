@@ -290,6 +290,14 @@ class ChangedScope(unittest.TestCase):
         self.fixture({"src/a.cpp": '#include "language/feature_inventory.inc"', "src/language/feature_inventory.inc": ""})
         self.assertEqual(self.scope_after("features.toml"), [self.sources[0]])
 
+    def test_generated_intrinsics_recheck_both_consumers(self):
+        self.fixture({"src/a.cpp": '#include "target/arch_intrinsics.inc"',
+                      "src/b.cpp": '#include "target/arch_intrinsics_aarch64.inc"',
+                      "src/target/arch_intrinsics.inc": "",
+                      "src/target/arch_intrinsics_aarch64.inc": "",
+                      "src/other.cc": ""})
+        self.assertEqual(self.scope_after("scripts/gen_arch_intrinsics.py"), self.sources[:2])
+
     def test_template_has_its_own_dependency(self):
         self.fixture({"src/a.cpp": '#include "config.hpp"', "src/config.hpp.in": '#include "value.inc"',
                       "src/value.inc": ""})

@@ -180,8 +180,8 @@ TABLE_INPUTS = {
     "scripts/gen_diagnostic_index.py": ("src/diagnostic_chapters.inc",),
     "src/diagnostic_index.inc": ("src/diagnostic_chapters.inc",),
     "scripts/gen_nonprintable.py": ("src/doc/nonprintable.inc",),
-    "scripts/gen_arch_intrinsics.py": ("src/codegen/arch_intrinsics.inc",
-                                       "src/codegen/arch_intrinsics_aarch64.inc"),
+    "scripts/gen_arch_intrinsics.py": ("src/target/arch_intrinsics.inc",
+                                       "src/target/arch_intrinsics_aarch64.inc"),
 }
 
 

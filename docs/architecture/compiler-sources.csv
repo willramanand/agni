@@ -39,8 +39,6 @@ src/checker.cpp,src/sema/declaration_index.h,sema,src/sema/declaration_index.h,6
 src/checker.cpp,src/sema/declaration_index.cc,sema,src/sema/declaration_index.cc,6,all,crux_frontend,separate declaration lookup from check lifetime
 src/cli_help.cpp,src/cli_help.cpp,cli,src/cli/cli_help.cc,5,all,agni_compiler,relocate or retain
 src/cli_help.hpp,src/cli_help.hpp,cli,src/cli/cli_help.h,5,all,,relocate or retain
-src/codegen/arch_intrinsics.inc,src/codegen/arch_intrinsics.inc,target,src/target/arch_intrinsics.inc,3,all,,move generator output and regenerate
-src/codegen/arch_intrinsics_aarch64.inc,src/codegen/arch_intrinsics_aarch64.inc,target,src/target/arch_intrinsics_aarch64.inc,3,all,,move generator output and regenerate
 src/codegen/cgu.cpp,src/codegen/cgu.cpp,partition,src/partition/partition.cc,7,all,crux_codegen,relocate or retain
 src/codegen/cgu.hpp,src/codegen/cgu.hpp,partition,src/partition/partition.h,7,all,,relocate or retain
 src/codegen/instances.cpp,src/codegen/instances.cpp,partition,src/partition/instance_plan.cc,7,all,crux_codegen,split by responsibility
@@ -740,3 +738,5 @@ src/build_cache.cpp,src/platform/file_stat.cc,platform,src/platform/file_stat.cc
 src/build_cache.cpp,src/base/length_prefix.h,base,src/base/length_prefix.h,3,all,,split by responsibility
 src/build_cache.cpp,src/model/type_encoding.h,model,src/model/type_encoding.h,3,all,,split by responsibility
 src/build_cache.cpp,src/model/type_encoding.cc,model,src/model/type_encoding.cc,3,all,crux_frontend,split by responsibility
+src/codegen/arch_intrinsics.inc,src/target/arch_intrinsics.inc,target,src/target/arch_intrinsics.inc,3,all,,pinned Clang table
+src/codegen/arch_intrinsics_aarch64.inc,src/target/arch_intrinsics_aarch64.inc,target,src/target/arch_intrinsics_aarch64.inc,3,all,,pinned Clang table

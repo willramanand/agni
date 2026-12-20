@@ -29,7 +29,7 @@ template <std::size_t N> consteval std::string_view lit(const char (&text)[N]) {
     CRUX_ARCH_ROW_OF("x86_64", name, features, result, params, ir_result, ir_params, body, imm,    \
                      lo, values)
 constexpr ArchIntrinsic x86_64_rows[] = {
-#include "codegen/arch_intrinsics.inc"
+#include "target/arch_intrinsics.inc"
 };
 #undef CRUX_ARCH_ROW
 #undef CRUX_ARCH_IMM_ROW
@@ -42,7 +42,7 @@ constexpr ArchIntrinsic x86_64_rows[] = {
     CRUX_ARCH_ROW_OF("aarch64", name, features, result, params, ir_result, ir_params, body, imm,   \
                      lo, values)
 constexpr ArchIntrinsic aarch64_rows[] = {
-#include "codegen/arch_intrinsics_aarch64.inc"
+#include "target/arch_intrinsics_aarch64.inc"
 };
 #undef CRUX_ARCH_ROW
 #undef CRUX_ARCH_IMM_ROW

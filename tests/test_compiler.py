@@ -44609,7 +44609,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         # selection in its own feature thunk (debug + release objects, no run: AVX-512 rows
         # cannot run on every host). The table is current: with the pinned clang present, the
         # generator's --check run matches the committed .inc (skip with reason otherwise).
-        table = ROOT / 'src' / 'codegen' / 'arch_intrinsics.inc'
+        table = ROOT / 'src' / 'target' / 'arch_intrinsics.inc'
         reprs = {'M128': 'f32x4.splat(1.0)', 'M128d': 'f64x2.splat(1.0)', 'M128i': 'i64x2.splat(1)',
                  'M256': 'f32x8.splat(1.0)', 'M256d': 'f64x4.splat(1.0)', 'M256i': 'i64x4.splat(1)',
                  'M512': 'f32x16.splat(1.0)', 'M512d': 'f64x8.splat(1.0)',
@@ -44675,7 +44675,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         # H7.5 review BUG: every feature tag a generated row carries is a known, run-time
         # detectable feature, so the guard E0851 asks for is never refused by E0802. One
         # guarded call per distinct tag set (a row without pointer params where one exists).
-        table = ROOT / 'src' / 'codegen' / 'arch_intrinsics.inc'
+        table = ROOT / 'src' / 'target' / 'arch_intrinsics.inc'
         rows = arch_rows(table)
         reprs = {'M128': 'f32x4.splat(1.0)', 'M128d': 'f64x2.splat(1.0)', 'M128i': 'i64x2.splat(1)',
                  'M256': 'f32x8.splat(1.0)', 'M256d': 'f64x4.splat(1.0)', 'M256i': 'i64x4.splat(1)',
@@ -44884,7 +44884,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         # H7.5 slice 3 (D-H7.7: aarch64 = no run on this host): every generated NEON row
         # checks, replays and passes AArch64 instruction selection (linux-arm64 objects, debug
         # + release); each distinct tag set is guardable (one has_feature-guarded call).
-        table = ROOT / 'src' / 'codegen' / 'arch_intrinsics_aarch64.inc'
+        table = ROOT / 'src' / 'target' / 'arch_intrinsics_aarch64.inc'
         rows = arch_rows(table)
         self.assertGreater(len(rows), 1500)
         self.assertGreater(sum('#' in params for _, _, _, params in rows), 600)  # D-C395
@@ -44967,7 +44967,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         ctypes_ = {'u8': 'unsigned char', 'u16': 'unsigned short', 'u32': 'unsigned int',
                    'u64': 'unsigned long long', 'i8': 'signed char', 'i16': 'short',
                    'i32': 'int', 'i64': 'long long', 'f32': 'float', 'f64': 'double'}
-        table = ROOT / 'src' / 'codegen' / 'arch_intrinsics.inc'
+        table = ROOT / 'src' / 'target' / 'arch_intrinsics.inc'
         rows = []
         for name, tags, result, params in re.findall(
                 r'^CRUX_ARCH_ROW\("(\w+)", "([^"]*)", "([^"]*)", "([^"]*)"', table.read_text(),
