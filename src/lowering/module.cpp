@@ -1,4 +1,3 @@
-#include "lowering/CopyBudget.hpp"
 #include "lowering/SourcePaths.hpp"
 #include "lowering/api/lower.h"
 #include "lowering/api/options.h"
@@ -9,7 +8,6 @@
 #include "model/link_name.h"
 #include "model/program.h"
 #include "model/type.h"
-#include "partition/cross_unit.h"
 #include "target.hpp"
 
 #include <algorithm>
@@ -18,7 +16,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -544,7 +541,7 @@ Backend::Backend(const Program& program, const Partition& partition, size_t cgu,
     module.resolve = [this](const std::string& name) {
         return ResolveCallee(name, false, 0);
     };
-    // The runtime (runtime/panic.c); run() prints these declarations.
+    // The runtime (runtime/panic.c); emission prints these declarations.
     auto ptr = types.ptr(), i32 = types.i32(), none = types.void_type();
     module.declare({"crux_panic", none, {ptr, ptr, i32, i32}, {}, {}});
     module.declare({"crux_allocate", ptr, {types.i64(), types.i64(), ptr, ptr, i32, i32}, {}, {}});
@@ -557,244 +554,10 @@ Backend::Backend(const Program& program, const Partition& partition, size_t cgu,
 Backend::~Backend() {
     types.on_named = nullptr;
 }
-void Backend::run() {
-    // The CGU's own signatures first, so calls and drop helpers find their callee before its
-    // definition; any other callee is declared on first call (ModuleBuilder::resolve).
-    // RF1.i (D-C376): in the whole-program CGU only the roots (exports, tests under --test) are
-    // queued up front; main, the vtables, drop glue and every call reach the rest through
-    // ModuleBuilder::callee, so a function nothing reaches (most of a C binding's wrappers) is
-    // never lowered. LLVM would drop those internal definitions at O2 anyway; skipping them
-    // saves their lowering, verification and optimization time.
-    const bool lazy = cgu.whole_program;
-    for (size_t i = 0; i < cgu.fns.size(); ++i) {
-        const Function& f = *cgu.fns[i].function;
-        // R6a.1: an `extern C fn` is declared on first call (ModuleBuilder::callee), so the
-        // sink prints its foreign declaration only when the CGU uses it.
-        if ((f.test && !options.test) || (f.bench && !options.bench && !options.test) ||
-            f.c_abi == Function::CAbi::Extern || f.builtin) {
-            continue;
-        }
-        if (lazy && f.c_abi != Function::CAbi::Export && !f.test && !f.bench && !f.panic_hook) {
-            lazy_pending.emplace(f.link_name, i);
-            continue;
-        }
-        module.declare(signature(f));
-        lower_queue.push_back(i);
-    }
-    // The constants of the CGU's units (internal); imported ones are copied on first use.
-    // (Instances, R4c c4, may return to a unit already seen: each unit's globals come once.)
-    define_statics();
-    std::unordered_map<size_t, Addr> unit_sources;
-    for (size_t i = 0; i < cgu.fns.size(); ++i) {
-        if (!unit_sources.contains(cgu.fns[i].unit)) {
-            unit_sources.emplace(cgu.fns[i].unit, Addr{});
-            declare_constants(*program.units[cgu.fns[i].unit]);
-        }
-    }
-    size_t lowered_unit = SIZE_MAX;
-    size_t current_depth = 0;
-    CopyBudget copyBudget(partition);
-    const auto loop_called =
-        partition.cross_unit_inline ? CollectLoopCalled(cgu) : std::unordered_set<std::string>{};
-    std::vector<size_t> import_depths;
-    auto base_resolve = std::move(module.resolve);
-    struct RestoreResolve {
-        ModuleBuilder& builder;
-        std::function<std::optional<Callee>(const std::string&)>& prev;
-        ~RestoreResolve() {
-            builder.resolve = std::move(prev);
-        }
-    } restore_resolve{module, base_resolve};
-    module.resolve = [&](const std::string& name) -> std::optional<Callee> {
-        const bool loop_hot =
-            partition.cross_unit_inline && current_depth == 0 && loop_called.contains(name);
-        if (partition.cross_unit_inline) {
-            if (const auto found = partition.functions.find(name);
-                found != partition.functions.end() && !found->second->builtin) {
-                const Function& f = *found->second;
-                if (const auto from = CopiedFrom(partition, f, loop_hot, current_depth);
-                    from && copyBudget.Exceeded(f, *from, loop_hot, current_depth)) {
-                    if (cgu.instances || *from != cgu.unit) {
-                        cross_unit_callees.push_back(loop_hot ? "*" + f.link_name : f.link_name);
-                    }
-                    return signature(f);
-                }
-            }
-        }
-        const size_t before = imports.size();
-        auto resolved = ResolveCallee(name, loop_hot, current_depth);
-        if (imports.size() > before) {
-            import_depths.resize(imports.size(), current_depth + 1);
-            for (size_t idx = before; idx < imports.size(); ++idx) {
-                copyBudget.Record(imports[idx], loop_hot, current_depth);
-            }
-        }
-        return resolved;
-    };
-    // L3 (D637): a test is lowered only by `--test`; R6a.1: an extern / builtin is defined by
-    // the C side (or the compiler, SA.6): neither is ever queued above.
-    const auto lower_one = [&](size_t i) {
-        // A copy: lowering may import more bodies, growing `imports`.
-        current_depth = i < cgu.fns.size() ? 0 : import_depths[i - cgu.fns.size()];
-        const CguFunction queued = i < cgu.fns.size() ? cgu.fns[i] : imports[i - cgu.fns.size()];
-        const auto [index, function] = queued;
-        const auto& f = *function;
-        struct RestoreLoweringFn {
-            const Function*& slot;
-            const Function* prev;
-            ~RestoreLoweringFn() {
-                slot = prev;
-            }
-        } restore_lowering_fn{lowering_fn, std::exchange(lowering_fn, function)};
-        if (index != lowered_unit) {
-            lowered_unit = index;
-            current_unit = index;
-            projections.clear();
-            const auto& unit = *program.units[index];
-            source = unit.source;
-            const auto path = RemapSourcePath(
-                unit.runtime_path.empty() ? source->path : unit.runtime_path, options.remap);
-            if (debug()) {
-                // File per module (H1.1): directory + name, both after remapping.
-                const auto slash = path.find_last_of("/\\");
-                sink.debug_file(slash == std::string::npos ? std::string(".")
-                                                           : path.substr(0, slash),
-                                slash == std::string::npos ? path : path.substr(slash + 1));
-            }
-            // One unit per CGU (O0): `@.source`, whatever the unit's index in this program; an
-            // instance from another unit (R4c c4) names its provider's path by index.
-            auto& known = unit_sources[index]; // an imported body's unit is new here (P2 a3)
-            if (!known) {
-                const std::string src_sym =
-                    (cgu.std_instances ||
-                     (unit.shipped_std && (cgu.whole_program || index != cgu.unit)))
-                        ? "@.source." + unit.module.name
-                    : cgu.whole_program || index != cgu.unit ? "@.source." + std::to_string(index)
-                                                             : std::string("@.source");
-                known = module.global(src_sym, "private unnamed_addr constant",
-                                      types.array(path.size() + 1, types.i8()), Init::bytes(path));
-            }
-            source_global = known;
-        }
-        current_result = f.result;
-        current_function_name = f.name.empty() ? f.link_name : f.name;
-        struct ClearFnName {
-            std::string& name;
-            ~ClearFnName() {
-                name.clear();
-            }
-        } clear_fn_name{current_function_name};
-        owned_temporary_id = 0;
-        scratch_id = 0;
-        locals.clear();
-        owned_temporaries.clear();
-        deferred_calls.clear();
-        matches.clear();
-        pending_temporaries.clear();
-        scopes = {{}};
-        begin_function(f);
-        if (options.type_fault) {
-            // Fault injection: an i64 stored through a pointer to i32 must never print.
-            fn.store(fn.integer(types.i64(), "0"), fn.stack_slot("%crux.fault", types.i32()));
-        }
-        if (f.async_op) {
-            lower_async_constructor(f); // R9 step 4: the body lowers in `<f>$op.poll`
-            close_function();
-            return;
-        }
-        if (f.async_body) {
-            lower_async_poll(f);
-            close_function();
-            return;
-        }
-        statement(*f.body);
-        if (!fn.ended()) {
-            cleanup_from(0);
-            if (f.result.name == "void" && !f.never_result) {
-                fn.ret();
-            } else {
-                fn.unreachable();
-            }
-        }
-        close_function();
-    };
-    const bool entry = cgu.entry;
-    if (entry && !options.abi_symbol.empty()) {
-        // The generated C header's ABI tie (ffi/c_header.h): exported like an `export C fn`.
-        module.global("@" + options.abi_symbol,
-                      options.dll_export ? "dllexport constant" : "constant", types.i8(),
-                      Init::integer("1"));
-    }
-    // Functions, then the entry point, drop glue and thunks; each of those may reach a function
-    // still pending (RF1.i), so repeat until nothing new is queued. Every queue only grows.
-    size_t lowered = 0, drops = 0, fn_thunks_done = 0, once_thunks_done = 0, vendor_done = 0;
-    bool entry_done = !entry;
-    while (true) {
-        while (lowered < lower_queue.size()) {
-            lower_one(lower_queue[lowered++]);
-        }
-        if (!entry_done) {
-            entry_done = true;
-            current_depth = 0;
-            emit_entry_point();
-            continue;
-        }
-        if (drops < drop_types.size()) {
-            // Emitting a child helper can grow the queue.
-            current_depth = 0;
-            auto type = drop_types[drops++];
-            emit_drop(type);
-            continue;
-        }
-        if (fn_thunks_done < fn_thunk_queue.size()) {
-            current_depth = 0;
-            const auto thunk = fn_thunk_queue[fn_thunks_done++];
-            emit_fn_pointer_thunk(thunk.first, thunk.second);
-            continue;
-        }
-        if (vendor_done < vendor_queue.size()) {
-            current_depth = 0;
-            const auto [row, immediate] = vendor_queue[vendor_done++];
-            emit_vendor_thunk(*row, immediate);
-            continue;
-        }
-        if (once_thunks_done < once_thunk_queue.size()) {
-            current_depth = 0;
-            const auto thunk = once_thunk_queue[once_thunks_done++];
-            emit_once_thunk(thunk);
-            continue;
-        }
-        if (lowered == lower_queue.size()) {
-            break;
-        }
-    }
-    // ir-verify goes to the entry CGU only; llvm-fatal to whichever CGU the driver set it for
-    // (the entry CGU unless AGNI_INTERNAL_IR_FAULT_CGU names another, P1c 13).
-    if (entry && options.verify_fault) {
-        // Fault injection: a definition whose entry block never ends; only the LLVM verifier
-        // can reject it (the builder takes it as already terminated).
-        module.declare({"crux.fault", types.void_type(), {}, {}, {}});
-        fn.define("internal", module.callee("crux.fault"), {}, {});
-        fn.set_ended(true);
-        close_function();
-    }
-    if (options.fatal_fault) {
-        // Fault injection (D24): an AArch64-only intrinsic the verifier accepts and x86
-        // instruction selection cannot select, so LLVM reports a fatal error during emission.
-        module.declare({"crux.fault.fatal", types.void_type(), {}, {}, {}});
-        fn.define("internal", module.callee("crux.fault.fatal"), {}, {});
-        const auto ptr = types.ptr();
-        const auto& irg =
-            module.intrinsic({"llvm.aarch64.irg", ptr, {ptr, types.i64()}, {{}, {}}, {}});
-        fn.call(irg, {fn.poison(ptr), fn.integer(types.i64(), "0")});
-        fn.ret();
-        close_function();
-    }
-}
 IrCounts Lower(const Program& program, const Partition& partition, size_t cgu,
                const LoweringOptions& options, IrTypes& types, Sink& sink) {
     Backend backend(program, partition, cgu, options, types, sink);
-    backend.run();
+    backend.EmitDefinitions();
     auto counts = backend.counts();
     counts.cross_unit_callees = backend.TakeCrossUnitCallees();
     return counts;

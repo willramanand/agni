@@ -138,7 +138,7 @@ class Backend {
     std::vector<OnceThunk> once_thunk_queue;
     // RF1.i (D-C376): the whole-program (O2) CGU lowers a function only once something reaches
     // it. Not yet reached: link name -> cgu.fns index; the first reference (a ModuleBuilder::callee
-    // miss) declares it and appends it to lower_queue, which run() drains to a fixed point.
+    // miss) declares it and appends it to lower_queue, which EmitDefinitions() drains to a fixed point.
     std::unordered_map<std::string_view, size_t> lazy_pending;
     // lower_queue indexes cgu.fns, then imports (at cgu.fns.size() + i).
     std::vector<size_t> lower_queue;
@@ -344,7 +344,7 @@ class Backend {
     Addr result_slot;
     // The result goes through the sret pointer `%ret` (result_slot) rather than `%retslot`.
     bool result_indirect = false;
-    // The IR signature of `f`; run() registers the CGU's own before any body is lowered, and a
+    // The IR signature of `f`; EmitDefinitions() registers the CGU's own before any body is lowered, and a
     // call into another CGU registers its callee's on first use (ModuleBuilder::resolve).
     // A bool parameter (a Scalar one or an `i1` leaf of a Direct one) passes as `i8 zeroext`
     // and a bool result returns as `zeroext i1`: the register contract of C `bool` (clang:
@@ -690,13 +690,22 @@ class Backend {
     // module.cpp: drop helper synthesis.
     void emit_drop(const Type& type);
 
+    struct DefinitionState;
+    void DeclareInputs(DefinitionState& state);
+    [[nodiscard]]
+    auto ResolveImport(DefinitionState& state, const std::string& name) -> std::optional<Callee>;
+    void SelectSourceUnit(DefinitionState& state, size_t index);
+    void EmitDefinition(DefinitionState& state, size_t i);
+    void DrainDefinitions(DefinitionState& state);
+    void EmitFaults();
+
   public:
     Backend(const Program& program, const Partition& partition, size_t cgu,
             const LoweringOptions& options, IrTypes& types, Sink& sink);
     ~Backend();
     Backend(const Backend&) = delete;
     Backend& operator=(const Backend&) = delete;
-    void run();
+    void EmitDefinitions();
     const IrCounts& counts() const {
         return module.counts();
     }
