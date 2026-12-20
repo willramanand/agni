@@ -485,3 +485,5 @@ src/noop.cpp,src/platform/tool_state.cc,platform,src/platform/tool_state.cc,7,al
 src/borrowing.cpp,src/borrow/receiver_views.cc,borrow,src/borrow/receiver_views.cc,6,all,crux_frontend,split by responsibility
 src/borrowing.cpp,src/borrow/receiver_views.h,borrow,src/borrow/receiver_views.h,6,all,,split by responsibility
 src/checker.cpp,src/sema/incremental/recheck_root.cc,sema,src/sema/incremental/recheck_root.cc,6,all,crux_frontend,forget stale root checks
+src/checker.cpp,src/sema/incremental/stage_bodies.cc,sema,src/sema/incremental/stage_bodies.cc,6,all,crux_frontend,stage source edits before body checks
+src/checker.cpp,src/sema/incremental/stage_bodies.h,sema,src/sema/incremental/stage_bodies.h,6,all,,stage source edits before body checks

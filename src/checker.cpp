@@ -66,7 +66,7 @@
 #include "sema/generics/owner.h"
 #include "sema/generics/parameters.h"
 #include "sema/imported_symbols.h"
-#include "sema/incremental/body_compatibility.h"
+#include "sema/incremental/stage_bodies.h"
 #include "sema/instance_types.h"
 #include "sema/linear.h"
 #include "sema/name_lookup.h"
@@ -86,11 +86,8 @@
 #include "stage_timer.hpp"
 #include "summary.hpp"
 #include "syntax/identifier.h"
-#include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "syntax/path_spans.h"
-#include "syntax/selection.h"
-#include "syntax/token.h"
 #include "target.hpp"
 #include "transform/async_transform.h"
 #include "typed_walk.hpp"
@@ -41418,112 +41415,13 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
                                                bool executable, uint64_t& borrow_work,
                                                double* resolve_ms_out, double* borrow_ms_out) {
     UnitBodyRecheckOutcome out;
-    if (dirty_units.empty() || program.units.size() < 2 || !program.structures ||
-        !program.enumerations || !program.phases_complete || !program.borrows_checked ||
-        program.partition_mutated_async || program.instances_forgotten || program.reclaim_failed ||
-        program.snapshot_reclaim_failed) {
+    auto edits = StageBodyChanges(program, dirty_units);
+    if (!edits) {
         out.fallback_full = true;
         return out;
     }
-
-    // Step 1: Parse & verify body-only compatibility for every dirty non-root unit BEFORE mutating
-    // any Program state.
-    struct ParsedDirty {
-        size_t unit_index = 0;
-        std::unique_ptr<Source> source;
-        Module module;
-        std::vector<Span> inactive;
-        std::optional<FileStatMeta> read_stat;
-        std::vector<size_t> replaceable_fns;
-    };
-    std::vector<ParsedDirty> parsed;
-    parsed.reserve(dirty_units.size());
-    std::unordered_set<size_t> dirty_set;
-    dirty_set.reserve(dirty_units.size());
-    for (const auto& d : dirty_units) {
-        if (d.unit_index == 0 || d.unit_index >= program.units.size() ||
-            !dirty_set.insert(d.unit_index).second) {
-            out.fallback_full = true;
-            return out;
-        }
-        const auto& old_unit = *program.units[d.unit_index];
-        if (!old_unit.source || old_unit.shipped_std) {
-            out.fallback_full = true;
-            return out;
-        }
-        ParsedDirty item;
-        item.unit_index = d.unit_index;
-        item.read_stat = d.read_stat;
-        item.source = std::make_unique<Source>(Source{old_unit.source->path, d.source_text, {}});
-        std::vector<Token> new_tokens;
-        try {
-            item.source->validate();
-            new_tokens = lex(*item.source);
-            item.module = parse(*item.source, new_tokens);
-            if (!item.source->diagnostics.empty()) {
-                out.fallback_full = true;
-                return out;
-            }
-            Unit tmp_unit;
-            tmp_unit.source = item.source.get();
-            tmp_unit.shipped_std = old_unit.shipped_std;
-            tmp_unit.package_id = old_unit.package_id;
-            tmp_unit.module = std::move(item.module);
-            refuse_std_only(tmp_unit);
-            std::optional<BuildConfig> pkg_build;
-            select_target(*tmp_unit.source, tmp_unit.module,
-                          program.build.for_package(old_unit.package_id, pkg_build), item.inactive);
-            if (!old_unit.package_id.empty()) {
-                tmp_unit.module.name = old_unit.package_id + '.' + tmp_unit.module.name;
-            }
-            item.module = std::move(tmp_unit.module);
-        } catch (const Stop&) {
-            out.fallback_full = true;
-            return out;
-        }
-        if (!item.source->diagnostics.empty() ||
-            !IsBodyOnlyCompatible(old_unit, *item.source, item.module, new_tokens,
-                                          item.replaceable_fns)) {
-            out.fallback_full = true;
-            return out;
-        }
-        parsed.push_back(std::move(item));
-    }
-
-    // Check budgets & ensure no dirty unit owns a phase_bodies result_shape.
-    size_t new_total_bytes = 0;
-    for (size_t i = 0; i < program.units.size(); ++i) {
-        if (!dirty_set.contains(i)) {
-            new_total_bytes = new_total_bytes > SIZE_MAX - program.units[i]->source->text.size()
-                                  ? SIZE_MAX
-                                  : new_total_bytes + program.units[i]->source->text.size();
-        }
-    }
-    for (const auto& p : parsed) {
-        new_total_bytes = new_total_bytes > SIZE_MAX - p.source->text.size()
-                              ? SIZE_MAX
-                              : new_total_bytes + p.source->text.size();
-        const auto& mod_name = program.units[p.unit_index]->module.name;
-        for (const auto& shape : program.result_shapes) {
-            if (!shape->post_check_only && shape->module_name == mod_name &&
-                shape->import_phase == Program::phase_bodies) {
-                out.fallback_full = true;
-                return out;
-            }
-        }
-    }
-    const size_t per_byte = Program::type_name_bytes_per_source_byte;
-    const size_t new_type_name_budget =
-        std::max(Program::minimum_type_name_budget,
-                 new_total_bytes > SIZE_MAX / per_byte ? SIZE_MAX : new_total_bytes * per_byte);
-    const size_t new_alias_result_budget =
-        std::max(Program::minimum_alias_result_budget, new_total_bytes);
-    if (program.type_name_bytes_full > new_type_name_budget / 2 ||
-        program.alias_result_positions == SIZE_MAX ||
-        program.alias_result_positions > new_alias_result_budget) {
-        out.fallback_full = true;
-        return out;
-    }
+    auto& parsed = edits->parsed;
+    const auto& parsed_pos = edits->parsed_pos;
 
     // Step 2: Scrub any transient post-check result_shapes left over from previous partition().
     std::erase_if(program.result_shapes, [&](const std::unique_ptr<Enumeration>& shape) {
@@ -41601,7 +41499,8 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
     const bool saved_snapshot_reclaim_failed = program.snapshot_reclaim_failed;
 
     // Step 3: Snapshot and install new plain bodies & updated spans into each dirty unit.
-    for (auto& p : parsed) {
+    for (size_t input = 0; input < parsed.size(); ++input) {
+        auto& p = parsed[input];
         auto& unit = *program.units[p.unit_index];
         SavedUnit snap;
         snap.unit_index = p.unit_index;
@@ -41711,7 +41610,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
         }
         unit.storage = std::move(p.source);
         unit.source = unit.storage.get();
-        unit.read_stat = p.read_stat;
+        unit.read_stat = dirty_units[input].read_stat;
         unit.inactive_spans = std::move(p.inactive);
         snapshots.push_back(std::move(snap));
     }
@@ -41852,16 +41751,10 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
         program.borrows_checked = true;
     };
 
-    // Map unit_index -> parsed index for ordered traversal in `program.order`.
-    std::unordered_map<size_t, size_t> parsed_pos;
-    parsed_pos.reserve(parsed.size());
-    for (size_t i = 0; i < parsed.size(); ++i) {
-        parsed_pos.emplace(parsed[i].unit_index, i);
-    }
     std::vector<size_t> ordered_dirty;
     ordered_dirty.reserve(parsed.size());
     for (const size_t u : program.order) {
-        if (dirty_set.contains(u)) {
+        if (parsed_pos.contains(u)) {
             ordered_dirty.push_back(u);
         }
     }
@@ -41883,8 +41776,8 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
         reset_type_interning();
         program.executable_build = executable;
         program.checking_phase = Program::phase_bodies;
-        program.type_name_budget = new_type_name_budget;
-        program.alias_result_budget = new_alias_result_budget;
+        program.type_name_budget = edits->type_name_budget;
+        program.alias_result_budget = edits->alias_result_budget;
         program.type_name_bytes_prior = program.type_name_bytes_full;
         program.type_name_bytes_start = interned_type_name_bytes();
         if (!program.nominal_contains_array) {
