@@ -123,6 +123,10 @@ src/compiler_identity.cpp,src/compiler_identity.cpp,driver,src/driver/compiler_i
 src/compiler_identity.hpp,src/compiler_identity.hpp,driver,src/driver/compiler_identity.h,5,all,,relocate or retain
 src/config.hpp.in,src/config.hpp.in,support,src/support/config.h.in,3,all,,change input and consumers together
 src/const_eval.cpp,src/const_eval.cpp,sema,src/sema/const_eval.cc,6,all,crux_frontend,relocate or retain
+src/const_eval.cpp,src/sema/const_eval/Internal.hpp,sema,src/sema/const_eval/Internal.hpp,6,all,,shared const fn interpreter helpers failure flow and Machine declaration
+src/const_eval.cpp,src/sema/const_eval/Machine.cpp,sema,src/sema/const_eval/Machine.cpp,6,all,crux_frontend,const fn interpreter expression statement match and call evaluation
+src/const_eval.cpp,src/sema/const_eval/MetaEval.cpp,sema,src/sema/const_eval/MetaEval.cpp,6,all,crux_frontend,compile time meta queries annotation lookup and const for iteration
+src/const_eval.cpp,src/sema/const_eval/SubsetCheck.cpp,sema,src/sema/const_eval/SubsetCheck.cpp,6,all,crux_frontend,const fn v1 subset validation and refused construct diagnostics
 src/const_eval.hpp,src/const_eval.hpp,sema,src/sema/const_eval.h,6,all,,relocate or retain
 src/progress.cpp,src/platform/fault_line.cc,platform,src/platform/fault_line.cc,3,all,agni_platform,signal-safe terminal cleanup
 src/progress.hpp,src/platform/fault_line.h,platform,src/platform/fault_line.h,3,all,,signal-safe terminal cleanup
