@@ -68,6 +68,7 @@
 #include "sema/associated_types.h"
 #include "sema/body/closure_rewrite.h"
 #include "sema/body/closure_scan.h"
+#include "sema/body/completion.h"
 #include "sema/body/symbols.h"
 #include "sema/body/destructure.h"
 #include "sema/body/linear_use.h"
@@ -285,18 +286,6 @@ EffectCaptureScope::~EffectCaptureScope() {
 }
 
 namespace {
-// The completion probe to fill when `name` (a '.'-joined path) ends in the probe identifier
-// inside the root unit and nothing was recorded yet (D207); null otherwise.
-CompletionProbe* open_probe(const Program& program, const Unit& unit, std::string_view name) {
-    if (!program.resolutions || !program.resolutions->probing ||
-        program.resolutions->probe.kind != CompletionProbe::None || program.units.empty() ||
-        program.units.front().get() != &unit) {
-        return nullptr;
-    }
-    const auto dot = name.find_last_of('.');
-    const auto last = dot == std::string_view::npos ? name : name.substr(dot + 1);
-    return last == probe_identifier ? &program.resolutions->probe : nullptr;
-}
 Constant* find_constant(Module& module, const std::string& name) {
     if (!module.constant_index) {
         throw std::logic_error("constant lookup before the declare pass");
@@ -3343,7 +3332,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             // an unqualified import cannot repair a qualified use.
             fail_lookup(program, unit, member, span, MissingLookup::Type, type.name.str());
         }
-        if (auto* probe = open_probe(program, unit, type.name.str())) {
+        if (auto* probe = OpenProbe(program, unit, type.name.str())) {
             probe->kind = CompletionProbe::Type;
             if (type.name.find('.') != std::string::npos) {
                 probe->module = target->name;
@@ -5779,7 +5768,7 @@ class Checker : private FunctionContext {
                 return std::pair{enumeration, i};
             }
         }
-        probe_variant(*enumeration, tag);
+        ProbeVariant(program, unit, *enumeration, tag);
         s.fail("E0100", "unknown enum variant '" + tag + "'", span);
     }
     std::pair<const Field*, size_t> variant_field(const Enumeration& enumeration, size_t variant,
@@ -7864,7 +7853,7 @@ class Checker : private FunctionContext {
             if (!fail_missing) {
                 return {nullptr, 0};
             }
-            probe_member(type, name);
+            ProbeMember(program, unit, type, name);
             s.fail("E0102", "type '" + display_type(type) + "' has no fields", span);
         }
         const auto& structure = *found->second;
@@ -7917,7 +7906,7 @@ class Checker : private FunctionContext {
         if (!fail_missing) {
             return {nullptr, 0};
         }
-        probe_member(type, name);
+        ProbeMember(program, unit, type, name);
         if (structure.tuple) {
             const bool digits =
                 !name.empty() && std::all_of(name.begin(), name.end(),
@@ -7963,7 +7952,7 @@ class Checker : private FunctionContext {
         }
         auto imported = FindModuleMember(program, unit, name);
         if (!imported) {
-            probe_name(name);
+            ProbeName(program, unit, scopes, symbols_, name);
             if (alias == "memory" && dot != std::string::npos &&
                 memory_layout_query(std::string_view(name).substr(dot + 1))) {
                 const auto at = IdentifierSpan(s.text, span, alias);
@@ -11444,7 +11433,7 @@ class Checker : private FunctionContext {
                 warn_global_deprecated(g, span);
                 return {g.type, -1, false, {}, {}, g.link_name};
             }
-            probe_name(name);
+            ProbeName(program, unit, scopes, symbols_, name);
             s.fail(missing_name(s, diagnostic_rules::unknown_constant, name, span,
                                 "unknown constant '" + name + "'", "resolve-constant"));
         }
@@ -11483,7 +11472,7 @@ class Checker : private FunctionContext {
                 }
             }
         }
-        probe_name(name);
+        ProbeName(program, unit, scopes, symbols_, name);
         s.fail(missing_name(s, diagnostic_rules::unknown_binding, name, span,
                             "unknown binding '" + name + "'", "resolve-binding"));
     }
@@ -18731,7 +18720,7 @@ class Checker : private FunctionContext {
             index_initializer(*e);
             std::set<size_t> seen;
             for (size_t i = 0; i < e->args.size(); ++i) {
-                probe_initializer(*e, i);
+                ProbeInitializer(program, unit, *e, i);
                 auto [f, index] = field(e->type, e->field_names[i], e->args[i]->span);
                 if (!seen.insert(index).second) {
                     s.fail("E0101", "duplicate initializer field '" + f->name + "'",
@@ -19142,9 +19131,9 @@ class Checker : private FunctionContext {
             }
             if (!function) {
                 if (instance) {
-                    probe_member(e->args[0]->type, e->text);
+                    ProbeMember(program, unit, e->args[0]->type, e->text);
                 } else {
-                    probe_name(e->text);
+                    ProbeName(program, unit, scopes, symbols_, e->text);
                 }
                 fail_lookup(program, unit, e->text, e->span, MissingLookup::Function);
             }
@@ -21890,68 +21879,6 @@ class Checker : private FunctionContext {
         }
     }
 
-    // Completion probe hooks (D207): called on lookup failure paths before the failure reports.
-    // A type-qualifier (`Struct`, `m::Enum`, an alias of either) as a nominal key; empty if none.
-    std::string probe_nominal(const std::string& name) {
-        if (const auto alias = FindVisibleAlias(program, unit, name); alias && alias->alias.resolved) {
-            return alias->alias.resolved->name;
-        }
-        Module* target = &module;
-        auto member = name;
-        if (auto selected = FindModuleMember(program, unit, name)) {
-            target = selected->first;
-            member = selected->second;
-        } else if (name.find('.') != std::string::npos) {
-            return {};
-        }
-        return target->name + '.' + member;
-    }
-    // A name or call path that failed to resolve.
-    void probe_name(const std::string& name) {
-        auto* probe = open_probe(program, unit, name);
-        if (!probe) {
-            return;
-        }
-        const auto dot = name.find_last_of('.');
-        if (dot == std::string::npos) {
-            probe->kind = CompletionProbe::Scope;
-            std::set<std::string> seen;
-            // scopes[0] holds module constants; the editor lists module items itself.
-            for (size_t i = scopes.Size(); i-- > 1;) {
-                std::vector<std::pair<std::string, std::string>> level;
-                for (const auto& [local, binding] : scopes[i]) {
-                    if (!seen.insert(local).second) {
-                        continue;
-                    }
-                    const auto* declared = symbols_.DeclarationFor(binding.id);
-                    level.emplace_back(local, declared
-                                                  ? declared->detail
-                                                  : std::string(binding.mut ? "var " : "let ") +
-                                                        local + ": " + display_type(binding.type));
-                }
-                std::ranges::sort(level,
-                                  [](const auto& a, const auto& b) { return a.first < b.first; });
-                for (auto& [local, detail] : level) {
-                    probe->locals.push_back({std::move(local), std::move(detail)});
-                }
-            }
-            return;
-        }
-        const auto prefix = name.substr(0, dot);
-        if (const auto* target = ExactModule(program, unit, prefix)) {
-            probe->kind = CompletionProbe::Module;
-            probe->module = target->name;
-            return;
-        }
-        const auto key = probe_nominal(prefix);
-        if (program.enumerations->contains(key)) {
-            probe->kind = CompletionProbe::Variant;
-            probe->type = key;
-        } else if (program.structures->contains(key)) {
-            probe->kind = CompletionProbe::TypeMember;
-            probe->type = key;
-        }
-    }
     // `base.field` once `base` is checked (the Member case; CI.3 a fn-pointer field callee).
     void member_of_checked_base(E& e) {
         const Field* f = nullptr;
@@ -22034,20 +21961,6 @@ class Checker : private FunctionContext {
         e->mutable_place = e->args[0]->mutable_place;
         raw_value_check(*e);
     }
-    // `value.probe` / `value.probe()`: members of the value's (dereferenced) type.
-    void probe_member(Type type, const std::string& name) {
-        auto* probe = open_probe(program, unit, name);
-        if (!probe) {
-            return;
-        }
-        while (type.reference() || type.form == Type::Owner) {
-            type = *type.element;
-        }
-        probe->kind = CompletionProbe::Member;
-        probe->array = type.form == Type::Array;
-        probe->type =
-            program.structures->contains(type.name) ? std::string(type.name) : display_type(type);
-    }
     // Signature help (D234) re-analyzes the text with the call being typed closed, so the outer
     // calls around it have too few arguments. In a probe analysis the arguments of a call with
     // the wrong argument count are still checked (their errors dropped), so a nested call is
@@ -22065,23 +21978,6 @@ class Checker : private FunctionContext {
             try {
                 expression(e->args[i]);
             } catch (const Stop&) { // NOLINT(bugprone-empty-catch): errors dropped on purpose
-            }
-        }
-    }
-    void probe_variant(const Enumeration& enumeration, const std::string& name) {
-        if (auto* probe = open_probe(program, unit, name)) {
-            probe->kind = CompletionProbe::Variant;
-            probe->type = enumeration.type.name;
-        }
-    }
-    void probe_initializer(const Expr& e, size_t field) {
-        if (auto* probe = open_probe(program, unit, e.field_names[field])) {
-            probe->kind = CompletionProbe::InitializerField;
-            probe->type = e.type.name;
-            for (size_t i = 0; i < e.field_names.size(); ++i) {
-                if (i != field) {
-                    probe->given.push_back(e.field_names[i]);
-                }
             }
         }
     }

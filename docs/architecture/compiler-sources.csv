@@ -1007,3 +1007,5 @@ src/codegen/instances.cpp,src/partition/memo_workers.cc,partition,src/partition/
 src/codegen/instances.cpp,src/partition/memo_replay.cc,partition,src/partition/memo_replay.cc,7,all,agni_partition,materialize placement replay
 src/hash.cpp,src/platform/cache_location.cc,platform,src/platform/cache_location.cc,3,all,agni_platform,resolve user cache key location
 src/hash.hpp,src/platform/cache_location.h,platform,src/platform/cache_location.h,3,all,,trusted root and relative key path
+src/checker.cpp,src/sema/body/completion.h,sema,src/sema/body/completion.h,6,all,,record completion results at failed lookups without changing analysis
+src/checker.cpp,src/sema/body/completion.cc,sema,src/sema/body/completion.cc,6,all,crux_frontend,record completion results at failed lookups without changing analysis
