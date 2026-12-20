@@ -20364,6 +20364,65 @@ fn main(): i32 {
         main.write_text(main.read_text().replace("a + 4", "a + 5"))
         self.assertEqual(build(11)[:2], (2, 4))
 
+    @normal_backend_and_daemon
+    def test_resident_daemon_stale_retry_and_next_request(self):
+        # A root with an embedded file disables the warm-program shortcut so this always
+        # exercises module summaries. Only a root body changes between builds.
+        source = self.module_fixture({
+            "main.agni": "",
+            "lib.agni": "module lib; pub fn twice(x: i32): i32 { return x * 2; }",
+        })
+        cache = source.parent / "cache"
+        (source.parent / "payload.bin").write_bytes(b"one")
+        output = source.parent / ("retry.exe" if os.name == "nt" else "retry")
+        timing = source.parent / "timing.json"
+        env = {
+            "AGNI_DAEMON_ID": f"stale-{os.getpid()}-{time.monotonic_ns()}",
+            "AGNI_DAEMON": "1", "AGNI_DAEMON_SOCKET": "", "AGNI_DAEMON_IDLE_SECS": "120",
+            "AGNI_INTERNAL_BORROW_SMALL": "", "AGNI_INTERNAL_SPARSE_CROSSCHECK": "",
+        }
+
+        def status():
+            result = self.invoke("--daemon-status", "--format", "json", env=env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return json.loads(result.stdout)
+
+        def build(change, *, structured=False):
+            source.write_text(
+                'module app; import lib; fn marker() { discard @build::embed("payload.bin"); } '
+                f'fn main(): i32 {{ return lib::twice(3) + {change}; }}',
+                encoding="utf-8",
+            )
+            mode = ["--format", "json"] if structured else []
+            result = self.invoke("build", source, "-o", output, "--cache-root", cache,
+                                 "--timings", timing, "--daemon", "--lto=thin", *mode,
+                                 env=env, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            if structured:
+                self.assertEqual(self.envelope(result)["status"], "success")
+                self.assertEqual(result.stderr, "")
+            else:
+                # Issued before the stale throw. A failed attempt must not
+                # duplicate this warning in the captured daemon response.
+                self.assertEqual(result.stderr.count("--lto=thin runs full LTO"), 1, result.stderr)
+            self.assertEqual(subprocess.run([str(output)], timeout=15 * SCALE).returncode, 6 + change)
+            return json.loads(timing.read_text(encoding="utf-8"))
+
+        try:
+            build(1)
+            before = status()
+            self.assertEqual(build(2)["counters"]["units_summarized"], 1)
+            (cache / "objects").rename(cache / "retired")
+            retried = build(3)
+            self.assertEqual(retried["counters"]["units_summarized"], 0)
+            self.assertEqual(retried["summary"]["user"]["lookup"], {"stale_retry": 2})
+            self.assertEqual(build(4, structured=True)["counters"]["units_summarized"], 1)
+            after = status()
+            self.assertEqual(after["pid"], before["pid"])
+            self.assertEqual(after["requests_served"], before["requests_served"] + 3)
+        finally:
+            self.invoke("--daemon-stop", env=env)
+
     def test_parallel_frontend_matches_serial(self):
         # P2 b3 (D-P2.40): the loader prefetches and parses imports on the pool; every
         # diagnostic, its order and the exit code equal the 1-thread serial run
