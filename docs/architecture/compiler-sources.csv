@@ -121,6 +121,8 @@ src/checker.cpp,src/sema/passes/DistinctTypes.cpp,sema,src/sema/passes/DistinctT
 src/crash.hpp,src/platform/crash.h,platform,src/platform/crash.h,3,all,,worker crash handlers
 src/cruxc.manifest,src/cruxc.manifest,driver,src/driver/agni.manifest,5,windows,,Windows linker input
 src/daemon.cpp,src/daemon.cpp,daemon,src/daemon/daemon.cc,5,all,crux_frontend,split by responsibility
+src/daemon.cpp,src/daemon/WireProtocol.hpp,daemon,src/daemon/WireProtocol.hpp,5,all,,daemon wire protocol binary helpers and ASCII helpers
+src/daemon.cpp,src/daemon/WireProtocol.cpp,daemon,src/daemon/WireProtocol.cpp,5,all,crux_frontend,daemon wire protocol binary helpers and frame codecs
 src/daemon.hpp,src/daemon.hpp,daemon,src/daemon/daemon.h,5,all,,split by responsibility
 src/diagnostic_chapters.inc,src/diagnostic_chapters.inc,diagnostics,src/diagnostics/diagnostic_chapters.inc,3,all,,move generator output and regenerate
 src/diagnostic_index.cpp,src/diagnostic_index.cpp,diagnostics,src/diagnostics/diagnostic_index.cc,3,all,crux-type-tests crux_frontend,relocate or retain
