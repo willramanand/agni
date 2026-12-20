@@ -68,6 +68,7 @@
 #include "sema/associated_types.h"
 #include "sema/body/closure_rewrite.h"
 #include "sema/body/closure_scan.h"
+#include "sema/body/pattern_values.h"
 #include "sema/body/closure_scope.h"
 #include "sema/body/function_context.h"
 #include "sema/body/binding_scopes.h"
@@ -5892,34 +5893,6 @@ class Checker : private FunctionContext {
         }
         s.fail("E0100", "unknown enum payload field '" + name + "'", span);
     }
-    // H5.4b (D-H5.11): an arm naming a gated variant repeats its conditions (as a set of
-    // stacked annotations), so the pairing holds in every configuration.
-    void gated_arm(const MatchArm& arm, const Variant& variant) {
-        if (variant.target_conditions.empty()) {
-            return;
-        }
-        auto texts = [](const std::vector<TargetPredicate>& conditions) {
-            std::vector<std::string> result;
-            result.reserve(conditions.size());
-            for (const auto& condition : conditions) {
-                result.push_back(TargetAnnotationText(condition));
-            }
-            std::sort(result.begin(), result.end());
-            result.erase(std::unique(result.begin(), result.end()), result.end());
-            return result;
-        };
-        const auto wanted = texts(variant.target_conditions);
-        if (texts(arm.target_conditions) != wanted) {
-            std::string needs;
-            for (const auto& text : wanted) {
-                needs += (needs.empty() ? "" : " ") + text;
-            }
-            s.fail("E0122",
-                   "an arm for gated variant '" + variant.name +
-                       "' repeats its conditions: " + needs,
-                   arm.span);
-        }
-    }
     std::vector<MatchArm::FieldTest::Range>
     validate_subpattern_values(const Type& type, std::vector<MatchValuePattern>& values) {
         if (!type.integer() && !type.character()) {
@@ -5933,35 +5906,11 @@ class Checker : private FunctionContext {
         for (auto& pattern : values) {
             auto bound = [&](E& value) {
                 expression(value, type);
-                if (value->type != type) {
-                    s.fail("E0102",
-                           "pattern of type '" + display_type(value->type) + "' cannot match a '" +
-                               display_type(type) + "' value",
-                           value->span);
-                }
-                if (!value->constant) {
-                    s.fail("E0102", "a match pattern must be a constant literal", value->span);
-                }
-                return *value->constant;
+                return PatternConstant(program, s, type, *value);
             };
             const Wide low = bound(pattern.low);
             const Wide high = pattern.high ? bound(pattern.high) : low;
-            if (pattern.exclusive) {
-                if (low >= high) {
-                    s.fail("E0312",
-                           "half-open range pattern '" + WideDecimal(low) + ".." +
-                               WideDecimal(high) + "' is empty (needs start < end)",
-                           pattern.span);
-                }
-                ranges.push_back({low, high - 1});
-            } else if (low > high) {
-                s.fail("E0312",
-                       "range pattern '" + WideDecimal(low) + "..=" + WideDecimal(high) +
-                           "' is empty (start > end)",
-                       pattern.span);
-            } else {
-                ranges.push_back({low, high});
-            }
+            ranges.push_back(SubpatternRange(s, pattern, low, high));
         }
         return ranges;
     }
@@ -6920,7 +6869,7 @@ class Checker : private FunctionContext {
                 auto variant = variant_named(arm->variant, arm->span, type);
                 arm->variant_index = variant->second;
                 warn_variant_deprecated(enumeration, arm->variant_index, arm->span);
-                gated_arm(*arm, enumeration.variants[arm->variant_index]);
+                CheckVariantGate(s,*arm, enumeration.variants[arm->variant_index]);
                 index_variant(arm->variant, arm->span, enumeration, arm->variant_index);
                 if (type.form == Type::Result &&
                     arm->fields.size() != enumeration.variants[arm->variant_index].fields.size()) {
@@ -7272,16 +7221,7 @@ class Checker : private FunctionContext {
             for (auto& pattern : arm->values) {
                 auto bound = [&](E& value) {
                     expression(value, type);
-                    if (value->type != type) {
-                        s.fail("E0102",
-                               "pattern of type '" + display_type(value->type) +
-                                   "' cannot match a '" + display_type(type) + "' value",
-                               value->span);
-                    }
-                    if (!value->constant) {
-                        s.fail("E0102", "a match pattern must be a constant literal", value->span);
-                    }
-                    return *value->constant;
+                    return PatternConstant(program, s, type, *value);
                 };
                 const Wide low = bound(pattern.low);
                 Wide high = pattern.high ? bound(pattern.high) : low;
