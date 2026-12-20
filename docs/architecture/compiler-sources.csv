@@ -64,6 +64,7 @@ src/checker.cpp,src/sema/check/BuiltinsAndPrimitives.cpp,sema,src/sema/check/Bui
 src/checker.cpp,src/sema/check/OperatorsAndHints.cpp,sema,src/sema/check/OperatorsAndHints.cpp,6,all,crux_frontend,operator calls deref steps type hints folding interpolation and return wrapping
 src/checker.cpp,src/sema/check/ExpressionChecking.cpp,sema,src/sema/check/ExpressionChecking.cpp,6,all,crux_frontend,expression checking member resolution and signature probe arguments
 src/checker.cpp,src/sema/check/StatementChecking.cpp,sema,src/sema/check/StatementChecking.cpp,6,all,crux_frontend,print statements for-in lowering ignored result checks and statement checking
+src/checker.cpp,src/sema/check/ConstantsAndStatics.cpp,sema,src/sema/check/ConstantsAndStatics.cpp,6,all,crux_frontend,constants const fn evaluation enum discriminant ranges and static initializer images
 src/checker.cpp,src/sema/context.h,sema,src/sema/context.h,6,all,,separate declaration lookup from check lifetime
 src/checker.cpp,src/sema/context.cc,sema,src/sema/context.cc,6,all,crux_frontend,separate declaration lookup from check lifetime
 src/checker.cpp,src/sema/declaration_index.h,sema,src/sema/declaration_index.h,6,all,,separate declaration lookup from check lifetime
