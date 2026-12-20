@@ -7,12 +7,12 @@
 
 namespace crux {
 size_t ReadLoweredLimit(const char* name, size_t ceiling) {
-  const auto raw = EnvironmentValue(name);
-  if (!raw || raw->empty()) {
+  const auto raw = TryEnvironmentValue(name);
+  if (!raw || !*raw || (*raw)->empty()) {
     return ceiling;
   }
   size_t value = 0;
-  for (char c : *raw) {
+  for (char c : **raw) {
     if (c < '0' || c > '9') {
       return ceiling;
     }

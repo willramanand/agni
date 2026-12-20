@@ -9,7 +9,8 @@
 namespace crux {
 
 std::string O1PipelineOverride() {
-  return EnvironmentValue("AGNI_INTERNAL_O1_PIPELINE").value_or("");
+  const auto raw = TryEnvironmentValue("AGNI_INTERNAL_O1_PIPELINE");
+  return raw && *raw ? **raw : std::string();
 }
 
 bool O1PipelineValid(std::string_view recipe) {

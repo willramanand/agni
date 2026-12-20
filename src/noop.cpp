@@ -203,8 +203,8 @@ std::string Timings::driver_origin(std::chrono::steady_clock::time_point start) 
 }
 
 void Timings::adopt_driver_origin() {
-    const auto value = EnvironmentValue("AGNI_INTERNAL_TIMINGS_ORIGIN");
-    if (!value) {
+    const auto value = TryEnvironmentValue("AGNI_INTERNAL_TIMINGS_ORIGIN");
+    if (!value || !*value) {
         return;
     }
     // The origin is for this compiler request only: drop it so linkers / tools it spawns never
@@ -216,12 +216,12 @@ void Timings::adopt_driver_origin() {
 #endif
     // steady_clock is one system-wide monotonic clock on both hosts (QPC, CLOCK_MONOTONIC), so a
     // parent's reading is comparable here. Malformed or future values are ignored.
-    const auto colon = value->find(':');
+    const auto colon = (*value)->find(':');
     if (colon == std::string::npos) {
         return;
     }
     // A hand-set bad value only loses the driver split.
-    const std::string& text = *value;
+    const std::string& text = **value;
     long long ns = 0;
     double driver_ms = 0;
     const char* const begin = text.c_str();
@@ -245,7 +245,7 @@ void Timings::adopt_driver_origin() {
 NoopToolchain noop_toolchain(const fs::path& compiler, std::string_view build_id) {
     NoopToolchain result;
     result.build_id = build_id;
-    const auto missing = EnvironmentValue("AGNI_INTERNAL_MISSING_TOOL");
+    const auto missing = TryEnvironmentValue("AGNI_INTERNAL_MISSING_TOOL").value_or(std::nullopt);
     // Code generation runs in process (fast-builds P1b 11a): the configured LLVM library is the
     // code generator. Its path, size and mtime identify it without loading it (a cache hit never
     // maps LLVM, D19), so the key names the configured version, not LLVMGetVersion; a loaded
@@ -265,7 +265,7 @@ NoopToolchain noop_toolchain(const fs::path& compiler, std::string_view build_id
           "GCC_EXEC_PREFIX", "LIBRARY_PATH", "LIB", "LIBPATH", "INCLUDE", "CL", "_CL_",
           // lld-link reads extra options from these, like cl.exe from CL / _CL_.
           "LINK", "_LINK_"}) {
-        auto value = EnvironmentValue(name);
+        auto value = TryEnvironmentValue(name).value_or(std::nullopt);
         environment += std::string(name) + '=' + (value ? fingerprint(*value) : "unset") + '\n';
     }
     const auto linker = native_tools::linker();
@@ -275,7 +275,8 @@ NoopToolchain noop_toolchain(const fs::path& compiler, std::string_view build_id
     environment += "archive=" + native_tools::identity(archive) + "\n";
     environment += native_tools::use_captured_sdk() ? "sdk=captured\n" : "sdk=host\n";
 #ifdef _WIN32
-    if (!native_tools::use_captured_sdk() && EnvironmentValue("LIB").value_or("").empty()) {
+    if (!native_tools::use_captured_sdk() &&
+        TryEnvironmentValue("LIB").value_or(std::nullopt).value_or("").empty()) {
         for (const auto& path : native_tools::installed_windows_sdk().libraries) {
             environment += "host-lib=" + path.string() + "\n";
         }
@@ -434,7 +435,7 @@ std::optional<std::vector<std::string>> build_noop_context_fields(
           "AGNI_INTERNAL_LINK_RSP_THRESHOLD", "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT",
           // The frontend stack (stack.hpp): a smaller one may fail a build that passed.
           "AGNI_INTERNAL_STACK_SIZE", "AGNI_INTERNAL_STACK_THREAD"}) {
-        fields.push_back(EnvironmentValue(name).value_or("\x01unset"));
+        fields.push_back(TryEnvironmentValue(name).value_or(std::nullopt).value_or("\x01unset"));
     }
     if (!request.sanitize.empty()) {
         // H1.5 (D509): appended only when set, so sanitize-off manifests stay valid.
@@ -447,7 +448,8 @@ std::optional<std::vector<std::string>> build_noop_context_fields(
     // D-C37: the test-only vendored metadata / root overrides change the link; appended only
     // when set, so manifests written without them stay valid.
     for (const char* name : {"AGNI_INTERNAL_VENDOR_LINKS", "AGNI_INTERNAL_VENDOR_ROOT"}) {
-        if (const auto value = EnvironmentValue(name); value && !value->empty()) {
+        if (const auto value = TryEnvironmentValue(name).value_or(std::nullopt);
+            value && !value->empty()) {
             fields.push_back(std::string(name) + "=" + *value);
         }
     }
@@ -673,12 +675,12 @@ std::string sanitizers_json(const TargetDescription& target) {
 }
 
 std::string backend_from_environment() {
-    auto value = AgniEnv("BACKEND");
+    auto value = TryAgniEnv("BACKEND").value_or(std::nullopt);
     return value && !value->empty() ? *value : std::string("auto");
 }
 
 bool dev_shared_deps_from_environment() {
-    const auto value = AgniEnv("DEV_SHARED_DEPS").value_or("");
+    const auto value = TryAgniEnv("DEV_SHARED_DEPS").value_or(std::nullopt).value_or("");
     if (value.empty() || value == "0") {
         return false;
     }
@@ -705,8 +707,9 @@ bool resolve_dev_shared_deps(std::optional<bool> cli_flag, int opt_level,
         no_incremental || incremental_disabled_by_environment() || verify_incremental) {
         return false;
     }
-    if (EnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL") == std::optional<std::string>("1") ||
-        EnvironmentValue("AGNI_INTERNAL_DISABLE_DEV_SHARED_DEPS") ==
+    if (TryEnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL").value_or(std::nullopt) ==
+            std::optional<std::string>("1") ||
+        TryEnvironmentValue("AGNI_INTERNAL_DISABLE_DEV_SHARED_DEPS").value_or(std::nullopt) ==
             std::optional<std::string>("1")) {
         return false;
     }
@@ -863,7 +866,7 @@ std::string resolve_backend_key(std::string_view backend, const std::string& opt
 }
 
 bool incremental_disabled_by_environment() {
-    const auto value = AgniEnv("NO_INCREMENTAL").value_or("");
+    const auto value = TryAgniEnv("NO_INCREMENTAL").value_or(std::nullopt).value_or("");
     return !value.empty() && value != "0";
 }
 
@@ -873,10 +876,12 @@ bool noop_allowed(const NoopRequest& request) {
     // cannot be identified. Instance recheck is default-on inside partition() via `.iver` verdict
     // cache; explicit `AGNI_INTERNAL_RECHECK_INSTANCES` `"1"` / `"fault"` forces partition/recheck
     // and disables whole-build noop hits.
-    const auto recheck = EnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
-    return !EnvironmentValue("AGNI_INTERNAL_IR_FAULT") && recheck != "1" && recheck != "fault" &&
-           !EnvironmentValue("AGNI_INTERNAL_IR_FAULT_CGU") &&
-           !EnvironmentValue("AGNI_INTERNAL_CACHE_FAULT") &&
+    const auto recheck =
+        TryEnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES").value_or(std::nullopt).value_or("");
+    return !TryEnvironmentValue("AGNI_INTERNAL_IR_FAULT").value_or(std::nullopt) &&
+           recheck != "1" && recheck != "fault" &&
+           !TryEnvironmentValue("AGNI_INTERNAL_IR_FAULT_CGU").value_or(std::nullopt) &&
+           !TryEnvironmentValue("AGNI_INTERNAL_CACHE_FAULT").value_or(std::nullopt) &&
            !incremental_disabled_by_environment() && !request.toolchain.llvm_missing &&
            !request.toolchain.linker_missing && !request.toolchain.compiler.empty();
 }

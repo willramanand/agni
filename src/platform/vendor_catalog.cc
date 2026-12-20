@@ -1,9 +1,11 @@
 #include "platform/vendor_catalog.h"
 
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -134,22 +136,37 @@ fs::path VendorRootFor(const fs::path& compiler) {
   return compiler.parent_path().parent_path() / "lib" / "agni" / "vendor";
 }
 
-fs::path VendorRoot() {
-  if (const auto root = EnvironmentValue("AGNI_INTERNAL_VENDOR_ROOT");
-      root && !root->empty()) {
-    return fs::path(*root);
+std::expected<fs::path, std::string> TryVendorRoot() {
+  const auto root = TryEnvironmentValue("AGNI_INTERNAL_VENDOR_ROOT");
+  if (!root) {
+    return std::unexpected(root.error());
   }
-  const fs::path exe = ExecutablePath();
-  fs::path installed = VendorRootFor(exe);
+  if (*root && !(*root)->empty()) {
+    return fs::path(**root);
+  }
+  const auto exe = TryExecutablePath();
+  if (!exe) {
+    return std::unexpected(exe.error());
+  }
+  fs::path installed = VendorRootFor(*exe);
   std::error_code error;
   if (fs::is_directory(installed, error)) {
     return installed;
   }
-  fs::path staged = exe.parent_path() / "vendor-stage";
+  fs::path staged = exe->parent_path() / "vendor-stage";
   if (fs::is_directory(staged, error)) {
     return staged;
   }
   return installed;
+}
+
+// Wave R6: remove once callers use Try*
+fs::path VendorRoot() {
+  auto root = TryVendorRoot();
+  if (!root) {
+    throw std::runtime_error(root.error());
+  }
+  return std::move(*root);
 }
 
 }  // namespace crux

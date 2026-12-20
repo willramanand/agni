@@ -27,8 +27,8 @@ class ProcessVariable {
 
  private:
   ProcessVariable() = default;
-  bool valid_ = true;
 #ifdef _WIN32
+  bool valid_ = true;
   std::wstring key_;
   std::wstring value_;
 #else
