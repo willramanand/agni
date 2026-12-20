@@ -428,6 +428,12 @@ target_compile_options(agni-closure-scope-tests PRIVATE -Wall -Wextra -Wconversi
 add_test(NAME closure-scope COMMAND agni-closure-scope-tests)
 set_tests_properties(closure-scope PROPERTIES LABELS fast)
 
+add_executable(agni-match-intervals-tests tests/sema/match_intervals_test.cc)
+target_link_libraries(agni-match-intervals-tests PRIVATE crux_frontend)
+target_compile_options(agni-match-intervals-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME match-intervals COMMAND agni-match-intervals-tests)
+set_tests_properties(match-intervals PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)

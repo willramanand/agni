@@ -1,0 +1,132 @@
+#include "sema/body/match_intervals.h"
+
+#include <exception>
+#include <iostream>
+#include <string>
+#include <string_view>
+
+#include "checked_module.h"
+#include "diagnostics/diagnostic.h"
+#include "diagnostics/stop.h"
+#include "model/annotation.h"
+#include "model/ast.h"
+#include "model/declarations.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/wide_constant.h"
+#include "sema/body/pattern_values.h"
+#include "source/source_file.h"
+
+namespace crux {
+namespace {
+using testing::Require;
+template <typename Check>
+const Diagnostic& Reject(Source& source, std::string_view code, Check check) {
+  auto before = source.diagnostics.size();
+  bool failed = false;
+  try {
+    check();
+  } catch (const Stop&) {
+    failed = true;
+  }
+  Require(failed && source.diagnostics.size() == before + 1 &&
+              source.diagnostics.back().code == code,
+          "unexpected pattern diagnostic");
+  return source.diagnostics.back();
+}
+void TestOverlaps() {
+  Program program;
+  Source source;
+  source.text = "01234567890123456789";
+  MatchIntervals matches;
+  MatchValuePattern pattern;
+  pattern.span = {1, 2};
+  matches.Add(source, pattern, 10, 12, 1, false);
+  pattern.span = {4, 5};
+  matches.Add(source, pattern, 0, 100, 2, false);
+  pattern.span = {7, 8};
+  matches.Add(source, pattern, 20, 22, 3, false);
+  pattern.span = {10, 11};
+  matches.Add(source, pattern, 30, 31, 4, true);
+  const auto& diagnostic = Reject(source, "E0311", [&] {
+    matches.Check(program, source, Type{"u8"}, true, {});
+  });
+  Require(diagnostic.span.start == 4 && diagnostic.related.size() == 2 &&
+              diagnostic.related[0].first.bytes.start == 1 &&
+              diagnostic.related[1].first.bytes.start == 7 &&
+              diagnostic.related[1].second == "also overlaps (value 20)",
+          "overlap origins did not follow source order");
+}
+void TestDomains() {
+  Program program;
+  Source source;
+  MatchIntervals matches;
+  MatchValuePattern pattern;
+  pattern.exclusive = true;
+  matches.Add(source, pattern, 0, 127, 1, false);
+  matches.Add(source, pattern, 127, 128, 2, true);
+  matches.Add(source, pattern, 128, 256, 3, false);
+  const auto& diagnostic = Reject(source, "E0310", [&] {
+    matches.Check(program, source, Type{"u8"}, false, {});
+  });
+  Require(diagnostic.message.ends_with("(first uncovered value 127)"),
+          "guard contributed to coverage");
+  matches.Check(program, source, Type{"u8"}, true, {});
+  const auto range = SubpatternRange(source, pattern, 1, 5);
+  Require(range.low == 1 && range.high == 4, "half-open nested range changed");
+  const auto& nested =
+      Reject(source, "E0312", [&] { SubpatternRange(source, pattern, 3, 3); });
+  Require(nested.message.starts_with("half-open range pattern"),
+          "nested diagnostic changed");
+  const auto& top = Reject(
+      source, "E0312", [&] { matches.Add(source, pattern, 3, 3, 4, true); });
+  Require(top.message == "empty range pattern: 3..3 matches no value",
+          "guarded range was not checked");
+  MatchIntervals letters;
+  pattern.exclusive = false;
+  letters.Add(source, pattern, 0, 0xd7ff, 1, false);
+  letters.Add(source, pattern, 0xe000, 0x10ffff, 2, false);
+  letters.Check(program, source, Type{"char"}, false, {});
+}
+void TestPatterns() {
+  Program program;
+  Source source;
+  Expr expression{};
+  expression.type = Type{"u32"};
+  Reject(source, "E0102", [&] {
+    PatternConstant(program, source, expression.type, expression);
+  });
+  expression.constant = Wide{42};
+  Require(PatternConstant(program, source, expression.type, expression) == 42,
+          "constant not preserved");
+  Reject(source, "E0102",
+         [&] { PatternConstant(program, source, Type{"u8"}, expression); });
+  MatchArm arm;
+  Variant variant;
+  variant.name = "enabled";
+  TargetPredicate os;
+  os.predicate = "os";
+  os.value = "linux";
+  TargetPredicate test;
+  test.predicate = "build::test";
+  variant.target_conditions = {os, test};
+  arm.target_conditions = {test, os, test};
+  CheckVariantGate(source, arm, variant);
+  arm.target_conditions = {os};
+  const auto& diagnostic =
+      Reject(source, "E0122", [&] { CheckVariantGate(source, arm, variant); });
+  Require(diagnostic.message.ends_with("@build::test @target::os(\"linux\")"),
+          "gated conditions changed order");
+}
+}  // namespace
+}  // namespace crux
+int main() {
+  try {
+    crux::TestOverlaps();
+    crux::TestDomains();
+    crux::TestPatterns();
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}
