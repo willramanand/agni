@@ -46,7 +46,9 @@ std::expected<void, std::string> LinkPublication::PublishIr() const {
                                 const std::string& prefix,
                                 const std::string& suffix) {
     std::vector<fs::path> stale;
-    for (const auto& entry : fs::directory_iterator(directory, ignored)) {
+    for (fs::directory_iterator it(directory, ignored), end;
+         !ignored && it != end; it.increment(ignored)) {
+      const auto& entry = *it;
       const auto name = entry.path().filename().string();
       if (name.size() <= prefix.size() + suffix.size() ||
           !name.starts_with(prefix) || !name.ends_with(suffix)) {

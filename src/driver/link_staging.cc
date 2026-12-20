@@ -18,11 +18,16 @@ namespace fs = std::filesystem;
 ScratchDirectory::ScratchDirectory(fs::path directory)
     : path(std::move(directory)) {
   std::error_code ec;
-  if (fs::exists(path, ec) && !ec) {
+  const auto status = fs::symlink_status(path, ec);
+  if (!ec && status.type() != fs::file_type::not_found) {
     (void)RemoveTreeOrWarn(path);
   }
   ec.clear();
   fs::create_directories(path, ec);
+  if (ec) {
+    error = "cannot create staging directory " + path.string() + ": " +
+            ec.message();
+  }
 }
 
 ScratchDirectory::~ScratchDirectory() {

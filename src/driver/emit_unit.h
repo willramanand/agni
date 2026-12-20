@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 #include "base/digest.h"
@@ -26,7 +27,8 @@ struct CguOutcome {
   std::string fast_fallback_reason;
   lowering::IrCounts counts;
   std::string parse_error, verify_error, faulted_text, sink_mismatch,
-      emit_error, internal_error;
+      emit_error;
+  std::optional<std::string> internal_error;
   double llvm_ir_ms = 0, sink_check_ms = 0, object_generation_ms = 0,
          llvm_passes_ms = 0, llvm_mc_emit_ms = 0, fast_x64_ms = 0;
   Digest digest{};

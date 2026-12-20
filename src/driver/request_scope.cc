@@ -13,17 +13,11 @@
 namespace crux {
 namespace {
 void RestoreStream(std::ostream& stream, std::streambuf* original) noexcept {
-  try {
-    stream.flush();
-  } catch (...) {
-    // A failed write must not prevent replacing a soon-to-expire buffer.
-  }
-  try {
-    stream.rdbuf(original);
-  } catch (const std::ios_base::failure&) {
-    // rdbuf installs the buffer before clear() signals badbit when restoring
-    // a disconnected stream with exceptions enabled.
-  }
+  // Clear stream exception flags so flushing or detaching a disconnected
+  // stream never throws during rollback.
+  stream.exceptions(std::ios_base::goodbit);
+  stream.flush();
+  stream.rdbuf(original);
 }
 }  // namespace
 

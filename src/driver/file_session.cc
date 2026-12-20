@@ -266,6 +266,9 @@ int FileSession::Execute(FileAttempt attempt) {
   // artifact behind.
   std::optional<ScratchDirectory> staging_scope;
   staging_scope.emplace(cache / "staging");
+  if (staging_scope->error) {
+    source.fail("E9000", *staging_scope->error, {0, 0});
+  }
   const auto& staging = *staging_scope;
   const bool use_store = fault == IrFault::None && !file_request.emit_llvm;
   auto cache_secret =

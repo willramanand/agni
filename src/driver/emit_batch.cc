@@ -278,17 +278,23 @@ void EmissionBatch::Run(FileSession& session,
               }
               return true;
             });
+        bool fast_failed = false;
         for (std::size_t idx = 0; idx < fast_candidates.size(); ++idx) {
           const std::size_t cgu = fast_candidates[idx];
           if (fast_escaped[idx]) {
             escaped_by_cgu[cgu] = fast_escaped[idx];
-          } else if (!outcomes[cgu].internal_error.empty()) {
+            fast_failed = true;
+          } else if (outcomes[cgu].internal_error.has_value()) {
             // Do not fall back to LLVM on an internal lowering error.
+            fast_failed = true;
           } else if (!outcomes[cgu].fast_used) {
             llvm_misses.push_back(cgu);
           } else if (cgu == artifacts.misses.front()) {
             slow_spin_done = true;
           }
+        }
+        if (fast_failed) {
+          llvm_misses.clear();
         }
       }
       if (!llvm_misses.empty()) {
@@ -353,8 +359,8 @@ void EmissionBatch::Run(FileSession& session,
       if (escaped_by_cgu[cgu]) {
         std::rethrow_exception(escaped_by_cgu[cgu]);
       }
-      if (!outcome.internal_error.empty()) {
-        source.fail("E9000", outcome.internal_error, {0, 0});
+      if (outcome.internal_error.has_value()) {
+        source.fail("E9000", *outcome.internal_error, {0, 0});
       }
       timings.counters.functions_lowered += outcome.counts.functions;
       timings.counters.ir_instructions += outcome.counts.instructions;

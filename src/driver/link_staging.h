@@ -2,6 +2,7 @@
 #define AGNI_SRC_DRIVER_LINK_STAGING_H_
 
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace crux {
@@ -14,6 +15,7 @@ struct ScratchDirectory {
   ScratchDirectory& operator=(const ScratchDirectory&) = delete;
 
   std::filesystem::path path;
+  std::optional<std::string> error;
 };
 
 // Removes a staged file unless the caller published it by renaming it.
