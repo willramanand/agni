@@ -230,7 +230,11 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
     {
         resolveFunction(f);
     }
-    CheckScopeEntries(program, unit);
+    if (const auto bail = CheckScopeEntries(program, unit); bail != SemaBailKind::kNone)
+    {
+        recovery.Stop(bail);
+        return;
+    }
     for (auto& fp : unit.module.synthesized_methods)
     {
         if (fp->default_body_template)

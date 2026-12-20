@@ -1,6 +1,7 @@
 #include "sema/passes/body_signatures.h"
 
 #include "diagnostic_rules.hpp"
+#include "diagnostics/stop.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/type.h"
@@ -142,6 +143,13 @@ void CheckBodySignatures(Program& program, Unit& unit,
     });
   }
   recovery.Propagate(program);
+#if defined(__cpp_exceptions)
+  // Wave R6e: remove once BodyScheduling.cpp checks recovery.stopped()
+  if (recovery.stopped()) {
+    recovery.clear_stopped();
+    throw Stop{};
+  }
+#endif
 }
 
 }  // namespace crux

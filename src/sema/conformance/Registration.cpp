@@ -69,7 +69,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
             {
                 const std::string path = impl.interface_type.name;
                 auto resolved = ResolveInterface(program, unit, impl.interface_type, impl.interface_span,
-                                                 [&]
+                                                 [&]() -> std::expected<Type, SemaBailKind>
                                                  {
                                                      return *impl.resolved_target;
                                                  });
@@ -441,25 +441,13 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
             source, f,
             [&]() -> SemaBailKind
             {
-                SemaBailKind self_bail = SemaBailKind::kNone;
                 auto resolved =
                     ResolveInterface(program, unit, *f.conformance_qualifier, f.span,
-                                     [&]() -> Type
+                                     [&]() -> std::expected<Type, SemaBailKind>
                                      {
-                                         auto target =
-                                             ResolveConformanceTargetNonThrowing(program, unit, *f.receiver_path,
-                                                                                 f.span);
-                                         if (!target)
-                                         {
-                                             self_bail = target.error();
-                                             return {};
-                                         }
-                                         return std::move(*target);
+                                         return ResolveConformanceTargetNonThrowing(program, unit, *f.receiver_path,
+                                                                                    f.span);
                                      });
-                if (self_bail != SemaBailKind::kNone)
-                {
-                    return self_bail;
-                }
                 if (resolved.m_Bail != SemaBailKind::kNone)
                 {
                     return resolved.m_Bail;
@@ -521,7 +509,6 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                                            : FindDeprecation(module.structures[*decl.owner].annotations).has_value();
                 }
                 const DeprecatedSuppressGuard owner_dep(owner_deprecated);
-                SemaBailKind self_bail = SemaBailKind::kNone;
                 auto resolved = [&]
                 {
                     std::optional<TypeParameters> scope;
@@ -530,22 +517,12 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                         scope.emplace(program, *generics);
                     }
                     return ResolveInterface(program, unit, decl.interface_type, decl.interface_span,
-                                            [&]() -> Type
+                                            [&]() -> std::expected<Type, SemaBailKind>
                                             {
-                                                auto res = ResolveConformanceTargetNonThrowing(
+                                                return ResolveConformanceTargetNonThrowing(
                                                     program, unit, decl.target, decl.target_span);
-                                                if (!res)
-                                                {
-                                                    self_bail = res.error();
-                                                    return {};
-                                                }
-                                                return std::move(*res);
                                             });
                 }();
-                if (self_bail != SemaBailKind::kNone)
-                {
-                    return self_bail;
-                }
                 if (resolved.m_Bail != SemaBailKind::kNone)
                 {
                     return resolved.m_Bail;
@@ -617,23 +594,12 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 std::optional<ResolvedInterface> qualifier;
                 if (d.interface)
                 {
-                    SemaBailKind self_bail = SemaBailKind::kNone;
                     qualifier = ResolveInterface(program, unit, *d.interface, d.span,
-                                                 [&]() -> Type
+                                                 [&]() -> std::expected<Type, SemaBailKind>
                                                  {
-                                                     auto res = ResolveConformanceTargetNonThrowing(
+                                                     return ResolveConformanceTargetNonThrowing(
                                                          program, unit, d.owner, d.span);
-                                                     if (!res)
-                                                     {
-                                                         self_bail = res.error();
-                                                         return {};
-                                                     }
-                                                     return std::move(*res);
                                                  });
-                    if (self_bail != SemaBailKind::kNone)
-                    {
-                        return self_bail;
-                    }
                     if (qualifier->m_Bail != SemaBailKind::kNone)
                     {
                         return qualifier->m_Bail;

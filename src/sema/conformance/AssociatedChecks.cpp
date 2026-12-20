@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "diagnostics/recovery.h"
+#include "diagnostics/stop.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/generic_param.h"
@@ -24,11 +25,12 @@
 namespace crux
 {
 
-void AssociatedChecks::CheckBounds(Program& program)
+auto AssociatedChecks::CheckBounds(Program& program) -> SemaBailKind
 {
+    SemaBailKind bail = SemaBailKind::kNone;
     for (const auto& b : m_Bounds)
     {
-        (void)RecoverNonThrowing(
+        const auto outcome = RecoverNonThrowing(
             *b.m_Unit->source,
             [&]() -> SemaBailKind
             {
@@ -79,14 +81,21 @@ void AssociatedChecks::CheckBounds(Program& program)
                 }
                 return SemaBailKind::kNone;
             });
+        if (outcome.bail != SemaBailKind::kNone)
+        {
+            bail = outcome.bail;
+            break;
+        }
     }
     m_Bounds.clear();
+    return bail;
 }
 void AssociatedChecks::CheckMarkers(const Program& program)
 {
+    SemaBailKind bail = SemaBailKind::kNone;
     for (const auto& [b, bound] : m_Markers)
     {
-        (void)RecoverNonThrowing(
+        const auto outcome = RecoverNonThrowing(
             *b.m_Unit->source,
             [&]() -> SemaBailKind
             {
@@ -101,8 +110,20 @@ void AssociatedChecks::CheckMarkers(const Program& program)
                 }
                 return SemaBailKind::kNone;
             });
+        if (outcome.bail != SemaBailKind::kNone)
+        {
+            bail = outcome.bail;
+            break;
+        }
     }
     m_Markers.clear();
+    if (bail != SemaBailKind::kNone)
+    {
+#if defined(__cpp_exceptions)
+        // Wave R6e: remove once BodyScheduling.cpp checks SemaBailKind
+        throw Stop{};
+#endif
+    }
 }
 
 } // namespace crux

@@ -142,7 +142,15 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
     {
         auto& unit = program.units[index];
         CheckRedundantMarkerOverrides(*unit, recovery);
-        CheckCapabilityPromises(program, *unit);
+        if (recovery.stopped())
+        {
+            return;
+        }
+        if (const auto bail = CheckCapabilityPromises(program, *unit); bail != SemaBailKind::kNone)
+        {
+            recovery.Stop(bail);
+            return;
+        }
     }
     if (previewCapabilityPromises)
     {
@@ -157,7 +165,12 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
     program.deferred_copy.clear();
     for (const auto& check : bounds)
     {
-        (void)RecoverNonThrowing(*check.unit->source, [&] { RecheckBounds(program, check); });
+        const auto outcome = RecoverNonThrowing(*check.unit->source, [&] { RecheckBounds(program, check); });
+        if (outcome.bail != SemaBailKind::kNone)
+        {
+            recovery.Stop(outcome.bail);
+            return;
+        }
     }
     CheckInstanceArrays(program, recovery);
     for (size_t index : units.DeclarationOrder())

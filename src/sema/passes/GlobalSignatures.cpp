@@ -123,7 +123,7 @@ void ResolveGlobalSignatures(Program& program, Unit& unit, size_t index, Declara
         }
     }
 }
-void BindImportedStatics(const Program& program, const Unit& unit, BodySymbols& symbols)
+auto BindImportedStatics(const Program& program, const Unit& unit, BodySymbols& symbols) -> SemaBailKind
 {
     for (const auto& [name, symbol] : unit.imported_symbols)
     {
@@ -135,14 +135,19 @@ void BindImportedStatics(const Program& program, const Unit& unit, BodySymbols& 
         {
             if (global.is_static && global.name == symbol.name && !global.poisoned)
             {
-                (void)RecoverNonThrowing(*unit.source,
-                                         [&]
-                                         {
-                                             symbols.BindStatic(global, name, symbol.import_span);
-                                         });
+                const auto outcome = RecoverNonThrowing(*unit.source,
+                                                        [&]
+                                                        {
+                                                            symbols.BindStatic(global, name, symbol.import_span);
+                                                        });
+                if (outcome.bail != SemaBailKind::kNone)
+                {
+                    return outcome.bail;
+                }
             }
         }
     }
+    return SemaBailKind::kNone;
 }
 
 } // namespace crux

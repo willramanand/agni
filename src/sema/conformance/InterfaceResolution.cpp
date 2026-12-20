@@ -61,7 +61,7 @@ void CheckConformanceSafety(Source& source, bool unsafeMarker, const Interface& 
                   Diagnostic{interface.unsafe_interface ? "E0422" : "E0102", message, span, source.locate(span)});
 }
 auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span span,
-                      const std::function<Type()>& selfType) -> ResolvedInterface
+                      const std::function<std::expected<Type, SemaBailKind>()>& selfType) -> ResolvedInterface
 {
     auto bail_out = [](SemaBailKind bail)
     {
@@ -186,7 +186,12 @@ auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span sp
                                                 "interface " + path + " needs its type argument(s) written here",
                                                 span));
             }
-            resolved = selfType();
+            auto self_res = selfType();
+            if (!self_res)
+            {
+                return bail_out(self_res.error());
+            }
+            resolved = std::move(*self_res);
         }
         else
         {

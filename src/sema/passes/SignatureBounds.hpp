@@ -1,5 +1,7 @@
 #pragma once
 
+#include "sema/passes/declaration_recovery.h"
+
 namespace crux
 {
 
@@ -8,6 +10,6 @@ struct Program;
 // and aliases. Once all conformances are known, reproject fields and validate
 // both queues at their original use sites.
 void BeginSignatureBounds(Program& program);
-void ResolvePendingSignatureBounds(Program& program);
+auto ResolvePendingSignatureBounds(Program& program) -> SemaBailKind;
 
 } // namespace crux

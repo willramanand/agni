@@ -1,13 +1,15 @@
 #pragma once
 
+#include "sema/passes/declaration_recovery.h"
+
 namespace crux
 {
 
 class PhaseUnits;
-class DeclarationRecovery;
 struct Program;
 struct Unit;
 void ResolveTemplateBounds(Program& program, const PhaseUnits& units, DeclarationRecovery& recovery);
-void ResolveModuleAliases(Program& program, Unit& unit);
+[[nodiscard]]
+auto ResolveModuleAliases(Program& program, Unit& unit) -> SemaBailKind;
 
 } // namespace crux

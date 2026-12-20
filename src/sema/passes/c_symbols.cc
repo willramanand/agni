@@ -190,7 +190,7 @@ SemaBailKind CSymbolTable::Register(
 // RF1.g (F-006): every signature is resolved now; a twin import must match the
 // first one exactly (convention, variadic, result, parameter types), else the
 // calls would disagree on the ABI of one symbol (E0611).
-void CSymbolTable::CheckSignatures() const {
+SemaBailKind CSymbolTable::CheckSignatures() const {
   for (const auto& twin : twins_) {
     const Function& f = twin.unit->module.functions[twin.function];
     const Function& g = twin.first.unit->module.functions[twin.first.function];
@@ -211,18 +211,23 @@ void CSymbolTable::CheckSignatures() const {
       same = same_type(f.parameters[i].type, g.parameters[i].type);
     }
     if (!same && !f.poisoned && !g.poisoned) {
-      (void)RecoverNonThrowing(*twin.unit->source, [&]() -> SemaBailKind {
-        return FailNonThrowing(
-            *twin.unit->source, "E0611",
-            "C symbol '" + f.link_name +
-                "' is declared with a different signature in "
-                "module " +
-                twin.first.module +
-                " (identical `extern C fn` declarations share one symbol)",
-            f.span);
-      });
+      const auto outcome =
+          RecoverNonThrowing(*twin.unit->source, [&]() -> SemaBailKind {
+            return FailNonThrowing(
+                *twin.unit->source, "E0611",
+                "C symbol '" + f.link_name +
+                    "' is declared with a different signature in "
+                    "module " +
+                    twin.first.module +
+                    " (identical `extern C fn` declarations share one symbol)",
+                f.span);
+          });
+      if (outcome.bail != SemaBailKind::kNone) {
+        return outcome.bail;
+      }
     }
   }
+  return SemaBailKind::kNone;
 }
 
 }  // namespace crux

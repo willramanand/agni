@@ -100,6 +100,11 @@ class DeclarationRecovery {
  public:
   bool stopped() const noexcept { return stopped_ != SemaBailKind::kNone; }
   SemaBailKind stopped_bail() const noexcept { return stopped_; }
+  void Stop(SemaBailKind bail) noexcept {
+    if (stopped_ == SemaBailKind::kNone) {
+      stopped_ = bail;
+    }
+  }
   void clear_stopped() noexcept { stopped_ = SemaBailKind::kNone; }
 
   // One declaration under recovery (D201): skipped when poisoned, poisoned when

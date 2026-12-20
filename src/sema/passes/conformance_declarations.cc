@@ -27,7 +27,7 @@ namespace crux {
 // IS1 A8 (D727, user 2026-11-22): one spelling for a generic owner's members,
 // the owner's params implicit (`fn Holder.I<A>.m`, D476); written args are no
 // specialization (D725).
-void RejectExplicitOwnerArgs(Program& program, Unit& unit) {
+SemaBailKind RejectExplicitOwnerArgs(Program& program, Unit& unit) {
   for (const auto& written : unit.module.explicit_owner_args) {
     // The owner's declaration read in its module's own lists (an imported
     // module's types may not be registered yet while this unit declares).
@@ -108,9 +108,9 @@ void RejectExplicitOwnerArgs(Program& program, Unit& unit) {
       message = "`" + written.owner + "` takes no parameters here; write `" +
                 written.suggestion + '`';
     }
-    (void)FailNonThrowing(*unit.source, "E0419", message, written.span);
-    return;
+    return FailNonThrowing(*unit.source, "E0419", message, written.span);
   }
+  return SemaBailKind::kNone;
 }
 void BindConformanceStatements(Program& program, Unit& unit,
                                DeclarationRecovery& recovery) {

@@ -32,7 +32,7 @@ class CSymbolTable {
   [[nodiscard]] SemaBailKind RegisterHydratedFunction(Unit& unit, size_t index);
   [[nodiscard]] SemaBailKind RegisterGlobal(Unit& unit,
                                             const GlobalDeclaration& global);
-  void CheckSignatures() const;
+  [[nodiscard]] SemaBailKind CheckSignatures() const;
 
  private:
   struct Symbol {

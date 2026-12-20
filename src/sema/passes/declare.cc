@@ -55,22 +55,31 @@ class UnitDeclarations {
   std::map<std::string, bool> names_;
 };
 
-void RegisterHydratedSymbols(Unit& unit, CSymbolTable& symbols) {
+void RegisterHydratedSymbols(Unit& unit, CSymbolTable& symbols,
+                             DeclarationRecovery& recovery) {
   auto& source = *unit.source;
   for (size_t fi = 0; fi < unit.module.functions.size(); ++fi) {
     const auto& f = unit.module.functions[fi];
     if (f.c_abi == Function::CAbi::Extern ||
         f.c_abi == Function::CAbi::Export) {
-      (void)RecoverNonThrowing(source, [&]() -> SemaBailKind {
+      const auto outcome = RecoverNonThrowing(source, [&]() -> SemaBailKind {
         return symbols.RegisterHydratedFunction(unit, fi);
       });
+      if (outcome.bail != SemaBailKind::kNone) {
+        recovery.Stop(outcome.bail);
+        return;
+      }
     }
   }
   for (const auto& g : unit.module.globals) {
     if (g.c_extern && !g.link_name.empty()) {
-      (void)RecoverNonThrowing(source, [&]() -> SemaBailKind {
+      const auto outcome = RecoverNonThrowing(source, [&]() -> SemaBailKind {
         return symbols.RegisterGlobal(unit, g);
       });
+      if (outcome.bail != SemaBailKind::kNone) {
+        recovery.Stop(outcome.bail);
+        return;
+      }
     }
   }
 }
@@ -104,9 +113,13 @@ void UnitDeclarations::DeclareItems() {
   auto& program = program_;
   auto& source = *unit.source;
   for (const auto& import : unit.module.imports) {
-    (void)RecoverNonThrowing(source, [&]() -> SemaBailKind {
+    const auto outcome = RecoverNonThrowing(source, [&]() -> SemaBailKind {
       return DeclareName(import.alias, import.span, false);
     });
+    if (outcome.bail != SemaBailKind::kNone) {
+      recovery_.Stop(outcome.bail);
+      return;
+    }
   }
   for (auto& structure : unit.module.structures) {
     recovery_.Enter(source, structure, [&]() -> SemaBailKind {
@@ -180,9 +193,13 @@ void UnitDeclarations::DeclareItems() {
   // later.
   for (auto& global : module.globals) {
     if (global.c_extern || global.is_static) {
-      (void)RecoverNonThrowing(source, [&]() -> SemaBailKind {
+      const auto outcome = RecoverNonThrowing(source, [&]() -> SemaBailKind {
         return DeclareName(global.name, global.span, false);
       });
+      if (outcome.bail != SemaBailKind::kNone) {
+        recovery_.Stop(outcome.bail);
+        return;
+      }
     }
   }
   module.constant_index = std::make_unique<StringUnorderedMap<size_t>>();
@@ -460,6 +477,9 @@ void DeclareProgram(Program& program, const PhaseUnits& phase_units,
                     DeclarationRecovery& recovery,
                     LexicalBinders& lexical_binders, CSymbolTable& c_symbols) {
   BindLanguageItems(program, recovery);
+  if (recovery.stopped()) {
+    return;
+  }
   for (size_t index = 0; index < program.units.size(); ++index) {
     if (phase_units.RootOnly() && index != 0) {
       continue;
@@ -469,21 +489,40 @@ void DeclareProgram(Program& program, const PhaseUnits& phase_units,
     // `0..N-1` index order so `units[0]` registers first and `E0611` first/twin
     // ordering matches full check.
     if (phase_units.HasHydrated() && unit->snapshot_hydrated) {
-      RegisterHydratedSymbols(*unit, c_symbols);
+      RegisterHydratedSymbols(*unit, c_symbols, recovery);
+      if (recovery.stopped()) {
+        return;
+      }
       continue;
     }
     const ScopedUnitVisit visiting(program, unit.get());
     UnitDeclarations declarations(program, *unit, recovery);
     declarations.DeclareItems();
+    if (recovery.stopped()) {
+      return;
+    }
     // IS1 A8 (D727): written owner args (`fn Holder<T>.m`) -> E0419 before
     // members bind.
-    RejectExplicitOwnerArgs(program, *unit);
+    if (const auto bail = RejectExplicitOwnerArgs(program, *unit);
+        bail != SemaBailKind::kNone) {
+      recovery.Stop(bail);
+      return;
+    }
     // IS1 A3: statements `T impl I;` (with their `fn T.m` / `type T.Name`) join
     // the impl machinery before the methods declare; lists and other `type
     // T.Name` are check_conformances' (A2).
     RegisterMarkerOverrides(*unit, recovery);
+    if (recovery.stopped()) {
+      return;
+    }
     BindConformanceStatements(program, *unit, recovery);
+    if (recovery.stopped()) {
+      return;
+    }
     declarations.DeclareFunctions(lexical_binders, c_symbols);
+    if (recovery.stopped()) {
+      return;
+    }
   }
 }
 }  // namespace crux

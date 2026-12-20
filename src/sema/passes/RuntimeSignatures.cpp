@@ -152,7 +152,7 @@ auto ResolveRuntimeSignature(const Program& program, const Unit& unit, Function&
     }
     return SemaBailKind::kNone;
 }
-void CheckScopeEntries(const Program& program, const Unit& unit)
+auto CheckScopeEntries(const Program& program, const Unit& unit) -> SemaBailKind
 {
     if (!unit.shipped_std)
     {
@@ -162,7 +162,7 @@ void CheckScopeEntries(const Program& program, const Unit& unit)
             {
                 continue;
             }
-            (void)RecoverNonThrowing(
+            const auto outcome = RecoverNonThrowing(
                 *unit.source,
                 [&]() -> SemaBailKind
                 {
@@ -218,8 +218,13 @@ void CheckScopeEntries(const Program& program, const Unit& unit)
                     }
                     return SemaBailKind::kNone;
                 });
+            if (outcome.bail != SemaBailKind::kNone)
+            {
+                return outcome.bail;
+            }
         }
     }
+    return SemaBailKind::kNone;
 }
 
 } // namespace crux

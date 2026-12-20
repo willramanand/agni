@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "const_eval.hpp"
+#include "diagnostics/stop.h"
 #include "ir/builder.h"
 #include "model/arena.h"
 #include "model/ast.h"
@@ -89,13 +90,14 @@ auto CheckDeferredAssertsForFn(Program& program, lowering::IrTypes& assertTypes,
     return SemaBailKind::kNone;
 }
 
-void CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& assertsByFn,
+auto CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& assertsByFn,
                                 const GenericCallEdges& edgesByFn, const VerdictBypassContext* bypass,
                                 const std::function<void(const std::function<void(std::span<const ConcreteGenericCall>)>&)>& visit)
+    -> SemaBailKind
 {
     if (assertsByFn.empty())
     {
-        return;
+        return SemaBailKind::kNone;
     }
     // The generic fns whose instances reach a deferred assert through generic calls;
     // `visited` = the instances already checked (each once, at its first concrete call).
@@ -129,9 +131,14 @@ void CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& asserts
     }
     lowering::IrTypes assertTypes;
     std::set<std::pair<const Function*, std::string>> visited;
+    SemaBailKind bail = SemaBailKind::kNone;
     visit(
         [&](std::span<const ConcreteGenericCall> calls)
         {
+            if (bail != SemaBailKind::kNone)
+            {
+                return;
+            }
             for (const auto& call : calls)
             {
                 if (reachesAssert.count(call.fn) == 0)
@@ -153,7 +160,7 @@ void CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& asserts
                 // UA2: through the generic calls the instance makes (`outer<U>` calling
                 // `needs_open<U>`), each substituted, as instantiation would.
                 std::vector<std::pair<const Function*, std::vector<Type>>> worklist{{call.fn, call.args}};
-                (void)RecoverNonThrowing(
+                const auto outcome = RecoverNonThrowing(
                     *call.unit->source,
                     [&]() -> SemaBailKind
                     {
@@ -201,8 +208,14 @@ void CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& asserts
                             }
                             return SemaBailKind::kNone;
                         });
+                if (outcome.bail != SemaBailKind::kNone)
+                {
+                    bail = outcome.bail;
+                    return;
+                }
             }
         });
+    return bail;
 }
 
 void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConformanceUse>& defaultConformanceUses,
@@ -682,13 +695,13 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
     }
 }
 
-void CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConformanceUse>& defaultConformanceUses,
+auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConformanceUse>& defaultConformanceUses,
                                  std::span<const DeferredUnitChecks> unitChecks, const ConstForRequirements& reqsByFn,
-                                 const GenericCallEdges& edgesByFn, const StaticAssertMap& assertsByFn)
+                                 const GenericCallEdges& edgesByFn, const StaticAssertMap& assertsByFn) -> SemaBailKind
 {
     if (defaultConformanceUses.empty())
     {
-        return;
+        return SemaBailKind::kNone;
     }
     lowering::IrTypes assertTypes;
     auto exprMentionsParam = [](const auto& selfT, const Type& t, std::string_view pname) -> bool
@@ -948,7 +961,7 @@ void CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
         if (use.m_Interface && use.m_DefaultTemplate)
         {
             bool failedRhsSelf = false;
-            (void)RecoverNonThrowing(
+            const auto outcome = RecoverNonThrowing(
                 *use.m_Unit->source,
                 [&]() -> SemaBailKind
                 {
@@ -972,6 +985,10 @@ void CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                     }
                     return SemaBailKind::kNone;
                 });
+            if (outcome.bail != SemaBailKind::kNone)
+            {
+                return outcome.bail;
+            }
             if (failedRhsSelf)
             {
                 continue;
@@ -982,7 +999,7 @@ void CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
             // UA2: `Wrap<T> impl Decode` with a hidden field fails for every T.
             std::vector<Type> openArgs{use.m_Target};
             openArgs.insert(openArgs.end(), use.m_InterfaceArgs.begin(), use.m_InterfaceArgs.end());
-            (void)RecoverNonThrowing(
+            const auto outcome = RecoverNonThrowing(
                 *use.m_Unit->source,
                 [&]() -> SemaBailKind
                 {
@@ -992,6 +1009,10 @@ void CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                                                          use.m_Interface->name,
                                                      true);
                 });
+            if (outcome.bail != SemaBailKind::kNone)
+            {
+                return outcome.bail;
+            }
             continue;
         }
         std::vector<Type> startArgs;
@@ -1004,7 +1025,7 @@ void CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
         std::vector<std::pair<const Function*, std::vector<Type>>> worklist{
             {use.m_DefaultTemplate, std::move(startArgs)}};
         std::set<std::pair<const Function*, std::string>> visited;
-        (void)RecoverNonThrowing(
+        const auto outcome = RecoverNonThrowing(
             *use.m_Unit->source,
             [&]() -> SemaBailKind
             {
@@ -1174,11 +1195,16 @@ void CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                 }
                 return SemaBailKind::kNone;
             });
+        if (outcome.bail != SemaBailKind::kNone)
+        {
+            return outcome.bail;
+        }
     }
+    return SemaBailKind::kNone;
 }
 
-void CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<const DeferredUnitChecks> unitChecks,
-                          const GenericCallEdges& edgesByFn)
+auto CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<const DeferredUnitChecks> unitChecks,
+                          const GenericCallEdges& edgesByFn) -> SemaBailKind
 {
     // L7.9 Part 2: validate concrete instantiations of generic `export C fn`s and reject
     // uninstantiated ones cleanly with E0609.
@@ -1195,7 +1221,7 @@ void CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
     }
     if (genericCExports.empty())
     {
-        return;
+        return SemaBailKind::kNone;
     }
     std::unordered_set<const Function*> reachesCExport = genericCExports;
     for (bool grew = true; grew;)
@@ -1228,7 +1254,7 @@ void CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
             {
                 continue;
             }
-            (void)RecoverNonThrowing(
+            const auto outcome = RecoverNonThrowing(
                 *call.unit->source,
                 [&]() -> SemaBailKind
                 {
@@ -1311,6 +1337,10 @@ void CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
                     }
                     return SemaBailKind::kNone;
                 });
+            if (outcome.bail != SemaBailKind::kNone)
+            {
+                return outcome.bail;
+            }
         }
     }
     for (const auto& entry : unitChecks)
@@ -1324,7 +1354,7 @@ void CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
         {
             if (genericCExports.contains(&f) && !seenCExports.contains(&f))
             {
-                (void)RecoverNonThrowing(
+                const auto outcome = RecoverNonThrowing(
                     *unit.source,
                     [&]() -> SemaBailKind
                     {
@@ -1334,9 +1364,14 @@ void CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
                                                    "remove `export C`",
                                                f.span);
                     });
+                if (outcome.bail != SemaBailKind::kNone)
+                {
+                    return outcome.bail;
+                }
             }
         }
     }
+    return SemaBailKind::kNone;
 }
 
 } // namespace
@@ -1436,18 +1471,37 @@ void CheckDeferredBodyObligations(Program& program, const PhaseUnits& units,
     {
         program.non_root_body_checks = savedNonRoot;
     }
-    CheckDefaultConformanceUses(program, defaultConformanceUses, unitChecks, reqsByFn, edgesByFn, assertsByFn);
+    const auto bridge_bail = [](SemaBailKind bail)
+    {
+        if (bail != SemaBailKind::kNone)
+        {
+#if defined(__cpp_exceptions)
+            // Wave R6e: remove once BodyScheduling.cpp checks SemaBailKind
+            throw Stop{};
+#endif
+            return true;
+        }
+        return false;
+    };
+    if (bridge_bail(CheckDefaultConformanceUses(program, defaultConformanceUses, unitChecks, reqsByFn, edgesByFn,
+                                                assertsByFn)))
+    {
+        return;
+    }
     if (!assertsByFn.empty())
     {
         const VerdictBypassContext assertBypassCtx(program);
-        CheckConcreteStaticAsserts(program, assertsByFn, edgesByFn, &assertBypassCtx,
-                                   [&](const auto& checkCalls)
-                                   {
-                                       for (const auto& entry : unitChecks)
-                                       {
-                                           checkCalls(entry.concreteCalls);
-                                       }
-                                   });
+        if (bridge_bail(CheckConcreteStaticAsserts(program, assertsByFn, edgesByFn, &assertBypassCtx,
+                                                   [&](const auto& checkCalls)
+                                                   {
+                                                       for (const auto& entry : unitChecks)
+                                                       {
+                                                           checkCalls(entry.concreteCalls);
+                                                       }
+                                                   })))
+        {
+            return;
+        }
     }
     CheckConcreteCalls(program, reqsByFn, edgesByFn,
                        [&](const auto& pass)
@@ -1457,7 +1511,10 @@ void CheckDeferredBodyObligations(Program& program, const PhaseUnits& units,
                                pass.Check(entry.concreteCalls);
                            }
                        });
-    CheckGenericCExports(program, units, unitChecks, edgesByFn);
+    if (bridge_bail(CheckGenericCExports(program, units, unitChecks, edgesByFn)))
+    {
+        return;
+    }
     if (!units.RootOnly() && savedNonRoot && !pendingSpecStaticAsserts.empty())
     {
         savedNonRoot->static_assert_reqs.insert(savedNonRoot->static_assert_reqs.end(),
@@ -1466,12 +1523,13 @@ void CheckDeferredBodyObligations(Program& program, const PhaseUnits& units,
     }
 }
 
-void CheckDirtyDeferredObligations(Program& program,
+auto CheckDirtyDeferredObligations(Program& program,
                                    std::span<const std::span<const ConcreteGenericCall>> concreteCallLists)
+    -> SemaBailKind
 {
     if (!program.non_root_body_checks)
     {
-        return;
+        return SemaBailKind::kNone;
     }
     const auto& savedNr = program.non_root_body_checks;
     ConstForRequirements reqsByFn;
@@ -1489,14 +1547,18 @@ void CheckDirtyDeferredObligations(Program& program,
     {
         assertsByFn[req.fn].push_back(&req);
     }
-    CheckConcreteStaticAsserts(program, assertsByFn, edgesByFn, nullptr,
-                               [&](const auto& checkCalls)
-                               {
-                                   for (const auto& calls : concreteCallLists)
-                                   {
-                                       checkCalls(calls);
-                                   }
-                               });
+    if (const auto bail = CheckConcreteStaticAsserts(program, assertsByFn, edgesByFn, nullptr,
+                                                     [&](const auto& checkCalls)
+                                                     {
+                                                         for (const auto& calls : concreteCallLists)
+                                                         {
+                                                             checkCalls(calls);
+                                                         }
+                                                     });
+        bail != SemaBailKind::kNone)
+    {
+        return bail;
+    }
     CheckConcreteCalls(program, reqsByFn, edgesByFn,
                        [&](const auto& pass)
                        {
@@ -1505,6 +1567,7 @@ void CheckDirtyDeferredObligations(Program& program,
                                pass.Check(calls);
                            }
                        });
+    return SemaBailKind::kNone;
 }
 
 } // namespace crux

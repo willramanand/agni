@@ -14,6 +14,7 @@ auto ResolveRuntimeSignature(const Program& program, const Unit& unit, Function&
                              ContractRole contract) -> SemaBailKind;
 // Validate entry callbacks after every spawn method in the module has a
 // signature.
-void CheckScopeEntries(const Program& program, const Unit& unit);
+[[nodiscard]]
+auto CheckScopeEntries(const Program& program, const Unit& unit) -> SemaBailKind;
 
 } // namespace crux

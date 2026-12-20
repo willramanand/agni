@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "model/type.h"
+#include "sema/passes/declaration_recovery.h"
 #include "source/span.h"
 
 namespace crux
@@ -36,7 +37,8 @@ public:
     {
         m_Bounds.push_back(std::move(obligation));
     }
-    void CheckBounds(Program& program);
+    [[nodiscard]]
+    auto CheckBounds(Program& program) -> SemaBailKind;
     void CheckMarkers(const Program& program);
 
 private:

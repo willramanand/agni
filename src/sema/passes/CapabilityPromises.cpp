@@ -734,7 +734,7 @@ std::string VerifyPlainPromise(const Program& program, const Structure& decl)
 }
 
 } // namespace
-void CheckCapabilityPromises(const Program& program, const Unit& unit)
+auto CheckCapabilityPromises(const Program& program, const Unit& unit) -> SemaBailKind
 {
     for (const auto& structure : unit.module.structures)
     {
@@ -746,7 +746,7 @@ void CheckCapabilityPromises(const Program& program, const Unit& unit)
         {
             if (const auto err = VerifyCopyPromise(program, structure); !err.empty())
             {
-                (void)RecoverNonThrowing(
+                const auto outcome = RecoverNonThrowing(
                     *unit.source,
                     [&]() -> SemaBailKind
                     {
@@ -754,13 +754,17 @@ void CheckCapabilityPromises(const Program& program, const Unit& unit)
                                                "'" + structure.name + "' cannot satisfy `impl Copy`: " + err,
                                                structure.promised_copy_span);
                     });
+                if (outcome.bail != SemaBailKind::kNone)
+                {
+                    return outcome.bail;
+                }
             }
         }
         if (structure.promised_plain)
         {
             if (const auto err = VerifyPlainPromise(program, structure); !err.empty())
             {
-                (void)RecoverNonThrowing(
+                const auto outcome = RecoverNonThrowing(
                     *unit.source,
                     [&]() -> SemaBailKind
                     {
@@ -768,6 +772,10 @@ void CheckCapabilityPromises(const Program& program, const Unit& unit)
                                                "'" + structure.name + "' cannot satisfy `impl Plain`: " + err,
                                                structure.promised_plain_span);
                     });
+                if (outcome.bail != SemaBailKind::kNone)
+                {
+                    return outcome.bail;
+                }
             }
         }
     }
@@ -781,7 +789,7 @@ void CheckCapabilityPromises(const Program& program, const Unit& unit)
         {
             if (const auto err = VerifyCopyPromise(program, enumeration); !err.empty())
             {
-                (void)RecoverNonThrowing(
+                const auto outcome = RecoverNonThrowing(
                     *unit.source,
                     [&]() -> SemaBailKind
                     {
@@ -789,11 +797,15 @@ void CheckCapabilityPromises(const Program& program, const Unit& unit)
                                                "'" + enumeration.name + "' cannot satisfy `impl Copy`: " + err,
                                                enumeration.promised_copy_span);
                     });
+                if (outcome.bail != SemaBailKind::kNone)
+                {
+                    return outcome.bail;
+                }
             }
         }
         if (enumeration.promised_plain)
         {
-            (void)RecoverNonThrowing(
+            const auto outcome = RecoverNonThrowing(
                 *unit.source,
                 [&]() -> SemaBailKind
                 {
@@ -803,8 +815,13 @@ void CheckCapabilityPromises(const Program& program, const Unit& unit)
                                                "bit patterns)",
                                            enumeration.promised_plain_span);
                 });
+            if (outcome.bail != SemaBailKind::kNone)
+            {
+                return outcome.bail;
+            }
         }
     }
+    return SemaBailKind::kNone;
 }
 void PreviewCapabilityPromises(const Program& program)
 {

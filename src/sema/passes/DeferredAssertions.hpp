@@ -8,6 +8,7 @@
 #include "model/body_checks.h"
 #include "sema/body/worker_outcome.h"
 #include "sema/conformance/DefaultMethods.hpp"
+#include "sema/passes/declaration_recovery.h"
 
 namespace crux
 {
@@ -37,7 +38,9 @@ void CheckDeferredBodyObligations(Program& program, const PhaseUnits& units,
 
 // Dirty-body recheck entry point: evaluate deferred `static_assert` and
 // `const for` checks for edited concrete calls against `program.non_root_body_checks`.
-void CheckDirtyDeferredObligations(Program& program,
-                                   std::span<const std::span<const ConcreteGenericCall>> concreteCallLists);
+[[nodiscard]]
+auto CheckDirtyDeferredObligations(Program& program,
+                                   std::span<const std::span<const ConcreteGenericCall>> concreteCallLists)
+    -> SemaBailKind;
 
 } // namespace crux

@@ -75,19 +75,24 @@ void ResolveTemplateBounds(Program& program, const PhaseUnits& units, Declaratio
 // A failure poisons the alias (ResolveAlias). RF2.d.7 (F-048): run once every
 // struct / enum / alias template's bounds resolve (Phases::signatures), so a
 // target instantiating `Pass<B>` whose field is `B.Item` sees B's bounds.
-void ResolveModuleAliases(Program& program, Unit& unit)
+auto ResolveModuleAliases(Program& program, Unit& unit) -> SemaBailKind
 {
     for (auto& alias : unit.module.aliases)
     {
         if (!alias.poisoned)
         {
-            (void)RecoverNonThrowing(*unit.source,
-                                     [&]
-                                     {
-                                         ResolveAlias(program, unit, alias);
-                                     });
+            const auto outcome = RecoverNonThrowing(*unit.source,
+                                                    [&]
+                                                    {
+                                                        ResolveAlias(program, unit, alias);
+                                                    });
+            if (outcome.bail != SemaBailKind::kNone)
+            {
+                return outcome.bail;
+            }
         }
     }
+    return SemaBailKind::kNone;
 }
 
 } // namespace crux

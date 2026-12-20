@@ -1,5 +1,6 @@
 #pragma once
 
+#include <expected>
 #include <functional>
 #include <map>
 #include <string>
@@ -36,7 +37,7 @@ struct ResolvedInterface
 // Resolve Self only when a missing argument actually defaults to it.
 [[nodiscard]]
 auto ResolveInterface(Program& program, Unit& unit, const Type& written, Span span,
-                      const std::function<Type()>& selfType) -> ResolvedInterface;
+                      const std::function<std::expected<Type, SemaBailKind>()>& selfType) -> ResolvedInterface;
 void CheckConformanceSafety(Source& source, bool unsafeMarker, const Interface& interface, Span span);
 [[nodiscard]]
 auto ClaimConformance(Program& program, Source& source, const Interface* interface, const std::string& key,

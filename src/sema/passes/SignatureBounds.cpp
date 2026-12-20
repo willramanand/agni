@@ -21,7 +21,7 @@ void BeginSignatureBounds(Program& program)
     program.deferred_copy.clear();
     program.deferred_bounds.clear();
 }
-void ResolvePendingSignatureBounds(Program& program)
+auto ResolvePendingSignatureBounds(Program& program) -> SemaBailKind
 {
     ReprojectInstanceFields(program);
     // D478: every conformance is known now; instances written before it check
@@ -47,24 +47,35 @@ void ResolvePendingSignatureBounds(Program& program)
         {
             continue; // the instance failed to make (already reported)
         }
-        (void)RecoverNonThrowing(*use->source,
-                                 [&]
-                                 {
-                                     CheckInstanceBounds(program, s ? s->instance_of->generics : e->instance_of->generics,
-                                                         s ? s->instance_args : e->instance_args,
-                                                         s ? s->instance_of->name : e->instance_of->name, *use, span);
-                                 });
+        const auto outcome = RecoverNonThrowing(
+            *use->source,
+            [&]
+            {
+                CheckInstanceBounds(program, s ? s->instance_of->generics : e->instance_of->generics,
+                                    s ? s->instance_args : e->instance_args,
+                                    s ? s->instance_of->name : e->instance_of->name, *use, span);
+            });
+        if (outcome.bail != SemaBailKind::kNone)
+        {
+            return outcome.bail;
+        }
     }
     auto pending_aliases = std::move(program.alias_bound_checks);
     program.alias_bound_checks.clear();
     for (auto& [alias, args, use, span] : pending_aliases)
     {
-        (void)RecoverNonThrowing(*use->source,
-                                 [&]
-                                 {
-                                     CheckInstanceBounds(program, alias->generics, args, alias->name, *use, span);
-                                 });
+        const auto outcome = RecoverNonThrowing(*use->source,
+                                                [&]
+                                                {
+                                                    CheckInstanceBounds(program, alias->generics, args, alias->name,
+                                                                        *use, span);
+                                                });
+        if (outcome.bail != SemaBailKind::kNone)
+        {
+            return outcome.bail;
+        }
     }
+    return SemaBailKind::kNone;
 }
 
 } // namespace crux

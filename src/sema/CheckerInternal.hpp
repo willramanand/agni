@@ -1712,13 +1712,17 @@ class Checker : private FunctionContext {
                     const Unwind restore(*this);
                     const bool ok = recover_nonthrowing(
                         s, [&] { expression(checked_expr, target_struct->type); });
+                    if (aborted()) {
+                        ua.init = to_shared_expr(std::move(checked_expr));
+                        return;
+                    }
                     for (size_t di = before; di < s.diagnostics.size(); ++di) {
                         if (s.diagnostics[di].code != "E0111") {
                             s.diagnostics[di].code = "E0802";
                         }
                     }
                     ua.init = to_shared_expr(std::move(checked_expr));
-                    if (aborted() || !ok) {
+                    if (!ok) {
                         return;
                     }
                     const auto hooks = const_generics();

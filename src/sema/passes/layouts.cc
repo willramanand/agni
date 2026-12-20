@@ -7,6 +7,7 @@
 
 #include "base/string_hash.h"
 #include "diagnostics/recovery.h"
+#include "diagnostics/stop.h"
 #include "model/program.h"
 #include "model/storage_layout.h"
 #include "model/unit.h"
@@ -90,31 +91,50 @@ void CheckLayouts(Program& program, const PhaseUnits& phase_units,
     auto& source = *(made->instance_of ? made->instance_of->generic_unit
                                        : made->generic_unit)
                         ->source;
-    (void)RecoverNonThrowing(source, [&] {
+    const auto outcome = RecoverNonThrowing(source, [&] {
       active.clear();
       MeasureLayout(program, worker, active, made->type, source, made->span);
     });
+    if (outcome.bail != SemaBailKind::kNone) {
+      recovery.Stop(outcome.bail);
+    }
   };
   for (const auto& made : program.structure_instances) {
+    if (recovery.stopped()) {
+      return;
+    }
     instance(made);
   }
   for (const auto& made : program.enumeration_instances) {
+    if (recovery.stopped()) {
+      return;
+    }
     instance(made);
   }
   for (const auto& made : program.tuple_structures) {
+    if (recovery.stopped()) {
+      return;
+    }
     instance(made);
   }
 }
 void CheckResultLayouts(Program& program, Unit& unit, WorkerLayouts* worker) {
   std::set<std::string> active;
   for (const auto& shape : program.result_shapes) {
-    (void)RecoverNonThrowing(*unit.source, [&] {
+    const auto outcome = RecoverNonThrowing(*unit.source, [&] {
       active.clear();
       if (shape->module_name == unit.module.name) {
         MeasureLayout(program, worker, active, shape->type, *unit.source,
                       shape->span);
       }
     });
+    if (outcome.bail != SemaBailKind::kNone) {
+#if defined(__cpp_exceptions)
+      // Wave R6e: remove once BodyScheduling.cpp checks SemaBailKind
+      throw Stop{};
+#endif
+      return;
+    }
   }
 }
 

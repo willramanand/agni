@@ -140,29 +140,27 @@ EffectCaptureScope::~EffectCaptureScope() {
             if (!f.destructor_target.empty() || (f.poisoned && !f.placeholder)) {
                 continue;
             }
-            recover_nonthrowing(s, [&] {
-                // A real function takes a placeholder's name over (D227).
-                // IS1 A6: a qualified member keys by name + qualifier.
-                const auto key = f.conformance_qualifier ? qualified_member_name(f) : f.name;
-                if (const auto found = functions.find(key);
-                    found != functions.end() && !found->second->placeholder) {
-                    fail_nonthrowing(s, "E0101", "duplicate function '" + key + "'", f.span);
-                    return;
-                }
-                // D670: `static_assert` names the assertion in both forms (spec section 13).
-                if (f.name == "static_assert") {
-                    fail_nonthrowing(s, "E0101", "'static_assert' is reserved for static assertions",
-                                     f.span);
-                    return;
-                }
-                functions[key] = &f;
-            });
-            if (aborted()) {
+            if (!recover_nonthrowing(s, [&] {
+                    // A real function takes a placeholder's name over (D227).
+                    // IS1 A6: a qualified member keys by name + qualifier.
+                    const auto key = f.conformance_qualifier ? qualified_member_name(f) : f.name;
+                    if (const auto found = functions.find(key);
+                        found != functions.end() && !found->second->placeholder) {
+                        fail_nonthrowing(s, "E0101", "duplicate function '" + key + "'", f.span);
+                        return;
+                    }
+                    // D670: `static_assert` names the assertion in both forms (spec section 13).
+                    if (f.name == "static_assert") {
+                        fail_nonthrowing(s, "E0101", "'static_assert' is reserved for static assertions",
+                                         f.span);
+                        return;
+                    }
+                    functions[key] = &f;
+                })) {
                 f.poisoned = true;
-                break;
             }
-            if (!functions.contains(f.conformance_qualifier ? qualified_member_name(f) : f.name)) {
-                f.poisoned = true;
+            if (aborted()) {
+                break;
             }
         }
     }
@@ -233,6 +231,10 @@ class Phases {
             const ScopedUnitVisit visiting(program, program.units[index].get());
             if (checkers[index]) {
                 checkers[index]->layout_constants();
+                if (checkers[index]->aborted()) {
+                    aborted_ = true;
+                    return;
+                }
             }
         }
     }
@@ -241,23 +243,45 @@ class Phases {
         program.checking_phase = Program::phase_signatures;
         BeginSignatureBounds(program);
         ResolveTemplateBounds(program, phase_units, recovery_);
+        if (aborted()) {
+            return;
+        }
         // RF2.d.7 (F-048): module aliases resolve after the template bounds above (dependencies
         // first, as constants did).
         for (size_t index : phase_units.DependencyOrder()) {
             const ScopedUnitVisit visiting(program, program.units[index].get());
             if (checkers[index]) {
-                ResolveModuleAliases(program, *program.units[index]);
+                if (const auto bail = ResolveModuleAliases(program, *program.units[index]);
+                    bail != SemaBailKind::kNone) {
+                    recovery_.Stop(bail);
+                    return;
+                }
             }
         }
         ResolveLayoutDirectives(program, phase_units, recovery_);
+        if (aborted()) {
+            return;
+        }
         ResolveNominalSignatures(program, phase_units, recovery_);
+        if (aborted()) {
+            return;
+        }
         ResolveInterfaceSignatures(program, phase_units, recovery_, requirements_);
+        if (aborted()) {
+            return;
+        }
         for (size_t index : phase_units.DeclarationOrder()) {
             const ScopedUnitVisit visiting(program, program.units[index].get());
             auto& unit = program.units[index];
             ResolveFunctionSignatures(program, *unit, recovery_, lexical_binders, checkers[index] != nullptr);
+            if (aborted()) {
+                return;
+            }
             if (checkers[index]) {
                 ResolveGlobalSignatures(program, *unit, index, recovery_, c_symbols, checkers[index]->Symbols());
+                if (aborted()) {
+                    return;
+                }
             }
         }
         // Conformances (including default-body method synthesis) run after every unit's
@@ -267,9 +291,18 @@ class Phases {
             auto& unit = program.units[index];
             Source* operationSource = checkers[index] ? unit->source : nullptr;
             registration_.Register(*unit, operationSource);
+            if (aborted()) {
+                return;
+            }
         }
-        associated_checks_.CheckBounds(program);
-        c_symbols.CheckSignatures();
+        if (const auto bail = associated_checks_.CheckBounds(program); bail != SemaBailKind::kNone) {
+            recovery_.Stop(bail);
+            return;
+        }
+        if (const auto bail = c_symbols.CheckSignatures(); bail != SemaBailKind::kNone) {
+            recovery_.Stop(bail);
+            return;
+        }
         {
             const Function* seen_panic_hook = nullptr;
             for (size_t index : phase_units.DeclarationOrder()) {
@@ -295,10 +328,17 @@ class Phases {
             auto& unit = *program.units[index];
             const ScopedUnitVisit visiting(program, &unit);
             if (checkers[index]) {
-                BindImportedStatics(program, unit, checkers[index]->Symbols());
+                if (const auto bail = BindImportedStatics(program, unit, checkers[index]->Symbols());
+                    bail != SemaBailKind::kNone) {
+                    recovery_.Stop(bail);
+                    return;
+                }
             }
         }
-        ResolvePendingSignatureBounds(program);
+        if (const auto bail = ResolvePendingSignatureBounds(program); bail != SemaBailKind::kNone) {
+            recovery_.Stop(bail);
+            return;
+        }
     }
     RequirementMatcher requirements_{program};
     AssociatedChecks associated_checks_;
@@ -432,12 +472,15 @@ void run_phases(Program& program, bool executable, CheckScope scope,
             if (!bodies_res) {
                 return;
             }
-            if (const auto collected = collect_consumed_surfaces(program); !collected) {
-                std::fprintf(stderr, "internal error: %s\n", collected.error().c_str());
-                std::fflush(stderr);
-                std::abort();
+            stopped = phases.aborted();
+            if (!stopped) {
+                if (const auto collected = collect_consumed_surfaces(program); !collected) {
+                    std::fprintf(stderr, "internal error: %s\n", collected.error().c_str());
+                    std::fflush(stderr);
+                    std::abort();
+                }
+                program.phases_complete = true;
             }
-            program.phases_complete = true;
         }
     } catch (const Stop&) {
         stopped = true;
@@ -562,7 +605,9 @@ auto CheckDirtyBodies(Program& program, StagedBodies& edits,
                 dirty_calls.push_back(ch->concrete_calls());
             }
         }
-        CheckDirtyDeferredObligations(program, dirty_calls);
+        if (CheckDirtyDeferredObligations(program, dirty_calls) != SemaBailKind::kNone) {
+            return BodyCheckStatus::Stopped;
+        }
     } catch (const Stop&) {
         return BodyCheckStatus::Stopped;
     }
