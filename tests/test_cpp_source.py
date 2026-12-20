@@ -100,6 +100,35 @@ class SourceTests(unittest.TestCase):
             with self.subTest(sample=sample), self.assertRaises(AssertionError):
                 check_ir_parser(self.root)
 
+    def test_ir_plan_accepts_only_the_immutable_internal_setting(self):
+        header = ("class IrFaultPlan final { public: IrFaultPlan(); "
+                  "private: const IrFault fault_; };")
+        init = ('IrFaultPlan::IrFaultPlan() : '
+                'fault_(ir_fault(EnvironmentValue("AGNI_INTERNAL_IR_FAULT"))) {}')
+        method = ("void IrFaultPlan::ParseText(size_t cgu) const {"
+                  "if (this->fault_ == IrFault::Text && cgu == 0) {" + CALL + "}}")
+        self.write("driver/plan.h", header)
+        self.write("driver/plan.cc", init + method)
+        check_ir_parser(self.root)
+        for declaration, source in (
+            ("", init + method),
+            (header.replace("const IrFault", "IrFault"), init + method),
+            (header.replace("private:", "public:"), init + method),
+            (header.replace("IrFaultPlan();", "IrFaultPlan(); IrFaultPlan(int);"), init + method),
+            (header, init.replace("AGNI_INTERNAL", "OTHER") + method),
+            (header, init + method.replace("this->fault_", "fault_")),
+            (header, init + method.replace("== 0", "== 1")),
+            (header, init + method.replace("IrFaultPlan::ParseText", "Other::ParseText")),
+            (header, init + method.replace("const {", "const { if(false) {") + "}"),
+            (header, init + method + CALL),
+            (header, init + init + method),
+            (header, init + method + FAULT),
+        ):
+            self.write("driver/plan.h", declaration)
+            self.write("driver/plan.cc", source)
+            with self.subTest(declaration=declaration, source=source), self.assertRaises(AssertionError):
+                check_ir_parser(self.root)
+
     def test_both_hook_consumers_and_vendor_demand(self):
         self.write("modules.cpp", VENDOR)
         self.write("lowering/abi.cpp", hooks("hooks."))

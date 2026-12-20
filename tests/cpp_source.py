@@ -89,15 +89,38 @@ def enclosing_blocks(code, position):
 def check_ir_parser(root):
     calls = []
     inputs = []
+    plans = []
+    guarded_by_plan = False
+    plan_input = 'IrFaultPlan::IrFaultPlan():fault_(ir_fault(EnvironmentValue("AGNI_INTERNAL_IR_FAULT"))){}'
     for path in source_paths(root):
         source = path.read_text(encoding="utf-8")
-        if "LLVMParseIRInContext2" not in source and "ir_fault" not in source:
+        if not any(key in source for key in ("LLVMParseIRInContext2", "ir_fault", "IrFaultPlan")):
             continue
         code = compact(source)
+        for begin, end in blocks(code, "class IrFaultPlan final"):
+            body = code[begin:end]
+            # No aggregate initialization, second constructor, or writable
+            # member can provide a different mode to the parser.
+            if (not body.startswith("public:IrFaultPlan();")
+                    or body.count("IrFaultPlan(") != 1
+                    or not body.endswith("private:const IrFault fault_;")):
+                raise AssertionError(f"{path}: invalid immutable IR fault plan")
+            plans.append(path)
+        constructors = code.count("IrFaultPlan::IrFaultPlan(")
+        if constructors != code.count(plan_input):
+            raise AssertionError(f"{path}: invalid internal fault input")
+        inputs.extend([path] * constructors)
         reads = list(re.finditer(r'\bfault=ir_fault\(EnvironmentValue\("AGNI_INTERNAL_IR_FAULT"\)\);', code))
         inputs.extend([path] * len(reads))
         for call in re.finditer(r"\bLLVMParseIRInContext2\)*\(", code):
             scopes = enclosing_blocks(code, call.start())
+            if scopes and code[:scopes[-1]].endswith("if(this->fault_==IrFault::Text&&cgu==0)"):
+                if (constructors != 1 or len(scopes) < 2
+                        or not re.search(r"\bIrFaultPlan::ParseText\([^{};]*\)const$", code[:scopes[-2]])):
+                    raise AssertionError(f"{path}: IR parser outside the fault plan")
+                guarded_by_plan = True
+                calls.append(path)
+                continue
             if not scopes or not code[:scopes[-1]].endswith("if(fault==IrFault::Text&&cgu==0)"):
                 raise AssertionError(f"{path}: IR parser outside the first-CGU text fault guard")
             if len(reads) != 1 or reads[0].start() >= scopes[-1]:
@@ -110,6 +133,8 @@ def check_ir_parser(root):
     # that this call uses the internal fault value.
     if len(calls) != 1 or inputs != calls:
         raise AssertionError(f"Expected one IR parser call with its internal fault input: {calls}, {inputs}")
+    if len(plans) != int(guarded_by_plan):
+        raise AssertionError(f"Expected one immutable IR fault plan: {plans}")
 
 
 D_BUCKET = re.compile(
