@@ -687,6 +687,24 @@ class Parser {
   // Null unless the body parsed to the end and portably.
   S ParseLazyBody(const Function& f);
   Module ParseModule();
+  // Cohesive top-level declaration parsers (TypeDeclarations.cpp,
+  // CallableDeclarations.cpp).
+  void ParseConstDeclaration(Module& m, Function& f);
+  void ParseTypeOrAssocDeclaration(Module& m, Function& f);
+  void ParseEnumDeclaration(Module& m, Function& f, bool linear_enum,
+                            bool ref_enum);
+  void ParseDistinctDeclaration(Module& m, Function& f);
+  void ParseCTypeDeclaration(Module& m, Function& f, bool c_enum,
+                             bool c_opaque);
+  void ParseStructDeclaration(Module& m, Function& f, bool reflect_struct,
+                              bool c_struct, bool c_union, bool ref_struct,
+                              bool linear_struct);
+  void ParseInterfaceDeclaration(Module& m, Function& f, bool unsafe_interface);
+  void ParseCAbiPrefix(Function& f, bool& c_storage);
+  bool ParseGlobalDeclaration(Module& m, Function& f, size_t declaration_start,
+                              bool c_storage);
+  void ParseConformanceStatement(Module& m, const Function& f);
+  void ParseFunctionDeclaration(Module& m, Function& f, bool written_unsafe);
   // L3 (D637, D640): `test "name" [panics Pxxxx] { body }` at module scope. The
   // name is one plain string literal without control characters (the runner
   // lists names one per line, D-C226); the expected panic code is `P` + four

@@ -526,6 +526,8 @@ src/parser.cpp,src/syntax/parser_internal.h,syntax,src/syntax/parser_internal.h,
 src/parser.cpp,src/syntax/parser_cursor.cc,syntax,src/syntax/parser_cursor.cc,6,all,crux-type-tests crux_frontend,split by responsibility
 src/parser.cpp,src/syntax/annotation_parser.cc,syntax,src/syntax/annotation_parser.cc,6,all,crux-type-tests crux_frontend,split by responsibility
 src/parser.cpp,src/syntax/declarations.cc,syntax,src/syntax/declarations.cc,6,all,crux-type-tests crux_frontend,split by responsibility
+src/parser.cpp,src/syntax/TypeDeclarations.cpp,syntax,src/syntax/TypeDeclarations.cpp,6,all,crux-type-tests crux_frontend,const alias associated type enum distinct C type struct and interface declaration parsers
+src/parser.cpp,src/syntax/CallableDeclarations.cpp,syntax,src/syntax/CallableDeclarations.cpp,6,all,crux-type-tests crux_frontend,extern export globals conformance statements function test and bench declaration parsers
 src/parser.cpp,src/syntax/types.cc,syntax,src/syntax/types.cc,6,all,crux-type-tests crux_frontend,split by responsibility
 src/parser.cpp,src/syntax/expressions.cc,syntax,src/syntax/expressions.cc,6,all,crux-type-tests crux_frontend,split by responsibility
 src/parser.cpp,src/syntax/statements.cc,syntax,src/syntax/statements.cc,6,all,crux-type-tests crux_frontend,split by responsibility
