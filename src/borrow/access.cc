@@ -13,7 +13,7 @@
 #include "borrow/facts.h"
 #include "borrow/flow_state.h"
 #include "borrow/loan_set.h"
-#include "borrow/options.h"
+#include "borrow/options/BorrowOptions.hpp"
 #include "borrow/place_index.h"
 #include "borrow/places.h"
 #include "borrow/receiver_views.h"

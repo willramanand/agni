@@ -24,7 +24,7 @@
 #include "base/origin_work.h"
 #include "borrow/check.h"
 #include "borrow/facts.h"
-#include "borrow/options.h"
+#include "borrow/options/BorrowOptions.hpp"
 #include "borrow/place_index.h"
 #include "borrow/receiver_views.h"
 #include "borrow/replay.h"

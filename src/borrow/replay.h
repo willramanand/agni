@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <optional>
 
-#include "borrow/options.h"
+#include "borrow/options/BorrowOptions.hpp"
 #include "borrow/results.h"
 #include "diagnostics/diagnostic.h"
 

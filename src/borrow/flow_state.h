@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "borrow/loan_set.h"
-#include "borrow/options.h"
+#include "borrow/options/BorrowOptions.hpp"
 #include "borrow/places.h"
 #include "borrow/sparse.h"
 #include "borrow/view.h"

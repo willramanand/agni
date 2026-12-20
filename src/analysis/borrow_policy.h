@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_ANALYSIS_BORROW_POLICY_H_
 #define AGNI_SRC_ANALYSIS_BORROW_POLICY_H_
 
-#include "borrow/options.h"
+#include "borrow/options/BorrowOptions.hpp"
 
 namespace crux {
 

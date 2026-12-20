@@ -8,7 +8,7 @@
 
 #include "borrow/engine.h"
 #include "borrow/facts.h"
-#include "borrow/options.h"
+#include "borrow/options/BorrowOptions.hpp"
 #include "borrow/results.h"
 #include "borrow/work.h"
 #include "diagnostics/diagnostic.h"

@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-#include "borrow/options.h"
+#include "borrow/options/BorrowOptions.hpp"
 #include "borrow/place_index.h"
 #include "borrow/places.h"
 #include "borrow/sparse.h"

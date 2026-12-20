@@ -374,6 +374,17 @@ def check_json_escape(graph, owners):
                        "agni_protocol")
 
 
+def check_borrow_options(graph, owners):
+    target = "agni_borrow_options_core"
+    unit = "src/borrow/options/BorrowOptions.cpp"
+    archive = graph.get(target)
+    require(archive and archive["type"] == "STATIC_LIBRARY", f"missing independent {target} archive")
+    compare(set(archive["sources"]), {unit}, f"{target} sources")
+    require(owners.get(unit) == [target], f"{unit} must belong only to {target}")
+    compare(closure(graph, target), {target}, f"{target} dependencies")
+    require(target in graph["agni_borrow_options"]["dependencies"], f"agni_borrow_options missing {target}")
+
+
 def check_lowering(graph, owners, rows):
     target = "agni_lowering"
     probe = "agni-lowering-tests"
@@ -650,6 +661,7 @@ def audit(build, config, src, tests, rows, windows):
     check_abi(graph, owners)
     check_count(graph, owners)
     check_json_escape(graph, owners)
+    check_borrow_options(graph, owners)
     check_lowering(graph, owners, rows)
     check_partition_policy(graph, owners)
     check_partition(graph, owners)

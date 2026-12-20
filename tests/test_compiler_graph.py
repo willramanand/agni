@@ -392,6 +392,33 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         with self.assertRaisesRegex(ValueError, "must belong only"):
             gate.check_json_escape(fixture(), {unit: [archive, "agni_protocol"]})
 
+    def test_borrow_options_boundary(self):
+        archive = "agni_borrow_options_core"
+        unit = "src/borrow/options/BorrowOptions.cpp"
+        owners = {unit: [archive]}
+
+        def fixture():
+            return {
+                archive: dict(type="STATIC_LIBRARY", sources=[unit], dependencies=[]),
+                "agni_borrow_options": dict(dependencies=[archive]),
+            }
+
+        gate.check_borrow_options(fixture(), owners)
+        for target, field, value, pattern in (
+            (archive, "dependencies", "agni_borrow_options", f"{archive} dependencies"),
+            (archive, "sources", "src/analysis/borrow_policy.cc", f"{archive} sources"),
+        ):
+            with self.subTest(target=target, field=field, value=value), self.assertRaisesRegex(ValueError, pattern):
+                graph = fixture()
+                graph[target][field].append(value)
+                gate.check_borrow_options(graph, owners)
+        with self.assertRaisesRegex(ValueError, "agni_borrow_options missing"):
+            graph = fixture()
+            graph["agni_borrow_options"]["dependencies"].clear()
+            gate.check_borrow_options(graph, owners)
+        with self.assertRaisesRegex(ValueError, "must belong only"):
+            gate.check_borrow_options(fixture(), {unit: [archive, "agni_borrow_options"]})
+
     def test_count_parser_boundary(self):
         archive = "agni_count"
         probe = "agni-count-tests"

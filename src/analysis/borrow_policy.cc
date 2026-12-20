@@ -4,7 +4,7 @@
 #include <string>
 
 #include "borrow/check.h"
-#include "borrow/options.h"
+#include "borrow/options/BorrowOptions.hpp"
 #include "platform/environment.h"
 
 namespace crux {

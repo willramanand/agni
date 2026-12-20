@@ -5,7 +5,7 @@
 
 #include "borrow/engine.h"
 #include "borrow/loan_set.h"
-#include "borrow/options.h"
+#include "borrow/options/BorrowOptions.hpp"
 #include "borrow/work.h"
 #include "model/function.h"
 #include "source/source_file.h"
