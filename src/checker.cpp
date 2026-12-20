@@ -74,6 +74,7 @@
 #include "sema/context.h"
 #include "sema/declaration_index.h"
 #include "sema/effects/record.h"
+#include "sema/effects/replay.h"
 #include "sema/generics/owner.h"
 #include "sema/generics/parameters.h"
 #include "sema/imported_symbols.h"
@@ -142,6 +143,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace crux {
@@ -35030,544 +35032,50 @@ class Phases {
                                                     program.enumerations->size());
         }
         check_associated_markers();
-        struct ReplayHookGuard {
-            BodySummaries* summaries = nullptr;
-            explicit ReplayHookGuard(BodySummaries* s) : summaries(s) {}
-            ReplayHookGuard(const ReplayHookGuard&) = delete;
-            ReplayHookGuard& operator=(const ReplayHookGuard&) = delete;
-            ~ReplayHookGuard() {
+        struct ReplaySession {
+            BodySummaries* summaries;
+            std::vector<std::unique_ptr<Checker>>& checkers;
+            std::optional<EffectReplay> replay;
+
+            ReplaySession(BodySummaries* s, std::vector<std::unique_ptr<Checker>>& ch)
+                : summaries(s), checkers(ch) {}
+            ReplaySession(const ReplaySession&) = delete;
+            ReplaySession& operator=(const ReplaySession&) = delete;
+            ~ReplaySession() {
                 if (summaries) {
                     summaries->replay_effect = nullptr;
                 }
             }
-        } replay_guard(program.body_summaries);
-        struct SummaryReplayContext {
-            Program& program;
-            std::vector<std::unique_ptr<Checker>>& checkers;
-            std::unordered_map<std::string, std::pair<Function*, size_t>> fns;
-            std::unordered_map<std::string, const Interface*> ifaces;
-            size_t indexed_async_polls = 0;
 
-            SummaryReplayContext(Program& p, std::vector<std::unique_ptr<Checker>>& ch)
-                : program(p), checkers(ch) {
-                for (size_t ui = 0; ui < program.units.size(); ++ui) {
-                    const auto& u = program.units[ui];
-                    for (auto& fn : u->module.functions) {
-                        if (!fn.link_name.empty()) {
-                            fns.emplace(fn.link_name, std::pair{&fn, ui});
-                        }
-                    }
-                    for (auto& fp : u->module.synthesized_methods) {
-                        if (fp && !fp->link_name.empty()) {
-                            fns.emplace(fp->link_name, std::pair{fp.get(), ui});
-                        }
-                    }
-                    for (const auto& iface : u->module.interfaces) {
-                        ifaces.emplace(iface.module_name + '.' + iface.name, &iface);
-                    }
-                }
-            }
-
-            std::pair<Function*, size_t> find_fn(const std::string& link_name) {
-                while (indexed_async_polls < program.async_polls.size()) {
-                    const auto& poll = program.async_polls[indexed_async_polls++];
-                    if (poll && !poll->link_name.empty()) {
-                        fns.emplace(poll->link_name, std::pair{poll.get(), SIZE_MAX});
-                    }
-                }
-                const auto found = fns.find(link_name);
-                return found != fns.end() ? found->second
-                                          : std::pair<Function*, size_t>{nullptr, SIZE_MAX};
-            }
-
-            static std::optional<std::string_view> take_len_prefixed(std::string_view& cur) {
-                const size_t colon = cur.find(':');
-                if (colon == std::string_view::npos || colon == 0) {
-                    return std::nullopt;
-                }
-                const std::string_view len_sv = cur.substr(0, colon);
-                size_t len = 0;
-                const auto [ptr, ec] =
-                    std::from_chars(len_sv.data(), len_sv.data() + len_sv.size(), len);
-                if (ec != std::errc{} || ptr != len_sv.data() + len_sv.size()) {
-                    return std::nullopt;
-                }
-                cur.remove_prefix(colon + 1);
-                if (len > cur.size()) {
-                    return std::nullopt;
-                }
-                const std::string_view out = cur.substr(0, len);
-                cur.remove_prefix(len);
-                return out;
-            }
-
-            static std::optional<uint64_t> take_len_u64(std::string_view& cur) {
-                const auto sv = take_len_prefixed(cur);
-                if (!sv || sv->empty()) {
-                    return std::nullopt;
-                }
-                uint64_t val = 0;
-                const auto [ptr, ec] = std::from_chars(sv->data(), sv->data() + sv->size(), val);
-                if (ec != std::errc{} || ptr != sv->data() + sv->size()) {
-                    return std::nullopt;
-                }
-                return val;
-            }
-
-            std::optional<Type> decode_type(std::string_view& cur, size_t depth) {
-                if (depth > kSummaryEffectDepthLimit || cur.empty()) {
-                    return std::nullopt;
-                }
-                const char tag = cur.front();
-                cur.remove_prefix(1);
-                auto decode_list = [&](size_t n) -> std::optional<std::vector<Type>> {
-                    if (n > kSummaryEffectArgLimit) {
-                        return std::nullopt;
-                    }
-                    std::vector<Type> items;
-                    items.reserve(n);
-                    for (size_t i = 0; i < n; ++i) {
-                        auto item = decode_type(cur, depth + 1);
-                        if (!item) {
-                            return std::nullopt;
-                        }
-                        items.push_back(std::move(*item));
-                    }
-                    return items;
-                };
-                switch (tag) {
-                case 'N': {
-                    const auto sv = take_len_prefixed(cur);
-                    if (!sv || sv->empty()) {
-                        return std::nullopt;
-                    }
-                    const TypeName tn{std::string(*sv)};
-                    if (Type{tn}.bits() > 0 || *sv == "void" || *sv == "never") {
-                        return canonical_type(tn);
-                    }
-                    if (Type cand{tn}; const_argument(cand)) {
-                        const bool negative = sv->front() == '-';
-                        const std::string_view digits = negative ? sv->substr(1) : *sv;
-                        if (digits.empty() || (digits.size() > 1 && digits.front() == '0') ||
-                            (negative && digits == "0")) {
-                            return std::nullopt;
-                        }
-                        using UnsignedWide = unsigned _BitInt(256);
-                        constexpr UnsignedWide sign_bit = UnsignedWide{1} << 255;
-                        const UnsignedWide limit = negative ? sign_bit : (sign_bit - 1);
-                        UnsignedWide acc = 0;
-                        for (const char ch : digits) {
-                            if (ch < '0' || ch > '9') {
-                                return std::nullopt;
-                            }
-                            const UnsignedWide d = static_cast<UnsignedWide>(ch - '0');
-                            if (acc > (limit - d) / 10) {
-                                return std::nullopt;
-                            }
-                            acc = acc * 10 + d;
-                        }
-                        return cand;
-                    }
-                    if (program.structures) {
-                        if (const auto s = program.structures->find(*sv);
-                            s != program.structures->end()) {
-                            if (s->second->poisoned || !s->second->generics.empty()) {
-                                return std::nullopt;
-                            }
-                            return s->second->type;
-                        }
-                    }
-                    if (program.enumerations) {
-                        if (const auto e = program.enumerations->find(*sv);
-                            e != program.enumerations->end()) {
-                            if (e->second->poisoned || !e->second->generics.empty()) {
-                                return std::nullopt;
-                            }
-                            return e->second->type;
-                        }
-                    }
-                    return std::nullopt;
-                }
-                case 'S': {
-                    const auto lanes = take_len_u64(cur);
-                    auto lane = decode_type(cur, depth + 1);
-                    if (!lanes || *lanes == 0 || !lane) {
-                        return std::nullopt;
-                    }
-                    return Type::simd_of(*lane, *lanes);
-                }
-                case 'T': {
-                    const auto count = take_len_u64(cur);
-                    if (!count) {
-                        return std::nullopt;
-                    }
-                    auto elems = decode_list(*count);
-                    if (!elems) {
-                        return std::nullopt;
-                    }
-                    return MakeTuple(program, nullptr, std::move(*elems), {});
-                }
-                case 'u': {
-                    const auto count = take_len_u64(cur);
-                    if (!count) {
-                        return std::nullopt;
-                    }
-                    auto elems = decode_list(*count);
-                    if (!elems || elems->size() < 2) {
-                        return std::nullopt;
-                    }
-                    return Type::tuple(std::move(*elems));
-                }
-                case 'G': {
-                    if (cur.empty()) {
-                        return std::nullopt;
-                    }
-                    const char kind = cur.front();
-                    cur.remove_prefix(1);
-                    const auto tpl_name = take_len_prefixed(cur);
-                    const auto count = take_len_u64(cur);
-                    if (!tpl_name || !count) {
-                        return std::nullopt;
-                    }
-                    auto args = decode_list(*count);
-                    if (!args) {
-                        return std::nullopt;
-                    }
-                    if (kind == 'S' && program.structures) {
-                        const auto s = program.structures->find(*tpl_name);
-                        if (s == program.structures->end() || s->second->poisoned ||
-                            s->second->generics.size() != args->size()) {
-                            return std::nullopt;
-                        }
-                        return InstantiateType(program, s->second, nullptr, std::move(*args), nullptr,
-                                             s->second->span);
-                    }
-                    if (kind == 'E' && program.enumerations) {
-                        const auto e = program.enumerations->find(*tpl_name);
-                        if (e == program.enumerations->end() || e->second->poisoned ||
-                            e->second->generics.size() != args->size()) {
-                            return std::nullopt;
-                        }
-                        return InstantiateType(program, nullptr, e->second, std::move(*args), nullptr,
-                                             e->second->span);
-                    }
-                    return std::nullopt;
-                }
-                case '?':
-                case '&':
-                case 'M':
-                case 'O':
-                case 'P':
-                case 'C': {
-                    auto elem = decode_type(cur, depth + 1);
-                    if (!elem) {
-                        return std::nullopt;
-                    }
-                    const Type::Form form = tag == '?'   ? Type::Optional
-                                            : tag == '&' ? Type::SharedReference
-                                            : tag == 'M' ? Type::MutableReference
-                                            : tag == 'O' ? Type::Owner
-                                            : tag == 'P' ? Type::Pointer
-                                                         : Type::ConstPointer;
-                    return Type::compose(form, std::move(*elem));
-                }
-                case 'R': {
-                    auto ok = decode_type(cur, depth + 1);
-                    auto err = decode_type(cur, depth + 1);
-                    if (!ok || !err) {
-                        return std::nullopt;
-                    }
-                    return Type::result(std::move(*ok), std::move(*err));
-                }
-                case 'A': {
-                    const auto len = take_len_u64(cur);
-                    auto elem = decode_type(cur, depth + 1);
-                    if (!len || !elem) {
-                        return std::nullopt;
-                    }
-                    return Type::array(std::move(*elem), *len);
-                }
-                case 'F': {
-                    if (cur.size() < 2) {
-                        return std::nullopt;
-                    }
-                    const char c_abi_ch = cur[0];
-                    const char var_ch = cur[1];
-                    if ((c_abi_ch != '0' && c_abi_ch != '1') || (var_ch != '0' && var_ch != '1')) {
-                        return std::nullopt;
-                    }
-                    cur.remove_prefix(2);
-                    const auto abi_sv = take_len_prefixed(cur);
-                    const auto abi = abi_sv ? parse_abi(*abi_sv) : std::nullopt;
-                    const auto count = take_len_u64(cur);
-                    if (!abi || !count) {
-                        return std::nullopt;
-                    }
-                    auto params = decode_list(*count);
-                    auto result = decode_type(cur, depth + 1);
-                    if (!params || !result) {
-                        return std::nullopt;
-                    }
-                    return Type::function_pointer(std::move(*params), std::move(*result),
-                                                  c_abi_ch == '1', var_ch == '1', *abi);
-                }
-                case 'f': {
-                    const auto kind_sv = take_len_prefixed(cur);
-                    const auto count = take_len_u64(cur);
-                    if (!kind_sv || !count ||
-                        (*kind_sv != "Fn" && *kind_sv != "FnMut" && *kind_sv != "FnOnce")) {
-                        return std::nullopt;
-                    }
-                    auto params = decode_list(*count);
-                    auto result = decode_type(cur, depth + 1);
-                    if (!params || !result) {
-                        return std::nullopt;
-                    }
-                    return Type::fn_interface_type(std::string(*kind_sv), std::move(*params),
-                                                   std::move(*result));
-                }
-                case 'I': {
-                    const auto iface_name = take_len_prefixed(cur);
-                    if (!iface_name || !ifaces.contains(std::string(*iface_name))) {
-                        return std::nullopt;
-                    }
-                    Type referent{TypeName(std::string(*iface_name))};
-                    referent.form = Type::Interface;
-                    return referent;
-                }
-                default:
-                    return std::nullopt;
-                }
-            }
-
-            std::optional<std::vector<Type>>
-            decode_all_args(const std::vector<std::string>& encoded) {
-                std::vector<Type> out;
-                out.reserve(encoded.size());
-                for (const auto& s : encoded) {
-                    std::string_view cur = s;
-                    auto t = decode_type(cur, 0);
-                    if (!t || !cur.empty() || TypeMentionsParameter(*t)) {
-                        return std::nullopt;
-                    }
-                    out.push_back(std::move(*t));
-                }
-                return out;
-            }
-
-            static bool args_match_generics(const std::vector<GenericParam>& generics,
-                                            const std::vector<Type>& args) {
-                if (generics.size() != args.size()) {
-                    return false;
-                }
-                for (size_t i = 0; i < args.size(); ++i) {
-                    if (const_argument(args[i]) != static_cast<bool>(generics[i].const_type)) {
-                        return false;
-                    }
-                }
-                return true;
-            }
-
-            void push_replayed_call(size_t unit_idx, const Function* caller, const Function* callee,
-                                    const std::vector<Type>& args) {
-                if (!callee || callee->builtin) {
-                    return;
-                }
-                auto call = std::make_shared<InstanceCall>();
-                call->generic = callee;
-                call->args = args;
-                if (caller) {
-                    program.body_summaries->replayed_fn_instance_calls[caller].push_back(
-                        std::move(call));
-                } else if (unit_idx < program.body_summaries->replayed_instance_calls.size()) {
-                    program.body_summaries->replayed_instance_calls[unit_idx].push_back(
-                        std::move(call));
-                }
-            }
-
-            bool replay(const RecordedEffect& fx) {
-                const size_t unit_idx = program.body_summaries->current;
-                if (unit_idx >= program.units.size()) {
-                    return false;
-                }
-                Unit* const use_unit = program.units[unit_idx].get();
+            bool Apply(const RecordedEffect& fx) {
+                const size_t unit_idx = summaries->current;
                 try {
-                    switch (fx.kind) {
-                    case SummaryEffect::kTypeInstance: {
-                        if ((fx.primary != "S" && fx.primary != "E") || fx.member.empty()) {
-                            return false;
-                        }
-                        auto args = decode_all_args(fx.args);
-                        if (!args) {
-                            return false;
-                        }
-                        if (fx.primary == "S") {
-                            if (!program.structures) {
-                                return false;
-                            }
-                            const auto s = program.structures->find(fx.member);
-                            if (s == program.structures->end() || s->second->poisoned ||
-                                !args_match_generics(s->second->generics, *args)) {
-                                return false;
-                            }
-                            InstantiateType(program, s->second, nullptr, std::move(*args), use_unit,
-                                          s->second->span);
-                            return true;
-                        }
-                        if (!program.enumerations) {
-                            return false;
-                        }
-                        const auto e = program.enumerations->find(fx.member);
-                        if (e == program.enumerations->end() || e->second->poisoned ||
-                            !args_match_generics(e->second->generics, *args)) {
-                            return false;
-                        }
-                        InstantiateType(program, nullptr, e->second, std::move(*args), use_unit,
-                                      e->second->span);
-                        return true;
-                    }
-                    case SummaryEffect::kTuple: {
-                        if (!fx.primary.empty() || !fx.member.empty() || fx.args.size() < 2) {
-                            return false;
-                        }
-                        auto elems = decode_all_args(fx.args);
-                        if (!elems) {
-                            return false;
-                        }
-                        MakeTuple(program, use_unit, std::move(*elems), Span{});
-                        return true;
-                    }
-                    case SummaryEffect::kResultShape: {
-                        if (!fx.primary.empty() || !fx.member.empty() || fx.args.size() != 2) {
-                            return false;
-                        }
-                        auto args = decode_all_args(fx.args);
-                        if (!args) {
-                            return false;
-                        }
-                        const Type res = Type::result(std::move((*args)[0]), std::move((*args)[1]));
-                        ResolveResultShape(program, *use_unit, res, Span{});
-                        return true;
-                    }
-                    case SummaryEffect::kDynamicCall: {
-                        if (fx.primary.empty() || fx.member.empty() || fx.args.size() != 1 ||
-                            !ifaces.contains(fx.primary)) {
-                            return false;
-                        }
-                        auto args = decode_all_args(fx.args);
-                        if (!args) {
-                            return false;
-                        }
-                        const Type& concrete = (*args)[0];
-                        const std::vector<Type>* inst_args = nullptr;
-                        if (program.structures) {
-                            if (const auto s = program.structures->find(concrete.name);
-                                s != program.structures->end() && s->second->instance_of) {
-                                inst_args = &s->second->instance_args;
-                            }
-                        }
-                        if (!inst_args && program.enumerations) {
-                            if (const auto e = program.enumerations->find(concrete.name);
-                                e != program.enumerations->end() && e->second->instance_of) {
-                                inst_args = &e->second->instance_args;
-                            }
-                        }
-                        if (!inst_args) {
-                            return false;
-                        }
-                        std::string_view slot_cur = fx.member;
-                        const auto caller_name = take_len_prefixed(slot_cur);
-                        if (!caller_name || caller_name->empty() || slot_cur.empty()) {
-                            return false;
-                        }
-                        const Function* caller = find_fn(std::string(*caller_name)).first;
-                        if (!caller) {
-                            return false;
-                        }
-                        while (!slot_cur.empty()) {
-                            const auto slot_name = take_len_prefixed(slot_cur);
-                            if (!slot_name || slot_name->empty()) {
-                                return false;
-                            }
-                            const auto [method, owner_idx] = find_fn(std::string(*slot_name));
-                            (void)owner_idx;
-                            if (!method || method->generics.size() != inst_args->size()) {
-                                return false;
-                            }
-                            push_replayed_call(unit_idx, caller, method, *inst_args);
-                        }
-                        return true;
-                    }
-                    case SummaryEffect::kGenericCall: {
-                        if (fx.primary.empty() || fx.member.empty()) {
-                            return false;
-                        }
-                        const Function* caller = find_fn(fx.member).first;
-                        const auto [callee, owner_idx] = find_fn(fx.primary);
-                        if (!caller || !callee || owner_idx >= program.units.size() ||
-                            callee->generics.size() != fx.args.size()) {
-                            return false;
-                        }
-                        auto args = decode_all_args(fx.args);
-                        if (!args || !args_match_generics(callee->generics, *args)) {
-                            return false;
-                        }
-                        push_replayed_call(unit_idx, caller, callee, *args);
-                        if (!callee->builtin && unit_idx < checkers.size() && checkers[unit_idx]) {
+                    auto action = replay->Apply(fx, unit_idx);
+                    if (auto* call = std::get_if<ReplayGenericCall>(&action)) {
+                        if (unit_idx < checkers.size() && checkers[unit_idx]) {
                             checkers[unit_idx]->replay_concrete_generic_call(
-                                callee, std::move(*args), use_unit, callee->span);
+                                call->callee, std::move(call->args), call->use, call->callee->span);
                         }
                         return true;
                     }
-                    case SummaryEffect::kAsyncOperation: {
-                        if (fx.primary.empty() || !fx.member.empty() || !fx.args.empty()) {
+                    if (auto* op = std::get_if<ReplayAsyncOperation>(&action)) {
+                        if (op->owner >= checkers.size() || !checkers[op->owner]) {
                             return false;
                         }
-                        const auto [target, owner_idx] = find_fn(fx.primary);
-                        if (!target || !target->async_function || owner_idx >= checkers.size() ||
-                            !checkers[owner_idx]) {
-                            return false;
-                        }
-                        checkers[owner_idx]->replay_async_operation(*target);
+                        checkers[op->owner]->replay_async_operation(*op->target);
                         return true;
                     }
-                    case SummaryEffect::kAsyncPoll:
-                    case SummaryEffect::kOperationPoll:
-                    case SummaryEffect::kWriteInstance: {
-                        if (fx.primary.empty() || fx.member.empty()) {
-                            return false;
-                        }
-                        const Function* caller = find_fn(fx.member).first;
-                        const auto [target, owner_idx] = find_fn(fx.primary);
-                        (void)owner_idx;
-                        if (!caller || !target || target->generics.size() != fx.args.size()) {
-                            return false;
-                        }
-                        auto args = decode_all_args(fx.args);
-                        if (!args || !args_match_generics(target->generics, *args)) {
-                            return false;
-                        }
-                        push_replayed_call(unit_idx, caller, target, *args);
-                        return true;
-                    }
-                    case SummaryEffect::kClosure:
-                    case SummaryEffect::kDiagnostic:
-                    case SummaryEffect::kRegistry:
-                    case SummaryEffect::kBorrowDiagnostic:
-                    case SummaryEffect::kCount:
-                        return false;
-                    }
-                    return false;
+                    return std::get<bool>(action);
                 } catch (...) {
                     return false;
                 }
             }
-        };
-        std::optional<SummaryReplayContext> replay_ctx;
-        if (program.body_summaries) {
-            replay_ctx.emplace(program, checkers);
-            program.body_summaries->replay_effect = [ctx = &*replay_ctx](const RecordedEffect& fx) {
-                return ctx->replay(fx);
+        } session(program.body_summaries, checkers);
+        if (auto* summaries = program.body_summaries) {
+            session.replay.emplace(program, summaries->replayed_instance_calls,
+                                   summaries->replayed_fn_instance_calls);
+            summaries->replay_effect = [&session](const RecordedEffect& fx) {
+                return session.Apply(fx);
             };
         }
         const auto& order = phase_units.DependencyOrder();

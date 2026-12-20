@@ -741,3 +741,6 @@ src/build_cache.cpp,src/model/type_encoding.cc,model,src/model/type_encoding.cc,
 src/codegen/arch_intrinsics.inc,src/target/arch_intrinsics.inc,target,src/target/arch_intrinsics.inc,3,all,,pinned Clang table
 src/codegen/arch_intrinsics_aarch64.inc,src/target/arch_intrinsics_aarch64.inc,target,src/target/arch_intrinsics_aarch64.inc,3,all,,pinned Clang table
 src/checker.cpp,src/sema/types/construction.h,sema,src/sema/types/construction.h,6,all,,construct nominal instances and structural tuple and result types
+src/checker.cpp,src/sema/effects/replay.h,sema,src/sema/effects/replay.h,6,all,,decode and replay ordered body effects
+src/checker.cpp,src/sema/effects/replay.cc,sema,src/sema/effects/replay.cc,6,all,crux_frontend,decode and replay ordered body effects
+src/checker.cpp,src/sema/effects/decode.cc,sema,src/sema/effects/decode.cc,6,all,crux_frontend,decode and replay ordered body effects
