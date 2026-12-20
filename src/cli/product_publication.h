@@ -1,10 +1,13 @@
 #ifndef AGNI_SRC_CLI_PRODUCT_PUBLICATION_H_
 #define AGNI_SRC_CLI_PRODUCT_PUBLICATION_H_
 
+#include <expected>
 #include <filesystem>
 #include <mutex>
 #include <string>
 #include <vector>
+
+#include "package/error.h"
 
 namespace crux::project {
 struct Graph;
@@ -29,12 +32,13 @@ struct ProductPublication {
   bool verbose;
   std::mutex& verbose_mu;
 
-  void GuardMetadata(const std::filesystem::path& written,
-                     const char* what) const;
-  void Preflight(const std::filesystem::path& destination) const;
-  void Publish(const std::filesystem::path& destination,
-               const std::string& header, const RuntimeSidecar& runtime,
-               std::vector<std::string>& copied) const;
+  [[nodiscard]] std::expected<void, project::Error> GuardMetadata(
+      const std::filesystem::path& written, const char* what) const;
+  [[nodiscard]] std::expected<void, project::Error> Preflight(
+      const std::filesystem::path& destination) const;
+  [[nodiscard]] std::expected<void, project::Error> Publish(
+      const std::filesystem::path& destination, const std::string& header,
+      const RuntimeSidecar& runtime, std::vector<std::string>& copied) const;
 };
 }  // namespace crux::cli
 

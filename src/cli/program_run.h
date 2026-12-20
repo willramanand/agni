@@ -2,10 +2,13 @@
 #define AGNI_SRC_CLI_PROGRAM_RUN_H_
 
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "package/error.h"
 
 namespace crux::cli {
 struct CompileResult;
@@ -22,7 +25,8 @@ struct ProgramRun {
   const std::filesystem::path& root;
   const std::string& fuzz_directory;
 
-  int Execute(CompileResult& out) const;
+  [[nodiscard]] std::expected<int, project::Error> Execute(
+      CompileResult& out) const;
 };
 }  // namespace crux::cli
 

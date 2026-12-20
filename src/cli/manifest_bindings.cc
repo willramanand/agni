@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <set>
@@ -92,27 +93,27 @@ constexpr uint64_t kImportLockReadBudget = uint64_t{1} << 30;
 // (`kVendored`), or the build cache as `check --locked` finds it (`kCached`,
 // never regenerated).
 enum class LockRowSource { kGenerated, kVendored, kCached };
-cp::CImportLock CImportLockRow(const cp::Package& package,
-                               const std::string& name,
-                               const cp::CImport& import,
-                               const crux::TargetDescription& target,
-                               const fs::path& output, LockRowSource source) {
+std::expected<cp::CImportLock, cp::Error> CImportLockRow(
+    const cp::Package& package, const std::string& name,
+    const cp::CImport& import, const crux::TargetDescription& target,
+    const fs::path& output, LockRowSource source) {
   const bool vendored = source == LockRowSource::kVendored;
   std::string why;
   const auto manifest =
       crux::bind_c::ReadManifest(crux::bind_c::ManifestPath(output), why);
   if (!manifest) {
-    throw cp::Error("PKG0001", "[c-import." + name +
-                                   "] bind-c manifest is unusable: " + why);
+    return std::unexpected(cp::Error(
+        "PKG0001", "[c-import." + name + "] bind-c manifest is unusable: " +
+                       why));
   }
   if (manifest->target != target.name) {
-    throw cp::Error(
+    return std::unexpected(cp::Error(
         "PKG0001",
         "[c-import." + name +
             "] output was generated for another target; run " +
             std::string(crux::tool_name) +
             (vendored ? " bind-c --vendor --target " : " build --target ") +
-            std::string(target.name));
+            std::string(target.name)));
   }
   std::vector<fs::path> roots{import.header.parent_path()};
   roots.insert(roots.end(), import.includes.begin(), import.includes.end());
@@ -156,10 +157,10 @@ cp::CImportLock CImportLockRow(const cp::Package& package,
       budget -= bytes.text.size();
     } else if (bytes.status == crux::BoundedRead::kTooLarge &&
                budget < crux::bind_c::kHeaderMaxBytes) {
-      throw cp::Error(
+      return std::unexpected(cp::Error(
           "PKG0001",
           "[c-import." + name + "] the headers its manifest lists exceed " +
-              std::to_string(kImportLockReadBudget >> 20) + " MiB in all");
+              std::to_string(kImportLockReadBudget >> 20) + " MiB in all"));
     }
     append(live, spelled,
            bytes.status == crux::BoundedRead::kOk
@@ -168,8 +169,8 @@ cp::CImportLock CImportLockRow(const cp::Package& package,
   }
   const auto bytes = crux::ReadBounded(output, crux::bind_c::kManifestMaxBytes);
   if (bytes.status != crux::BoundedRead::kOk) {
-    throw cp::Error(
-        "PKG0001", "[c-import." + name + "] output is unreadable or too large");
+    return std::unexpected(cp::Error(
+        "PKG0001", "[c-import." + name + "] output is unreadable or too large"));
   }
   cp::CImportLock row{
       name,
@@ -193,8 +194,9 @@ cp::CImportLock CImportLockRow(const cp::Package& package,
     const auto current = crux::bind_c::OptionsDigest(
         CImportArguments(package, import, target, output), why);
     if (!current) {
-      throw cp::Error("PKG0001",
-                      "[c-import." + name + "] bind-c options: " + why);
+      return std::unexpected(
+          cp::Error("PKG0001",
+                    "[c-import." + name + "] bind-c options: " + why));
     }
     if (*current != manifest->options) {
       row.stale = "options";
@@ -210,16 +212,16 @@ int RunProjectBinding(std::span<std::string> arguments) {
   for (auto& argument : arguments) {
     argv.push_back(argument.data());
   }
-  auto* const saved = std::cout.rdbuf(std::cerr.rdbuf());
-  int code = 1;
+  struct CoutRestore {
+    std::streambuf* saved;
+    ~CoutRestore() { std::cout.rdbuf(saved); }
+  } restore{std::cout.rdbuf(std::cerr.rdbuf())};
+  // Wave R6: remove once callees switch to Try*
   try {
-    code = crux::bind_c::RunBindC(static_cast<int>(argv.size()), argv.data());
+    return crux::bind_c::RunBindC(static_cast<int>(argv.size()), argv.data());
   } catch (...) {
-    std::cout.rdbuf(saved);
-    throw;
+    return 1;
   }
-  std::cout.rdbuf(saved);
-  return code;
 }
 
 // R6a.9e (D-C236): runs `agni bind-c` in process for each `[c-import.*]` of the
@@ -231,8 +233,8 @@ int RunProjectBinding(std::span<std::string> arguments) {
 // table. A vendored module root (D792) is never generated (no libclang) unless
 // `vendor` re-vendors. Each output's lock row is recorded / checked (`locked`,
 // D791) once all are generated.
-void ManifestBindings::Generate(bool locked, bool vendor,
-                                std::span<const project::CImport> extra) const {
+std::expected<void, cp::Error> ManifestBindings::Generate(
+    bool locked, bool vendor, std::span<const project::CImport> extra) const {
   std::vector<cp::CImportLock> rows;
   std::vector<std::pair<const cp::CImport*, bool>> work;
   for (const auto& [name, import] : package.c_imports) {
@@ -245,15 +247,20 @@ void ManifestBindings::Generate(bool locked, bool vendor,
   for (const auto& [import_ptr, declared] : work) {
     const auto& import = *import_ptr;
     const auto& name = import.name;
+    std::error_code ec;
     if (declared && !vendor && cp::CImportIsVendored(package.root, import)) {
       const auto vendored = cp::CImportVendored(package.root, import);
-      if (!fs::is_regular_file(vendored)) {
-        throw cp::Error("PKG0002",
-                        "[c-import." + name + "] is not vendored; run " +
-                            std::string(crux::tool_name) + " bind-c --vendor");
+      if (!fs::is_regular_file(vendored, ec)) {
+        return std::unexpected(cp::Error(
+            "PKG0002", "[c-import." + name + "] is not vendored; run " +
+                           std::string(crux::tool_name) + " bind-c --vendor"));
       }
-      rows.push_back(CImportLockRow(package, name, import, target, vendored,
-                                    LockRowSource::kVendored));
+      auto row = CImportLockRow(package, name, import, target, vendored,
+                                LockRowSource::kVendored);
+      if (!row) {
+        return std::unexpected(row.error());
+      }
+      rows.push_back(std::move(*row));
       if (rows.back().options_unchecked && !locked) {
         std::cerr << "warning: [c-import." << name
                   << "] was vendored before the options check; its [c-import] "
@@ -279,21 +286,33 @@ void ManifestBindings::Generate(bool locked, bool vendor,
     // be a link (a planted link would redirect bind-c's writes outside the
     // cache).
     for (const auto& written : {output, crux::bind_c::ManifestPath(output)}) {
-      crux::RequireNoLinks(package.root,
-                           written.lexically_relative(package.root),
-                           "c-import cache path");
+      if (const auto ok = crux::TryRequireNoLinks(
+              package.root, written.lexically_relative(package.root),
+              "c-import cache path");
+          !ok) {
+        return std::unexpected(cp::Error("PKG0003", ok.error()));
+      }
     }
-    fs::create_directories(output.parent_path());
+    fs::create_directories(output.parent_path(), ec);
+    if (ec) {
+      return std::unexpected(cp::Error(
+          "PKG0003", "cannot create c-import cache directory: " +
+                         ec.message()));
+    }
     auto arguments = CImportArguments(package, import, target, output);
     crux::InternalRaceHook("AGNI_INTERNAL_C_IMPORT_RACE");
     const int code = RunProjectBinding(arguments);
     if (code != 0) {
-      throw cp::Error("PKG0001",
-                      "[c-import." + name + "] bind-c failed (see above)");
+      return std::unexpected(cp::Error(
+          "PKG0001", "[c-import." + name + "] bind-c failed (see above)"));
     }
     if (declared) {
-      rows.push_back(CImportLockRow(package, name, import, target, output,
-                                    LockRowSource::kGenerated));
+      auto row = CImportLockRow(package, name, import, target, output,
+                                LockRowSource::kGenerated);
+      if (!row) {
+        return std::unexpected(row.error());
+      }
+      rows.push_back(std::move(*row));
     }
     if (declared && vendor) {
       // D792: the output and its manifest (lock row inputs) are committed under
@@ -301,31 +320,56 @@ void ManifestBindings::Generate(bool locked, bool vendor,
       const auto vendored = cp::CImportVendored(package.root, import);
       for (const auto& written :
            {vendored, crux::bind_c::ManifestPath(vendored)}) {
-        crux::RequireNoLinks(package.root,
-                             written.lexically_relative(package.root),
-                             "c-import vendor path");
+        if (const auto ok = crux::TryRequireNoLinks(
+                package.root, written.lexically_relative(package.root),
+                "c-import vendor path");
+            !ok) {
+          return std::unexpected(cp::Error("PKG0003", ok.error()));
+        }
       }
-      fs::create_directories(vendored.parent_path());
-      fs::copy_file(output, vendored, fs::copy_options::overwrite_existing);
+      fs::create_directories(vendored.parent_path(), ec);
+      if (ec) {
+        return std::unexpected(cp::Error(
+            "PKG0003", "cannot create c-import vendor directory: " +
+                           ec.message()));
+      }
+      fs::copy_file(output, vendored, fs::copy_options::overwrite_existing, ec);
+      if (ec) {
+        return std::unexpected(
+            cp::Error("PKG0003", "cannot copy vendored binding: " +
+                                     ec.message()));
+      }
       fs::copy_file(crux::bind_c::ManifestPath(output),
                     crux::bind_c::ManifestPath(vendored),
-                    fs::copy_options::overwrite_existing);
+                    fs::copy_options::overwrite_existing, ec);
+      if (ec) {
+        return std::unexpected(cp::Error(
+            "PKG0003", "cannot copy vendored manifest: " + ec.message()));
+      }
       std::cerr << "bind-c: vendored [c-import." << name << "] into "
                 << vendored.lexically_relative(package.root).generic_string()
                 << "\n";
     }
   }
-  cp::RecordCImportLock(package.root, package, target.name, rows, locked,
-                        extra_known_names);
+  // Wave R6: remove once callees switch to Try*
+  try {
+    cp::RecordCImportLock(package.root, package, target.name, rows, locked,
+                          extra_known_names);
+  } catch (const cp::Error& e) {
+    return std::unexpected(e);
+  } catch (const std::exception& e) {
+    return std::unexpected(cp::Error("PKG0002", e.what()));
+  }
+  return {};
 }
 // CI.1: `check --locked` (and the other commands that never run bind-c) still
 // holds each declared table to its agni.lock row: the row is built from what
 // they read (vendor/c-import, or the build cache, as attach_c_imports picks)
 // plus the headers on disk now. A table not generated yet is left to
 // attach_c_imports (PKG0002 "run build").
-void ManifestBindings::CheckLock() const {
+std::expected<void, cp::Error> ManifestBindings::CheckLock() const {
   if (package.c_imports.empty()) {
-    return;
+    return {};
   }
   std::vector<cp::CImportLock> rows;
   for (const auto& [name, import] : package.c_imports) {
@@ -336,12 +380,24 @@ void ManifestBindings::CheckLock() const {
     if (!fs::is_regular_file(output, error)) {
       continue;
     }
-    rows.push_back(CImportLockRow(
+    auto row = CImportLockRow(
         package, name, import, target, output,
-        vendored ? LockRowSource::kVendored : LockRowSource::kCached));
+        vendored ? LockRowSource::kVendored : LockRowSource::kCached);
+    if (!row) {
+      return std::unexpected(row.error());
+    }
+    rows.push_back(std::move(*row));
   }
-  cp::RecordCImportLock(package.root, package, target.name, rows, true,
-                        extra_known_names);
+  // Wave R6: remove once callees switch to Try*
+  try {
+    cp::RecordCImportLock(package.root, package, target.name, rows, true,
+                          extra_known_names);
+  } catch (const cp::Error& e) {
+    return std::unexpected(e);
+  } catch (const std::exception& e) {
+    return std::unexpected(cp::Error("PKG0002", e.what()));
+  }
+  return {};
 }
 
 }  // namespace crux::cli

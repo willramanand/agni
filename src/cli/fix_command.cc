@@ -3,13 +3,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <map>
 #include <optional>
 #include <set>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -70,36 +70,54 @@ std::vector<fs::path> DependencyRoots(const project::Graph& graph,
   }
   return roots;
 }
-std::optional<std::pair<fs::path, std::string>> ResolveFixTargetPath(
-    const fs::path& root, const fs::path& norm_root_raw,
-    const fs::path& norm_root, const std::vector<fs::path>& excluded_roots,
-    const std::string& raw_file) {
+std::expected<std::optional<std::pair<fs::path, std::string>>, project::Error>
+ResolveFixTargetPath(const fs::path& root, const fs::path& norm_root_raw,
+                     const fs::path& norm_root,
+                     const std::vector<fs::path>& excluded_roots,
+                     const std::string& raw_file) {
   const fs::path input_path(raw_file);
-  const fs::path raw_abs = fs::absolute(input_path).lexically_normal();
+  std::error_code ec;
+  const auto abs_input = fs::absolute(input_path, ec);
+  if (ec) {
+    return std::unexpected(
+        project::Error("PKG0002", "cannot resolve fix target path"));
+  }
+  const fs::path raw_abs = abs_input.lexically_normal();
   const fs::path raw_rel_raw = raw_abs.lexically_relative(norm_root_raw);
   const fs::path raw_rel_canon = raw_abs.lexically_relative(norm_root);
   if (!raw_rel_raw.empty() && *raw_rel_raw.begin() != "..") {
-    crux::RequireNoLinks(root, raw_rel_raw, "fix target source");
+    if (const auto ok =
+            crux::TryRequireNoLinks(root, raw_rel_raw, "fix target source");
+        !ok) {
+      return std::unexpected(project::Error("PKG0003", ok.error()));
+    }
   } else if (!raw_rel_canon.empty() && *raw_rel_canon.begin() != "..") {
-    crux::RequireNoLinks(root, raw_rel_canon, "fix target source");
+    if (const auto ok =
+            crux::TryRequireNoLinks(root, raw_rel_canon, "fix target source");
+        !ok) {
+      return std::unexpected(project::Error("PKG0003", ok.error()));
+    }
   }
-  std::error_code ec;
   const auto abs_file = fs::weakly_canonical(input_path, ec);
   if (ec) {
-    return std::nullopt;
+    return std::optional<std::pair<fs::path, std::string>>(std::nullopt);
   }
   const auto rel = abs_file.lexically_relative(norm_root);
   if (rel.empty() || *rel.begin() == "..") {
-    return std::nullopt;
+    return std::optional<std::pair<fs::path, std::string>>(std::nullopt);
   }
   for (const auto& dep_root : excluded_roots) {
     const auto dep_rel = abs_file.lexically_relative(dep_root);
     if (!dep_rel.empty() && *dep_rel.begin() != "..") {
-      return std::nullopt;
+      return std::optional<std::pair<fs::path, std::string>>(std::nullopt);
     }
   }
-  crux::RequireNoLinks(root, rel, "fix target source");
-  return std::pair<fs::path, std::string>{abs_file, rel.generic_string()};
+  if (const auto ok = crux::TryRequireNoLinks(root, rel, "fix target source");
+      !ok) {
+    return std::unexpected(project::Error("PKG0003", ok.error()));
+  }
+  return std::optional<std::pair<fs::path, std::string>>(
+      std::pair<fs::path, std::string>{abs_file, rel.generic_string()});
 }
 void ApplyEmptyLineExpansion(const std::string& text,
                              std::vector<FixEdit>& kept) {
@@ -307,8 +325,8 @@ std::string EditLabel(const FixEdit& e) {
   }
   return tag + "@" + std::to_string(e.start) + ".." + std::to_string(e.end);
 }
-void RejectOverlappingFixes(const std::vector<FixEdit>& edits,
-                            const std::string& rel_str) {
+std::expected<void, project::Error> RejectOverlappingFixes(
+    const std::vector<FixEdit>& edits, const std::string& rel_str) {
   for (std::size_t i = 1; i < edits.size(); ++i) {
     const auto& prev = edits[i - 1];
     const auto& curr = edits[i];
@@ -316,11 +334,13 @@ void RejectOverlappingFixes(const std::vector<FixEdit>& edits,
     const bool same_insert = prev.start == prev.end && curr.start == curr.end &&
                              prev.start == curr.start;
     if (overlaps || same_insert) {
-      throw project::Error("PKG0011", "overlapping edits in " + rel_str + ": " +
-                                          EditLabel(prev) + " conflicts with " +
-                                          EditLabel(curr));
+      return std::unexpected(
+          project::Error("PKG0011", "overlapping edits in " + rel_str + ": " +
+                                        EditLabel(prev) + " conflicts with " +
+                                        EditLabel(curr)));
     }
   }
+  return {};
 }
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
 struct ParsedMigrationDiagnostics {
@@ -329,11 +349,12 @@ struct ParsedMigrationDiagnostics {
   std::vector<DeferredMigrationItem> deferred;
   std::size_t machine_fix_groups = 0;
 };
-ParsedMigrationDiagnostics CollectMigrationDiagnostics(
-    const Agni::Protocol::Json& diagnostics, const fs::path& root,
-    const fs::path& norm_root, const fs::path& norm_root_raw,
-    const std::vector<fs::path>& excluded_roots,
-    std::string_view migrate_target) {
+std::expected<ParsedMigrationDiagnostics, project::Error>
+CollectMigrationDiagnostics(const Agni::Protocol::Json& diagnostics,
+                            const fs::path& root, const fs::path& norm_root,
+                            const fs::path& norm_root_raw,
+                            const std::vector<fs::path>& excluded_roots,
+                            std::string_view migrate_target) {
   ParsedMigrationDiagnostics out;
   std::size_t next_fix_id = 1;
   std::set<std::tuple<std::string, std::size_t, std::size_t, std::string,
@@ -381,16 +402,17 @@ ParsedMigrationDiagnostics CollectMigrationDiagnostics(
           continue;
         }
         if (!applicability || *applicability != "machine_applicable") {
-          throw project::Error("PKG0011",
-                               "malformed diagnostic fix missing or "
-                               "unsupported applicability for " +
-                                   code);
+          return std::unexpected(
+              project::Error("PKG0011",
+                             "malformed diagnostic fix missing or "
+                             "unsupported applicability for " +
+                                 code));
         }
         const auto* edit_list = fix.Get("edits");
         if (!edit_list || !edit_list->IsArray() || edit_list->Items().empty()) {
-          throw project::Error(
+          return std::unexpected(project::Error(
               "PKG0011",
-              "malformed machine_applicable fix without edits for " + code);
+              "malformed machine_applicable fix without edits for " + code));
         }
         const std::size_t fix_id = next_fix_id++;
         std::size_t edit_idx = 0;
@@ -409,29 +431,33 @@ ParsedMigrationDiagnostics CollectMigrationDiagnostics(
           const auto start = edit.IntegerAt("start_byte");
           const auto end = edit.IntegerAt("end_byte");
           if (!file || !repl || !start || !end || *start < 0 || *end < *start) {
-            throw project::Error(
-                "PKG0011", "malformed diagnostic edit payload for " + code);
+            return std::unexpected(project::Error(
+                "PKG0011", "malformed diagnostic edit payload for " + code));
           }
           const auto resolved = ResolveFixTargetPath(
               root, norm_root_raw, norm_root, excluded_roots, *file);
           if (!resolved) {
+            return std::unexpected(resolved.error());
+          }
+          if (!*resolved) {
             skipped_external = true;
             continue;
           }
           touched_workspace = true;
           pending_group.push_back(
-              {resolved->first,
-               resolved->second,
+              {(*resolved)->first,
+               (*resolved)->second,
                {static_cast<std::size_t>(*start),
                 static_cast<std::size_t>(*end), primary_line, primary_col,
                 *repl, orig_sha ? *orig_sha : std::string(), code, msg, rule,
                 diag_mig_id, fix_id, edit_idx++}});
         }
         if (touched_workspace && skipped_external) {
-          throw project::Error("PKG0011",
-                               "multi-edit fix for " + code +
-                                   " spans outside workspace boundary; "
-                                   "refusing partial application");
+          return std::unexpected(
+              project::Error("PKG0011",
+                             "multi-edit fix for " + code +
+                                 " spans outside workspace boundary; "
+                                 "refusing partial application"));
         }
         if (touched_workspace) {
           for (auto& item : pending_group) {
@@ -475,26 +501,32 @@ ParsedMigrationDiagnostics CollectMigrationDiagnostics(
 }
 }  // namespace
 
-ProcessOutput FixRequest::Check(const project::Graph& inputs,
-                                const project::FeatureSets& features,
-                                const char* diagnostics_version,
-                                bool unit_tests) const {
+std::expected<ProcessOutput, project::Error> FixRequest::Check(
+    const project::Graph& inputs, const project::FeatureSets& features,
+    const char* diagnostics_version, bool unit_tests) const {
   const auto compiler = crux::ExecutablePath();
   const auto& entry = inputs.packages.at(inputs.entry);
   const auto state_dir = std::string(".agni");
   if (!custom_cache) {
-    crux::RequireNoLinks(root, fs::path(state_dir) / "compiler",
-                         "cache directory");
+    if (const auto ok = crux::TryRequireNoLinks(
+            root, fs::path(state_dir) / "compiler", "cache directory");
+        !ok) {
+      return std::unexpected(project::Error("PKG0003", ok.error()));
+    }
   }
   const auto cache_root =
       custom_cache ? custom_cache_root : (root / state_dir / "compiler");
-  PlanFile plan(project::RenderSourcePlan(inputs, features, profile_chain));
+  auto plan =
+      PlanFile::Create(project::RenderSourcePlan(inputs, features, profile_chain));
+  if (!plan) {
+    return std::unexpected(plan.error());
+  }
   std::optional<PlanFile> module_list;
   std::vector<std::string> cmd{compiler.string(),
                                "check",
                                entry.entry.string(),
                                "--source-plan",
-                               plan.Path().string(),
+                               plan->Path().string(),
                                "--cache-root",
                                cache_root.string(),
                                "--target",
@@ -512,7 +544,11 @@ ProcessOutput FixRequest::Check(const project::Graph& inputs,
       for (const auto& name : test_modules) {
         listed += name + '\n';
       }
-      module_list.emplace(listed);
+      auto list_file = PlanFile::Create(listed);
+      if (!list_file) {
+        return std::unexpected(list_file.error());
+      }
+      module_list.emplace(std::move(*list_file));
       cmd.insert(cmd.end(), {"--test-modules", module_list->Path().string()});
     }
   }
@@ -534,42 +570,54 @@ ProcessOutput FixRequest::Check(const project::Graph& inputs,
   if (!priority_flag.empty()) {
     cmd.push_back("--priority=" + priority_flag);
   }
-  return crux::CaptureProcess(cmd, SIZE_MAX, false, 0, nullptr, nullptr,
-                              &diag_environment);
+  auto res = crux::TryCaptureProcess(cmd, SIZE_MAX, false, 0, nullptr, nullptr,
+                                     &diag_environment);
+  if (!res) {
+    return std::unexpected(project::Error("PKG0002", res.error()));
+  }
+  return std::move(*res);
 }
 
-int FixRequest::RunMigration(const ProjectFixOptions& options,
-                             ProjectReport& report) const {
+std::expected<int, project::Error> FixRequest::RunMigration(
+    const ProjectFixOptions& options, ProjectReport& report) const {
   const auto& migrate_target = options.migrate_target;
   const bool dry_run = !options.apply_flag;
   const auto& diagnostics_json_path = options.diagnostics_json_path;
   if (migrate_target.empty() ||
       !crux::diagnostic_rules::is_valid_migration_target(migrate_target)) {
-    throw project::Error(
+    return std::unexpected(project::Error(
         "PKG0001", "unknown migration id '" + migrate_target +
                        "'; valid ids: " +
-                       crux::diagnostic_rules::valid_migration_targets_list());
+                       crux::diagnostic_rules::valid_migration_targets_list()));
   }
   Agni::Protocol::Json parsed;
+  std::error_code ec;
   if (!diagnostics_json_path.empty()) {
-    const auto abs_diag =
-        fs::absolute(diagnostics_json_path).lexically_normal();
+    const auto abs_diag_res = fs::absolute(diagnostics_json_path, ec);
+    if (ec) {
+      return std::unexpected(
+          project::Error("PKG0002", "cannot resolve diagnostics json path"));
+    }
+    const auto abs_diag = abs_diag_res.lexically_normal();
     const auto read = crux::ReadBounded(abs_diag, crux::source_size_limit());
     if (read.status != crux::BoundedRead::kOk) {
-      throw project::Error(
-          "PKG0002", "cannot read diagnostics json: " + abs_diag.string());
+      return std::unexpected(project::Error(
+          "PKG0002", "cannot read diagnostics json: " + abs_diag.string()));
     }
     auto outcome = Agni::Protocol::TryParseJson(read.text);
     if (!outcome.m_Value) {
-      throw std::runtime_error(outcome.m_Error);
+      return std::unexpected(project::Error("PKG0002", outcome.m_Error));
     }
     parsed = std::move(*outcome.m_Value);
   } else {
     auto checked = Check(graph, feature_sets, "1.2");
-    report.compiler = std::move(checked);
+    if (!checked) {
+      return std::unexpected(checked.error());
+    }
+    report.compiler = std::move(*checked);
     auto outcome = Agni::Protocol::TryParseJson(report.compiler->out);
     if (!outcome.m_Value) {
-      throw std::runtime_error(outcome.m_Error);
+      return std::unexpected(project::Error("PKG0002", outcome.m_Error));
     }
     parsed = std::move(*outcome.m_Value);
   }
@@ -582,12 +630,25 @@ int FixRequest::RunMigration(const ProjectFixOptions& options,
     return 1;
   }
 
-  const auto norm_root = fs::weakly_canonical(root);
-  const auto norm_root_raw = fs::absolute(root).lexically_normal();
+  const auto norm_root = fs::weakly_canonical(root, ec);
+  if (ec) {
+    return std::unexpected(
+        project::Error("PKG0002", "cannot resolve project root"));
+  }
+  const auto norm_root_raw_res = fs::absolute(root, ec);
+  if (ec) {
+    return std::unexpected(
+        project::Error("PKG0002", "cannot resolve project root"));
+  }
+  const auto norm_root_raw = norm_root_raw_res.lexically_normal();
   const auto excluded_roots = DependencyRoots(graph, norm_root);
-  auto plan =
+  auto plan_res =
       CollectMigrationDiagnostics(*diagnostics, root, norm_root, norm_root_raw,
                                   excluded_roots, migrate_target);
+  if (!plan_res) {
+    return std::unexpected(plan_res.error());
+  }
+  auto plan = std::move(*plan_res);
 
   struct PlannedFile {
     fs::path file_path;
@@ -604,8 +665,8 @@ int FixRequest::RunMigration(const ProjectFixOptions& options,
     const auto& rel_str = plan.rel_names[file_path];
     const auto read = crux::ReadBounded(file_path, crux::source_size_limit());
     if (read.status != crux::BoundedRead::kOk) {
-      throw project::Error("PKG0002",
-                           "cannot read fix target source: " + rel_str);
+      return std::unexpected(project::Error(
+          "PKG0002", "cannot read fix target source: " + rel_str));
     }
     const std::string& text = read.text;
     const std::string file_sha = crux::sha256_hex(text);
@@ -625,12 +686,12 @@ int FixRequest::RunMigration(const ProjectFixOptions& options,
                                          : std::string_view(e.original_sha256);
         msg += ", found ";
         msg += file_sha;
-        throw project::Error("PKG0011", msg);
+        return std::unexpected(project::Error("PKG0011", msg));
       }
       if (e.end > text.size() || e.start > e.end) {
-        throw project::Error("PKG0011", "out-of-range diagnostic edit in " +
-                                            rel_str + " [" + EditLabel(e) +
-                                            "]");
+        return std::unexpected(
+            project::Error("PKG0011", "out-of-range diagnostic edit in " +
+                                          rel_str + " [" + EditLabel(e) + "]"));
       }
     }
 
@@ -639,10 +700,14 @@ int FixRequest::RunMigration(const ProjectFixOptions& options,
                 return std::tie(a.start, a.end, a.fix_id, a.edit_index) <
                        std::tie(b.start, b.end, b.fix_id, b.edit_index);
               });
-    RejectOverlappingFixes(edits, rel_str);
+    if (const auto ok = RejectOverlappingFixes(edits, rel_str); !ok) {
+      return std::unexpected(ok.error());
+    }
     auto expanded = edits;
     ApplyEmptyLineExpansion(text, expanded);
-    RejectOverlappingFixes(expanded, rel_str);
+    if (const auto ok = RejectOverlappingFixes(expanded, rel_str); !ok) {
+      return std::unexpected(ok.error());
+    }
     std::string updated = ApplyEditsInMemory(text, expanded);
     if (updated != text) {
       std::string diff = BuildUnifiedDiff(rel_str, text, updated);
@@ -655,32 +720,44 @@ int FixRequest::RunMigration(const ProjectFixOptions& options,
 
   if (!dry_run) {
     for (const auto& pf : planned_files) {
-      crux::ReplaceFileContents(pf.file_path, pf.updated);
+      // Wave R6: remove once callees switch to Try*
+      try {
+        crux::ReplaceFileContents(pf.file_path, pf.updated);
+      } catch (const std::exception& e) {
+        return std::unexpected(project::Error("PKG0002", e.what()));
+      }
     }
     if (diagnostics_json_path.empty()) {
       if (!planned_files.empty()) {
         auto recheck = Check(graph, feature_sets, "1.2");
-        const auto recheck_outcome = Agni::Protocol::TryParseJson(recheck.out);
+        if (!recheck) {
+          return std::unexpected(recheck.error());
+        }
+        const auto recheck_outcome = Agni::Protocol::TryParseJson(recheck->out);
         if (!recheck_outcome.m_Value) {
-          throw std::runtime_error(recheck_outcome.m_Error);
+          return std::unexpected(
+              project::Error("PKG0002", recheck_outcome.m_Error));
         }
         const auto& recheck_parsed = *recheck_outcome.m_Value;
         const auto* recheck_diags = recheck_parsed.Get("diagnostics");
         if (!recheck_diags || !recheck_diags->IsArray()) {
-          throw project::Error(
+          return std::unexpected(project::Error(
               "PKG0011",
-              "post-apply verification failed: invalid compiler report");
+              "post-apply verification failed: invalid compiler report"));
         }
         const auto second_plan = CollectMigrationDiagnostics(
             *recheck_diags, root, norm_root, norm_root_raw, excluded_roots,
             migrate_target);
-        if (!second_plan.by_file.empty()) {
-          throw project::Error(
-              "PKG0011", "post-apply verification failed: " +
-                             std::to_string(second_plan.machine_fix_groups) +
-                             " mechanical fix(es) remain after apply");
+        if (!second_plan) {
+          return std::unexpected(second_plan.error());
         }
-        plan.deferred = second_plan.deferred;
+        if (!second_plan->by_file.empty()) {
+          return std::unexpected(project::Error(
+              "PKG0011", "post-apply verification failed: " +
+                             std::to_string(second_plan->machine_fix_groups) +
+                             " mechanical fix(es) remain after apply"));
+        }
+        plan.deferred = second_plan->deferred;
       }
       report.migration.verified_empty_second_diff = true;
     }
@@ -727,20 +804,32 @@ int FixRequest::RunMigration(const ProjectFixOptions& options,
   report.Emit(0);
   return 0;
 }
-int FixRequest::RunFix(bool dry_run, const std::set<std::string>& code_filters,
-                       bool include_tests,
-                       const std::vector<project::Graph>& test_graphs,
-                       const project::FeatureSets& test_feature_sets,
-                       ProjectReport& report) const {
-  const auto norm_root = fs::weakly_canonical(root);
-  const auto norm_root_raw = fs::absolute(root).lexically_normal();
+std::expected<int, project::Error> FixRequest::RunFix(
+    bool dry_run, const std::set<std::string>& code_filters, bool include_tests,
+    const std::vector<project::Graph>& test_graphs,
+    const project::FeatureSets& test_feature_sets,
+    ProjectReport& report) const {
+  std::error_code ec;
+  const auto norm_root = fs::weakly_canonical(root, ec);
+  if (ec) {
+    return std::unexpected(
+        project::Error("PKG0002", "cannot resolve project root"));
+  }
+  const auto norm_root_raw_res = fs::absolute(root, ec);
+  if (ec) {
+    return std::unexpected(
+        project::Error("PKG0002", "cannot resolve project root"));
+  }
+  const auto norm_root_raw = norm_root_raw_res.lexically_normal();
   const auto excluded_roots = DependencyRoots(graph, norm_root);
   std::map<fs::path, std::vector<FixEdit>> by_file;
-  auto collect_from_check = [&](const crux::ProcessOutput& checked) -> bool {
+  auto collect_from_check =
+      [&](const crux::ProcessOutput& checked) -> std::expected<bool, project::Error> {
     report.compiler = checked;
     const auto parsed_outcome = Agni::Protocol::TryParseJson(checked.out);
     if (!parsed_outcome.m_Value) {
-      throw std::runtime_error(parsed_outcome.m_Error);
+      return std::unexpected(
+          project::Error("PKG0002", parsed_outcome.m_Error));
     }
     const auto& parsed = *parsed_outcome.m_Value;
     const auto* status = parsed.StringAt("status");
@@ -827,9 +916,12 @@ int FixRequest::RunFix(bool dry_run, const std::set<std::string>& code_filters,
           const auto resolved = ResolveFixTargetPath(
               root, norm_root_raw, norm_root, excluded_roots, *file);
           if (!resolved) {
+            return std::unexpected(resolved.error());
+          }
+          if (!*resolved) {
             continue;
           }
-          by_file[resolved->first].push_back(
+          by_file[(*resolved)->first].push_back(
               {static_cast<std::size_t>(*start),
                static_cast<std::size_t>(*end),
                primary_line,
@@ -849,13 +941,27 @@ int FixRequest::RunFix(bool dry_run, const std::set<std::string>& code_filters,
   };
 
   const auto checked = Check(graph, feature_sets, "1.1", include_tests);
-  if (!collect_from_check(checked)) {
+  if (!checked) {
+    return std::unexpected(checked.error());
+  }
+  const auto collected = collect_from_check(*checked);
+  if (!collected) {
+    return std::unexpected(collected.error());
+  }
+  if (!*collected) {
     return 1;
   }
   if (include_tests) {
     for (const auto& test_graph : test_graphs) {
       const auto test_checked = Check(test_graph, test_feature_sets, "1.1");
-      if (!collect_from_check(test_checked)) {
+      if (!test_checked) {
+        return std::unexpected(test_checked.error());
+      }
+      const auto test_collected = collect_from_check(*test_checked);
+      if (!test_collected) {
+        return std::unexpected(test_collected.error());
+      }
+      if (!*test_collected) {
         return 1;
       }
     }
@@ -871,8 +977,8 @@ int FixRequest::RunFix(bool dry_run, const std::set<std::string>& code_filters,
         file_path.lexically_relative(norm_root).generic_string();
     const auto read = crux::ReadBounded(file_path, crux::source_size_limit());
     if (read.status != crux::BoundedRead::kOk) {
-      throw project::Error("PKG0002",
-                           "cannot read fix target source: " + rel_str);
+      return std::unexpected(project::Error(
+          "PKG0002", "cannot read fix target source: " + rel_str));
     }
     const std::string& text = read.text;
     const std::string file_sha = crux::sha256_hex(text);
@@ -892,13 +998,18 @@ int FixRequest::RunFix(bool dry_run, const std::set<std::string>& code_filters,
     for (const auto& edit : edits) {
       if ((!edit.original_sha256.empty() && edit.original_sha256 != file_sha) ||
           edit.end > text.size() || edit.start > edit.end) {
-        throw project::Error("PKG0011", "stale or out-of-bounds edit in " +
-                                            rel_str + ": " + EditLabel(edit));
+        return std::unexpected(project::Error(
+            "PKG0011", "stale or out-of-bounds edit in " + rel_str + ": " +
+                           EditLabel(edit)));
       }
     }
-    RejectOverlappingFixes(edits, rel_str);
+    if (const auto ok = RejectOverlappingFixes(edits, rel_str); !ok) {
+      return std::unexpected(ok.error());
+    }
     ApplyEmptyLineExpansion(text, edits);
-    RejectOverlappingFixes(edits, rel_str);
+    if (const auto ok = RejectOverlappingFixes(edits, rel_str); !ok) {
+      return std::unexpected(ok.error());
+    }
     std::string updated = ApplyEditsInMemory(text, edits);
     if (updated != text) {
       total_fixes += edits.size();
@@ -918,7 +1029,12 @@ int FixRequest::RunFix(bool dry_run, const std::set<std::string>& code_filters,
   }
 
   for (const auto& [file_path, updated] : replacements) {
-    crux::ReplaceFileContents(file_path, updated);
+    // Wave R6: remove once callees switch to Try*
+    try {
+      crux::ReplaceFileContents(file_path, updated);
+    } catch (const std::exception& e) {
+      return std::unexpected(project::Error("PKG0002", e.what()));
+    }
   }
   if (!report.json) {
     report.compiler.reset();

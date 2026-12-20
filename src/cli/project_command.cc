@@ -130,7 +130,9 @@ void SelectTarget(ProjectOptions& options, ProjectReport& report) {
                     "target is unavailable in this native host toolchain: " +
                         options.build.target);
   }
-  options.ValidateForCommand(report);
+  if (const auto ok = options.ValidateForCommand(report); !ok) {
+    throw ok.error();
+  }
 }
 
 fs::path CustomCacheRoot(const ProjectOptions& options) {
@@ -265,7 +267,11 @@ int RunFix(const ProjectBuild& build, const cp::FeatureSets& feature_sets,
       .diag_environment = build.transport.diag_environment,
   };
   if (options.fix.has_migrate) {
-    return fixes.RunMigration(options.fix, report);
+    const auto res = fixes.RunMigration(options.fix, report);
+    if (!res) {
+      throw res.error();
+    }
+    return *res;
   }
   std::vector<project::Graph> fix_test_graphs;
   project::FeatureSets fix_test_feature_sets = feature_sets;
@@ -279,19 +285,27 @@ int RunFix(const ProjectBuild& build, const cp::FeatureSets& feature_sets,
       }
     }
   }
-  return fixes.RunFix(options.dry_run, options.fix.codes,
-                      options.check.check_tests, fix_test_graphs,
-                      fix_test_feature_sets, report);
+  const auto res = fixes.RunFix(options.dry_run, options.fix.codes,
+                                options.check.check_tests, fix_test_graphs,
+                                fix_test_feature_sets, report);
+  if (!res) {
+    throw res.error();
+  }
+  return *res;
 }
 
 int CompileProject(const ProjectBuild& project_build,
                    const cp::FeatureSets& feature_sets, bool check_or_lint,
                    ProjectReport& report) {
   const auto& options = project_build.options;
-  int code = project_build.CompilePrimary(
+  const auto code_res = project_build.CompilePrimary(
       report, feature_sets, options.build.output,
       options.check.check_tests ? CompileKind::kUnitTests
                                 : CompileKind::kProgram);
+  if (!code_res) {
+    throw code_res.error();
+  }
+  int code = *code_res;
   std::string check_fail_diag, check_fail_msg;
   if (code == 0 && check_or_lint &&
       (options.check.check_tests || options.check.lint_check)) {
@@ -307,9 +321,14 @@ int CompileProject(const ProjectBuild& project_build,
       }
       for (const auto& file : test_files) {
         auto test_graph = tests.GraphFor(file);
-        auto res = project_build.Compile({.graph = test_graph,
-                                          .active_features = test_feature_sets,
-                                          .destination = {}});
+        auto res_exp = project_build.Compile(
+            {.graph = test_graph,
+             .active_features = test_feature_sets,
+             .destination = {}});
+        if (!res_exp) {
+          throw res_exp.error();
+        }
+        auto res = std::move(*res_exp);
         const int test_code = res.exit_code;
         const std::string rel_path =
             fs::relative(file, project_build.root).generic_string();
@@ -410,7 +429,11 @@ int RunProject(const ProjectRequest& invocation) {
   const bool check_or_lint =
       report.command == "check" || report.command == "lint";
   try {
-    ProjectOptions options(invocation, report);
+    auto options_res = ProjectOptions::Parse(invocation, report);
+    if (!options_res) {
+      throw options_res.error();
+    }
+    ProjectOptions options = std::move(*options_res);
     if (report.command == "help" || report.command == "--help" ||
         report.command == "-h") {
       crux::PrintCliHelp(report.json ? "never" : options.color_flag);
@@ -459,7 +482,12 @@ int RunProject(const ProjectRequest& invocation) {
                                      std::string(crux::tool_name) +
                                      " capabilities");
     }
-    const ProjectPlan plan(options, report, custom_cache_root, check_or_lint);
+    auto plan_res =
+        ProjectPlan::Create(options, report, custom_cache_root, check_or_lint);
+    if (!plan_res) {
+      throw plan_res.error();
+    }
+    const ProjectPlan plan = std::move(*plan_res);
     if (plan.action == ProjectAction::kComplete) {
       report.Emit(0);
       return 0;

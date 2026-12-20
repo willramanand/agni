@@ -2,11 +2,12 @@
 
 #include <chrono>
 #include <cstdio>
-#include <exception>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #ifdef _WIN32
@@ -71,25 +72,26 @@ class InterruptGuard {
 };
 }  // namespace
 
-int ProgramRun::Execute(CompileResult& out) const {
+std::expected<int, project::Error> ProgramRun::Execute(
+    CompileResult& out) const {
   if (command == "run" || command == "test") {
     const auto phase_start = std::chrono::steady_clock::now();
     std::vector<std::string> run{destination.string()};
     run.insert(run.end(), arguments.begin(), arguments.end());
-    out.program =
-        crux::CaptureProcess(run, kProgramOutputLimit, false, 0, nullptr,
-                             nullptr, nullptr, nullptr, false, true);
+    auto res = crux::TryCaptureProcess(run, kProgramOutputLimit, false, 0,
+                                       nullptr, nullptr, nullptr, nullptr,
+                                       false, true);
+    if (!res) {
+      return std::unexpected(project::Error("PKG0002", res.error()));
+    }
+    out.program = std::move(*res);
     out.phases.push_back(
         {"execution", ElapsedMilliseconds(phase_start), std::nullopt});
     // H1.6 (D85): a panic trace in stderr is symbolized against the exe just
     // run.
     if (out.program->err.find("crux-frame ") != std::string::npos) {
       std::string warning;
-      try {
-        out.program->err = SymbolizeLog(destination, out.program->err, warning);
-      } catch (const std::exception& error) {
-        warning = error.what();
-      }
+      out.program->err = SymbolizeLog(destination, out.program->err, warning);
       if (!warning.empty()) {
         out.program->err +=
             std::string(crux::tool_name) + ": warning: " + warning + "\n";
@@ -105,11 +107,33 @@ int ProgramRun::Execute(CompileResult& out) const {
     // last flag wins).
     const auto base = root / "target" / "fuzz" / fuzz_directory;
     const auto inside = fs::path("target") / "fuzz" / fuzz_directory;
-    crux::RequireNoLinks(root, inside, "fuzz directory");
-    fs::create_directories(base / "corpus");
-    fs::create_directories(base / "artifacts");
-    crux::RequireNoLinks(root, inside / "corpus", "fuzz corpus directory");
-    crux::RequireNoLinks(root, inside / "artifacts", "fuzz artifact directory");
+    if (const auto ok = crux::TryRequireNoLinks(root, inside, "fuzz directory");
+        !ok) {
+      return std::unexpected(project::Error("PKG0003", ok.error()));
+    }
+    std::error_code ec;
+    fs::create_directories(base / "corpus", ec);
+    if (ec) {
+      return std::unexpected(
+          project::Error("PKG0002", "cannot create fuzz corpus directory: " +
+                                        ec.message()));
+    }
+    fs::create_directories(base / "artifacts", ec);
+    if (ec) {
+      return std::unexpected(project::Error(
+          "PKG0002",
+          "cannot create fuzz artifact directory: " + ec.message()));
+    }
+    if (const auto ok = crux::TryRequireNoLinks(root, inside / "corpus",
+                                                "fuzz corpus directory");
+        !ok) {
+      return std::unexpected(project::Error("PKG0003", ok.error()));
+    }
+    if (const auto ok = crux::TryRequireNoLinks(root, inside / "artifacts",
+                                                "fuzz artifact directory");
+        !ok) {
+      return std::unexpected(project::Error("PKG0003", ok.error()));
+    }
     std::vector<std::string> run{
         destination.string(),
         "-artifact_prefix=" + ((base / "artifacts").string() + "/")};
@@ -119,9 +143,13 @@ int ProgramRun::Execute(CompileResult& out) const {
     if (json) {
       // The envelope carries the output; keep its tail (the final crash
       // report).
-      out.program =
-          crux::CaptureProcess(run, kProgramOutputLimit, true, 0, nullptr,
-                               nullptr, nullptr, nullptr, false, true);
+      auto res = crux::TryCaptureProcess(run, kProgramOutputLimit, true, 0,
+                                         nullptr, nullptr, nullptr, nullptr,
+                                         false, true);
+      if (!res) {
+        return std::unexpected(project::Error("PKG0002", res.error()));
+      }
+      out.program = std::move(*res);
       out.phases.push_back(
           {"execution", ElapsedMilliseconds(phase_start), std::nullopt});
       out.exit_code = out.program->exit_code;
@@ -137,7 +165,13 @@ int ProgramRun::Execute(CompileResult& out) const {
     std::cerr.flush();
     std::fflush(nullptr);
     InterruptGuard interrupt;
-    const int code = crux::RunProcess(run);
+    int code = 1;
+    // Wave R6: remove once callees switch to Try*
+    try {
+      code = crux::RunProcess(run);
+    } catch (const std::exception& e) {
+      return std::unexpected(project::Error("PKG0002", e.what()));
+    }
     out.phases.push_back(
         {"execution", ElapsedMilliseconds(phase_start), std::nullopt});
     out.exit_code = code;

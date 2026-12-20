@@ -2,12 +2,14 @@
 #define AGNI_SRC_CLI_PROJECT_BUILD_H_
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "package/error.h"
 #include "package/features.h"
 #include "package/link_inputs.h"
 #include "package/package_graph.h"
@@ -71,12 +73,13 @@ struct ProjectBuild {
   const std::string& fuzz_target;
   const CompilerTransport& transport;
 
-  CompileResult Compile(CompileTask task) const;
+  [[nodiscard]] std::expected<CompileResult, project::Error> Compile(
+      CompileTask task) const;
   // Record the entry package's compilation on the driver thread. Test
   // workers use Compile directly and return their individual results.
-  int CompilePrimary(ProjectReport& report,
-                     const project::FeatureSets& features,
-                     std::filesystem::path destination, CompileKind kind) const;
+  [[nodiscard]] std::expected<int, project::Error> CompilePrimary(
+      ProjectReport& report, const project::FeatureSets& features,
+      std::filesystem::path destination, CompileKind kind) const;
 };
 }  // namespace crux::cli
 

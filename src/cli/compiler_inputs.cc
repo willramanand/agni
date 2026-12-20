@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -11,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "package/error.h"
@@ -23,34 +25,73 @@
 namespace crux::cli {
 namespace fs = std::filesystem;
 
-PlanFile::PlanFile(const std::string& data) {
+PlanFile::PlanFile(fs::path directory, fs::path path)
+    : directory_(std::move(directory)), path_(std::move(path)) {}
+
+PlanFile::PlanFile(PlanFile&& other) noexcept
+    : directory_(std::exchange(other.directory_, {})),
+      path_(std::exchange(other.path_, {})) {}
+
+PlanFile& PlanFile::operator=(PlanFile&& other) noexcept {
+  if (this != &other) {
+    std::error_code error;
+    if (!path_.empty()) {
+      fs::remove(path_, error);
+    }
+    if (!directory_.empty()) {
+      fs::remove(directory_, error);
+    }
+    directory_ = std::exchange(other.directory_, {});
+    path_ = std::exchange(other.path_, {});
+  }
+  return *this;
+}
+
+std::expected<PlanFile, project::Error> PlanFile::Create(
+    const std::string& data) {
+  std::error_code ec;
+  const auto temp_root = fs::temp_directory_path(ec);
+  if (ec || temp_root.empty()) {
+    return std::unexpected(
+        project::Error("PKG0002",
+                       "cannot create an isolated compiler input file"));
+  }
   std::random_device random;
   for (std::size_t attempt = 0; attempt < 16; ++attempt) {
-    directory_ = fs::temp_directory_path() /
-                 (std::string(crux::tool_name) + "-inputs-" +
-                  std::to_string(random()) + '-' + std::to_string(random()));
-    if (fs::create_directory(directory_)) {
-      path_ = directory_ / "inputs.toml";
-      crux::WriteWholeFile(path_, data);
-      return;
+    const auto directory =
+        temp_root /
+        (std::string(crux::tool_name) + "-inputs-" +
+         std::to_string(random()) + '-' + std::to_string(random()));
+    if (fs::create_directory(directory, ec) && !ec) {
+      const auto path = directory / "inputs.toml";
+      if (const auto written = crux::TryWriteWholeFile(path, data); !written) {
+        std::error_code rm_ec;
+        fs::remove(path, rm_ec);
+        fs::remove(directory, rm_ec);
+        return std::unexpected(project::Error("PKG0002", written.error()));
+      }
+      return PlanFile(directory, path);
     }
+    ec.clear();
   }
-  throw project::Error("PKG0002",
-                       "cannot create an isolated compiler input file");
+  return std::unexpected(project::Error(
+      "PKG0002", "cannot create an isolated compiler input file"));
 }
 PlanFile::~PlanFile() {
   std::error_code error;
   if (!path_.empty()) {
     fs::remove(path_, error);
   }
-  fs::remove(directory_, error);
+  if (!directory_.empty()) {
+    fs::remove(directory_, error);
+  }
 }
 
 // L3: every module of the package's source root but the entry, as the logical
 // names the entry can import (`dir.file`), sorted. A file whose path is no
 // identifier chain is no module.
-bool WriteGeneratedFileIfChanged(const fs::path& dst,
-                                 std::string_view content) {
+std::expected<bool, project::Error> WriteGeneratedFileIfChanged(
+    const fs::path& dst, std::string_view content) {
   std::error_code ec;
   if (fs::is_regular_file(dst, ec)) {
     const auto existing = crux::ReadBounded(dst, size_t{64} * 1024 * 1024);
@@ -59,16 +100,22 @@ bool WriteGeneratedFileIfChanged(const fs::path& dst,
     }
   }
   if (!dst.parent_path().empty()) {
-    fs::create_directories(dst.parent_path());
+    fs::create_directories(dst.parent_path(), ec);
+    if (ec) {
+      return std::unexpected(
+          project::Error("PKG0003", "cannot write " + dst.string()));
+    }
   }
   std::ofstream out(dst, std::ios::binary | std::ios::trunc);
   if (!out) {
-    throw project::Error("PKG0003", "cannot write " + dst.string());
+    return std::unexpected(
+        project::Error("PKG0003", "cannot write " + dst.string()));
   }
   out.write(content.data(), static_cast<std::streamsize>(content.size()));
   out.close();
   if (!out) {
-    throw project::Error("PKG0003", "failed writing " + dst.string());
+    return std::unexpected(
+        project::Error("PKG0003", "failed writing " + dst.string()));
   }
   return true;
 }

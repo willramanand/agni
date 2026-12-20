@@ -171,8 +171,13 @@ int RunTestCommand(ProjectReport& report, const ProjectBuild& project_build,
       crux::RequireNoLinks(root, inside_tests, "build output directory");
     }
     fs::create_directories(tests_dir);
-    const auto bundle = BuildTestBundle(project_build, tests, test_feature_sets,
-                                        tests_dir, files, report);
+    const auto bundle_res = BuildTestBundle(project_build, tests,
+                                            test_feature_sets, tests_dir, files,
+                                            report);
+    if (!bundle_res) {
+      throw bundle_res.error();
+    }
+    const auto& bundle = *bundle_res;
     const size_t integration_workers =
         test_workers > 0
             ? std::min(test_workers, std::max<size_t>(1, files.size()))
@@ -244,12 +249,16 @@ int RunTestCommand(ProjectReport& report, const ProjectBuild& project_build,
                 daemon_pool_size > 1
                     ? static_cast<uint32_t>(idx % daemon_pool_size)
                     : 0U;
-            outcome.result =
+            auto compiled =
                 project_build.Compile({.graph = graph,
                                        .active_features = test_feature_sets,
                                        .destination = destination,
                                        .suppress_tty_progress = tty_progress,
                                        .daemon_pool_slot = pool_slot});
+            if (!compiled) {
+              throw compiled.error();
+            }
+            outcome.result = std::move(*compiled);
             code = outcome.result.exit_code;
           }
           outcome.rel_path = fs::relative(file, root).generic_string();

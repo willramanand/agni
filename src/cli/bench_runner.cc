@@ -127,8 +127,12 @@ int RunBenchmarks(ProjectReport& report, const ProjectBuild& build,
   const auto binary = build.effective_build_root /
                       (build.options.build.release ? "release" : "dev") /
                       "bench" / (entry.name + "-bench" + kExecutableSuffix);
-  const int built =
+  const auto built_res =
       build.CompilePrimary(report, features, binary, CompileKind::kBenchmarks);
+  if (!built_res) {
+    throw built_res.error();
+  }
+  const int built = *built_res;
   if (built) {
     report.Emit(built);
     return built;

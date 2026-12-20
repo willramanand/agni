@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <iterator>
@@ -9,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -76,29 +78,36 @@ struct BuildPlan {
   bool noop_missed = false;
   std::string noop_explain;
 
-  BuildPlan(const ProjectBuild& session, CompileTask job);
-  void PrepareOutputs();
-  void ResolveProfile();
-  void ResolveLinks();
+  BuildPlan(const ProjectBuild& session, CompileTask job)
+      : build(session),
+        task(std::move(job)),
+        publication{.graph = task.graph,
+                    .root = build.root,
+                    .copy_to = {},
+                    .integration = build.checking ? nullptr : build.integration,
+                    .verbose = build.transport.verbose,
+                    .verbose_mu = build.transport.verbose_mu} {}
+  [[nodiscard]] std::expected<void, project::Error> Prepare();
+  [[nodiscard]] std::expected<void, project::Error> PrepareOutputs();
+  [[nodiscard]] std::expected<void, project::Error> ResolveProfile();
+  [[nodiscard]] std::expected<void, project::Error> ResolveLinks();
   std::optional<InProcessHit> CheckCachedBuild(const std::string& option,
                                                const std::string& backend_key);
-  void ProbeCache(CompileResult& out);
-  void InvokeCompiler(CompileResult& out);
-  void PublishAndRun(CompileResult& out) const;
+  [[nodiscard]] std::expected<void, project::Error> ProbeCache(
+      CompileResult& out);
+  [[nodiscard]] std::expected<void, project::Error> InvokeCompiler(
+      CompileResult& out);
+  [[nodiscard]] std::expected<void, project::Error> PublishAndRun(
+      CompileResult& out) const;
 };
 
-BuildPlan::BuildPlan(const ProjectBuild& session, CompileTask job)
-    : build(session),
-      task(std::move(job)),
-      publication{.graph = task.graph,
-                  .root = build.root,
-                  .copy_to = {},
-                  .integration = build.checking ? nullptr : build.integration,
-                  .verbose = build.transport.verbose,
-                  .verbose_mu = build.transport.verbose_mu} {
+std::expected<void, project::Error> BuildPlan::Prepare() {
   if (build.custom_cache_root.empty()) {
-    crux::RequireNoLinks(build.root, fs::path(".agni") / "compiler",
-                         "cache directory");
+    if (const auto ok = crux::TryRequireNoLinks(
+            build.root, fs::path(".agni") / "compiler", "cache directory");
+        !ok) {
+      return std::unexpected(project::Error("PKG0003", ok.error()));
+    }
   }
   plan_text = project::RenderSourcePlan(task.graph, task.active_features,
                                         build.profile_chain);
@@ -110,17 +119,31 @@ BuildPlan::BuildPlan(const ProjectBuild& session, CompileTask job)
       !fuzz && task.kind == CompileKind::kProgram && !task.skip_run) {
     publication.copy_to = build.effective_copy_to;
   }
-  PrepareOutputs();
-  ResolveProfile();
-  ResolveLinks();
+  if (const auto ok = PrepareOutputs(); !ok) {
+    return ok;
+  }
+  if (const auto ok = ResolveProfile(); !ok) {
+    return ok;
+  }
+  return ResolveLinks();
 }
 
-void BuildPlan::PrepareOutputs() {
+std::expected<void, project::Error> BuildPlan::PrepareOutputs() {
   // Parallel `tests/*.agni` runs share project settings; never pass a shared
   // timings path across `agni test` workers.
+  std::error_code ec;
   if (!options.build.timings.empty() && build.command != "test") {
-    report_path = fs::absolute(options.build.timings);
-    publication.GuardMetadata(report_path, "timings report");
+    const auto abs_timings = fs::absolute(options.build.timings, ec);
+    if (ec) {
+      return std::unexpected(
+          project::Error("PKG0002", "cannot resolve --timings path"));
+    }
+    report_path = abs_timings;
+    if (const auto ok =
+            publication.GuardMetadata(report_path, "timings report");
+        !ok) {
+      return ok;
+    }
   }
   // RF2.a2: the root's `[lib]` kind on `agni build` (never the test/bench
   // runners).
@@ -128,17 +151,24 @@ void BuildPlan::PrepareOutputs() {
                      ? entry.lib_kind
                      : std::string();
   if (library_kind == "reloadable" && options.build.release) {
-    throw project::Error(
+    return std::unexpected(project::Error(
         "PKG0001",
         "[lib] kind = \"reloadable\" is dev-only and cannot be built "
-        "with --release");
+        "with --release"));
   }
   const bool windows_target = std::string_view(build.selected.os) == "windows";
   // RF2.b1: `[lib] header` (inside the package, project.cpp) ->
   // `--emit-header`.
   if (!library_kind.empty() && !entry.lib_header.empty()) {
-    header = fs::absolute(entry.lib_header).lexically_normal().string();
-    publication.GuardMetadata(header, "C header");
+    const auto abs_hdr = fs::absolute(entry.lib_header, ec);
+    if (ec) {
+      return std::unexpected(
+          project::Error("PKG0002", "cannot resolve [lib] header path"));
+    }
+    header = abs_hdr.lexically_normal().string();
+    if (const auto ok = publication.GuardMetadata(header, "C header"); !ok) {
+      return ok;
+    }
   }
   if (!build.checking) {
     if (task.destination.empty() && !library_kind.empty()) {
@@ -164,24 +194,40 @@ void BuildPlan::PrepareOutputs() {
                               : build.profile_chain.front()) /
                          (entry.name + kExecutableSuffix);
     }
-    task.destination = fs::absolute(task.destination).lexically_normal();
+    const auto abs_dest = fs::absolute(task.destination, ec);
+    if (ec) {
+      return std::unexpected(
+          project::Error("PKG0002", "cannot resolve output path"));
+    }
+    task.destination = abs_dest.lexically_normal();
     // Default (and test) products under state dir: refuse a planted link there
     // before compiler creates, locks or replaces anything through it.
     const auto inside = task.destination.lexically_relative(build.root);
     if (!inside.empty() &&
         (*inside.begin() == ".agni" || *inside.begin() == ".crux")) {
-      crux::RequireNoLinks(build.root, inside.parent_path(),
-                           "build output directory");
+      if (const auto ok = crux::TryRequireNoLinks(
+              build.root, inside.parent_path(), "build output directory");
+          !ok) {
+        return std::unexpected(project::Error("PKG0003", ok.error()));
+      }
     }
-    publication.GuardMetadata(task.destination, "output");
+    if (const auto ok = publication.GuardMetadata(task.destination, "output");
+        !ok) {
+      return ok;
+    }
     if (!task.destination.parent_path().empty()) {
-      fs::create_directories(task.destination.parent_path());
+      fs::create_directories(task.destination.parent_path(), ec);
+      if (ec) {
+        return std::unexpected(
+            project::Error("PKG0002", "cannot create output directory: " +
+                                          ec.message()));
+      }
     }
   }
-  publication.Preflight(task.destination);
+  return publication.Preflight(task.destination);
 }
 
-void BuildPlan::ResolveProfile() {
+std::expected<void, project::Error> BuildPlan::ResolveProfile() {
   // H1.3a: the flag wins, else the root package's profile, else the profile
   // default: dev = full, release = none (D79, flipped at H1.4 once the budgets
   // held: D298).
@@ -233,9 +279,9 @@ void BuildPlan::ResolveProfile() {
   if (fuzz && !fuzzer_set) {
     sanitize_set = "address,fuzzer";
   } else if (!fuzz && fuzzer_set) {
-    throw project::Error(
+    return std::unexpected(project::Error(
         "PKG0001", "fuzzer sanitizer sets build only through `" +
-                       std::string(crux::tool_name) + " fuzz MODULE::FN`");
+                       std::string(crux::tool_name) + " fuzz MODULE::FN`"));
   }
   // The key the compiler derives for a fuzzer build (D516), for the in-process
   // no-op check.
@@ -256,9 +302,10 @@ void BuildPlan::ResolveProfile() {
       sanitize_key += ":" + crux::fingerprint(joined).substr(0, 16);
     }
   }
+  return {};
 }
 
-void BuildPlan::ResolveLinks() {
+std::expected<void, project::Error> BuildPlan::ResolveLinks() {
   // R6a.8 (D988): every package's `[target.<selected>] libraries`, each name
   // once, go to the compiler as `--link-lib=`; the list keys objects, no-op
   // manifest and link (as the compiler keys it), so editing it rebuilds.
@@ -280,10 +327,10 @@ void BuildPlan::ResolveLinks() {
       }
     }
     if (link_libraries.size() > crux::max_link_libraries) {
-      throw project::Error("PKG0001",
-                           "the package graph names more than " +
-                               std::to_string(crux::max_link_libraries) +
-                               " libraries for target " + build.selected.name);
+      return std::unexpected(project::Error(
+          "PKG0001", "the package graph names more than " +
+                         std::to_string(crux::max_link_libraries) +
+                         " libraries for target " + build.selected.name));
     }
     if (const auto key = crux::link_libraries_key(link_libraries);
         !key.empty()) {
@@ -309,9 +356,9 @@ void BuildPlan::ResolveLinks() {
       }
     }
     if (link_archives.size() > crux::max_link_archives) {
-      throw project::Error(
+      return std::unexpected(project::Error(
           "PKG0001", "more than " + std::to_string(crux::max_link_archives) +
-                         " [c-source] archives and project libraries to link");
+                         " [c-source] archives and project libraries to link"));
     }
   }
   // H5.2 (D-H5.3): the root package's `[target.<selected>] cpu` / `features`
@@ -320,10 +367,10 @@ void BuildPlan::ResolveLinks() {
     const bool root_pkg = id == build.package_graph.entry;
     if (!root_pkg &&
         (!package.cpus.empty() || !package.target_features.empty())) {
-      throw project::Error("PKG0001",
-                           "[target.*] cpu / features are root package only; "
-                           "dependency " +
-                               package.name + " sets them");
+      return std::unexpected(project::Error(
+          "PKG0001", "[target.*] cpu / features are root package only; "
+                         "dependency " +
+                         package.name + " sets them"));
     }
     if (const auto found = package.cpus.find(build.selected.name);
         root_pkg && found != package.cpus.end()) {
@@ -349,11 +396,13 @@ void BuildPlan::ResolveLinks() {
     sanitize_key += (sanitize_key.empty() ? "" : " ") +
                     crux::library_key(library_kind, header);
   }
+  return {};
 }
 std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
     const std::string& option, const std::string& backend_key) {
   noop_missed = false;
   noop_explain.clear();
+  // Wave R6: remove once callees switch to Try*
   try {
     if (crux::EnvironmentValue("AGNI_INTERNAL_NOOP") ==
         std::optional<std::string>("spawn")) {
@@ -443,7 +492,7 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
   }
 }
 
-void BuildPlan::ProbeCache(CompileResult& out) {
+std::expected<void, project::Error> BuildPlan::ProbeCache(CompileResult& out) {
   // D70: the no-op check the compiler would run first, run here: a hit spawns
   // no compiler. RF2.d.5: a gated build never takes the fast path (the compiler
   // refuses it too): the previous, ungated build never ran the gate.
@@ -469,7 +518,8 @@ void BuildPlan::ProbeCache(CompileResult& out) {
                                      : crux::backend_from_environment();
   if (effective_backend_arg != "auto" && effective_backend_arg != "fast" &&
       effective_backend_arg != "llvm") {
-    throw project::Error("PKG0001", "--backend takes auto, fast or llvm");
+    return std::unexpected(
+        project::Error("PKG0001", "--backend takes auto, fast or llvm"));
   }
   const std::string effective_backend_key = crux::resolve_backend_key(
       effective_backend_arg, crux::opt_option(opt), debug_level,
@@ -504,16 +554,21 @@ void BuildPlan::ProbeCache(CompileResult& out) {
             ? "[cache] noop skipped: --no-incremental\n"
             : "[cache] noop skipped: fast path disabled by build options\n";
   }
+  return {};
 }
 
-void BuildPlan::InvokeCompiler(CompileResult& out) {
-  PlanFile plan(plan_text);
+std::expected<void, project::Error> BuildPlan::InvokeCompiler(
+    CompileResult& out) {
+  auto plan = PlanFile::Create(plan_text);
+  if (!plan) {
+    return std::unexpected(plan.error());
+  }
   std::optional<PlanFile> module_list;
   std::vector<std::string> command{build.transport.compiler.string(),
                                    build.checking ? "check" : "build",
                                    entry.entry.string(),
                                    "--source-plan",
-                                   plan.Path().string(),
+                                   plan->Path().string(),
                                    "--cache-root",
                                    cache_root.string(),
                                    "--target",
@@ -622,7 +677,11 @@ void BuildPlan::InvokeCompiler(CompileResult& out) {
       for (const auto& name : test_modules) {
         listed += name + '\n';
       }
-      module_list.emplace(listed);
+      auto list_file = PlanFile::Create(listed);
+      if (!list_file) {
+        return std::unexpected(list_file.error());
+      }
+      module_list.emplace(std::move(*list_file));
       command.insert(command.end(),
                      {"--test-modules", module_list->Path().string()});
     }
@@ -661,54 +720,77 @@ void BuildPlan::InvokeCompiler(CompileResult& out) {
                            .suppress_tty_progress = task.suppress_tty_progress,
                            .daemon_pool_slot = task.daemon_pool_slot},
                           out);
+  return {};
 }
 
-void BuildPlan::PublishAndRun(CompileResult& out) const {
+std::expected<void, project::Error> BuildPlan::PublishAndRun(
+    CompileResult& out) const {
   if (out.compiler->exit_code) {
     out.exit_code = out.compiler->exit_code;
-    return;
+    return {};
   }
-  publication.Publish(task.destination, header,
-                      {entry.entry, cache_root, opt, sanitize_key,
-                       effective_lto, effective_dev_shared_deps},
-                      out.copied_artifacts);
+  if (const auto ok = publication.Publish(
+          task.destination, header,
+          {entry.entry, cache_root, opt, sanitize_key, effective_lto,
+           effective_dev_shared_deps},
+          out.copied_artifacts);
+      !ok) {
+    return ok;
+  }
   if (task.kind != CompileKind::kProgram || task.skip_run) {
     out.exit_code = 0;
-    return;  // L3 / G1b / test-bundle: caller drives the binary
+    return {};  // L3 / G1b / test-bundle: caller drives the binary
   }
   const ProgramRun run{build.command,    build.json,
                        task.destination, options.program_arguments,
                        build.root,       build.fuzz_directory};
-  run.Execute(out);
+  const auto code = run.Execute(out);
+  if (!code) {
+    return std::unexpected(code.error());
+  }
+  return {};
 }
 }  // namespace
 
-CompileResult ProjectBuild::Compile(CompileTask task) const {
+std::expected<CompileResult, project::Error> ProjectBuild::Compile(
+    CompileTask task) const {
   BuildPlan plan(*this, std::move(task));
-  CompileResult out;
-  plan.ProbeCache(out);
-  if (!out.compiler) {
-    plan.InvokeCompiler(out);
+  if (const auto ok = plan.Prepare(); !ok) {
+    return std::unexpected(ok.error());
   }
-  plan.PublishAndRun(out);
+  CompileResult out;
+  if (const auto ok = plan.ProbeCache(out); !ok) {
+    return std::unexpected(ok.error());
+  }
+  if (!out.compiler) {
+    if (const auto ok = plan.InvokeCompiler(out); !ok) {
+      return std::unexpected(ok.error());
+    }
+  }
+  if (const auto ok = plan.PublishAndRun(out); !ok) {
+    return std::unexpected(ok.error());
+  }
   return out;
 }
 
-int ProjectBuild::CompilePrimary(ProjectReport& report,
-                                 const project::FeatureSets& features,
-                                 fs::path destination, CompileKind kind) const {
+std::expected<int, project::Error> ProjectBuild::CompilePrimary(
+    ProjectReport& report, const project::FeatureSets& features,
+    fs::path destination, CompileKind kind) const {
   auto local = Compile({.graph = package_graph,
                         .active_features = features,
                         .destination = std::move(destination),
                         .kind = kind});
-  report.compiler = std::move(local.compiler);
-  report.program = std::move(local.program);
-  report.phases.insert(report.phases.end(),
-                       std::make_move_iterator(local.phases.begin()),
-                       std::make_move_iterator(local.phases.end()));
-  if (command == "build" || command == "run") {
-    report.copied_artifacts = std::move(local.copied_artifacts);
+  if (!local) {
+    return std::unexpected(local.error());
   }
-  return local.exit_code;
+  report.compiler = std::move(local->compiler);
+  report.program = std::move(local->program);
+  report.phases.insert(report.phases.end(),
+                       std::make_move_iterator(local->phases.begin()),
+                       std::make_move_iterator(local->phases.end()));
+  if (command == "build" || command == "run") {
+    report.copied_artifacts = std::move(local->copied_artifacts);
+  }
+  return local->exit_code;
 }
 }  // namespace crux::cli

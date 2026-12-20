@@ -137,13 +137,17 @@ int RunDocCommand(const ProjectBuild& build,
   const auto site = (options.doc_out.empty() ? root / "build" / "doc"
                                              : fs::absolute(options.doc_out))
                         .lexically_normal();
-  crux::cli::PlanFile plan(
+  auto plan = crux::cli::PlanFile::Create(
       cp::RenderSourcePlan(graph, feature_sets, build.profile_chain));
+  if (!plan) {
+    report.Emit(1, plan.error().code, plan.error().what());
+    return 1;
+  }
   std::vector<std::string> command{build.transport.compiler.string(),
                                    "doc",
                                    entry.entry.string(),
                                    "--source-plan",
-                                   plan.Path().string(),
+                                   plan->Path().string(),
                                    "--cache-root",
                                    cache_root.string(),
                                    "--target",

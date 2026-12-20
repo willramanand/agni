@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_CLI_PROJECT_PLAN_H_
 #define AGNI_SRC_CLI_PROJECT_PLAN_H_
 
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -8,6 +9,7 @@
 
 #include "c_source.hpp"
 #include "integrations/veyl/project_build.h"
+#include "package/error.h"
 #include "package/features.h"
 #include "package/link_inputs.h"
 
@@ -21,9 +23,10 @@ enum class ProjectAction { kComplete, kCompile };
 // the resolved paths, features and native inputs borrowed by every worker.
 // Fetch, plan and vendor commands finish during preparation.
 struct ProjectPlan {
-  ProjectPlan(ProjectOptions& options, ProjectReport& report,
-              const std::filesystem::path& custom_cache_root,
-              bool check_or_lint);
+  ProjectPlan() = default;
+  [[nodiscard]] static std::expected<ProjectPlan, project::Error> Create(
+      ProjectOptions& options, ProjectReport& report,
+      const std::filesystem::path& custom_cache_root, bool check_or_lint);
 
   ProjectAction action = ProjectAction::kComplete;
   std::filesystem::path root;
@@ -39,17 +42,20 @@ struct ProjectPlan {
   project::LinkInputs project_links;
 
  private:
-  void Resolve(ProjectOptions& options, ProjectReport& report, bool prepare,
-               const std::filesystem::path& logical_root);
-  void PrepareSources(const ProjectOptions& options,
-                      const ProjectReport& report,
-                      const std::filesystem::path& custom_cache_root,
-                      bool prepare);
-  void PrepareBindings(const ProjectOptions& options, ProjectReport& report,
-                       bool prepare, bool check_or_lint);
-  void PrepareCompilation(const ProjectOptions& options, ProjectReport& report);
-  void ResolveLinks(const ProjectReport& report,
-                    const std::filesystem::path& custom_cache_root);
+  [[nodiscard]] std::expected<void, project::Error> Resolve(
+      ProjectOptions& options, ProjectReport& report, bool prepare,
+      const std::filesystem::path& logical_root);
+  [[nodiscard]] std::expected<void, project::Error> PrepareSources(
+      const ProjectOptions& options, const ProjectReport& report,
+      const std::filesystem::path& custom_cache_root, bool prepare);
+  [[nodiscard]] std::expected<void, project::Error> PrepareBindings(
+      const ProjectOptions& options, ProjectReport& report, bool prepare,
+      bool check_or_lint);
+  [[nodiscard]] std::expected<void, project::Error> PrepareCompilation(
+      const ProjectOptions& options, ProjectReport& report);
+  [[nodiscard]] std::expected<void, project::Error> ResolveLinks(
+      const ProjectReport& report,
+      const std::filesystem::path& custom_cache_root);
 };
 }  // namespace crux::cli
 

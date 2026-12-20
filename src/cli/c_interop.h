@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_CLI_C_INTEROP_H_
 #define AGNI_SRC_CLI_C_INTEROP_H_
 
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -8,6 +9,7 @@
 #include <vector>
 
 #include "package/c_inputs.h"
+#include "package/error.h"
 #include "package/features.h"
 #include "package/package_graph.h"
 #include "target.hpp"
@@ -42,7 +44,7 @@ struct CInteropRequest {
   bool vendor;
   bool test_command;
 
-  CInteropPrepared Prepare() const;
+  [[nodiscard]] std::expected<CInteropPrepared, project::Error> Prepare() const;
 };
 }  // namespace crux::cli
 

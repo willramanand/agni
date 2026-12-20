@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <iterator>
@@ -71,6 +72,7 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
   std::vector<crux::Token> tokens;
   crux::Module mod;
   std::vector<crux::Span> inactive;
+  // Wave R6: remove once callees switch to Try*
   try {
     tokens = crux::Lex(src);
     mod = crux::ParseDeclOnly(src, tokens);
@@ -341,21 +343,34 @@ struct BundleEntry {
   std::string staged_source;
 };
 
-fs::path StageBundle(const fs::path& root, const fs::path& bundle_dir,
-                     std::span<const BundleEntry> bundle_entries) {
+std::expected<fs::path, project::Error> StageBundle(
+    const fs::path& root, const fs::path& bundle_dir,
+    std::span<const BundleEntry> bundle_entries) {
   const auto inside_bundle = bundle_dir.lexically_relative(root);
   if (!inside_bundle.empty() && (*inside_bundle.begin() == ".agni" ||
                                  *inside_bundle.begin() == ".crux")) {
-    crux::RequireNoLinks(root, inside_bundle, "test bundle directory");
+    if (const auto ok = crux::TryRequireNoLinks(root, inside_bundle,
+                                                "test bundle directory");
+        !ok) {
+      return std::unexpected(project::Error("PKG0003", ok.error()));
+    }
   }
-  fs::create_directories(bundle_dir);
+  std::error_code dir_ec;
+  fs::create_directories(bundle_dir, dir_ec);
+  if (dir_ec) {
+    return std::unexpected(
+        project::Error("PKG0002", "cannot create test bundle directory: " +
+                                      dir_ec.message()));
+  }
   for (const auto& entry : bundle_entries) {
-    crux::cli::WriteGeneratedFileIfChanged(
-        bundle_dir / ("p" + std::to_string(entry.slot) + ".agni"),
-        entry.staged_source);
+    if (const auto ok = crux::cli::WriteGeneratedFileIfChanged(
+            bundle_dir / ("p" + std::to_string(entry.slot) + ".agni"),
+            entry.staged_source);
+        !ok) {
+      return std::unexpected(ok.error());
+    }
   }
   // Remove stale staged modules from earlier runs with more tests.
-  std::error_code dir_ec;
   for (fs::directory_iterator it(bundle_dir, dir_ec), end; !dir_ec && it != end;
        it.increment(dir_ec)) {
     const std::string fname = it->path().filename().string();
@@ -401,18 +416,21 @@ fs::path StageBundle(const fs::path& root, const fs::path& bundle_dir,
   dispatcher += "    return 2;\n";
   dispatcher += "}\n";
   const fs::path main_cx = bundle_dir / "main.agni";
-  crux::cli::WriteGeneratedFileIfChanged(main_cx, dispatcher);
+  if (const auto ok = crux::cli::WriteGeneratedFileIfChanged(main_cx, dispatcher);
+      !ok) {
+    return std::unexpected(ok.error());
+  }
 
   return main_cx;
 }
 
 }  // namespace
 
-TestBundle BuildTestBundle(const ProjectBuild& build, const TestPackage& tests,
-                           const project::FeatureSets& features,
-                           const std::filesystem::path& tests_dir,
-                           std::span<const std::filesystem::path> files,
-                           ProjectReport& report) {
+std::expected<TestBundle, project::Error> BuildTestBundle(
+    const ProjectBuild& build, const TestPackage& tests,
+    const project::FeatureSets& features,
+    const std::filesystem::path& tests_dir,
+    std::span<const std::filesystem::path> files, ProjectReport& report) {
   const auto sep_env = crux::AgniEnv("SEPARATE_TEST_BINS").value_or("");
   const bool separate_test_bins =
       build.options.test.separate_bins || (!sep_env.empty() && sep_env != "0");
@@ -453,18 +471,24 @@ TestBundle BuildTestBundle(const ProjectBuild& build, const TestPackage& tests,
   }
   const fs::path bundle_dir = tests_dir / "_agni_test_bundle";
   const auto main_cx = StageBundle(build.root, bundle_dir, bundle_entries);
+  if (!main_cx) {
+    return std::unexpected(main_cx.error());
+  }
   bundle.executable =
       tests_dir / (own.name + "-prog-bundle" + crux::cli::kExecutableSuffix);
-  auto bundle_graph = tests.GraphFor(main_cx, bundle_dir);
+  auto bundle_graph = tests.GraphFor(*main_cx, bundle_dir);
   auto bundle_res = build.Compile({.graph = bundle_graph,
                                    .active_features = features,
                                    .destination = bundle.executable,
                                    .skip_run = true});
-  const int bundle_code = bundle_res.exit_code;
+  if (!bundle_res) {
+    return std::unexpected(bundle_res.error());
+  }
+  const int bundle_code = bundle_res->exit_code;
   if (bundle_code == 0) {
     report.phases.insert(report.phases.end(),
-                         std::make_move_iterator(bundle_res.phases.begin()),
-                         std::make_move_iterator(bundle_res.phases.end()));
+                         std::make_move_iterator(bundle_res->phases.begin()),
+                         std::make_move_iterator(bundle_res->phases.end()));
     for (const auto& entry : bundle_entries) {
       bundle.slots[entry.file_idx] = entry.slot;
     }
@@ -475,9 +499,9 @@ TestBundle BuildTestBundle(const ProjectBuild& build, const TestPackage& tests,
       const crux::progress::Hold quiet_progress;
       std::cerr << '[' << crux::tool_name << "] test bundle build failed (exit "
                 << bundle_code << "); falling back to separate test binaries\n";
-      if (bundle_res.compiler) {
-        crux::cli::Relay(std::cerr, bundle_res.compiler->out);
-        crux::cli::Relay(std::cerr, bundle_res.compiler->err);
+      if (bundle_res->compiler) {
+        crux::cli::Relay(std::cerr, bundle_res->compiler->out);
+        crux::cli::Relay(std::cerr, bundle_res->compiler->err);
       }
     }
   }

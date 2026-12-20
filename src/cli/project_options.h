@@ -1,6 +1,7 @@
 #ifndef AGNI_SRC_CLI_PROJECT_OPTIONS_H_
 #define AGNI_SRC_CLI_PROJECT_OPTIONS_H_
 
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <set>
@@ -8,6 +9,7 @@
 #include <vector>
 
 #include "diagnostics/diagnostic.h"
+#include "package/error.h"
 
 namespace crux::cli {
 struct ProjectRequest;
@@ -99,11 +101,13 @@ struct ProjectUpgradeOptions {
 };
 
 struct ProjectOptions {
-  ProjectOptions(const ProjectRequest& invocation,
-                 ProjectReportOptions& report);
+  ProjectOptions() = default;
+  [[nodiscard]] static std::expected<ProjectOptions, project::Error> Parse(
+      const ProjectRequest& invocation, ProjectReportOptions& report);
 
   // Command-specific checks follow help, version and target resolution.
-  void ValidateForCommand(const ProjectReportOptions& report) const;
+  [[nodiscard]] std::expected<void, project::Error> ValidateForCommand(
+      const ProjectReportOptions& report) const;
 
   std::filesystem::path manifest, path, doc_out;
   std::vector<std::string> positional, program_arguments;

@@ -2,11 +2,13 @@
 #define AGNI_SRC_CLI_TEST_BUNDLE_H_
 
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <span>
 #include <vector>
 
+#include "package/error.h"
 #include "package/features.h"
 
 namespace crux::cli {
@@ -21,11 +23,11 @@ struct TestBundle {
 };
 
 // Only publish slots after compiling the dispatcher successfully.
-TestBundle BuildTestBundle(const ProjectBuild& build, const TestPackage& tests,
-                           const project::FeatureSets& features,
-                           const std::filesystem::path& tests_dir,
-                           std::span<const std::filesystem::path> files,
-                           ProjectReport& report);
+[[nodiscard]] std::expected<TestBundle, project::Error> BuildTestBundle(
+    const ProjectBuild& build, const TestPackage& tests,
+    const project::FeatureSets& features,
+    const std::filesystem::path& tests_dir,
+    std::span<const std::filesystem::path> files, ProjectReport& report);
 }  // namespace crux::cli
 
 #endif  // AGNI_SRC_CLI_TEST_BUNDLE_H_
