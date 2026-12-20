@@ -7,7 +7,6 @@
 
 #include "model/body_effects.h"
 #include "model/body_summaries.h"
-#include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "protocol/json_string.h"

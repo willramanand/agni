@@ -341,17 +341,17 @@ std::string UnitInputDigest(const Program& program, size_t index,
 
 UnitInputs::UnitInputs(const Program& program, uint64_t* source_bytes_hashed,
                        const std::vector<std::string>* precomputed)
-    : program(program),
-      source_bytes_hashed(source_bytes_hashed),
-      precomputed(precomputed),
-      inputs(program.units.size()) {}
+    : program_(program),
+      source_bytes_hashed_(source_bytes_hashed),
+      precomputed_(precomputed),
+      inputs_(program.units.size()) {}
 const std::string& UnitInputs::operator()(size_t unit) {
-  auto& slot = inputs.at(unit);
+  auto& slot = inputs_.at(unit);
   if (!slot) {
-    if (precomputed && unit < precomputed->size()) {
-      slot.emplace((*precomputed)[unit]);
+    if (precomputed_ && unit < precomputed_->size()) {
+      slot.emplace((*precomputed_)[unit]);
     } else {
-      slot.emplace(UnitInputDigest(program, unit, source_bytes_hashed));
+      slot.emplace(UnitInputDigest(program_, unit, source_bytes_hashed_));
     }
   }
   return *slot;

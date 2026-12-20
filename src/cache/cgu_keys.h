@@ -76,13 +76,13 @@ class UnitInputs {
                       uint64_t* source_bytes_hashed = nullptr,
                       const std::vector<std::string>* precomputed = nullptr);
   const std::string& operator()(size_t unit);
-  uint64_t* BytesHashed() const { return source_bytes_hashed; }
+  uint64_t* BytesHashed() const { return source_bytes_hashed_; }
 
  private:
-  const Program& program;
-  uint64_t* source_bytes_hashed;
-  const std::vector<std::string>* precomputed;
-  std::vector<std::optional<std::string>> inputs;
+  const Program& program_;
+  uint64_t* source_bytes_hashed_;
+  const std::vector<std::string>* precomputed_;
+  std::vector<std::optional<std::string>> inputs_;
 };
 // One key per CGU of `cgus`, in CGU order: keyed BLAKE3 under `secret` of
 // "crux-cgu-11", the context (at O2 with the CGU strategy, P2 a3), and per unit
