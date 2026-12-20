@@ -149,7 +149,7 @@ class LangItemInventory(unittest.TestCase):
         language = [(entry, 'std.string.view'), (entry, 'std.ffi.cstr'),
                     (declarations, 'std.memory.core'),
                     ('sema/types/simd.cpp', 'std.simd.Simd'),
-                    ('checker.cpp', 'std.collection.array_list'),
+                    ('sema/check/GenericCalls.cpp', 'std.collection.array_list'),
                     ('checker.cpp', 'std.string'),
                     ('checker.cpp', 'std.string'),
                     ('checker.cpp', 'std.string'),
@@ -224,7 +224,7 @@ class LangItemInventory(unittest.TestCase):
                              r'"(std\.[\w.]+)"\s*(?:==|!=)\s*(?:\w+(?:\.|->))*module_name\b|'
                              r'\b(is_(?:memory|atomic)_module)\s*\(')
         for source, text in sources():
-            if source == 'checker.cpp':
+            if source == 'sema/check/GenericCalls.cpp':
                 # Fable Batch 3 ArrayList -> Slice coercion check (not a sealed role).
                 text = text.replace('root->module_name == "std.collection.array_list"', '')
             self.assertNotRegex(text, pattern, source)
