@@ -1,6 +1,6 @@
 # Compiler architecture and migration
 
-> Status — in progress. Reviewed at `6596b1b6d`.
+> Status — accepted. Reviewed at `5898a9c87`.
 
 Baseline revision `431577532c19de3199a405c5878f7e0c41b99ccd`.
 
@@ -102,6 +102,27 @@ running the SDK. The graph checks examine both target edges and actual link
 libraries. The paired validation runner tests SDK-free behavior separately,
 then builds a native SDK from the selected packages and exercises both CLIs.
 
+## Request and syntax boundaries
+
+The command router and daemon both use `RunFileAttempt`. A retry creates a
+new `FileSession`. Its diagnostics and progress belong to that attempt.
+The daemon's `RequestScope` restores the caller's directory, environment and
+streams, including disconnected streams. A failed process-state restoration
+retires the worker. A disconnected stream is a valid original state.
+
+| Previous responsibility | Current owner | Independent check |
+| --- | --- | --- |
+| File flags, information commands, backend selection and cache inputs in one function | `driver/file_request`, `driver/information`, `driver/file_plan`, `driver/build_identity` | `file-request` exercises the installed-tool and bootstrap entry points |
+| Link scratch paths and output checks in local lambdas | `driver/link_staging`, `driver/output_guard` | `link-staging`, `file-request`, `l1-4-emit-deps` |
+| Nested project compilation and runner closures | `cli/project_build`, `cli/test_command`, `cli/program_run` and `cli/package_command` | `project-dispatch`, project and C++ artifact tests |
+| Single parser implementation | Syntax entry, lexer, cursor, declarations, expressions, statements, annotations and types | `type-parser`, diagnostic and language inventories, AST codec |
+| Implicit owner substitution state and ad hoc phase iteration | Scoped owner rewrites under `sema/generics` and unit selection under `sema/passes` | Signature, declaration index, interface and phase visit tests |
+
+The source plan owns the graph borrowed by the no-op request. Keep that plan
+alive through emission and publication. Resolve native CPU details only on a
+miss. Preserve the existing runtime, link and input-manifest identity domains.
+See [control signals](compiler-outcomes.md) for recovery and cleanup ownership.
+
 ## Verification checkpoints
 
 These are intermediate results. Repeat the affected checks after integration.
@@ -114,6 +135,15 @@ These are intermediate results. Repeat the affected checks after integration.
 | Veyl split | 49 Linux focused tests passed. The 11 SDK tests passed on Windows and Linux with each build and installed binary. | Windows package revision above and Linux SDK 0.5.1. The first Linux SDK run used the wrong output directory. Rerun against the SDK root under `work/veyl-sdk`. |
 | Model extraction | 106 layout and trait comparisons matched on each host. 72 headers passed double inclusion in isolation. | Structural checks only |
 | File requests | 1,181 literal values preserved across extraction. Eight malformed requests checked at both baseline entry points. | The request captures early diagnostic settings and preserves original validation order. |
+| Driver | Linux passed 74 focused tests at `f3a180965`. Windows passed 72 of 73 at `96133ea72` and the isolated formatter rerun passed. | Windows exceeded a 60-second subprocess limit during concurrent work. |
+| Parser | Linux comparisons matched all 37 original probe lines and 14 scan lines. Recovery checks matched 97 lines and 30 scan counts. | The separate AST codec test needed a direct layout include after the split. |
+| Output protection | Both Windows entry points previously replaced an embedded asset with a depfile. The corrected scratch builds preserved it, an imported file and its hard link. | A distinct existing file of equal size remained writable. Repeat after integration. |
+| C++ project cache | The project probe added a second C++ marker to the sanitizer key. The file compiler already records linkage independently. | Affected Windows and Linux tests reproduced the missed hit and missing sidecar. Focused relinks passed after removing the extra marker. |
+
+The archived Windows baseline also timed out on vendor curl and project
+shard 2. Conformance shard 2 found the stale architecture table described
+above. An unlabelled build benchmark started in the baseline selection and
+was stopped. Exclude `bench-builds` explicitly from functional runs.
 
 The Linux dependency scan immediately before and after model extraction used
 the same production command selection. The old umbrella reached 110 units.

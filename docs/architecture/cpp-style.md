@@ -1,6 +1,6 @@
 # Compiler C++ style
 
-> Status — in progress. Reviewed at `20135fd64`.
+> Status — accepted. Reviewed at `5898a9c87`.
 
 Use the [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html)
 as reviewed on 2026-12-19 for first-party host C++ and its tests. The gate
