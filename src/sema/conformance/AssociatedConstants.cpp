@@ -6,7 +6,6 @@
 #include <vector>
 
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/generic_param.h"

@@ -2,9 +2,7 @@
 #define AGNI_SRC_BASE_CONCURRENCY_WORKER_POOL_H_
 
 #include <cstddef>
-#include <exception>
 #include <functional>
-#include <vector>
 
 namespace crux {
 
@@ -26,12 +24,9 @@ void RunPool(std::size_t workers, std::size_t count,
              const std::function<bool(std::size_t)>& task);
 // Same contract, executed on the persistent frontend deep-stack pool (256 MiB
 // stack reservation and budget, preserving depth_limits() for
-// parsing/borrowing/AST walks). Transitional: returns an empty (all-null)
-// vector of size `count` until remaining frontend callers drop reading it;
-// never catches or throws exceptions.
-std::vector<std::exception_ptr> RunFrontendPool(
-    std::size_t workers, std::size_t count,
-    const std::function<bool(std::size_t)>& task);
+// parsing/borrowing/AST walks).
+void RunFrontendPool(std::size_t workers, std::size_t count,
+                     const std::function<bool(std::size_t)>& task);
 // Unthrottled pool execution (bypasses the cross-process jobserver), reserved
 // for internal concurrency selftests that must run all threads in parallel even
 // on a busy host.

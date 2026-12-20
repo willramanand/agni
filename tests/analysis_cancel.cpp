@@ -52,40 +52,11 @@ void non_throwing_polls() {
 }
 template <typename Body> bool cancels(Body&& body) {
     ClearThreadBail();
-#if defined(__cpp_exceptions)
-    // Wave R6g-final: auto-eliminated under -fno-exceptions
-    try {
-        body();
-    } catch (const AnalysisCancelled&) {
-        ClearThreadBail();
-        return true;
-    }
-#else
     body();
-#endif
     const bool cancelled = CurrentThreadBail() == ThreadBailKind::kCancelled;
     ClearThreadBail();
     return cancelled;
 }
-#if defined(__cpp_exceptions)
-void recover_polls() {
-    std::atomic<bool> set{true};
-    Source source{"cancel.agni", entry_text, {}};
-    bool ran = false;
-    {
-        const CancellationScope scope(&set);
-        require(cancels([&] { (void)recover(source, [&] { ran = true; }); }),
-                "recover() stops a cancelled analysis at the declaration boundary");
-    }
-    require(!ran, "a cancelled declaration never runs");
-    // The scope is gone: this thread is unbound again and never stops (the CLI's case).
-    require(recover(source, [&] { ran = true; }) && ran, "an unbound thread runs every body");
-    std::atomic<bool> clear{false};
-    ran = false;
-    const CancellationScope scope(&clear);
-    require(recover(source, [&] { ran = true; }) && ran, "a bound, unset flag runs the body");
-}
-#endif
 void loader_polls() {
     std::atomic<bool> set{true};
     Source source{"cancel.agni", entry_text, {}};
@@ -110,9 +81,6 @@ void checker_polls() {
 } // namespace
 int main() {
     non_throwing_polls();
-#if defined(__cpp_exceptions)
-    recover_polls();
-#endif
     loader_polls();
     checker_polls();
     std::puts("Analysis cancellation tests passed.");

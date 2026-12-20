@@ -5,7 +5,6 @@
 #include <string>
 #include <vector>
 
-#include "diagnostics/stop.h"
 #include "ir/builder.h"
 #include "ir/checked_shape.h"
 #include "model/declarations.h"

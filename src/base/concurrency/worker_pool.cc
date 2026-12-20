@@ -181,10 +181,9 @@ void RunPool(size_t workers, size_t count,
   RunPoolImpl(false, false, workers, count, task);
 }
 
-std::vector<std::exception_ptr> RunFrontendPool(
-    size_t workers, size_t count, const std::function<bool(size_t)>& task) {
+void RunFrontendPool(size_t workers, size_t count,
+                     const std::function<bool(size_t)>& task) {
   RunPoolImpl(true, false, workers, count, task);
-  return std::vector<std::exception_ptr>(count);
 }
 
 void RunPoolUnthrottled(size_t workers, size_t count,

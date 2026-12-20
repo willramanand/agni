@@ -3,9 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#if defined(__cpp_exceptions)
-#include <exception>
-#endif
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -14,7 +11,6 @@
 
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 
 static_assert(std::is_aggregate_v<crux::Source>);
 
@@ -69,14 +65,10 @@ bool CheckInvalidUtf8() {
          error.location->start == Position{2, 1};
 }
 
-#if defined(__cpp_exceptions)
 void RecordFailure(crux::Source& source, const char* code,
                    const char* message) {
-  try {
-    source.fail(code, message, {0, 1});
-  } catch (const crux::Stop&) {
-    // Resume the next unit, as the checker does after a recoverable error.
-  }
+  source.record_error(code, message, {0, 1});
+  crux::ClearThreadBail();
 }
 
 bool CheckReporting() {
@@ -123,7 +115,6 @@ bool CheckReporting() {
   }
   return true;
 }
-#endif
 
 }  // namespace
 
@@ -136,12 +127,10 @@ int main() {
     std::fputs("Invalid UTF-8 diagnostic changed\n", stderr);
     return 1;
   }
-#if defined(__cpp_exceptions)
   if (!CheckReporting()) {
     std::fputs("Diagnostic sequencing or output stream changed\n", stderr);
     return 1;
   }
-#endif
   if (!CheckDiagnosticRecords()) {
     std::fputs("Diagnostic edit or related records changed\n", stderr);
     return 1;

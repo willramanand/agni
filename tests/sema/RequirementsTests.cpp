@@ -11,7 +11,6 @@
 #include "checked_module.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/program.h"
@@ -72,12 +71,13 @@ void TestSafetyDiagnostics()
                 last_failure().source == k_Before.source,
             "a matching marker recorded a failure");
 
-    const auto k_Continued = recover(source,
-                                     [&]
-                                     {
-                                         CheckConformanceSafety(source, false, raw, {5, 13});
-                                     });
-    Require(k_Continued && source.diagnostics.size() == 1 && last_failure().source == &source &&
+    const auto k_Continued = RecoverNonThrowing(source,
+                                                [&]
+                                                {
+                                                    CheckConformanceSafety(source, false, raw, {5, 13});
+                                                });
+    Require(k_Continued.ok && k_Continued.bail == SemaBailKind::kNone &&
+                source.diagnostics.size() == 1 && last_failure().source == &source &&
                 last_failure().count == k_Before.count + 1,
             "a recovered marker aborted registration");
     const auto& missing = source.diagnostics.front();
@@ -101,13 +101,14 @@ void TestSafetyDiagnostics()
                 extra.span.start == 0 && extra.span.end == 16 && extra.location && extra.location->file == other.path,
             "extra marker identity, location or message changed");
 
-    const auto k_Recovered = recover(source,
-                                     [&]
-                                     {
-                                         source.fail("E0102", "later", {0, 4});
-                                     });
+    const auto k_Recovered = RecoverNonThrowing(source,
+                                                [&]
+                                                {
+                                                    return FailNonThrowing(source, "E0102", "later", {0, 4});
+                                                });
     merge_diagnostics(source, 0, {{&other, 0}});
-    Require(!k_Recovered && source.diagnostics.size() == 3 && source.diagnostics[0].code == "E0422" &&
+    Require(!k_Recovered.ok && k_Recovered.bail == SemaBailKind::kNone &&
+                source.diagnostics.size() == 3 && source.diagnostics[0].code == "E0422" &&
                 source.diagnostics[1].message == extra.message && source.diagnostics[2].message == "later" &&
                 source.diagnostics[2].sequence == k_Before.count + 3 && last_failure().source == &source,
             "an ordinary failure no longer stopped or merged in report order");

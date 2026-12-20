@@ -8,7 +8,6 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/stop.h"
 #include "ir/builder.h"
 #include "ir/checked_shape.h"
 #include "language/lang_items.h"

@@ -8,7 +8,6 @@
 
 #include "base/cancellation.h"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
 #include "source/package_spelling.h"
 #include "source/source_file.h"
 #include "source/span.h"
@@ -19,18 +18,10 @@ namespace {
 thread_local FailureMark failures;
 thread_local ThreadBailKind thread_bail = ThreadBailKind::kNone;
 }  // namespace
-[[noreturn]] void Source::fail(std::string code, std::string message,
-                               Span span) {
-  fail(Diagnostic{std::move(code), std::move(message), span, locate(span)});
-}
 void RecordFailure(Source& source, Diagnostic&& diagnostic) {
   diagnostic.sequence = ++failures.count;
   failures.source = &source;
   source.diagnostics.push_back(std::move(diagnostic));
-}
-[[noreturn]] void Source::fail(Diagnostic diagnostic) {
-  RecordFailure(*this, std::move(diagnostic));
-  throw Stop{};
 }
 FailureMark last_failure() { return failures; }
 ThreadBailKind CurrentThreadBail() noexcept { return thread_bail; }
@@ -45,6 +36,9 @@ void RecordThreadStop(Source& source, std::string code, std::string message,
                       Span span) {
   RecordThreadStop(source, Diagnostic{std::move(code), std::move(message), span,
                                       source.locate(span)});
+}
+void Source::record_error(std::string code, std::string message, Span span) {
+  RecordThreadStop(*this, std::move(code), std::move(message), span);
 }
 void RecordThreadPoisoned() noexcept {
   thread_bail = ThreadBailKind::kPoisoned;

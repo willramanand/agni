@@ -423,7 +423,6 @@ src/build_cache.cpp,src/source/filesystem_probe.cc,source,src/source/filesystem_
 src/codegen/link.hpp,src/driver/link_demands.h,driver/link,src/driver/link_demands.h,5,all,,link input selection
 src/modules.cpp,src/driver/link_demands.cc,driver/link,src/driver/link_demands.cc,5,all,,link input selection
 src/crux.hpp,src/base/string_hash.h,base,src/base/string_hash.h,3,all,,extract base contracts
-src/crux.hpp,src/diagnostics/stop.h,diagnostics,src/diagnostics/stop.h,3,all,,extract diagnostics contracts
 src/crux.hpp,src/support/tool_name.h,support,src/support/tool_name.h,3,all,,extract support contracts
 src/crux.hpp,src/source/source_limits.h,source,src/source/source_limits.h,3,all,,extract source contracts
 src/crux.hpp,src/base/cancellation.h,base,src/base/cancellation.h,3,all,,extract base contracts

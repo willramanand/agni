@@ -19,9 +19,6 @@
 #include "cache/summary.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#if defined(__cpp_exceptions)
-#include "diagnostics/stop.h"
-#endif
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/file_session.h"
@@ -153,18 +150,8 @@ void RecordBodyWork(Timings& timings, const BodyCheckRunStats& bstats) {
   const auto report = progress::CurrentPassReport();
   bool stopped = false;
   ClearThreadBail();
-#if defined(__cpp_exceptions)
-  // Wave R6g-final: auto-eliminated under -fno-exceptions.
-  try {
-    timings.measure("resolve_and_typecheck",
-                    [&] { check(program, is_exec, &body_stats, &report); });
-  } catch (const Stop&) {
-    stopped = true;
-  }
-#else
   timings.measure("resolve_and_typecheck",
                   [&] { check(program, is_exec, &body_stats, &report); });
-#endif
   if (HasThreadBail()) {
     stopped = true;
     ClearThreadBail();

@@ -2,9 +2,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#if defined(__cpp_exceptions)
-#include <exception>
-#endif
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -29,7 +26,6 @@
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/surface_dependencies.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "model/arena.h"
 #include "model/program.h"
 #include "model/storage_layout.h"
@@ -370,10 +366,6 @@ Program check_pkg(const fs::path& entry_path, const fs::path& root_dir,
     require(false, "check stopped without diagnostic");
   };
   ClearThreadBail();
-#if defined(__cpp_exceptions)
-  // Wave R6g-final: auto-eliminated under -fno-exceptions
-  try {
-#endif
     std::vector<Token> tokens;
     Module mod;
     if (!TryLex(*entry_storage, tokens) ||
@@ -391,10 +383,6 @@ Program check_pkg(const fs::path& entry_path, const fs::path& root_dir,
         u->package_id = pkg_id;
       }
     }
-#if defined(__cpp_exceptions)
-    // Wave R6g-final: auto-eliminated under -fno-exceptions
-    try {
-#endif
       check(p, true);
       if (HasThreadBail()) {
         ClearThreadBail();
@@ -410,12 +398,6 @@ Program check_pkg(const fs::path& entry_path, const fs::path& root_dir,
         ClearThreadBail();
         fail_stopped(p);
       }
-#if defined(__cpp_exceptions)
-    } catch (const Stop&) {
-      ClearThreadBail();
-      fail_stopped(p);
-    }
-#endif
     for (const auto& u : p.units) {
       if (!u->source->diagnostics.empty()) {
         require(false, "diag in " + u->module.name + ": " +
@@ -423,13 +405,6 @@ Program check_pkg(const fs::path& entry_path, const fs::path& root_dir,
       }
     }
     return p;
-#if defined(__cpp_exceptions)
-  } catch (const Stop&) {
-    ClearThreadBail();
-    fail_parse();
-    std::abort();
-  }
-#endif
 }
 
 int run_suite(const fs::path& work) {
@@ -1298,10 +1273,6 @@ int run_refuse_link(const fs::path& linked_dir, const fs::path& real_snap_path,
 }  // namespace
 
 int main(int argc, char** argv) {
-#if defined(__cpp_exceptions)
-  // Wave R6g-final: auto-eliminated under -fno-exceptions
-  try {
-#endif
     if (argc == 4 && std::string_view(argv[1]) == "--refuse-link") {
       return run_refuse_link(
           fs::path(argv[2]), fs::path(argv[3]),
@@ -1310,10 +1281,4 @@ int main(int argc, char** argv) {
     require(argc == 2, "usage: pkg_snapshot_probe <work_dir>");
     return crux::run_on_frontend_stack(
         [&] { return run_suite(fs::path(argv[1])); });
-#if defined(__cpp_exceptions)
-  } catch (const std::exception& e) {
-    std::fprintf(stderr, "FAIL: %s\n", e.what());
-    return 1;
-  }
-#endif
 }

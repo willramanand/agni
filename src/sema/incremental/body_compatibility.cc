@@ -7,7 +7,6 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/stop.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"

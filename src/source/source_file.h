@@ -17,13 +17,10 @@ namespace crux {
 struct Source {
   std::string path, text;
   std::vector<Diagnostic> diagnostics;
-  [[noreturn]] void fail(std::string code, std::string message, Span span);
-  [[noreturn]] void fail(Diagnostic diagnostic);
+  void record_error(std::string code, std::string message, Span span);
   std::pair<std::size_t, std::size_t> position(std::size_t byte) const;
   Location locate(Span span) const;
   [[nodiscard]] bool try_validate();
-  // Wave R6g bridge: remove once unmigrated tests call try_validate().
-  void validate();
   // JSON goes to `out`, human diagnostics to `err` (the driver preformats crash
   // reports, D24).
   void report(bool json, const std::map<std::string, std::string>& checks,

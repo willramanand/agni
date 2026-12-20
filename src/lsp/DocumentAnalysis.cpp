@@ -27,7 +27,6 @@
 #include "borrow/check.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "doc/check.h"
 #include "lint/lint.h"
 #include "lint_policy.hpp"
@@ -208,10 +207,6 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
     ClearThreadBail();
     return again("stopped");
   };
-#if defined(__cpp_exceptions)
-  // Wave R6g-final: auto-eliminated under -fno-exceptions
-  try {
-#endif
     forget_root_checking(program);
     if (auto bailed = bail_after_step()) {
       return *bailed;
@@ -254,15 +249,12 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
     if (auto observer = RecheckHold(source.path, result.index.probing)) {
       hold_observer.emplace(std::move(observer));
     }
-#if defined(__cpp_exceptions)
-    // Wave R6g-final: auto-eliminated under -fno-exceptions
-    try {
-#endif
       recheck_root(program, false, needs_full);
       if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
         return cancel_recheck();
       }
-      if (HasThreadBail()) {
+      if (HasThreadBail() || !program.phases_complete ||
+          !source.diagnostics.empty()) {
         ClearThreadBail();
         stopped = true;
       } else if (syntax_failed) {
@@ -286,20 +278,6 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
           }
         }
       }
-#if defined(__cpp_exceptions)
-    } catch (const Stop&) {
-      ClearThreadBail();
-      stopped = true;
-    }
-  } catch (const AnalysisCancelled&) {
-    RecordThreadCancelled();
-    base.reusable = true;
-    return Recheck::kCancelled;
-  } catch (const Stop&) {
-    ClearThreadBail();
-    return again("stopped");
-  }
-#endif
   if (needs_full) {
     return again("shape");  // D242
   }
@@ -353,10 +331,6 @@ std::shared_ptr<Analysis> AnalyzeOnce(
   auto& source = *result->source;
   std::optional<PackageSpellingScope>
       spelling;  // bound for the checker's detail strings
-#if defined(__cpp_exceptions)
-  // Wave R6g-final: auto-eliminated under -fno-exceptions
-  try {
-#endif
     bool analysis_stopped = false;
     if (!source.try_validate()) {
       result->complete = false;
@@ -443,7 +417,8 @@ std::shared_ptr<Analysis> AnalyzeOnce(
         if (CurrentThreadBail() == ThreadBailKind::kCancelled) {
           return nullptr;
         }
-        if (HasThreadBail()) {
+        if (HasThreadBail() || !program.phases_complete ||
+            !source.diagnostics.empty()) {
           ClearThreadBail();
           result->complete = false;
           analysis_stopped = true;
@@ -506,16 +481,6 @@ std::shared_ptr<Analysis> AnalyzeOnce(
         }
       }
     }
-#if defined(__cpp_exceptions)
-  } catch (const Stop&) {
-    ClearThreadBail();
-    result->complete =
-        false;  // first error already recorded in source.diagnostics
-  } catch (const AnalysisCancelled&) {
-    RecordThreadCancelled();
-    return nullptr;  // superseded (D212): the worker drops it
-  }
-#endif
   if (!probing && result->program && !result->program->units.empty() &&
       result->program->structures) {
     index_declarations(*result->program, 0, result->index);

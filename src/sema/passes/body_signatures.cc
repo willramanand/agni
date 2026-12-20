@@ -1,7 +1,6 @@
 #include "sema/passes/body_signatures.h"
 
 #include "diagnostic_rules.hpp"
-#include "diagnostics/stop.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/type.h"

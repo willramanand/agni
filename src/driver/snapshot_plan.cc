@@ -28,9 +28,6 @@
 #include "cache/stdlib_cache.h"
 #include "cache/surface_dependencies.h"
 #include "diagnostics/recovery.h"
-#if defined(__cpp_exceptions)
-#include "diagnostics/stop.h"
-#endif
 #include "driver/build_identity.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
@@ -429,10 +426,6 @@ std::expected<void, std::string> SnapshotPlan::Load(
 
         Source dep_source{dep_entry_canon.string(), dep_read.text, {}};
         ClearThreadBail();
-#if defined(__cpp_exceptions)
-        // Wave R6g-final: auto-eliminated under -fno-exceptions.
-        try {
-#endif
           if (!dep_source.try_validate()) {
             continue;
           }
@@ -576,12 +569,6 @@ std::expected<void, std::string> SnapshotPlan::Load(
               active_pkg_snapshots[dep_id] = &it->second;
             }
           }
-#if defined(__cpp_exceptions)
-        } catch (const Stop&) {
-          ClearThreadBail();
-          continue;
-        }
-#endif
       }
     });
     ClearThreadBail();

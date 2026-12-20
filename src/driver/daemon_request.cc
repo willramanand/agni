@@ -2,9 +2,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#if defined(__cpp_exceptions)
-#include <exception>
-#endif
 #include <filesystem>
 #include <iostream>
 #include <mutex>
@@ -195,10 +192,6 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
         }
         cargv.push_back(nullptr);
         ClearThreadBail();
-#if defined(__cpp_exceptions)
-        // Wave R6g-final: auto-eliminated under -fno-exceptions.
-        try {
-#endif
           resp.exit_code = crux::run_on_frontend_stack([&] {
             const auto outcome = RunWithSummaryRetry(
                 [&](FileAttempt attempt) -> FileAttemptOutcome {
@@ -221,15 +214,6 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
             }
             return outcome.exit_code;
           });
-#if defined(__cpp_exceptions)
-        } catch (const std::exception& error) {
-          std::cerr << tool_name << ": fatal error: " << error.what() << '\n';
-          resp.exit_code = 1;
-        } catch (...) {
-          std::cerr << tool_name << ": unknown fatal error\n";
-          resp.exit_code = 1;
-        }
-#endif
         ClearThreadBail();
       }
       resp.daemon_hit = DaemonConsumeCacheHit();

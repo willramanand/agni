@@ -11,7 +11,6 @@
 #include "base/origin_work.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/clone.h"

@@ -14,7 +14,6 @@
 #include <vector>
 
 #include "const_eval.hpp"
-#include "diagnostics/stop.h"
 #include "ir/builder.h"
 #include "model/arena.h"
 #include "model/ast.h"

@@ -340,7 +340,7 @@ bool check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     const bool trace = counters.user || counters.standard;
     std::atomic<bool> any_aborted{false};
     std::atomic<size_t> completed{0};
-    (void)RunFrontendPool(workers, order.size(), [&](size_t k) {
+    RunFrontendPool(workers, order.size(), [&](size_t k) {
       const size_t i = work_order[k];
       // Publish worker counts only on success. A serial retry counts its own
       // runs, even if a worker ran on the coordinator's thread.
@@ -546,7 +546,8 @@ bool TryCheckFrameCancellation(Program& program, Source& source,
 
 void check_frame_cancellation(Program& program, Source& source,
                               Function& function, OriginCounters counters) {
-  if (!TryCheckFrameCancellation(program, source, function, counters)) {
+  if (!TryCheckFrameCancellation(program, source, function, counters) &&
+      CurrentThreadBail() != ThreadBailKind::kCancelled) {
     SetThreadBail(ThreadBailKind::kStop);
   }
 }
@@ -665,7 +666,8 @@ bool TryCheckBorrows(Program& program, uint64_t& work, bool root_only,
 
 void check_borrows(Program& program, uint64_t& work, bool root_only,
                    BorrowFacts* facts, const PassReport* report) {
-  if (!TryCheckBorrows(program, work, root_only, facts, report)) {
+  if (!TryCheckBorrows(program, work, root_only, facts, report) &&
+      CurrentThreadBail() != ThreadBailKind::kCancelled) {
     SetThreadBail(ThreadBailKind::kStop);
   }
 }
@@ -701,7 +703,8 @@ bool TryCheckBorrowsUnits(Program& program, const std::vector<size_t>& units,
 
 void check_borrows_units(Program& program, const std::vector<size_t>& units,
                          uint64_t& work, const PassReport* report) {
-  if (!TryCheckBorrowsUnits(program, units, work, report)) {
+  if (!TryCheckBorrowsUnits(program, units, work, report) &&
+      CurrentThreadBail() != ThreadBailKind::kCancelled) {
     SetThreadBail(ThreadBailKind::kStop);
   }
 }

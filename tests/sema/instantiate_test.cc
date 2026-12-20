@@ -6,7 +6,6 @@
 
 #include "checked_module.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "model/declarations.h"
 #include "model/generic_param.h"
 #include "model/program.h"

@@ -1,12 +1,10 @@
 #include "sema/body/closure_scope.h"
 
-#include <exception>
 #include <iostream>
 #include <memory>
 #include <type_traits>
 
 #include "checked_module.h"
-#include "diagnostics/stop.h"
 #include "model/function.h"
 #include "model/traits.h"
 #include "model/type.h"
@@ -36,8 +34,7 @@ void TestPooledScopes() {
   Require(inner == scopes.ReverseEnd(), "retired bindings visible");
 }
 
-template <class Failure>
-void TestUnwind() {
+void TestScopeRestoration() {
   Function outer;
   Function nested;
   FunctionContext context;
@@ -57,8 +54,7 @@ void TestUnwind() {
   context.statement_forms.push_back(nullptr);
   std::weak_ptr<TypeTraits> intermediate;
   std::weak_ptr<TypeTraits> leaf;
-  bool failed = false;
-  try {
+  {
     const ClosureScope first(context);
     Require(!context.current_function && context.scopes.Size() == 1 &&
                 context.scopes.ModuleScope().at("shared").id == 1,
@@ -75,7 +71,7 @@ void TestUnwind() {
     context.scopes.Current()["local"].id = 4;
     context.result.traits = std::make_shared<TypeTraits>();
     intermediate = context.result.traits;
-    try {
+    {
       const ClosureScope second(context);
       Require(context.scopes.Size() == 1 && !context.current_function &&
                   !intermediate.expired(),
@@ -83,19 +79,14 @@ void TestUnwind() {
       context.scopes.ModuleScope()["shared"].id = 7;
       context.result.traits = std::make_shared<TypeTraits>();
       leaf = context.result.traits;
-      throw Failure{};
-    } catch (const Failure&) {
-      Require(context.current_function == &nested &&
-                  context.scopes.Current().at("local").id == 4 &&
-                  !intermediate.expired() && leaf.expired(),
-              "inner lifetime or local restoration changed");
-      throw;
     }
-  } catch (const Failure&) {
-    failed = true;
+    Require(context.current_function == &nested &&
+                context.scopes.Current().at("local").id == 4 &&
+                !intermediate.expired() && leaf.expired(),
+            "inner lifetime or local restoration changed");
   }
-  Require(failed && intermediate.expired() && leaf.expired(),
-          "unwinding retained closure-owned objects");
+  Require(intermediate.expired() && leaf.expired(),
+          "scope exit retained closure-owned objects");
   Require(context.scopes.Size() == 2 &&
               context.scopes.ModuleScope().at("shared").id == 7 &&
               context.scopes.Current().at("local").id == 2,
@@ -114,11 +105,7 @@ void TestUnwind() {
 }  // namespace
 }  // namespace crux
 int main() {
-  try {
-    crux::TestPooledScopes();
-    crux::TestUnwind<crux::Stop>();
-  } catch (const std::exception& error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  crux::TestPooledScopes();
+  crux::TestScopeRestoration();
+  return 0;
 }

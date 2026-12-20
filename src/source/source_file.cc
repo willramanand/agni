@@ -7,7 +7,6 @@
 
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "source/source_limits.h"
 #include "source/span.h"
 #include "utf8.h"
@@ -72,11 +71,6 @@ bool Source::try_validate() {
   }
   index_lines();
   return true;
-}
-void Source::validate() {
-  if (!try_validate()) {
-    throw Stop{};
-  }
 }
 
 }  // namespace crux

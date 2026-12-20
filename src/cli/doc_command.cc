@@ -25,7 +25,6 @@
 #include "cli/project_options.h"
 #include "cli/project_report.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "doc/check.h"
 #include "model/module.h"
 #include "modules/load.h"
@@ -111,10 +110,6 @@ std::expected<bool, project::Error> EmitConventionViolations(
     return std::unexpected(project::Error(
         "PKG0002", cancelled ? "compilation cancelled" : "compilation stopped"));
   };
-#if defined(__cpp_exceptions)
-  // Wave R6g-final: auto-eliminated under -fno-exceptions
-  try {
-#endif
     crux::Source src{entry_pkg.entry.string(), read.text, {}};
     if (!src.try_validate()) {
       return std::unexpected(project::Error("PKG0002", "compilation stopped"));
@@ -146,12 +141,6 @@ std::expected<bool, project::Error> EmitConventionViolations(
     if (crux::HasThreadBail()) {
       return bail_error();
     }
-#if defined(__cpp_exceptions)
-  } catch (const crux::Stop& e) {
-    crux::ClearThreadBail();
-    return std::unexpected(project::Error("PKG0002", e.what()));
-  }
-#endif
   if (findings.empty()) {
     return false;
   }

@@ -4,7 +4,6 @@
 // harness over files and directories so the corpus doubles as a portable regression test.
 #include "borrow/check.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "format/formatter.h"
 #include "model/type.h"
 #include "modules/load.h"
@@ -19,9 +18,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#if defined(__cpp_exceptions)
-#include <exception>
-#endif
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -74,10 +70,6 @@ using BorrowOutcome = std::vector<std::pair<std::string, size_t>>;
     size_t first = 0;
     bool borrowing = false;
     ClearThreadBail();
-#if defined(__cpp_exceptions)
-    // Wave R6g-final: auto-eliminated under -fno-exceptions
-    try {
-#endif
         if (!source.try_validate()) {
             return std::nullopt;
         }
@@ -105,14 +97,6 @@ using BorrowOutcome = std::vector<std::pair<std::string, size_t>>;
         uint64_t work = 0;
         (void)TryCheckBorrows(program, work);
         ClearThreadBail();
-#if defined(__cpp_exceptions)
-    } catch (const Stop&) {
-        ClearThreadBail();
-        if (!borrowing) {
-            return std::nullopt;
-        }
-    }
-#endif
     (void)borrowing;
     BorrowOutcome outcome;
     for (size_t i = first; i < source.diagnostics.size(); ++i) {
@@ -204,10 +188,6 @@ bool run_stage(crux::Source& source) {
     }
     // Recovered syntax errors still load and check, as in the driver and the editor (D227).
     const bool syntax_failed = !source.diagnostics.empty();
-#if defined(__cpp_exceptions)
-    // Wave R6g-final: auto-eliminated under -fno-exceptions
-    try {
-#endif
         auto program = LoadProgram(source, std::move(module), empty_module_root());
         if (HasThreadBail()) {
             ClearThreadBail();
@@ -228,12 +208,6 @@ bool run_stage(crux::Source& source) {
                 return false;
             }
         }
-#if defined(__cpp_exceptions)
-    } catch (const Stop&) {
-        ClearThreadBail();
-        return false;
-    }
-#endif
     return true;
 }
 } // namespace
@@ -271,10 +245,6 @@ int main(int argc, char** argv) {
         ++inputs;
         return true;
     };
-#if defined(__cpp_exceptions)
-    // Wave R6g-final: auto-eliminated under -fno-exceptions
-    try {
-#endif
         for (int i = 1; i < argc; ++i) {
             const std::filesystem::path path = argv[i];
             std::error_code ec;
@@ -295,13 +265,6 @@ int main(int argc, char** argv) {
                 return 1;
             }
         }
-#if defined(__cpp_exceptions)
-    } catch (const std::exception& error) {
-        // Same contract as a libFuzzer crash: an escaped exception fails the replay.
-        std::fprintf(stderr, "input %zu escaped with an exception: %s\n", inputs + 1, error.what());
-        return 1;
-    }
-#endif
     std::printf("replayed %zu inputs (%zu diagnosed)\n", inputs, diagnosed_inputs);
     return inputs ? 0 : 1;
 }

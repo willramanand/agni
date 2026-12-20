@@ -65,10 +65,6 @@ void AnalysisWorker::Loop() {
     ClearThreadBail();
     {
       const CancellationScope cancellation(job->cancel.get());
-#if defined(__cpp_exceptions)
-      // Wave R6g-final: auto-eliminated under -fno-exceptions
-      try {
-#endif
         if (job->workspace) {
           result.workspace = BuildWorkspace(*job->workspace);
         } else {
@@ -85,14 +81,6 @@ void AnalysisWorker::Loop() {
         } else if (HasThreadBail()) {
           ClearThreadBail();
         }
-#if defined(__cpp_exceptions)
-      } catch (const AnalysisCancelled&) {
-        ClearThreadBail();
-        result.cancelled = true;
-        result.analysis.reset();
-        result.workspace.reset();
-      }
-#endif
     }
     job.reset();  // the snapshots die here, not on the main thread's watch
     {

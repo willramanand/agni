@@ -29,11 +29,6 @@ bool PollCancellationNonThrowing() {
   }
   return cancellation && cancellation->load(std::memory_order_relaxed);
 }
-void PollCancellation() {
-  if (PollCancellationNonThrowing()) {
-    throw AnalysisCancelled{};
-  }
-}
 
 bool CancellationBound() {
   return cancellation != nullptr || poll_observer != nullptr;

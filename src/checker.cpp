@@ -487,12 +487,14 @@ void run_phases(Program& program, bool executable, CheckScope scope,
     }
     merge_diagnostics(root, root_start, starts);
     spell_item_paths(program, root, root_start);
-    if (phases.stopped_bail() == ThreadBailKind::kCancelled) {
+    if (phases.stopped_bail() == ThreadBailKind::kCancelled ||
+        CurrentThreadBail() == ThreadBailKind::kCancelled) {
         RecordThreadCancelled();
-    } else if (CurrentThreadBail() != ThreadBailKind::kCancelled) {
+    } else if (stopped || root.diagnostics.size() > root_start) {
+        SetThreadBail(ThreadBailKind::kStop);
+    } else {
         ClearThreadBail();
     }
-    (void)stopped;
 }
 } // namespace
 void check(Program& program, bool executable, BodyCheckRunStats* stats, const PassReport* report) {

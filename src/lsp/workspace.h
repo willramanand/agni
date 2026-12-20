@@ -100,8 +100,8 @@ struct ModulePath {
 ModulePath ResolveModulePath(const std::string& text, const fs::path& file);
 // True when `file` lies under one of `folders` (all normalized).
 bool UnderFolders(const fs::path& file, const std::vector<fs::path>& folders);
-// Runs on the analysis worker: stops with AnalysisCancelled when the thread's
-// flag is set.
+// Runs on the analysis worker: stops via ThreadBailKind::kCancelled when the
+// thread's flag is set.
 std::shared_ptr<WorkspaceIndex> BuildWorkspace(const WorkspaceJob& job);
 }  // namespace crux::lsp
 

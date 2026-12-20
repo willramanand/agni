@@ -10,7 +10,6 @@
 
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "language/lang_items.h"
 #include "model/declarations.h"
 #include "model/display.h"

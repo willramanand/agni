@@ -19,7 +19,6 @@
 #include "analysis/resolution_index.h"
 #include "base/cancellation.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "lsp/documents.h"
 #include "lsp/internal/project_context.h"
 #include "lsp/positions.h"
@@ -383,10 +382,6 @@ class Builder {
     }
     ResolutionIndex resolution;
     std::optional<Program> program;
-#if defined(__cpp_exceptions)
-    // Wave R6g-final: auto-eliminated under -fno-exceptions
-    try {
-#endif
       BuildConfig build{job_.target};
       build.test_build = job_.test_build;
       program.emplace(LoadProgramPartial(entry, std::move(module), root.path,
@@ -407,15 +402,6 @@ class Builder {
           ClearThreadBail();
         }
       }
-#if defined(__cpp_exceptions)
-    } catch (const Stop&) {  // NOLINT(bugprone-empty-catch): what checked stays
-                             // indexed
-      ClearThreadBail();
-    } catch (const AnalysisCancelled&) {
-      RecordThreadCancelled();
-      return;
-    }
-#endif
     Degraded(root, program);
     if (!program || program->units.size() < 2) {
       return;

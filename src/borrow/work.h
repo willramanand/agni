@@ -101,7 +101,11 @@ inline void fail_borrow_rule(
 // and preserves work_budget / addressed_miss aborts.
 template <typename Body>
 bool recover_borrow(Source& source, Body&& body) {
-  PollCancellation();
+  if (PollCancellationNonThrowing()) {
+    RecordThreadCancelled();
+    borrow_abort() = BorrowAbort::stopped;
+    return false;
+  }
   const auto before = last_failure().count;
   const auto saved_abort = borrow_abort();
   borrow_abort() = BorrowAbort::none;

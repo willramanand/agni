@@ -493,7 +493,9 @@ void Backend::construct(const Expr& e, const Addr& dest) {
             if (e.text == "reflect_field_annotation") {
                 std::string why;
                 if (!ReflectDescriptor(program, e.cast_type, why)) {
-                    source->fail("E0102", why, e.span);
+                    source->record_error("E0102", why, e.span);
+                    fail_internal(why);
+                    return;
                 }
                 const auto& st = *program.structures->at(e.cast_type->name);
                 for (const auto& f : st.fields) {
@@ -503,8 +505,10 @@ void Backend::construct(const Expr& e, const Addr& dest) {
                 }
             } else {
                 if (!program.IsConcreteEnum(e.cast_type)) {
-                    source->fail("E0102", "type " + display_type(e.cast_type) + " is not an enum",
-                                 e.span);
+                    const std::string msg = "type " + display_type(e.cast_type) + " is not an enum";
+                    source->record_error("E0102", msg, e.span);
+                    fail_internal(msg);
+                    return;
                 }
                 const auto& en = *program.enumerations->at(e.cast_type->name);
                 for (const auto& v : en.variants) {

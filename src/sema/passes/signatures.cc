@@ -7,7 +7,6 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
-#include "diagnostics/stop.h"
 #include "language/lang_items.h"
 #include "model/declarations.h"
 #include "model/function.h"

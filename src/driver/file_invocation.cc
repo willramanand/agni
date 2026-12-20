@@ -2,9 +2,6 @@
 
 #include <cstdint>
 #include <cstdio>
-#if defined(__cpp_exceptions)
-#include <exception>
-#endif
 #include <iostream>
 #include <optional>
 #include <string>
@@ -74,10 +71,6 @@ int StopDaemon() {
 
 int RunCompilerCli(int argc, char** argv, const FileExporter& exporter) {
   ClearThreadBail();
-#if defined(__cpp_exceptions)
-  // Wave R6g-final: auto-eliminated under -fno-exceptions.
-  try {
-#endif
     crux::TuneProcess();
     if (argc >= 2) {
       const std::string_view cmd(argv[1]);
@@ -157,19 +150,5 @@ int RunCompilerCli(int argc, char** argv, const FileExporter& exporter) {
       }
       return outcome.exit_code;
     });
-#if defined(__cpp_exceptions)
-  } catch (const std::exception& error) {
-    const std::string_view brand = crux::tool_name;
-    std::fprintf(stderr, "%.*s: fatal error: %s\n",
-                 static_cast<int>(brand.size()),
-                 brand.empty() ? "" : brand.data(), error.what());
-  } catch (...) {
-    const std::string_view brand = crux::tool_name;
-    std::fprintf(stderr, "%.*s: unknown fatal error\n",
-                 static_cast<int>(brand.size()),
-                 brand.empty() ? "" : brand.data());
-  }
-  return 1;
-#endif
 }
 }  // namespace crux

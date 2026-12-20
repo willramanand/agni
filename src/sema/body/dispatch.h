@@ -51,7 +51,7 @@ BodyMergeStats RunParallelBodyChecks(
   }
 
   const size_t workers = policy.Workers(keys.size());
-  (void)RunFrontendPool(workers, keys.size(), [&](size_t idx) -> bool {
+  RunFrontendPool(workers, keys.size(), [&](size_t idx) -> bool {
     struct BailGuard {
       ThreadBailKind saved = CurrentThreadBail();
       BailGuard() noexcept { ClearThreadBail(); }

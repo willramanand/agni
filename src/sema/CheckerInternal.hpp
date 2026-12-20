@@ -28,7 +28,6 @@
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/item_paths.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "ir/checked_shape.h"
 #include "ir/type_storage.h"
 #include "language/builtin_roles.h"

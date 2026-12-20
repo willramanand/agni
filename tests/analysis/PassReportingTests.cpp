@@ -14,7 +14,6 @@
 #include "borrow/check.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "model/function.h"
 #include "model/module.h"
 #include "model/program.h"
@@ -91,11 +90,6 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
             return false;
         }
         crux::ClearThreadBail();
-#if defined(__cpp_exceptions)
-        // Wave R6g-final: auto-eliminated under -fno-exceptions
-        try
-        {
-#endif
             const auto k_Report = crux::progress::CurrentPassReport();
             crux::check(program, false, nullptr, &k_Report);
             if (crux::HasThreadBail())
@@ -109,14 +103,6 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
                 stopped = !crux::TryCheckBorrows(program, work, false, nullptr, &k_Report);
                 crux::ClearThreadBail();
             }
-#if defined(__cpp_exceptions)
-        }
-        catch (const crux::Stop&)
-        {
-            crux::ClearThreadBail();
-            stopped = true;
-        }
-#endif
     }
     const auto k_Text = lines.str();
     const auto k_Borrow = k_Text.find("\nprogress: borrow 2/2 ");

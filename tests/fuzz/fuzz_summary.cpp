@@ -17,8 +17,8 @@
 // `crux-fuzz-summary --write-seeds <dir>` regenerates the seed corpus.
 
 #include "base/digest.h"
-#include "diagnostics/stop.h"
 #include "base/hash.h"
+#include "diagnostics/recovery.h"
 #include "platform/files.h"
 #include "source/source_file.h"
 #include "source/span.h"
@@ -31,9 +31,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#if defined(__cpp_exceptions)
-#include <exception>
-#endif
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -78,17 +75,12 @@ void lex_spans(const crux::UnitSummary& unit, std::string_view text) {
     crux::Source source;
     source.path = "fuzz.agni";
     source.text = std::string(text);
-    std::optional<std::vector<crux::Token>> tokens;
-#if defined(__cpp_exceptions)
-    // Wave R6g-final: auto-eliminated under -fno-exceptions
-    try {
-        tokens = crux::LexSkipping(source, spans);
-    } catch (const crux::Stop&) {
+    crux::ClearThreadBail();
+    auto tokens = crux::LexSkipping(source, spans);
+    if (crux::HasThreadBail()) {
+        crux::ClearThreadBail();
         return; // a lex error in the text between spans: a diagnostic, not a crash
     }
-#else
-    return;
-#endif
     if (!tokens) {
         return;
     }
@@ -238,10 +230,6 @@ int main(int argc, char** argv) {
             }
         }
     };
-#if defined(__cpp_exceptions)
-    // Wave R6g-final: auto-eliminated under -fno-exceptions
-    try {
-#endif
         if (argc == 3 && std::string_view(argv[1]) == "--write-seeds") {
             return write_seeds(argv[2]);
         }
@@ -265,16 +253,6 @@ int main(int argc, char** argv) {
                 replay(path);
             }
         }
-#if defined(__cpp_exceptions)
-    } catch (const std::exception& error) {
-        // Same contract as a libFuzzer crash: an escaped exception fails the replay.
-        std::fprintf(stderr, "input %zu escaped with an exception: %s\n", inputs + 1, error.what());
-        return 1;
-    } catch (...) {
-        std::fprintf(stderr, "input %zu escaped with an unknown exception\n", inputs + 1);
-        return 1;
-    }
-#endif
     std::printf("replayed %zu inputs (%zu accept, %zu refuse)\n", inputs, accepted, refused);
     return inputs && accepted && refused ? 0 : 1;
 }

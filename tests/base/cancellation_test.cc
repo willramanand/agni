@@ -33,20 +33,6 @@ int main() {
         return 3;
       }
     }
-#if defined(__cpp_exceptions)
-    // Wave R6g-final: auto-eliminated under -fno-exceptions
-    calls = 0;
-    for (int i = 1; i <= 2; ++i) {
-      try {
-        crux::PollCancellation();
-        return 4;
-      } catch (const crux::AnalysisCancelled&) {
-        if (calls != i) {
-          return 4;
-        }
-      }
-    }
-#endif
   }
   return crux::CancellationBound() ? 5 : 0;
 }

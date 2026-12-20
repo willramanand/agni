@@ -14,7 +14,6 @@
 // tests/fuzz/toml/ and tests/fuzz/config/). `crux-fuzz-config --write-seeds <dir>` writes the
 // valid manifest / lock / plan / formatter seeds the scratch package produces.
 
-#include "diagnostics/stop.h"
 #include "format/formatter.h"
 #include "modules/SourcePlan.hpp"
 #include "platform/files.h"
@@ -28,9 +27,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#if defined(__cpp_exceptions)
-#include <exception>
-#endif
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -101,21 +97,8 @@ const Scratch& scratch() {
 size_t refusals = 0;
 
 template <class Body> void guarded(const char* stage, const Body& body) {
-#if defined(__cpp_exceptions)
-    // Wave R6g-final: auto-eliminated under -fno-exceptions
-    try {
-        body();
-    } catch (const cp::Error&) {
-        ++refusals;
-    } catch (const std::exception& error) {
-        fail(stage, error.what());
-    } catch (...) {
-        fail(stage, "non-standard exception");
-    }
-#else
     (void)stage;
     body();
-#endif
 }
 
 void exercise(std::string_view bytes) {
@@ -225,10 +208,6 @@ int write_seeds(const fs::path& directory) {
 
 int main(int argc, char** argv) {
     size_t files = 0;
-#if defined(__cpp_exceptions)
-    // Wave R6g-final: auto-eliminated under -fno-exceptions
-    try {
-#endif
         if (argc == 3 && std::string_view(argv[1]) == "--write-seeds") {
             const int code = write_seeds(argv[2]);
             std::error_code ignored;
@@ -257,15 +236,6 @@ int main(int argc, char** argv) {
         }
         std::error_code ignored;
         fs::remove_all(scratch().base, ignored);
-#if defined(__cpp_exceptions)
-    } catch (const std::exception& error) {
-        std::fprintf(stderr, "fuzz_config: input %zu escaped: %s\n", files + 1, error.what());
-        return 1;
-    } catch (...) {
-        std::fprintf(stderr, "fuzz_config: input %zu escaped: non-standard exception\n", files + 1);
-        return 1;
-    }
-#endif
     std::printf("fuzz_config: %zu inputs, %zu stage refusals\n", files, refusals);
     return files ? 0 : 1;
 }

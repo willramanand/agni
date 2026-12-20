@@ -10,7 +10,6 @@
 
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "language/capabilities.h"
 #include "model/ast.h"
 #include "model/traits.h"
@@ -508,7 +507,6 @@ void PackageSpellingsFollowTheirPlan() {
   Require(crux::display_name("p_app.main.Mine") == "app::main::Mine",
           "default is back after the scope");
 }
-#if defined(__cpp_exceptions)
 // HX1.5 (alias-perf nit): a multi-unit pass moves each unit's new diagnostics
 // to the root source on success and on Stop alike (instance placement used to
 // merge on Stop only).
@@ -530,19 +528,16 @@ void MergedDiagnosticsOnBothPaths() {
   Require(root.diagnostics.size() == 1 &&
               root.diagnostics[0].message == "recorded, no stop",
           "a diagnostic recorded without a Stop must reach the root source");
-  bool stopped = false;
-  try {
-    crux::with_merged_diagnostics(
-        root, units, [&] { other.fail("E0103", "stopped", crux::Span{}); });
-  } catch (const crux::Stop&) {
-    stopped = true;
-  }
-  Require(stopped, "a Stop must be rethrown after the merge");
+  crux::ClearThreadBail();
+  crux::with_merged_diagnostics(
+      root, units, [&] { other.record_error("E0103", "stopped", crux::Span{}); });
+  const bool stopped = crux::HasThreadBail();
+  crux::ClearThreadBail();
+  Require(stopped, "a Stop must remain signaled after the merge");
   Require(
       root.diagnostics.size() == 2 && root.diagnostics[1].message == "stopped",
       "a diagnostic that stops the pass must reach the root source");
 }
-#endif
 
 void OptionalTypeValueContracts(const char* self_path) {
   crux::OptionalType empty;
@@ -630,9 +625,7 @@ int main(int argc, char** argv) {
   CheckTypeParser();
   StorageCapabilities();
   PackageSpellingsFollowTheirPlan();
-#if defined(__cpp_exceptions)
   MergedDiagnosticsOnBothPaths();
-#endif
   OptionalTypeValueContracts(argv[0]);
   WideRangeContracts(argv[0]);
   std::puts("Type and compiler-storage tests passed.");

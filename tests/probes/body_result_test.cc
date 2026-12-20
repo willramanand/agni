@@ -13,7 +13,6 @@
 
 #include "base/concurrency/worker_limits.h"
 #include "diagnostics/diagnostic.h"
-#include "diagnostics/stop.h"
 #include "model/body_effects.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -51,7 +50,9 @@ BuiltFixture MakeProgram() {
         "module u" + std::to_string(ui) + ";\nfn dummy() {}\n",
         {},
     });
-    src->validate();
+    if (!src->try_validate()) {
+      std::abort();
+    }
     auto unit = std::make_unique<Unit>();
     unit->storage = std::move(src);
     unit->source = unit->storage.get();

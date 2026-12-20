@@ -25,9 +25,6 @@
 #include "daemon/warm_program.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#if defined(__cpp_exceptions)
-#include "diagnostics/stop.h"
-#endif
 #include "driver/build_identity.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
@@ -382,10 +379,6 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
         bool needs_full = false;
         bool stopped = false;
         ClearThreadBail();
-#if defined(__cpp_exceptions)
-        // Wave R6g-final: auto-eliminated under -fno-exceptions.
-        try {
-#endif
           // Run prepare_root BEFORE forget_root_checking so an invalid
           // `@target::...` error in root leaves `candidate->program`
           // completely untouched!
@@ -408,11 +401,6 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
               });
             }
           }
-#if defined(__cpp_exceptions)
-        } catch (const Stop&) {
-          stopped = true;
-        }
-#endif
         if (HasThreadBail()) {
           stopped = true;
           ClearThreadBail();
@@ -441,10 +429,6 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
           active = "ownership";
           bool ownership_failed = false;
           ClearThreadBail();
-#if defined(__cpp_exceptions)
-          // Wave R6g-final: auto-eliminated under -fno-exceptions.
-          try {
-#endif
             const auto report = progress::CurrentPassReport();
             timings.measure("reference_loans", [&] {
               check_borrows(*candidate->program, timings.counters.borrow_work,
@@ -463,14 +447,6 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
                 ownership_failed = true;
               }
             }
-#if defined(__cpp_exceptions)
-          } catch (const Stop&) {
-            if (stamps_ok) {
-              ReturnWarmCandidate(candidate, true);
-            }
-            throw;
-          }
-#endif
           if (ownership_failed) {
             if (stamps_ok) {
               ReturnWarmCandidate(candidate, true);

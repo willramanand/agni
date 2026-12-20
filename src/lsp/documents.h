@@ -182,8 +182,8 @@ inline bool IsBuiltinTypeName(const std::string& name) {
 }
 // One analysis of `text` (the document at `path`, `version`). `probing`: the
 // text holds the completion probe; checking records it (D207). Runs on the
-// analysis worker (D212): reads only its arguments, and stops with
-// AnalysisCancelled when the thread's cancellation flag is set. `base`: the
+// analysis worker (D212): reads only its arguments, and stops via
+// ThreadBailKind::kCancelled when the thread's cancellation flag is set. `base`: the
 // document's latest earlier analysis (an older version, never read by the main
 // thread again), whose program a root recheck takes over when the rules allow
 // (D241); an interrupted recheck leaves it reusable. `focus`: a probe's cursor

@@ -1,9 +1,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
-#if defined(__cpp_exceptions)
-#include <exception>
-#endif
 #include <string>
 #include <string_view>
 
@@ -31,10 +28,6 @@ int main(int argc, char** argv) {
   if (route == crux::cli::CommandRoute::kFile) {
     return crux::RunCompilerCli(argc, argv, crux::veyl::kModelExporter);
   }
-#if defined(__cpp_exceptions)
-  // Wave R6g-final: auto-eliminated under -fno-exceptions
-  try {
-#endif
     std::string selection;
     char* chosen[3]{};
     if (argc == 1 || (argc == 2 && std::string_view(argv[1]) == "ui")) {
@@ -77,18 +70,4 @@ int main(int argc, char** argv) {
       }
       return 1;
     });
-#if defined(__cpp_exceptions)
-  } catch (const std::exception& error) {
-    const std::string_view brand = crux::tool_name;
-    std::fprintf(stderr, "%.*s: fatal error: %s\n",
-                 static_cast<int>(brand.size()),
-                 brand.empty() ? "" : brand.data(), error.what());
-  } catch (...) {
-    const std::string_view brand = crux::tool_name;
-    std::fprintf(stderr, "%.*s: unknown fatal error\n",
-                 static_cast<int>(brand.size()),
-                 brand.empty() ? "" : brand.data());
-  }
-  return 1;
-#endif
 }

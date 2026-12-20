@@ -3,9 +3,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#if defined(__cpp_exceptions)
-#include <exception>
-#endif
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -19,7 +16,6 @@
 #include "borrow/check.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "model/program.h"
 #include "modules/load.h"
 #include "sema/check_program.h"
@@ -112,10 +108,6 @@ void emit_diag(const Diagnostic& d, bool& first) {
 void Analyze(Source& entry, Program& program, const fs::path& src_path,
              const TargetDescription& target) {
   ClearThreadBail();
-#if defined(__cpp_exceptions)
-  // Wave R6g-final: auto-eliminated under -fno-exceptions
-  try {
-#endif
     std::vector<Token> toks;
     Module mod;
     if (!TryLex(entry, toks) || !TryParse(entry, toks, mod)) {
@@ -139,13 +131,6 @@ void Analyze(Source& entry, Program& program, const fs::path& src_path,
     }
     (void)pinning::check_pinning(program, entry);
     ClearThreadBail();
-#if defined(__cpp_exceptions)
-  } catch (const Stop&) {
-    ClearThreadBail();
-    // The caller reports diagnostics from the unit sources.
-    return;
-  }
-#endif
 }
 
 }  // namespace
@@ -217,15 +202,5 @@ static int RunProbe(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
-#if defined(__cpp_exceptions)
-  // Wave R6g-final: auto-eliminated under -fno-exceptions
-  try {
-    return RunProbe(argc, argv);
-  } catch (const std::exception& error) {
-    std::fprintf(stderr, "%s\n", error.what());
-    return 1;
-  }
-#else
   return RunProbe(argc, argv);
-#endif
 }

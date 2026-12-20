@@ -2327,15 +2327,18 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (aborted()) {
             return;
         }
-        const auto op_hint = hint(e->args[0]);
-        if (aborted()) {
-            return;
+        Type target;
+        if (e->text == "!") {
+            target = Type{"bool"};
+        } else if (expected && expected->numeric()) {
+            target = *expected;
+        } else {
+            const auto op_hint = hint(e->args[0]);
+            if (aborted()) {
+                return;
+            }
+            target = op_hint.value_or(Type{IsFloatingLiteral(e->args[0]) ? "f64" : "i32"});
         }
-        Type target =
-            e->text == "!" ? Type{"bool"}
-            : expected && expected->numeric()
-                ? *expected
-                : op_hint.value_or(Type{IsFloatingLiteral(e->args[0]) ? "f64" : "i32"});
         if (e->text == "-" && e->args[0]->kind == Expr::Integer &&
             e->args[0]->literal == Expr::Literal::Number && target.integer()) {
             e->type = target;

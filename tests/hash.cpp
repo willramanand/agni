@@ -39,7 +39,7 @@
 #include "daemon.hpp"
 #include "daemon/lru.h"
 #include "daemon/warm_program.h"
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "language/builtin_roles.h"
 #include "language/lang_items.h"
 #include "model/declarations.h"
@@ -1890,48 +1890,58 @@ int deep(const fs::path& entry_path) {
     auto text = TryReadWholeFile(entry_path);
     require(text.has_value(), "deep: cannot read " + entry_path.string());
     source.text = std::move(*text);
-    try {
-        if (!source.try_validate()) {
-            for (const auto& diagnostic : source.diagnostics) {
-                std::cout << diagnostic.code << ": " << diagnostic.message << '\n';
-            }
-            return 1;
-        }
-        auto tokens = Lex(source);
-        auto module = Parse(source, tokens);
-        auto program = LoadProgram(source, std::move(module), entry_path.parent_path());
-        check(program, true);
-        for (size_t i = 0; i < program.units.size(); ++i) {
-            const auto& unit = *program.units[i];
-            const auto deep_res = deep_interface_hash(program, i);
-            require(deep_res.has_value(), "deep_interface_hash failed");
-            std::cout << unit.module.name << ' ' << deep_res->get() << ' ';
-            std::set<std::string> names;
-            for (const auto& [name, index] : unit.imports) {
-                (void)name;
-                names.insert(program.units[index]->module.name);
-            }
-            bool first = true;
-            for (const auto& name : names) {
-                std::cout << (first ? "" : ",") << name;
-                first = false;
-            }
-            std::cout << '\n';
-        }
-        // Memoized: the same reference, unchanged.
-        const auto first_deep = deep_interface_hash(program, 0);
-        const auto second_deep = deep_interface_hash(program, 0);
-        require(first_deep.has_value() && second_deep.has_value() &&
-                    &first_deep->get() == &second_deep->get(),
-                "deep hash must be memoized");
-        index_independent(program);
-        cycle_refused(program);
-    } catch (const Stop&) {
+    const auto report_bail = [&]() -> int {
+        ClearThreadBail();
         for (const auto& diagnostic : source.diagnostics) {
             std::cout << diagnostic.code << ": " << diagnostic.message << '\n';
         }
         return 1;
+    };
+    ClearThreadBail();
+    if (!source.try_validate()) {
+        return report_bail();
     }
+    auto tokens = Lex(source);
+    if (HasThreadBail()) {
+        return report_bail();
+    }
+    auto module = Parse(source, tokens);
+    if (HasThreadBail()) {
+        return report_bail();
+    }
+    auto program = LoadProgram(source, std::move(module), entry_path.parent_path());
+    if (HasThreadBail()) {
+        return report_bail();
+    }
+    check(program, true);
+    if (HasThreadBail()) {
+        return report_bail();
+    }
+    for (size_t i = 0; i < program.units.size(); ++i) {
+        const auto& unit = *program.units[i];
+        const auto deep_res = deep_interface_hash(program, i);
+        require(deep_res.has_value(), "deep_interface_hash failed");
+        std::cout << unit.module.name << ' ' << deep_res->get() << ' ';
+        std::set<std::string> names;
+        for (const auto& [name, index] : unit.imports) {
+            (void)name;
+            names.insert(program.units[index]->module.name);
+        }
+        bool first = true;
+        for (const auto& name : names) {
+            std::cout << (first ? "" : ",") << name;
+            first = false;
+        }
+        std::cout << '\n';
+    }
+    // Memoized: the same reference, unchanged.
+    const auto first_deep = deep_interface_hash(program, 0);
+    const auto second_deep = deep_interface_hash(program, 0);
+    require(first_deep.has_value() && second_deep.has_value() &&
+                &first_deep->get() == &second_deep->get(),
+            "deep hash must be memoized");
+    index_independent(program);
+    cycle_refused(program);
     require(source.diagnostics.empty(), "deep: diagnostics reported");
     return 0;
 }

@@ -7,7 +7,6 @@
 
 #include "base/string_hash.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "model/program.h"
 #include "model/storage_layout.h"
 #include "model/unit.h"

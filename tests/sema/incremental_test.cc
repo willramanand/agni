@@ -14,6 +14,7 @@
 #include "borrow/check.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/item_paths.h"
+#include "diagnostics/recovery.h"
 #include "model/ast.h"
 #include "model/interface.h"
 #include "model/module.h"
@@ -221,11 +222,10 @@ void TestBorrowCancellation() {
       cancel.store(true);
     }
   });
-  try {
-    (void)Recheck(program, "module util; pub fn value():i32{return 3;}");
-  } catch (const AnalysisCancelled&) {
-    cancelled = true;
-  }
+  ClearThreadBail();
+  (void)Recheck(program, "module util; pub fn value():i32{return 3;}");
+  cancelled = CurrentThreadBail() == ThreadBailKind::kCancelled;
+  ClearThreadBail();
   Require(cancelled && endedChecking && program.borrow_run == 0 &&
               program.units.front()->source->diagnostics.empty(),
           "borrow cancellation crossed a live semantic scope or became a diagnostic");

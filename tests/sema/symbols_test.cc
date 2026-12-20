@@ -8,7 +8,6 @@
 #include "analysis/resolution_index.h"
 #include "checked_module.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "model/declarations.h"
 #include "model/program.h"
 #include "model/type.h"

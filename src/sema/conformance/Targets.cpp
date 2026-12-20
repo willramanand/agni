@@ -9,7 +9,6 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/stop.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/function.h"

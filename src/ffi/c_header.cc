@@ -218,6 +218,9 @@ class Writer {
       at_unit_ = unit;
       at_span_ = f->span;
       prototypes += Prototype(*unit, *f);
+      if (failed_) {
+        return {};
+      }
     }
     return Assemble(prototypes);
   }
@@ -228,13 +231,18 @@ class Writer {
   bool shared_;
   const Unit* at_unit_ = nullptr;
   Span at_span_;
+  bool failed_ = false;
   // C name -> the internal name that owns it (one C name, one type).
   std::map<std::string, std::string> owners_;
   std::set<std::string> forward_done_, defined_, simd_done_;
   std::string forwards_, definitions_, simd_types_;
 
-  [[noreturn]] void Refuse(const std::string& why) const {
-    at_unit_->source->fail(
+  void Refuse(const std::string& why) {
+    if (failed_) {
+      return;
+    }
+    failed_ = true;
+    at_unit_->source->record_error(
         "E0614", "the C header cannot spell this export: " + why, at_span_);
   }
 
@@ -253,6 +261,7 @@ class Writer {
       Refuse("types `" + display_name(it->second) + "` and `" +
              display_name(internal) + "` would both be `" + name +
              "` in C; rename one");
+      return {};
     }
     return name;
   }
@@ -288,6 +297,7 @@ class Writer {
     const auto lane = Scalar(*t.element);
     if (lane.empty() || t.element->name == "bool") {
       Refuse("`" + display_name(t.name.str()) + "` has no C lane type");
+      return {};
     }
     const std::string name =
         "crux_" + t.element->name.str() + "x" + std::to_string(t.length);
@@ -344,8 +354,12 @@ class Writer {
         return name;
       }
       Refuse("type `" + display_name(t.name.str()) + "` has no C spelling");
+      return {};
     }
     const auto name = Claim(t.name.str());
+    if (failed_) {
+      return {};
+    }
     if (record->c_opaque) {
       Forward("struct", name);
       return name;
@@ -370,12 +384,16 @@ class Writer {
       return name;
     }
     Refuse("native type `" + display_name(t.name.str()) + "` crosses by value");
+    return {};
   }
 
   // `decl(t, "x")` = `int32_t x`, `const float *x`, `int32_t (*x)(int32_t)`,
   // `uint8_t x[4]`.
   std::string Declare(const Type& t, const std::string& inner,
                       bool pointee = false, bool constant = false) {
+    if (failed_) {
+      return {};
+    }
     const std::string qualifier = constant ? "const " : "";
     switch (t.form) {
       case Type::Pointer:
@@ -391,21 +409,27 @@ class Writer {
       case Type::Optional:
         if (!t.null_niche()) {
           Refuse("optional `" + display_name(t.name.str()) + "` has no C form");
+          return {};
         }
         return Declare(*t.element, inner, pointee, constant);
       case Type::Array:
         if (t.length == Type::unsized) {
           Refuse("an unsized array has no C form");
+          return {};
         }
         return Declare(*t.element, inner + "[" + std::to_string(t.length) + "]",
                        false, constant);
       case Type::FnPointer: {
         if (!t.c_fn_pointer() || t.fn_abi() != Agni::Abi::C) {
           Refuse("only `extern C fn` pointers cross into C");
+          return {};
         }
         std::string params;
         for (const auto& p : *t.params) {
           params += (params.empty() ? "" : ", ") + Declare(p, "");
+          if (failed_) {
+            return {};
+          }
         }
         if (t.c_variadic()) {
           params += params.empty() ? "..." : ", ...";
@@ -419,10 +443,14 @@ class Writer {
       }
       case Type::Named: {
         const auto b = Base(t, pointee);
+        if (failed_) {
+          return {};
+        }
         return qualifier + b + (inner.empty() ? "" : " " + inner);
       }
       default:
         Refuse("type `" + display_name(t.name.str()) + "` has no C form");
+        return {};
     }
   }
 
@@ -439,6 +467,7 @@ class Writer {
         if (!value) {
           Refuse("c enum constant `" + member.name +
                  "` is not an integer literal");
+          return;
         }
         const auto [negative, magnitude] = *value;
         const std::string constant = name + "_" + member.name;
@@ -470,9 +499,11 @@ class Writer {
     if (layout::HasBitfields(record)) {
       Refuse("c struct `" + name +
              "` has bitfields (no portable C spelling yet)");
+      return;
     }
     if (layout::PackedCap(record.annotations) != 0) {
       Refuse("c struct `" + name + "` is packed (no portable C spelling yet)");
+      return;
     }
     const auto laid = record_layout(program_, record);
     const auto raise = layout::RecordAlignment(record.annotations);
@@ -557,10 +588,14 @@ class Writer {
   std::string Prototype(const Unit& unit, const Function& f) {
     if (f.abi != Agni::Abi::C) {
       Refuse("only the C calling convention is spelled");
+      return {};
     }
     std::string params;
     for (const auto& p : f.parameters) {
       params += (params.empty() ? "" : ", ") + Declare(p.type, CWord(p.name));
+      if (failed_) {
+        return {};
+      }
     }
     if (params.empty()) {
       params = "void";
