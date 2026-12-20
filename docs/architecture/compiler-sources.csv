@@ -730,3 +730,5 @@ src/main.cpp,src/driver/link_inputs.cc,driver,src/driver/link_inputs.cc,5,all,,O
 src/main.cpp,src/driver/link_inputs.h,driver,src/driver/link_inputs.h,5,all,,Object ordering and optional std bundles
 src/main.cpp,src/driver/native_command.cc,driver,src/driver/native_command.cc,5,all,,Native command construction and process execution
 src/main.cpp,src/driver/native_command.h,driver,src/driver/native_command.h,5,all,,Native command construction and process execution
+src/main.cpp,src/driver/link_publication.cc,driver,src/driver/link_publication.cc,5,all,,Staged binary and side product publication
+src/main.cpp,src/driver/link_publication.h,driver,src/driver/link_publication.h,5,all,,Staged binary and side product publication
