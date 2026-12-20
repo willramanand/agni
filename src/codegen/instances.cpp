@@ -43,8 +43,7 @@
 #include "partition/instance_recheck.h"
 #include "partition/instance_walk.h"
 #include "partition/instantiator.h"
-#include "partition/verdict_inputs.h"
-#include "partition/verdict_dependencies.h"
+#include "partition/instance_verdict.h"
 #include "platform/environment.h"
 #include "sema/associated_types.h"
 #include "sema/instance_types.h"
@@ -724,29 +723,21 @@ void mark_generic_unit_exports(const Program& program, Partition& result) {
 
 namespace fs = std::filesystem;
 
-void evaluate_instance_verdicts(const Program& program, const Instantiator& inst,
-                                const Partition& result, std::vector<uint8_t>& need_recheck,
-                                std::optional<Digest>& out_slot,
-                                std::optional<InstanceVerdictCache>& out_cache,
-                                InstanceVerdictStats& stats,
-                                std::vector<std::string>& out_status_labels) {
+InstanceVerdicts load_instance_verdicts(const Program& program, const Instantiator& inst,
+                                         const Partition& result) {
     const size_t n = result.instances.size();
-    need_recheck.assign(n, 1);
-    stats = {};
-    stats.total_instances = n;
-    out_status_labels.assign(n, "new");
-
     if (n == 0 || program.units.empty() || !instance_verdict_cache_enabled() ||
         RecheckMode() == "fault" || (program.body_summaries && !program.body_summaries->read)) {
-        stats.new_count = n;
-        return;
+        InstanceVerdicts bypass(n);
+        bypass.stats.new_count = n;
+        return bypass;
     }
 
     const Digest secret = program.body_summaries ? program.body_summaries->secret : cache_secret();
     const bool whole_program = result.cgus.size() == 1 && result.cgus[0].whole_program;
     const Digest slot_key = compute_instance_verdict_slot_key(
         secret, program, whole_program, result.cross_unit_inline, !RecheckMode().empty());
-    out_slot = slot_key;
+    bool tamper_fallback = false;
 
     const auto dir = instance_verdict_cache_directory();
     std::optional<InstanceVerdictCache> prev_cache;
@@ -756,11 +747,9 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
         const bool existed = fs::exists(file, ec) && !ec;
         prev_cache =
             read_instance_verdict_cache(secret, file, instance_verdict_size_bound(n + 1024));
-        if (prev_cache && DigestEqual(prev_cache->slot_key, slot_key)) {
-            stats.cache_loaded = true;
-        } else {
+        if (!prev_cache || !DigestEqual(prev_cache->slot_key, slot_key)) {
             if (existed) {
-                stats.tamper_fallback = true;
+                tamper_fallback = true;
                 if (EnvironmentValue("AGNI_INTERNAL_TRACE_INSTANCE_VERDICTS") == "1") {
                     std::cerr << "[instance-verdict] invalid_or_tampered " << file.string() << "\n";
                 }
@@ -769,83 +758,10 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
         }
     }
 
-    std::unordered_map<std::string_view, const InstanceVerdictEntry*> prev_by_id;
-    if (prev_cache) {
-        prev_by_id.reserve(prev_cache->entries.size());
-        for (const auto& entry : prev_cache->entries) {
-            prev_by_id.emplace(entry.instance_id, &entry);
-        }
-    }
-
-    auto key_inputs = BuildVerdictInputs(program, inst, result, slot_key);
-    const auto final_keys = ComputeVerdictKeys(secret, key_inputs, inst.callees_);
-
-    InstanceVerdictCache next_cache;
-    next_cache.slot_key = slot_key;
-    next_cache.entries.reserve(n);
-
-    for (size_t i = 0; i < n; ++i) {
-        const auto& ki = key_inputs[i];
-        InstanceVerdictEntry entry;
-        entry.instance_id = ki.instance_id;
-        entry.verdict_key = final_keys[i];
-        entry.template_digest = ki.template_digest;
-        entry.substitution_digest = ki.substitution_digest;
-        entry.layout_digest = ki.layout_digest;
-        entry.impl_digest = ki.impl_digest;
-        entry.const_digest = ki.const_digest;
-        entry.receiver_result_digest = ki.receiver_result_digest;
-        entry.passed = true;
-        entry.is_async =
-            result.instances[i]->async_function || result.instances[i]->async_body != nullptr;
-        entry.dep_keys = ki.dep_keys;
-
-        if (const auto pit = prev_by_id.find(entry.instance_id); pit == prev_by_id.end()) {
-            ++stats.new_count;
-            need_recheck[i] = 1;
-            out_status_labels[i] = "new";
-        } else {
-            const auto& prev = *pit->second;
-            if (prev.passed && DigestEqual(prev.verdict_key, entry.verdict_key)) {
-                ++stats.reused_count;
-                need_recheck[i] = 0;
-                out_status_labels[i] = "reused";
-            } else {
-                ++stats.invalidated_count;
-                need_recheck[i] = 1;
-                std::string_view reason = "dependency";
-                if (!DigestEqual(prev.template_digest, entry.template_digest)) {
-                    ++stats.inv_template;
-                    reason = "template";
-                } else if (!DigestEqual(prev.substitution_digest, entry.substitution_digest)) {
-                    ++stats.inv_substitution;
-                    reason = "substitution";
-                } else if (!DigestEqual(prev.layout_digest, entry.layout_digest)) {
-                    ++stats.inv_layout;
-                    reason = "layout";
-                } else if (!DigestEqual(prev.impl_digest, entry.impl_digest)) {
-                    ++stats.inv_impl;
-                    reason = "impl";
-                } else if (!DigestEqual(prev.const_digest, entry.const_digest)) {
-                    ++stats.inv_const;
-                    reason = "const";
-                } else if (!DigestEqual(prev.receiver_result_digest,
-                                        entry.receiver_result_digest)) {
-                    ++stats.inv_receiver_result;
-                    reason = "receiver_result";
-                } else {
-                    ++stats.inv_dependency;
-                    reason = "dependency";
-                }
-                out_status_labels[i] = "invalidated:" + std::string(reason);
-            }
-        }
-        next_cache.entries.push_back(std::move(entry));
-    }
-
-    // Preserve prior cached entries whose instances were pruned or absent in a narrower build?
-    // Keep current build's entries cleanly bounded.
-    out_cache = std::move(next_cache);
+    auto decision = EvaluateInstanceVerdicts(program, inst, result, secret, slot_key,
+                                               prev_cache ? &*prev_cache : nullptr);
+    decision.stats.tamper_fallback = tamper_fallback;
+    return decision;
 }
 
 void write_verdict_json_report(const fs::path& path, const InstanceVerdictStats& stats,
@@ -913,20 +829,16 @@ void write_verdict_json_report(const fs::path& path, const InstanceVerdictStats&
 
 void run_verdict_and_recheck(Program& program, const Instantiator& inst,
                              Partition& result, uint64_t* borrow_work = nullptr) {
-    std::vector<uint8_t> need_recheck;
-    std::optional<Digest> slot_key;
-    std::optional<InstanceVerdictCache> next_cache;
-    InstanceVerdictStats stats;
-    std::vector<std::string> labels;
-    evaluate_instance_verdicts(program, inst, result, need_recheck, slot_key, next_cache, stats,
-                               labels);
-    RecheckInstances(program, result, need_recheck, borrow_work);
+    auto decision = load_instance_verdicts(program, inst, result);
+    auto& stats = decision.stats;
+    const auto& next_cache = decision.next;
+    RecheckInstances(program, result, decision.need_recheck, borrow_work);
 
     const bool has_errors =
         std::any_of(program.units.begin(), program.units.end(), [](const auto& u) {
             return u && u->source && !u->source->diagnostics.empty();
         });
-    if (!has_errors && next_cache && slot_key) {
+    if (!has_errors && next_cache) {
         if (const auto dir = instance_verdict_cache_directory()) {
             if (const Digest secret =
                     program.body_summaries ? program.body_summaries->secret : cache_secret();
@@ -949,7 +861,7 @@ void run_verdict_and_recheck(Program& program, const Instantiator& inst,
     if (const auto report = EnvironmentValue("AGNI_INTERNAL_INSTANCE_VERDICT_REPORT");
         report && !report->empty()) {
         write_verdict_json_report(fs::path(*report), stats, next_cache ? &*next_cache : nullptr,
-                                  labels);
+                                  decision.labels);
     }
     result.instance_verdict_hits = stats.reused_count;
     result.instance_verdict_misses = stats.new_count + stats.invalidated_count;

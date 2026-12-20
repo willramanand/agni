@@ -22,6 +22,7 @@
 #include "hash.hpp"
 #include "model/body_effects.h"
 #include "model/program.h"
+#include "partition/instance_verdict.h"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "target.hpp"

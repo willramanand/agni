@@ -20,6 +20,7 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/type_encoding.h"
+#include "partition/instance_verdict.h"
 
 namespace {
 template <class Read>
