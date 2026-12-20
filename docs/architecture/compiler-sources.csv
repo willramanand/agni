@@ -962,3 +962,5 @@ src/checker.cpp,src/sema/body/borrowed_results.h,sema,src/sema/body/borrowed_res
 src/checker.cpp,src/sema/body/borrowed_results.cc,sema,src/sema/body/borrowed_results.cc,6,all,crux_frontend,check instantiated loans and nested borrow restrictions
 src/checker.cpp,src/sema/body/closure_context.h,sema,src/sema/body/closure_context.h,6,all,,resolve omitted closure parameters from expected callable types
 src/checker.cpp,src/sema/body/closure_context.cc,sema,src/sema/body/closure_context.cc,6,all,crux_frontend,resolve omitted closure parameters from expected callable types
+src/checker.cpp,src/sema/body/closure_borrows.h,sema,src/sema/body/closure_borrows.h,6,all,,validate inferred closure loan origins and exclusive access
+src/checker.cpp,src/sema/body/closure_borrows.cc,sema,src/sema/body/closure_borrows.cc,6,all,crux_frontend,validate inferred closure loan origins and exclusive access
