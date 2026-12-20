@@ -12,7 +12,6 @@
 
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "model/annotation.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -113,13 +112,13 @@ void SelectTarget(Source& source, Module& module,
                   const TargetDescription& target,
                   std::vector<Span>& inactive_spans) {
   if (!TrySelectTarget(source, module, target, inactive_spans)) {
-    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+    SetThreadBail(ThreadBailKind::kStop);
   }
 }
 void SelectTarget(Source& source, Module& module, const BuildConfig& build,
                   std::vector<Span>& inactive_spans) {
   if (!TrySelectTarget(source, module, build, inactive_spans)) {
-    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+    SetThreadBail(ThreadBailKind::kStop);
   }
 }
 bool TrySelectTarget(Source& source, Module& module, const BuildConfig& build,

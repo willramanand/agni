@@ -13,7 +13,6 @@
 #include "borrow/work.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/type.h"
@@ -213,7 +212,7 @@ void check_body(Source& source, Function& function, Program& program,
   if (!try_check_body(source, function, program, policy, run_counter, replay,
                       receiver_views, current_unit, cancellation,
                       result_calls)) {
-    throw Stop{};  // Wave R6e Stop bridge.
+    SetThreadBail(ThreadBailKind::kStop);
   }
 }
 

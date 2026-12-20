@@ -11,7 +11,6 @@
 
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "source/source_file.h"
 #include "source/span.h"
 #include "syntax/token.h"
@@ -464,21 +463,21 @@ bool TryScanCharLiteral(Source& source, size_t& at, uint32_t& out) {
 uint32_t ScanCharLiteral(Source& source, size_t& at) {
   uint32_t out = 0;
   if (!TryScanCharLiteral(source, at, out)) {
-    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+    SetThreadBail(ThreadBailKind::kStop);
   }
   return out;
 }
 std::string DecodeText(Source& source, const Token& token) {
   std::string out;
   if (!TryDecodeText(source, token, out)) {
-    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+    SetThreadBail(ThreadBailKind::kStop);
   }
   return out;
 }
 std::string DecodeByteText(Source& source, const Token& token) {
   std::string out;
   if (!TryDecodeByteText(source, token, out)) {
-    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+    SetThreadBail(ThreadBailKind::kStop);
   }
   return out;
 }

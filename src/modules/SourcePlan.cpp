@@ -1,7 +1,7 @@
 #include "modules/SourcePlan.hpp"
 #include "source/package_plan.h"
 
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "platform/files.h"
 #include "source/source_file.h"
 #include "platform/input_limits.h"
@@ -285,7 +285,7 @@ std::unique_ptr<SourcePlan> read_source_plan(Source& diagnostics, const fs::path
                                              const std::string* text) {
     auto result = try_read_source_plan(diagnostics, path, text);
     if (!result) {
-        throw Stop{}; // Wave R6e: remove once Stop is eliminated globally
+        SetThreadBail(ThreadBailKind::kStop);
     }
     return result;
 }

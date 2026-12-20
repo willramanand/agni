@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/stop.h"
+#include "diagnostics/recovery.h"
 #include "model/arena.h"
 #include "model/ast.h"
 #include "model/function.h"
@@ -29,6 +29,9 @@ using syntax_internal::TryLexRange;
 namespace {
 bool TryParseImpl(Source& source, const std::vector<Token>& tokens,
                   ParseOptions options, bool decl_only_bodies, Module& out) {
+  if (tokens.empty() || tokens.back().kind != Token::kEnd) {
+    return false;
+  }
   auto arena = std::make_shared<AstArena>();
   Module result;
   {
@@ -62,7 +65,7 @@ Module Parse(Source& source, const std::vector<Token>& tokens,
              ParseOptions options) {
   Module out;
   if (!TryParse(source, tokens, out, options)) {
-    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+    SetThreadBail(ThreadBailKind::kStop);
   }
   return out;
 }
@@ -85,7 +88,7 @@ Module ParseDeclOnly(Source& source, const std::vector<Token>& tokens,
                      ParseOptions options) {
   Module out;
   if (!TryParseDeclOnly(source, tokens, out, options)) {
-    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+    SetThreadBail(ThreadBailKind::kStop);
   }
   return out;
 }

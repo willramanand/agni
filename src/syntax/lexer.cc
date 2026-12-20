@@ -14,7 +14,6 @@
 #include "base/depth_limits.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "source/source_file.h"
 #include "source/span.h"
 #include "syntax/identifier.h"
@@ -527,7 +526,8 @@ bool TryInterpolationHoles(Source& s, size_t start,
 std::vector<InterpolationHole> InterpolationHoles(Source& s, size_t start) {
   std::vector<InterpolationHole> holes;
   if (!TryInterpolationHoles(s, start, holes)) {
-    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+    holes.clear();
+    SetThreadBail(ThreadBailKind::kStop);
   }
   return holes;
 }
@@ -539,7 +539,8 @@ bool TryLexInterpolationHole(Source& s, size_t from, size_t to,
 std::vector<Token> LexInterpolationHole(Source& s, size_t from, size_t to) {
   std::vector<Token> out;
   if (!TryLexInterpolationHole(s, from, to, out)) {
-    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+    out.clear();
+    SetThreadBail(ThreadBailKind::kStop);
   }
   return out;
 }
@@ -556,7 +557,8 @@ bool TryLex(Source& s, std::vector<Token>& out, std::vector<Trivia>* trivia) {
 std::vector<Token> Lex(Source& s, std::vector<Trivia>* trivia) {
   std::vector<Token> out;
   if (!TryLex(s, out, trivia)) {
-    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+    out.clear();
+    SetThreadBail(ThreadBailKind::kStop);
   }
   return out;
 }
@@ -571,7 +573,8 @@ std::optional<std::vector<Token>> LexSkipping(Source& s,
     }
     std::vector<Token> part;
     if (!TryLexRange(s, i, skip.start, nullptr, part)) {
-      throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+      SetThreadBail(ThreadBailKind::kStop);
+      return std::nullopt;
     }
     // The End token sits where the scan stopped: past the span start means a
     // comment or a literal ran across it.
@@ -590,7 +593,8 @@ std::optional<std::vector<Token>> LexSkipping(Source& s,
   }
   std::vector<Token> rest;
   if (!TryLexRange(s, i, s.text.size(), nullptr, rest)) {
-    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+    SetThreadBail(ThreadBailKind::kStop);
+    return std::nullopt;
   }
   out.insert(out.end(), std::make_move_iterator(rest.begin()),
              std::make_move_iterator(rest.end()));

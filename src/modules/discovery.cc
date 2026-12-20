@@ -15,7 +15,6 @@
 
 #include "base/cancellation.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/module.h"
@@ -228,10 +227,9 @@ Program DiscoverModules(Source& entry, Module module, const fs::path& root,
       TryDiscoverModules(entry, std::move(module), root, plan, build, reuse,
                          observer, snapshots, inputs, out);
   if (outcome == LoadOutcome::kCancelled) {
-    throw AnalysisCancelled{};  // Wave R6e: remove once AnalysisCancelled is eliminated globally
-  }
-  if (outcome == LoadOutcome::kStopped) {
-    throw Stop{};  // Wave R6e: remove once Stop is eliminated globally
+    SetThreadBail(ThreadBailKind::kCancelled);
+  } else if (outcome == LoadOutcome::kStopped) {
+    SetThreadBail(ThreadBailKind::kStop);
   }
   return out;
 }

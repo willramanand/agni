@@ -33,7 +33,6 @@
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/item_paths.h"
 #include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "model/body_summaries.h"
 #include "model/function.h"
 #include "model/program.h"
@@ -340,24 +339,24 @@ bool check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     });
     const bool trace = counters.user || counters.standard;
     std::atomic<bool> any_aborted{false};
-    const auto errors = RunFrontendPool(workers, order.size(), [&](size_t k) {
+    (void)RunFrontendPool(workers, order.size(), [&](size_t k) {
       const size_t i = work_order[k];
       // Publish worker counts only on success. A serial retry counts its own
       // runs, even if a worker ran on the coordinator's thread.
       uint64_t runs = 0;
       borrow_abort() = BorrowAbort::none;
+      ClearThreadBail();
       check_unit(order[i], spent[i], trace ? &runs : nullptr);
-      if (borrow_aborted()) {
+      if (borrow_aborted() || HasThreadBail()) {
         borrow_abort() = BorrowAbort::none;
+        ClearThreadBail();
         any_aborted.store(true, std::memory_order_relaxed);
         return false;
       }
       if (trace) marks[i].runs = runs;
       return true;
     });
-    done = !any_aborted.load(std::memory_order_relaxed) &&
-           std::ranges::none_of(
-               errors, [](const auto& error) { return error != nullptr; });
+    done = !any_aborted.load(std::memory_order_relaxed);
     for (size_t i = 0; i < order.size(); ++i) {
       auto& source = *program.units[order[i]]->source;
       if (done) {
@@ -539,7 +538,7 @@ bool TryCheckFrameCancellation(Program& program, Source& source,
 void check_frame_cancellation(Program& program, Source& source,
                               Function& function, OriginCounters counters) {
   if (!TryCheckFrameCancellation(program, source, function, counters)) {
-    throw Stop{};  // Wave R6e Stop bridge.
+    SetThreadBail(ThreadBailKind::kStop);
   }
 }
 
@@ -595,7 +594,7 @@ std::function<void(size_t, Function&)> instance_borrow_checker(
   auto check = TryInstanceBorrowChecker(program, work, counters);
   return [check = std::move(check)](size_t unit, Function& instance) {
     if (!check(unit, instance)) {
-      throw Stop{};  // Wave R6e Stop bridge.
+      SetThreadBail(ThreadBailKind::kStop);
     }
   };
 }
@@ -658,7 +657,7 @@ bool TryCheckBorrows(Program& program, uint64_t& work, bool root_only,
 void check_borrows(Program& program, uint64_t& work, bool root_only,
                    BorrowFacts* facts, const PassReport* report) {
   if (!TryCheckBorrows(program, work, root_only, facts, report)) {
-    throw Stop{};  // Wave R6e Stop bridge.
+    SetThreadBail(ThreadBailKind::kStop);
   }
 }
 
@@ -694,7 +693,7 @@ bool TryCheckBorrowsUnits(Program& program, const std::vector<size_t>& units,
 void check_borrows_units(Program& program, const std::vector<size_t>& units,
                          uint64_t& work, const PassReport* report) {
   if (!TryCheckBorrowsUnits(program, units, work, report)) {
-    throw Stop{};  // Wave R6e Stop bridge.
+    SetThreadBail(ThreadBailKind::kStop);
   }
 }
 }  // namespace crux
