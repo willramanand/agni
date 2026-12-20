@@ -1,0 +1,46 @@
+#ifndef AGNI_SRC_CLI_C_INTEROP_H_
+#define AGNI_SRC_CLI_C_INTEROP_H_
+
+#include <filesystem>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "project.hpp"
+
+namespace crux {
+struct TargetDescription;
+}
+
+namespace crux::cli {
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
+struct CInteropPrepared {
+  std::vector<project::CImport> entry_c_imports;
+  std::map<std::string, std::vector<project::CImport>> per_pkg_c_imports;
+  std::vector<std::string> link_libraries;
+  std::vector<std::filesystem::path> link_archives;
+  std::vector<project::CImportLock> lock_rows;
+  std::set<std::string> lock_names;
+};
+
+// Binding discovery reads a resolved graph. The caller owns the graph and
+// attaches generated packages only after the lock checks succeed.
+struct CInteropRequest {
+  const project::Graph& graph;
+  const TargetDescription& target;
+  const project::FeatureSets& feature_sets;
+  const std::vector<std::string>& profile_chain;
+  const std::filesystem::path& root;
+  const std::filesystem::path& exe_dir;
+  const std::vector<std::filesystem::path>& test_files;
+  bool allow_generate;
+  bool locked;
+  bool vendor;
+  bool test_command;
+
+  CInteropPrepared Prepare() const;
+};
+}  // namespace crux::cli
+
+#endif  // AGNI_SRC_CLI_C_INTEROP_H_

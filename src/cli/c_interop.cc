@@ -1,0 +1,927 @@
+#include "cli/c_interop.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "bind_c/bind_c.hpp"
+#include "bind_c/c_import_cache.hpp"
+#include "bind_c/c_interop_config.hpp"
+#include "bind_c/manifest.hpp"
+#include "cli/compiler_inputs.h"
+#include "cli/manifest_bindings.h"
+#include "diagnostics/stop.h"
+#include "hash.hpp"
+#include "model/module.h"
+#include "platform/environment.h"
+#include "platform/files.h"
+#include "project.hpp"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "std_snapshot.hpp"
+#include "support/tool_name.h"
+#include "syntax/lexer.h"
+#include "syntax/selection.h"
+#include "target.hpp"
+
+namespace crux::cli {
+namespace {
+namespace cp = crux::project;
+namespace fs = std::filesystem;
+
+// G0.3 Phase 2A: [c-interop], vendor-stage auto-discovery, source pre-scan
+// (`import c` /
+// `@import_c`),
+// `.agni/cimport/` caching, and linker flags.
+struct ScannedCImportSite {
+  std::string header_spec;
+  std::string alias;
+  fs::path caller_dir;
+};
+
+bool ValidIdentifierChar(char c, bool first) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
+         (!first && c >= '0' && c <= '9');
+}
+
+// G0.3 Phase 2B: scan `.agni` sources via compiler lexer + decl-only parser +
+// `select_target` so comments, escapes, multiline syntax, reserved-keyword
+// checks, and
+// `@target`/`@build` conditions match the compiler without staging/rewriting
+// files on disk.
+void ScanCImports(const fs::path& cx_file, std::string_view text,
+                  const crux::BuildConfig& build_cfg,
+                  std::vector<ScannedCImportSite>& out_sites) {
+  if (text.find("import") == std::string_view::npos &&
+      text.find("@import_c") == std::string_view::npos) {
+    return;
+  }
+  crux::Source src{cx_file.generic_string(), std::string(text), {}};
+  crux::Module mod;
+  try {
+    auto tokens = crux::lex(src);
+    mod = crux::parse_decl_only(src, tokens);
+    std::vector<crux::Span> inactive;
+    crux::select_target(src, mod, build_cfg, inactive);
+  } catch (const crux::Stop&) {
+    return;
+  }
+  const fs::path caller_dir = cx_file.parent_path();
+  for (const auto& imp : mod.imports) {
+    if (!imp.c_header.empty()) {
+      out_sites.push_back({imp.c_header, imp.alias, caller_dir});
+    }
+  }
+}
+
+std::vector<fs::path> DiscoverVendorStageIncludes(const fs::path& pkg_root,
+                                                  const fs::path& exe_dir) {
+  std::vector<fs::path> stage_roots;
+  std::error_code ec;
+  auto push_stage = [&](const fs::path& p) {
+    if (p.empty() || fs::is_symlink(p, ec) || !fs::is_directory(p, ec)) {
+      return;
+    }
+    const fs::path canon = crux::bind_c::canonical_confined_path(p);
+    if (!canon.empty() && std::find(stage_roots.begin(), stage_roots.end(),
+                                    canon) == stage_roots.end()) {
+      stage_roots.push_back(canon);
+    }
+  };
+  push_stage(pkg_root / "vendor-stage");
+  if (!exe_dir.empty()) {
+    push_stage(exe_dir / "vendor-stage");
+    push_stage(exe_dir.parent_path() / "lib" / "agni" / "vendor");
+  }
+  if (const auto env_stage = crux::AgniEnv("VENDOR_STAGE");
+      env_stage && !env_stage->empty()) {
+    push_stage(fs::path(*env_stage));
+  }
+  std::vector<fs::path> result;
+  for (const fs::path& stage : stage_roots) {
+    std::vector<fs::path> lib_dirs;
+    for (fs::directory_iterator it(stage, ec), end; !ec && it != end;
+         it.increment(ec)) {
+      if (it->is_symlink(ec) || !it->is_directory(ec)) {
+        continue;
+      }
+      const fs::path inc = it->path() / "include";
+      if (fs::is_symlink(inc, ec) || !fs::is_directory(inc, ec)) {
+        continue;
+      }
+      const fs::path canon_inc = crux::bind_c::canonical_confined_path(inc);
+      if (!canon_inc.empty() &&
+          crux::bind_c::path_within_root(canon_inc, stage)) {
+        lib_dirs.push_back(canon_inc);
+      }
+    }
+    std::sort(lib_dirs.begin(), lib_dirs.end());
+    for (fs::path& inc : lib_dirs) {
+      if (std::find(result.begin(), result.end(), inc) == result.end()) {
+        result.push_back(std::move(inc));
+      }
+    }
+  }
+  return result;
+}
+
+std::vector<fs::path> CollectPkgCSourceIncludeDirs(const cp::Package& pkg) {
+  std::vector<fs::path> out;
+  std::error_code ec;
+  const fs::path canon_pkg = crux::bind_c::canonical_confined_path(pkg.root);
+  auto push_unique = [&](const fs::path& dir) {
+    const fs::path canon = crux::bind_c::canonical_confined_path(dir);
+    if (!canon.empty() && fs::is_directory(canon, ec) &&
+        std::find(out.begin(), out.end(), canon) == out.end()) {
+      out.push_back(canon);
+    }
+  };
+  for (const auto& [unused_name, cs] : pkg.c_sources) {
+    (void)unused_name;
+    if (!cs.path.empty()) {
+      crux::RequireNoLinks(pkg.root, cs.path, "c-source path");
+    }
+    const fs::path base = cs.path.empty() ? pkg.root : (pkg.root / cs.path);
+    const fs::path canon_base = crux::bind_c::canonical_confined_path(base);
+    if (!crux::bind_c::path_within_root(canon_base, canon_pkg)) {
+      continue;
+    }
+    for (const auto& inc : cs.includes) {
+      crux::RequireNoLinks(canon_base, inc, "c-source include");
+      const fs::path cand =
+          crux::bind_c::canonical_confined_path(canon_base / inc);
+      if (crux::bind_c::path_within_root(cand, canon_base)) {
+        push_unique(cand);
+      }
+    }
+    for (const auto& hdr : cs.headers) {
+      crux::RequireNoLinks(canon_base, hdr, "c-source header");
+      const fs::path cand =
+          crux::bind_c::canonical_confined_path(canon_base / hdr);
+      if (crux::bind_c::path_within_root(cand, canon_base) &&
+          fs::is_regular_file(cand, ec)) {
+        push_unique(cand.parent_path());
+      }
+    }
+  }
+  return out;
+}
+
+cp::CInteropConfig MergeCInteropConfig(const cp::CInteropConfig& base,
+                                       const cp::CInteropConfig* over,
+                                       bool override_lists) {
+  cp::CInteropConfig out = base;
+  if (!over) {
+    return out;
+  }
+  auto append_unique = [](std::vector<std::string>& dst,
+                          const std::vector<std::string>& src) {
+    for (const auto& item : src) {
+      if (std::find(dst.begin(), dst.end(), item) == dst.end()) {
+        dst.push_back(item);
+      }
+    }
+  };
+  append_unique(out.include_dirs, over->include_dirs);
+  append_unique(out.system_includes, over->system_includes);
+  append_unique(out.defines, over->defines);
+  append_unique(out.library_dirs, over->library_dirs);
+  if (!over->libs.empty()) {
+    if (override_lists) {
+      out.libs = over->libs;
+    } else {
+      append_unique(out.libs, over->libs);
+    }
+  }
+  if (!over->pkg_config.empty()) {
+    if (override_lists) {
+      out.pkg_config = over->pkg_config;
+    } else {
+      append_unique(out.pkg_config, over->pkg_config);
+    }
+  }
+  for (const auto& [ak, hv] : over->headers) {
+    out.headers[ak] = hv;
+  }
+  if (!over->header.empty()) {
+    out.header = over->header;
+  }
+  if (!over->module.empty()) {
+    out.module = over->module;
+  }
+  if (!over->overlay.empty()) {
+    out.overlay = over->overlay;
+  }
+  if (over->clang_builtins.has_value()) {
+    out.clang_builtins = over->clang_builtins;
+  }
+  if (!over->strip_prefix.empty()) {
+    out.strip_prefix = over->strip_prefix;
+  }
+  if (!over->dylib_table.empty()) {
+    out.dylib_table = over->dylib_table;
+  }
+  return out;
+}
+
+cp::CImportLock CInteropLockRow(const std::string& lock_name,
+                                const fs::path& pkg_root,
+                                const crux::TargetDescription& target,
+                                const std::vector<fs::path>& roots,
+                                const crux::bind_c::Manifest& manifest,
+                                const fs::path& cx_path) {
+  std::string recorded;
+  std::set<std::string> seen;
+  const auto append = [](std::string& into, const std::string& spelled,
+                         std::string_view digest) {
+    into += std::to_string(spelled.size());
+    into += ':';
+    into += spelled;
+    into += '=';
+    into += digest;
+    into += '\n';
+  };
+  for (const auto& input : manifest.inputs) {
+    if (input.root >= roots.size()) {
+      continue;
+    }
+    const fs::path file = roots[input.root] / input.path;
+    const fs::path relative = file.lexically_relative(pkg_root);
+    if (relative.empty() || *relative.begin() == "..") {
+      continue;
+    }
+    const std::string spelled = relative.generic_string();
+    if (!seen.insert(spelled).second) {
+      continue;
+    }
+    append(recorded, spelled, input.digest);
+  }
+  const auto bytes =
+      crux::ReadBounded(cx_path, crux::bind_c::manifest_max_bytes);
+  if (bytes.status != crux::BoundedRead::kOk) {
+    throw cp::Error("PKG0001",
+                    "[c-interop] cached module unreadable or too large: " +
+                        cx_path.string());
+  }
+  return cp::CImportLock{
+      lock_name,
+      target.name,
+      crux::hash_hex(recorded),
+      crux::bind_c::text_digest(bytes.text),
+      manifest.generator,
+      "",
+  };
+}
+
+std::string SanitizePkgIdForDir(std::string_view id) {
+  std::string out;
+  out.reserve(id.size());
+  for (char c : id) {
+    out.push_back(ValidIdentifierChar(c, false) || c == '-' ? c : '_');
+  }
+  return out;
+}
+
+// Moving CInteropConfig allocates on MSVC.
+// NOLINTNEXTLINE(bugprone-exception-escape)
+struct BindingJob {
+  std::string alias;
+  std::string module;
+  std::string header_spec;
+  fs::path caller_dir;
+  fs::path resolved_header;
+  cp::CInteropConfig cfg;
+  std::vector<fs::path> inc_dirs;
+  std::vector<fs::path> sys_dirs;
+  std::vector<fs::path> inc_confine;
+  std::optional<fs::path> overlay;
+  std::string lock_name;
+};
+
+struct BindingPaths {
+  std::vector<fs::path> confined, includes, system, libraries;
+  std::optional<fs::path> overlay;
+};
+
+struct PackageBindings {
+  const CInteropRequest& request;
+  const std::string& pkg_id;
+  const cp::Package& pkg;
+  bool is_root;
+  const std::vector<fs::path>& vendor_stage_dirs;
+  const std::string& state_dir;
+  const fs::path& cache_dir;
+  CInteropPrepared& out;
+
+  void Prepare(const std::vector<fs::path>& root_cs_include_dirs) const;
+  std::vector<ScannedCImportSite> Scan() const;
+  BindingPaths ResolvePaths(const cp::CInteropConfig& cfg) const;
+  void ResolveLinks(const cp::CInteropConfig& cfg,
+                    const std::vector<fs::path>& resolved_lib_dirs) const;
+  std::vector<std::string> Arguments(
+      const BindingJob& job, const cp::CImport& synth,
+      const std::vector<fs::path>& pkg_cs_include_dirs) const;
+  void Bind(const BindingJob& job,
+            const std::vector<fs::path>& pkg_cs_include_dirs) const;
+};
+
+std::vector<ScannedCImportSite> PackageBindings::Scan() const {
+  const auto& target = request.target;
+  const auto& profile_chain = request.profile_chain;
+  const auto& feature_sets = request.feature_sets;
+  // Scan `.agni` sources of this package (plus pkg.entry if outside source_root
+  // and tests/*.agni on root) using compiler lex+parse+select_target.
+  crux::BuildConfig pkg_build_cfg;
+  pkg_build_cfg.target = &target;
+  pkg_build_cfg.profiles =
+      profile_chain.empty() ? std::vector<std::string>{"dev"} : profile_chain;
+  pkg_build_cfg.features_declared = true;
+  pkg_build_cfg.test_build = is_root && request.test_command;
+  for (const auto& [fname, unused_deps] : pkg.features) {
+    (void)unused_deps;
+    pkg_build_cfg.declared_features.push_back(fname);
+  }
+  if (const auto fit = feature_sets.find(pkg_id); fit != feature_sets.end()) {
+    pkg_build_cfg.features.assign(fit->second.begin(), fit->second.end());
+  }
+
+  std::vector<ScannedCImportSite> scanned_sites;
+  std::set<fs::path> scanned_paths;
+  auto scan_file = [&](const fs::path& cx_file, const crux::BuildConfig& cfg) {
+    std::error_code cec;
+    const fs::path norm = fs::weakly_canonical(cx_file, cec);
+    const fs::path& key = norm.empty() ? cx_file : norm;
+    if (!scanned_paths.insert(key).second) {
+      return;
+    }
+    const auto read = crux::ReadBounded(cx_file, size_t{16} * 1024 * 1024);
+    if (read.status != crux::BoundedRead::kOk) {
+      return;
+    }
+    ScanCImports(cx_file, read.text, cfg, scanned_sites);
+  };
+  if (!pkg.source_root.empty() && fs::is_directory(pkg.source_root)) {
+    for (const auto& src_file : cp::module_sources(pkg)) {
+      scan_file(src_file, pkg_build_cfg);
+    }
+  }
+  if (!pkg.entry.empty() && fs::is_regular_file(pkg.entry)) {
+    scan_file(pkg.entry, pkg_build_cfg);
+  }
+  if (is_root) {
+    crux::BuildConfig test_cfg = pkg_build_cfg;
+    test_cfg.test_build = true;
+    for (const auto& tf : request.test_files) {
+      scan_file(tf, test_cfg);
+    }
+  }
+
+  return scanned_sites;
+}
+
+std::vector<std::string> PackageBindings::Arguments(
+    const BindingJob& job, const cp::CImport& synth,
+    const std::vector<fs::path>& pkg_cs_include_dirs) const {
+  // Construct bind-c argument list for request resolution and execution.
+  std::vector<std::string> args{
+      "bind-c",       "--cimport",
+      "--header",     job.header_spec,
+      "--module",     cp::c_import_module_declaration(synth),
+      "--target",     request.target.name,
+      "--caller-dir", job.caller_dir.string(),
+      "--cache-dir",  cache_dir.string(),
+  };
+  if (!is_root) {
+    args.emplace_back("--dependency");
+  }
+  args.insert(args.end(), {"--confine", pkg.root.string()});
+  for (const auto& sub_dir : job.inc_confine) {
+    args.insert(args.end(), {"--confine", sub_dir.string()});
+  }
+  for (const auto& d : pkg_cs_include_dirs) {
+    args.insert(args.end(), {"--confine", d.string()});
+  }
+  if (is_root) {
+    for (const auto& d : vendor_stage_dirs) {
+      args.insert(args.end(), {"--confine", d.string()});
+    }
+  }
+  for (const auto& inc : job.inc_dirs) {
+    args.insert(args.end(), {"--include", inc.string()});
+  }
+  for (const auto& sinc : job.sys_dirs) {
+    args.insert(args.end(), {"--system-include", sinc.string()});
+  }
+  if (synth.clang_builtins) {
+    args.emplace_back("--clang-builtins");
+  }
+  for (const auto& def : job.cfg.defines) {
+    args.insert(args.end(), {"--define", def});
+  }
+  if (job.overlay) {
+    args.insert(args.end(), {"--overlay", job.overlay->string()});
+  }
+  if (!job.cfg.strip_prefix.empty()) {
+    args.insert(args.end(), {"--strip-prefix", job.cfg.strip_prefix});
+  }
+  if (!job.cfg.dylib_table.empty()) {
+    args.insert(args.end(), {"--dylib-table", job.cfg.dylib_table});
+  }
+  for (const auto& pc : job.cfg.pkg_config) {
+    args.insert(args.end(), {"--pkg-config", pc});
+  }
+
+  return args;
+}
+
+void PackageBindings::Bind(
+    const BindingJob& job,
+    const std::vector<fs::path>& pkg_cs_include_dirs) const {
+  const auto& target = request.target;
+  const auto& root = request.root;
+  const auto& entry_pkg = request.graph.packages.at(request.graph.entry);
+  cp::CImport synth;
+  synth.name = job.lock_name;
+  synth.module = job.module;
+  synth.clang_builtins = job.cfg.clang_builtins.value_or(true);
+  synth.defines = job.cfg.defines;
+  synth.dylib_table = job.cfg.dylib_table;
+
+  auto args = Arguments(job, synth, pkg_cs_include_dirs);
+  std::string req_err;
+  const auto req = crux::bind_c::resolve_c_import_request(args, req_err);
+  if (!req) {
+    throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop] '" +
+                                   job.header_spec + "': " + req_err);
+  }
+
+  // Ensure `.agni/cimport/` has no planted symlinks before probing/writing.
+  crux::RequireNoLinks(root, fs::path(state_dir), "state directory");
+  if (fs::exists(cache_dir)) {
+    crux::RequireNoLinks(root, fs::path(state_dir) / "cimport",
+                         "cimport cache directory");
+  }
+
+  const bool vendored_root = is_root && cp::c_import_is_vendored(root, synth);
+  std::optional<crux::bind_c::CImportCacheHit> hit;
+  if (vendored_root) {
+    const auto vend_cx = cp::c_import_vendored(root, synth);
+    const auto vend_man = crux::bind_c::manifest_path(vend_cx);
+    std::string mwhy;
+    const auto man = crux::bind_c::read_manifest(vend_man, mwhy);
+    const auto cxb = crux::ReadBounded(vend_cx, crux::bind_c::header_max_bytes);
+    if (!man || cxb.status != crux::BoundedRead::kOk) {
+      throw cp::Error("PKG0002", "vendored [c-interop] module '" + job.module +
+                                     "' is missing or unreadable");
+    }
+    if (request.vendor) {
+      // --vendor falls through to regenerate/update vendored output below.
+    } else {
+      out.lock_rows.push_back(CInteropLockRow(job.lock_name, pkg.root, target,
+                                              req->roots, *man, vend_cx));
+      out.lock_names.insert(job.lock_name);
+      if (is_root) {
+        out.entry_c_imports.push_back(std::move(synth));
+      } else {
+        out.per_pkg_c_imports[pkg_id].push_back(std::move(synth));
+      }
+      return;
+    }
+  }
+
+  if (request.locked && !request.allow_generate) {
+    hit = crux::bind_c::probe_c_import_cache(req->paths, req->key_input,
+                                             req->target_profile, req->module,
+                                             req->roots);
+    if (!hit) {
+      throw cp::Error(
+          "PKG0007",
+          "[c-interop] binding for '" + job.header_spec +
+              "' is missing or drifted from cached headers/lock; run " +
+              std::string(crux::tool_name) + " build without --locked");
+    }
+  } else {
+    fs::create_directories(cache_dir);
+    const int code = crux::cli::RunProjectBinding(args);
+    if (code != 0) {
+      throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop] '" +
+                                     job.header_spec + "' bind-c failed");
+    }
+    hit = crux::bind_c::probe_c_import_cache(req->paths, req->key_input,
+                                             req->target_profile, req->module,
+                                             req->roots);
+    if (!hit) {
+      throw cp::Error("PKG0002", "package " + pkg.name +
+                                     " [c-interop] cache output "
+                                     "missing after generation");
+    }
+  }
+
+  // Sync generated module into attach_c_imports layout ONLY when bytes change
+  // so compiler incremental cache keeps warm timestamps.
+  fs::path mod_cx;
+  if (is_root) {
+    mod_cx = cp::c_import_output(entry_pkg.root, synth);
+  } else {
+    mod_cx = entry_pkg.root / state_dir / "c-import" / "deps" /
+             SanitizePkgIdForDir(pkg_id);
+    std::vector<std::string> segs;
+    size_t seg_pos = 0;
+    while (true) {
+      const size_t sep = synth.module.find("::", seg_pos);
+      segs.push_back(synth.module.substr(seg_pos, sep == std::string::npos
+                                                      ? std::string::npos
+                                                      : sep - seg_pos));
+      if (sep == std::string::npos) {
+        break;
+      }
+      seg_pos = sep + 2;
+    }
+    for (const auto& seg : segs) {
+      mod_cx /= seg;
+    }
+    if (segs.size() == 1) {
+      mod_cx /= "lib";
+    }
+    mod_cx += ".agni";
+  }
+  crux::RequireNoLinks(root, mod_cx.lexically_relative(root),
+                       "c-import module file");
+  crux::cli::WriteGeneratedFileIfChanged(mod_cx, hit->cx_text);
+
+  if (is_root && request.vendor) {
+    const auto vend_cx = cp::c_import_vendored(root, synth);
+    crux::cli::WriteGeneratedFileIfChanged(vend_cx, hit->cx_text);
+    const auto man_bytes = crux::ReadBounded(hit->paths.manifest_path,
+                                             crux::bind_c::manifest_max_bytes);
+    if (man_bytes.status == crux::BoundedRead::kOk) {
+      crux::cli::WriteGeneratedFileIfChanged(
+          crux::bind_c::manifest_path(vend_cx), man_bytes.text);
+    }
+  }
+
+  out.lock_rows.push_back(CInteropLockRow(job.lock_name, pkg.root, target,
+                                          req->roots, hit->manifest,
+                                          hit->paths.cx_path));
+  out.lock_names.insert(job.lock_name);
+  if (is_root) {
+    out.entry_c_imports.push_back(std::move(synth));
+  } else {
+    out.per_pkg_c_imports[pkg_id].push_back(std::move(synth));
+  }
+}
+
+BindingPaths PackageBindings::ResolvePaths(
+    const cp::CInteropConfig& cfg) const {
+  BindingPaths paths;
+  // Confine binding to the resolved include subpaths. Library directories,
+  // overlays and entire environment roots must stay outside this list.
+  const auto resolve = [&](const std::string& raw, bool confine) {
+    std::string reason;
+    auto resolved = crux::bind_c::resolve_interop_path(pkg.root, raw, is_root,
+                                                       reason, nullptr);
+    if (!resolved) {
+      throw cp::Error("PKG0001",
+                      "package " + pkg.name + " [c-interop]: " + reason);
+    }
+    if (confine) {
+      const fs::path canon = crux::bind_c::canonical_confined_path(*resolved);
+      if (!canon.empty() &&
+          std::find(paths.confined.begin(), paths.confined.end(), canon) ==
+              paths.confined.end()) {
+        paths.confined.push_back(canon);
+      }
+    }
+    return std::move(*resolved);
+  };
+  for (const auto& raw : cfg.include_dirs) {
+    paths.includes.push_back(resolve(raw, true));
+  }
+  for (const auto& raw : cfg.system_includes) {
+    paths.system.push_back(resolve(raw, true));
+  }
+  for (const auto& raw : cfg.library_dirs) {
+    paths.libraries.push_back(resolve(raw, false));
+  }
+  if (!cfg.overlay.empty()) {
+    paths.overlay = resolve(cfg.overlay, false);
+  }
+  return paths;
+}
+
+void PackageBindings::ResolveLinks(
+    const cp::CInteropConfig& cfg,
+    const std::vector<fs::path>& resolved_lib_dirs) const {
+  auto push_link_lib = [&](const std::string& lib) {
+    if (!crux::bind_c::valid_link_lib_name(lib)) {
+      throw cp::Error("PKG0001", "[c-interop] invalid library name");
+    }
+    if (std::find(out.link_libraries.begin(), out.link_libraries.end(), lib) ==
+        out.link_libraries.end()) {
+      out.link_libraries.push_back(lib);
+    }
+  };
+  auto push_link_archive = [&](const fs::path& arch) {
+    if (std::find(out.link_archives.begin(), out.link_archives.end(), arch) ==
+        out.link_archives.end()) {
+      out.link_archives.push_back(arch);
+    }
+  };
+
+  const bool windows = std::string_view(request.target.os) == "windows";
+  if (!is_root && !cfg.pkg_config.empty()) {
+    throw cp::Error("PKG0001",
+                    "package " + pkg.name +
+                        " [c-interop]: pkg_config is restricted to root "
+                        "package");
+  }
+  std::vector<std::string> eff_libs = cfg.libs;
+  std::vector<fs::path> eff_lib_dirs = resolved_lib_dirs;
+  if (!cfg.pkg_config.empty()) {
+    std::string perr;
+    const auto pkg_cfg = crux::bind_c::resolve_pkg_config(
+        cfg.pkg_config, is_root, "", 30000, perr);
+    if (!pkg_cfg) {
+      throw cp::Error("PKG0001",
+                      "package " + pkg.name + " [c-interop]: " + perr);
+    }
+    for (const auto& ld : pkg_cfg->library_dirs) {
+      eff_lib_dirs.emplace_back(ld);
+    }
+    for (const auto& lb : pkg_cfg->libs) {
+      if (std::find(eff_libs.begin(), eff_libs.end(), lb) == eff_libs.end()) {
+        eff_libs.push_back(lb);
+      }
+    }
+  }
+  for (const auto& lib_name : eff_libs) {
+    if (!crux::valid_link_library(lib_name) ||
+        lib_name.find("..") != std::string::npos) {
+      throw cp::Error("PKG0001",
+                      "package " + pkg.name + " [c-interop] invalid lib");
+    }
+    std::optional<fs::path> static_arch;
+    std::error_code ec;
+    for (const auto& ldir : eff_lib_dirs) {
+      const fs::path canon_ldir = crux::bind_c::canonical_confined_path(ldir);
+      const fs::path cand =
+          ldir / (windows ? (lib_name + ".lib") : ("lib" + lib_name + ".a"));
+      if (fs::is_symlink(cand, ec)) {
+        throw cp::Error("PKG0001",
+                        "package " + pkg.name +
+                            " [c-interop] symlinked library disallowed");
+      }
+      if (fs::is_regular_file(cand, ec)) {
+        const fs::path canon_cand = crux::bind_c::canonical_confined_path(cand);
+        if (!crux::bind_c::path_within_root(canon_cand, canon_ldir)) {
+          throw cp::Error("PKG0001",
+                          "package " + pkg.name +
+                              " [c-interop] library escapes library_dirs");
+        }
+        static_arch = canon_cand;
+        break;
+      }
+    }
+    if (static_arch) {
+      push_link_archive(*static_arch);
+    } else {
+      push_link_lib(lib_name);
+    }
+  }
+}
+
+void PackageBindings::Prepare(
+    const std::vector<fs::path>& root_cs_include_dirs) const {
+  const auto& target = request.target;
+  const cp::CInteropConfig* target_over = nullptr;
+  if (const auto tit = pkg.c_interop.targets.find(target.name);
+      tit != pkg.c_interop.targets.end()) {
+    target_over = &tit->second;
+  }
+  const cp::CInteropConfig eff =
+      MergeCInteropConfig(pkg.c_interop.base, target_over, true);
+
+  // Enforce root-only pkg_config even if declared via target override.
+  if (!is_root && !eff.pkg_config.empty()) {
+    throw cp::Error(
+        "PKG0001",
+        "package " + pkg.name +
+            " [c-interop]: pkg_config is restricted to root package");
+  }
+
+  if (pkg.c_interop.present) {
+    ResolveLinks(eff, ResolvePaths(eff).libraries);
+  }
+
+  const auto scanned_sites = Scan();
+  // Collect all C header bindings required by this package:
+  // 1) [c-interop] headers = ...
+  // 2) [c-interop.<subname>] sub-tables
+  // 3) Scanned source `import c` / `@import_c` declarations
+  const auto pkg_cs_include_dirs =
+      is_root ? root_cs_include_dirs : CollectPkgCSourceIncludeDirs(pkg);
+  std::vector<BindingJob> jobs;
+  std::map<std::string, size_t> by_module;
+
+  auto add_job = [&](BindingJob job) {
+    const std::string key = job.module;
+    if (const auto found = by_module.find(key); found != by_module.end()) {
+      const auto& prev = jobs[found->second];
+      const bool same_resolved =
+          !prev.resolved_header.empty() && !job.resolved_header.empty()
+              ? (prev.resolved_header == job.resolved_header)
+              : (prev.header_spec == job.header_spec &&
+                 prev.caller_dir == job.caller_dir);
+      if (!same_resolved || prev.cfg.defines != job.cfg.defines ||
+          prev.cfg.strip_prefix != job.cfg.strip_prefix ||
+          prev.cfg.dylib_table != job.cfg.dylib_table ||
+          prev.overlay != job.overlay) {
+        throw cp::Error("PKG0001",
+                        "conflicting C import bindings for module '" + key +
+                            "' in package " + pkg.name);
+      }
+      return;
+    }
+    if (is_root && pkg.c_imports.contains(job.alias)) {
+      throw cp::Error("PKG0001", "[c-interop] module '" + job.module +
+                                     "' duplicates existing [c-import." +
+                                     job.alias + "]");
+    }
+    by_module.emplace(key, jobs.size());
+    jobs.push_back(std::move(job));
+  };
+
+  auto make_job = [&](const std::string& alias, const std::string& module_path,
+                      const std::string& header_spec,
+                      const fs::path& caller_dir,
+                      const cp::CInteropConfig& cfg) {
+    BindingJob job;
+    job.alias = alias;
+    job.module = module_path;
+    job.header_spec = header_spec;
+    job.caller_dir = crux::bind_c::canonical_confined_path(caller_dir);
+    job.cfg = cfg;
+    auto paths = ResolvePaths(cfg);
+    job.inc_confine = std::move(paths.confined);
+    job.inc_dirs = std::move(paths.includes);
+    job.sys_dirs = std::move(paths.system);
+    job.overlay = std::move(paths.overlay);
+    // Append package `[c-source]` include dirs, and root
+    // `vendor-stage/<lib>/include`.
+    for (const auto& d : pkg_cs_include_dirs) {
+      if (std::find(job.inc_dirs.begin(), job.inc_dirs.end(), d) ==
+          job.inc_dirs.end()) {
+        job.inc_dirs.push_back(d);
+      }
+    }
+    if (is_root) {
+      for (const auto& d : vendor_stage_dirs) {
+        if (std::find(job.inc_dirs.begin(), job.inc_dirs.end(), d) ==
+            job.inc_dirs.end()) {
+          job.inc_dirs.push_back(d);
+        }
+      }
+    }
+    // Resolve canonical header path so identical imports from different
+    // subdirs/tests deduplicate cleanly.
+    {
+      std::string herr;
+      if (const auto spec =
+              crux::bind_c::validate_header_spec(header_spec, herr)) {
+        std::vector<fs::path> search_roots;
+        if (spec->is_angled_system) {
+          search_roots.insert(search_roots.end(), job.sys_dirs.begin(),
+                              job.sys_dirs.end());
+          search_roots.insert(search_roots.end(), job.inc_dirs.begin(),
+                              job.inc_dirs.end());
+        } else {
+          search_roots.push_back(job.caller_dir);
+          search_roots.insert(search_roots.end(), job.inc_dirs.begin(),
+                              job.inc_dirs.end());
+        }
+        std::error_code rec;
+        for (const auto& sr : search_roots) {
+          const fs::path csr = crux::bind_c::canonical_confined_path(sr);
+          const fs::path cand = crux::bind_c::canonical_confined_path(
+              csr / fs::path(spec->inner_path));
+          if (crux::bind_c::path_within_root(cand, csr) &&
+              fs::is_regular_file(cand, rec)) {
+            job.resolved_header = cand;
+            break;
+          }
+        }
+      }
+    }
+    job.lock_name =
+        (is_root ? std::string("cinterop_")
+                 : ("cinterop_" + SanitizePkgIdForDir(pkg_id) + "_")) +
+        alias;
+    return job;
+  };
+
+  for (const auto& [alias, spec] : eff.headers) {
+    add_job(make_job(alias, "c::" + alias, spec, pkg.root, eff));
+  }
+  for (const auto& [subname, subcfg] : pkg.c_interop.named) {
+    const cp::CInteropConfig* sub_t = nullptr;
+    if (const auto nt = pkg.c_interop.named_targets.find(subname);
+        nt != pkg.c_interop.named_targets.end()) {
+      if (const auto tit = nt->second.find(target.name);
+          tit != nt->second.end()) {
+        sub_t = &tit->second;
+      }
+    }
+    const cp::CInteropConfig merged_sub = MergeCInteropConfig(
+        MergeCInteropConfig(eff, &subcfg, true), sub_t, true);
+    if (!is_root && !merged_sub.pkg_config.empty()) {
+      throw cp::Error("PKG0001",
+                      "package " + pkg.name + " [c-interop." + subname +
+                          "]: pkg_config is restricted to root package");
+    }
+    // Resolve and push links declared inside `[c-interop.<subname>]` / its
+    // target override.
+    {
+      const auto paths = ResolvePaths(merged_sub);
+      cp::CInteropConfig sub_link_only;
+      sub_link_only.libs =
+          sub_t && !sub_t->libs.empty() ? sub_t->libs : subcfg.libs;
+      sub_link_only.pkg_config = sub_t && !sub_t->pkg_config.empty()
+                                     ? sub_t->pkg_config
+                                     : subcfg.pkg_config;
+      if (!sub_link_only.libs.empty() || !sub_link_only.pkg_config.empty()) {
+        ResolveLinks(sub_link_only, paths.libraries);
+      }
+    }
+    if (!merged_sub.header.empty()) {
+      const std::string mod =
+          merged_sub.module.empty() ? ("c::" + subname) : merged_sub.module;
+      add_job(make_job(subname, mod, merged_sub.header, pkg.root, merged_sub));
+    }
+    std::map<std::string, std::string> sub_headers = subcfg.headers;
+    if (sub_t) {
+      for (const auto& [ak, hv] : sub_t->headers) {
+        sub_headers[ak] = hv;
+      }
+    }
+    for (const auto& [alias, spec] : sub_headers) {
+      add_job(make_job(alias, "c::" + alias, spec, pkg.root, merged_sub));
+    }
+  }
+  for (const auto& site : scanned_sites) {
+    add_job(make_job(site.alias, "c::" + site.alias, site.header_spec,
+                     site.caller_dir, eff));
+  }
+
+  for (const auto& job : jobs) {
+    Bind(job, pkg_cs_include_dirs);
+  }
+}
+}  // namespace
+
+CInteropPrepared CInteropRequest::Prepare() const {
+  CInteropPrepared out;
+  const auto& entry_pkg = graph.packages.at(graph.entry);
+  const std::string state_dir = std::string(".agni");
+  const fs::path cache_dir = root / state_dir / "cimport";
+  // Verify state_dir & `.agni/cimport` hold no planted links BEFORE any write.
+  crux::RequireNoLinks(root, fs::path(state_dir), "state directory");
+  if (fs::exists(cache_dir)) {
+    crux::RequireNoLinks(root, fs::path(state_dir) / "cimport",
+                         "cimport cache directory");
+  }
+  // Only root package gets vendor-stage and root [c-source] include
+  // auto-discovery.
+  const auto root_cs_include_dirs = CollectPkgCSourceIncludeDirs(entry_pkg);
+  const auto vendor_stage_dirs = DiscoverVendorStageIncludes(root, exe_dir);
+
+  // Order root package first, then dependencies deterministically by id.
+  std::vector<std::string> pkg_ids{graph.entry};
+  for (const auto& [id, unused_pkg] : graph.packages) {
+    (void)unused_pkg;
+    if (id != graph.entry) {
+      pkg_ids.push_back(id);
+    }
+  }
+
+  for (const std::string& pkg_id : pkg_ids) {
+    const PackageBindings package{*this,
+                                  pkg_id,
+                                  graph.packages.at(pkg_id),
+                                  pkg_id == graph.entry,
+                                  vendor_stage_dirs,
+                                  state_dir,
+                                  cache_dir,
+                                  out};
+    package.Prepare(root_cs_include_dirs);
+  }
+  return out;
+}
+}  // namespace crux::cli
