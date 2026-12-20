@@ -97,9 +97,9 @@ Event Character(int ch) {
 // The handler only records the request. All terminal cleanup runs on the main
 // thread.
 volatile std::sig_atomic_t interrupted = 0;
-void interrupt_menu(int number) { interrupted = number; }
+void InterruptMenu(int number) { interrupted = number; }
 
-int read_byte(int timeout) {
+int ReadByte(int timeout) {
   pollfd input{STDIN_FILENO, POLLIN, 0};
   const int ready = ::poll(&input, 1, timeout);
   if (ready == 0 || (ready < 0 && errno == EINTR)) {
@@ -114,7 +114,7 @@ int read_byte(int timeout) {
 
 // Only accept complete SGR mouse reports. Reject unknown modifiers, releases
 // and drag clicks.
-Event mouse(std::string_view sequence) {
+Event Mouse(std::string_view sequence) {
   const char* it = sequence.data() + 1;
   const char* end = sequence.data() + sequence.size() - 1;
   int button = 0, x = 0, y = 0;
@@ -133,27 +133,27 @@ Event mouse(std::string_view sequence) {
   }
   switch (button) {
     case 0:
-      return {Key::click, x, y};
+      return {Key::kClick, x, y};
     case 35:
-      return {Key::hover, x, y};
+      return {Key::kHover, x, y};
     case 64:
-      return {Key::previous};
+      return {Key::kPrevious};
     case 65:
-      return {Key::next};
+      return {Key::kNext};
     default:
       return {};
   }
 }
 
-Event escape_key(bool& pasting) {
-  const int prefix = read_byte(50);
+Event EscapeKey(bool& pasting) {
+  const int prefix = ReadByte(50);
   if (prefix != '[' && prefix != 'O') {
-    return {Key::back};
+    return {Key::kBack};
   }
   char bytes[40];
   size_t n = 0;
   while (n < sizeof(bytes)) {
-    const int c = read_byte(50);
+    const int c = ReadByte(50);
     if (c < 0) {
       return {};
     }
@@ -168,24 +168,24 @@ Event escape_key(bool& pasting) {
     return {};
   }
   if (seq == "P" || seq == "11~") {
-    return {Key::guide};
+    return {Key::kGuide};
   }
   if (seq == "I" || seq == "O") {
-    return {Key::focus};
+    return {Key::kFocus};
   }
   if (seq == "A" || seq == "Z") {
-    return {Key::previous};
+    return {Key::kPrevious};
   }
   if (seq == "B") {
-    return {Key::next};
+    return {Key::kNext};
   }
   if (seq == "H" || seq == "1~") {
-    return {Key::first};
+    return {Key::kFirst};
   }
   if (seq == "F" || seq == "4~") {
-    return {Key::last};
+    return {Key::kLast};
   }
-  return seq.starts_with('<') && seq.ends_with('M') ? mouse(seq) : Event{};
+  return seq.starts_with('<') && seq.ends_with('M') ? Mouse(seq) : Event{};
 }
 #endif
 
@@ -240,7 +240,7 @@ class Screen {
     }
     interrupted = 0;
     struct sigaction action{};
-    action.sa_handler = interrupt_menu;
+    action.sa_handler = InterruptMenu;
     ::sigemptyset(&action.sa_mask);
     for (int signum : signals) {
       if (::sigaction(signum, &action, &old[installed]) != 0) {
@@ -363,15 +363,15 @@ class Screen {
     return {};
 #else
     if (interrupted != 0) {
-      return {Key::interrupt, 128 + interrupted};
+      return {Key::kInterrupt, 128 + interrupted};
     }
-    const int ch = read_byte(120);
+    const int ch = ReadByte(120);
     if (ch == -2) {
-      return {Key::quit};
+      return {Key::kQuit};
     }
-    const auto event = ch == 27 ? escape_key(pasting) : character(ch);
+    const auto event = ch == 27 ? EscapeKey(pasting) : Character(ch);
     if (interrupted != 0) {
-      return {Key::interrupt, 128 + interrupted};
+      return {Key::kInterrupt, 128 + interrupted};
     }
     return pasting && ch != 3 ? Event{} : event;
 #endif
