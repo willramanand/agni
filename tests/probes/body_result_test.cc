@@ -1,8 +1,3 @@
-#include "sema/body/dispatch.h"
-#include "sema/body/merge.h"
-#include "sema/body/result.h"
-#include "sema/body/task_plan.h"
-
 #include <chrono>
 #include <cstdio>
 #include <exception>
@@ -21,6 +16,10 @@
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
+#include "sema/body/dispatch.h"
+#include "sema/body/merge.h"
+#include "sema/body/result.h"
+#include "sema/body/task_plan.h"
 #include "source/source_file.h"
 #include "source/span.h"
 
@@ -335,11 +334,11 @@ static int RunProbe() {
   bool caught_runtime = false;
   try {
     (void)RunParallelBodyChecks(err_fix.program, err_keys,
-                                   ReadBodyWorkerPolicy(4), [](BodyResult& br) {
-                                     if (br.key.decl_index == 2) {
-                                       throw std::runtime_error("boom_l4_10");
-                                     }
-                                   });
+                                ReadBodyWorkerPolicy(4), [](BodyResult& br) {
+                                  if (br.key.decl_index == 2) {
+                                    throw std::runtime_error("boom_l4_10");
+                                  }
+                                });
   } catch (const std::runtime_error& e) {
     caught_runtime = std::string(e.what()) == "boom_l4_10";
   }
