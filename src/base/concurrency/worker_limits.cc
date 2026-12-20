@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -214,6 +215,29 @@ size_t FrontendWorkers(size_t count) {
 }
 bool HasExplicitJobs() noexcept {
   return frontend_jobs.load(std::memory_order_relaxed) > 0;
+}
+
+BodyWorkerPolicy ReadBodyWorkerPolicy(std::size_t explicit_jobs) {
+  auto value = AgniEnv("PARALLEL_BODIES");
+  if (value) {
+    for (char& c : *value) {
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    if (*value == "off" || *value == "0" || *value == "false") {
+      return {false, explicit_jobs};
+    }
+  }
+  return {true, explicit_jobs};
+}
+
+std::size_t BodyWorkerPolicy::Workers(std::size_t tasks) const {
+  if (!enabled || tasks <= 1) {
+    return 1;
+  }
+  if (explicit_jobs != 0) {
+    return std::min(explicit_jobs, tasks);
+  }
+  return std::max<std::size_t>(1, FrontendWorkers(tasks));
 }
 
 }  // namespace crux

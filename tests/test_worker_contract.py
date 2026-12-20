@@ -8,6 +8,16 @@ def main(executable):
     env = dict(os.environ, AGNI_INTERNAL_JOBSERVER="off")
     env.pop("AGNI_INTERNAL_STACK_THREAD", None)
     env.pop("AGNI_INTERNAL_STACK_SIZE", None)
+    for setting in (None, "false", "FaLSe", "OFF", "off", "0", "1", "on", "no"):
+        settings = dict(env)
+        settings.pop("AGNI_PARALLEL_BODIES", None)
+        if setting is not None:
+            settings["AGNI_PARALLEL_BODIES"] = setting
+        run = subprocess.run([executable, "body-policy"], env=settings, timeout=20,
+                             text=True, capture_output=True, check=True)
+        disabled = setting in ("false", "FaLSe", "OFF", "off", "0")
+        if run.stdout != ("1 1 1\n" if disabled else "1 3 8\n") or run.stderr:
+            raise AssertionError(f"body-policy {setting!r} got {run.stdout!r} {run.stderr!r}")
     for mode, code, message in [
             ("nested", 0, b""),
             ("fallback", 0, b""),

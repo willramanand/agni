@@ -31915,14 +31915,15 @@ class Phases {
                 break;
             }
         }
-        const bool allow_parallel = !program.navigating && !any_focused && !program.resolutions &&
-                                    !thread_scopes_bound() && parallel_bodies_enabled() &&
-                                    FrontendWorkers(order.size() * 8 + 16) > 1;
+        const bool eligible = !program.navigating && !any_focused && !program.resolutions &&
+                              !thread_scopes_bound();
+        const auto body_policy = eligible ? ReadBodyWorkerPolicy() : BodyWorkerPolicy{false, 0};
+        const bool allow_parallel = body_policy.Workers(order.size() * 8 + 16) > 1;
         std::vector<BodyTaskKey> planned_tasks;
         size_t planned_workers = 1;
         if (allow_parallel) {
             planned_tasks = plan_body_tasks(program, order, 1, 1 << 16, true);
-            planned_workers = body_check_workers(planned_tasks.size(), 0);
+            planned_workers = body_policy.Workers(planned_tasks.size());
         }
         if (planned_workers <= 1) {
             for (size_t index : order) {
@@ -31999,7 +32000,7 @@ class Phases {
                     WaveDiagnostics diagnostics(program);
                     std::vector<BodyResult> wave_results;
                     const BodyMergeStats mstats = run_parallel_body_checks(
-                        program, wave_keys, 0,
+                        program, wave_keys, body_policy,
                         [&](BodyResult& br) {
                             const size_t slot = slot_of(br.key);
                             Function& orig = fn_for_key(br.key);
@@ -32033,7 +32034,7 @@ class Phases {
                 }
 
                 total_stats.tasks += keys.size();
-                const size_t batch_workers = body_check_workers(keys.size(), 0);
+                const size_t batch_workers = body_policy.Workers(keys.size());
                 total_stats.workers = std::max(total_stats.workers, batch_workers);
                 const bool run_batch_serial = batch_workers <= 1;
                 if (!run_batch_serial) {

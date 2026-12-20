@@ -22,13 +22,11 @@
 #include "model/program.h"
 #include "model/surface_hash.h"
 #include "model/type.h"
-#include "platform/environment.h"
 #include "sema/body/instance_request.h"
 #include "source/source_file.h"
 #include "source/span.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <exception>
 #include <functional>
@@ -44,30 +42,6 @@
 #include <vector>
 
 namespace crux {
-
-// Kill switch (`AGNI_PARALLEL_BODIES=off|0|false`).
-inline bool parallel_bodies_enabled() {
-    if (const auto val = AgniEnv("PARALLEL_BODIES")) {
-        std::string low = *val;
-        for (char& c : low) {
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        }
-        if (low == "off" || low == "0" || low == "false") {
-            return false;
-        }
-    }
-    return true;
-}
-
-inline size_t body_check_workers(size_t task_count, size_t explicit_jobs = 0) {
-    if (task_count <= 1 || !parallel_bodies_enabled()) {
-        return 1;
-    }
-    if (explicit_jobs > 0) {
-        return std::min(explicit_jobs, task_count);
-    }
-    return std::max<size_t>(1, FrontendWorkers(task_count));
-}
 
 // Deterministic identity and reserved local symbol budget for one function body task.
 struct BodyTaskKey {
@@ -408,7 +382,8 @@ merge_body_results(Program& program, std::vector<BodyResult>& results,
 // task order, and merging deterministically in `(unit_index, is_synthesized, decl_index)` order.
 template <typename TaskFn>
 BodyMergeStats run_parallel_body_checks(
-    Program& program, const std::vector<BodyTaskKey>& keys, size_t explicit_jobs, TaskFn&& run_one,
+    Program& program, const std::vector<BodyTaskKey>& keys, BodyWorkerPolicy policy,
+    TaskFn&& run_one,
     std::vector<BodyResult>* out_results = nullptr,
     const std::function<void(const BodyResult&, const DeferredInstanceRequest&)>&
         on_unique_instance = {},
@@ -418,7 +393,7 @@ BodyMergeStats run_parallel_body_checks(
         local_results[i].reset_for(keys[i]);
     }
 
-    const size_t workers = body_check_workers(keys.size(), explicit_jobs);
+    const size_t workers = policy.Workers(keys.size());
     const std::vector<std::exception_ptr> exceptions =
         RunFrontendPool(workers, keys.size(), [&](size_t idx) -> bool {
             try {

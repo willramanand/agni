@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/concurrency/worker_limits.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
 #include "model/declarations.h"
@@ -166,7 +167,7 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
   std::vector<BodyResult> raw_results;
 
   BodyMergeStats stats = run_parallel_body_checks(
-      fix.program, keys, jobs,
+      fix.program, keys, ReadBodyWorkerPolicy(jobs),
       [&](BodyResult& br) {
         // Reversed sleep jitter so later tasks often finish earlier under
         // parallel pool.
@@ -192,9 +193,10 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
                 std::to_string(br.key.decl_index) + "_" +
                 (br.key.is_synthesized ? "s" : "f"),
             Span{0, 1},
+            {},
         });
         if (br.key.decl_index % 2 == 0) {
-          br.record_warning(Diagnostic{"W0001", "warn", Span{0, 1}});
+          br.record_warning(Diagnostic{"W0001", "warn", Span{0, 1}, {}});
         }
 
         // Intentional canonical instance collision across workers (dedup winner
@@ -309,10 +311,9 @@ static int RunProbe() {
 #else
   ::setenv("AGNI_PARALLEL_BODIES", "off", 1);
 #endif
-  require(!parallel_bodies_enabled(),
-          "kill switch did not disable parallel bodies");
-  require(body_check_workers(16, 8) == 1,
-          "kill switch did not clamp workers to 1");
+  const auto disabled = ReadBodyWorkerPolicy(8);
+  require(!disabled.enabled, "kill switch did not disable parallel bodies");
+  require(disabled.Workers(16) == 1, "kill switch did not clamp workers to 1");
 #ifdef _WIN32
   _putenv_s("AGNI_PARALLEL_BODIES", "");
 #else
@@ -320,13 +321,18 @@ static int RunProbe() {
 #endif
 
   // 4. Verify non-Stop exception rethrows deterministically.
+  const auto resumed = ReadBodyWorkerPolicy(8);
+  require(
+      disabled.Workers(16) == 1 && resumed.Workers(16) == 8 &&
+          resumed.Workers(3) == 3 && resumed.Workers(0) == 1,
+      "request worker selection changed after the environment was restored");
   BuiltFixture err_fix = make_program();
   std::vector<BodyTaskKey> err_keys =
       plan_body_tasks(err_fix.program, {0}, 100, 16, false);
   bool caught_runtime = false;
   try {
-    (void)run_parallel_body_checks(err_fix.program, err_keys, 4,
-                                   [](BodyResult& br) {
+    (void)run_parallel_body_checks(err_fix.program, err_keys,
+                                   ReadBodyWorkerPolicy(4), [](BodyResult& br) {
                                      if (br.key.decl_index == 2) {
                                        throw std::runtime_error("boom_l4_10");
                                      }

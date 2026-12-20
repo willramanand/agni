@@ -6,6 +6,7 @@
 #include <string_view>
 #include <thread>
 
+#include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
 #include "platform/crash.h"
 #include "platform/fault_line.h"
@@ -54,6 +55,12 @@ int main(int argc, char** argv) try {
     return 2;
   }
   const std::string_view mode = argv[1];
+  if (mode == "body-policy") {
+    const auto policy = crux::ReadBodyWorkerPolicy(8);
+    std::printf("%zu %zu %zu\n", policy.Workers(0), policy.Workers(3),
+                policy.Workers(20));
+    return 0;
+  }
   if (mode == "nested" || mode == "fallback") {
     return NestedTasks(mode == "fallback") ? 0 : 1;
   }

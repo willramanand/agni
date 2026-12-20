@@ -29,6 +29,16 @@ std::size_t DefaultCodegenWorkers(std::size_t count, int opt_level,
 void SetFrontendJobs(std::size_t jobs);
 std::size_t FrontendWorkers(std::size_t count);
 
+// Read the kill switch once per body-check request. Planning, batch sizing
+// and dispatch must agree about whether this request can use workers.
+struct BodyWorkerPolicy {
+  bool enabled;
+  std::size_t explicit_jobs;
+  std::size_t Workers(std::size_t tasks) const;
+};
+
+BodyWorkerPolicy ReadBodyWorkerPolicy(std::size_t explicit_jobs = 0);
+
 // True only for an explicit -j request. The global jobserver respects a
 // separately configured system-wide limit even in this mode.
 bool HasExplicitJobs() noexcept;
