@@ -7,6 +7,8 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <system_error>
+#include <utility>
 
 #include "backend/llvm/emit.h"
 #include "backend/llvm/llvm_api.h"
@@ -29,6 +31,7 @@
 #include "native_tools.hpp"
 #include "noop.hpp"
 #include "partition/partition.h"
+#include "partition/reachability.h"
 #include "platform/environment.h"
 #include "platform/files.h"
 #include "progress.hpp"
@@ -51,7 +54,12 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
   // one LLVM context per CGU.
   session.active = "code_generation";
   const lowering::ErrorTraceScope error_trace_scope(file_request.error_traces);
-  const auto cgus = PlanPartition(program, file_request.opt_level);
+  auto planned_cgus =
+      TryPlanPartition(program, file_request.opt_level, ReachabilityOptions{});
+  if (!planned_cgus) {
+    source.fail("E9000", planned_cgus.error(), {0, 0});
+  }
+  const auto cgus = std::move(*planned_cgus);
   const LoweringOptions lowering_options{file_request.trace_resources,
                                          false,
                                          false,
@@ -67,7 +75,14 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
                                          false,
                                          false,
                                          {}};
-  fs::create_directories(file_request.output);
+  std::error_code dir_ec;
+  fs::create_directories(file_request.output, dir_ec);
+  if (dir_ec) {
+    source.fail("E9000",
+                "cannot create output directory " +
+                    file_request.output.string() + ": " + dir_ec.message(),
+                {0, 0});
+  }
   SettleLoweringMemos(program);
   const bool allow_fast_obj = file_plan.backend_key == "fast";
   // Same backend choice as the linking build, which sends every CGU through

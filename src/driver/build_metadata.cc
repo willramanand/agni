@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -197,8 +198,10 @@ std::vector<std::string> BuildMetadata::Write(const Source& source,
   const auto build_record_file = EnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
   std::optional<std::string> build_record;
   if (build_record_file && !build_record_file->empty()) {
+    std::error_code rec_ec;
+    const auto abs = fs::absolute(file_request.output, rec_ec);
     build_record =
-        build_record_header(fs::absolute(file_request.output), false);
+        build_record_header(rec_ec ? file_request.output : abs, false);
   }
   // Content hashes (sources, interfaces) count toward the bytes_hashed counter.
   auto content_fingerprint = [&](const std::string& text) {

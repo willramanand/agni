@@ -1,7 +1,10 @@
 #include "driver/cache_state.h"
 
+#include <expected>
 #include <filesystem>
-#include <stdexcept>
+#include <string>
+#include <system_error>
+#include <utility>
 
 #include "backend/ir_failure.h"
 #include "base/digest.h"
@@ -13,26 +16,25 @@
 
 namespace crux {
 namespace fs = std::filesystem;
-namespace {
-Digest ResolveSecret(const FileRequest& request, const NoopProbe& probe,
-                     SnapshotPlan& snapshots, bool use_store) {
+
+std::expected<Digest, std::string> CacheState::ResolveSecret(
+    const FileRequest& request, const NoopProbe& probe, SnapshotPlan& snapshots,
+    bool use_store) {
   Digest secret;
   if (probe.secret_value) {
     secret = *probe.secret_value;
   } else {
     auto loaded = LoadOrCreateCacheSecret();
     if (!loaded) {
-      throw std::runtime_error(loaded.error());
+      return std::unexpected(loaded.error());
     }
     secret = *loaded;
   }
   if (use_store) snapshots.EnsureStdCache(request, secret);
   return secret;
 }
-}  // namespace
 
-CacheState::CacheState(const FileRequest& request, IrFault fault,
-                       const NoopProbe& probe, SnapshotPlan& snapshots,
+CacheState::CacheState(const FileRequest& request, IrFault fault, Digest secret,
                        const fs::path& directory,
                        const fs::path& object_directory)
     : ir_directory(directory / "ir"),
@@ -43,8 +45,13 @@ CacheState::CacheState(const FileRequest& request, IrFault fault,
       // A cached success must never hide a fault (D41). Emitting fresh textual
       // IR requires every unit to be lowered even on a cache hit (D59).
       use_store(fault == IrFault::None && !request.emit_llvm),
-      secret(ResolveSecret(request, probe, snapshots, use_store)),
-      stat_index(secret, fs::absolute(request.cache_root / "stat-index.v1"),
+      secret(secret),
+      stat_index(secret,
+                 [&] {
+                   std::error_code ec;
+                   auto p = fs::absolute(request.cache_root / "stat-index.v1", ec);
+                   return ec ? (request.cache_root / "stat-index.v1") : p;
+                 }(),
                  request.no_incremental || !use_store || StatIndexBypassed()),
       store(object_directory, secret) {}
 }  // namespace crux

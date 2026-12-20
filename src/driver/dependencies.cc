@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <set>
 #include <string>
+#include <system_error>
 #include <string_view>
 #include <tuple>
 #include <vector>
@@ -57,20 +58,19 @@ std::vector<std::string> CollectDependencies(
   if (!extra_runtime.empty()) {
     deps.push_back(extra_runtime.string());
   }
+  auto abs_norm = [](const fs::path& p) {
+    std::error_code ec;
+    const auto abs = fs::absolute(p, ec);
+    return (ec ? p : abs).lexically_normal().string();
+  };
   if (!file_request.source_plan_path.empty()) {
-    deps.push_back(fs::absolute(file_request.source_plan_path)
-                       .lexically_normal()
-                       .string());
+    deps.push_back(abs_norm(file_request.source_plan_path));
   }
   if (!file_request.test_modules_path.empty()) {
-    deps.push_back(fs::absolute(file_request.test_modules_path)
-                       .lexically_normal()
-                       .string());
+    deps.push_back(abs_norm(file_request.test_modules_path));
   }
   if (exporting) {
-    deps.push_back(fs::absolute(file_request.file_export.selector)
-                       .lexically_normal()
-                       .string());
+    deps.push_back(abs_norm(file_request.file_export.selector));
   }
   for (const auto& archive : file_request.link_archives) {
     deps.push_back(archive);
@@ -84,7 +84,8 @@ void WriteDepfile(const FileRequest& file_request, std::string_view dep_target,
     return;
   }
   if (!file_request.emit_deps_path.parent_path().empty()) {
-    fs::create_directories(file_request.emit_deps_path.parent_path());
+    std::error_code ec;
+    fs::create_directories(file_request.emit_deps_path.parent_path(), ec);
   }
   WriteWholeFile(file_request.emit_deps_path, format_depfile(dep_target, deps));
 }

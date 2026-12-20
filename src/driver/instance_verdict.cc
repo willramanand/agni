@@ -4,15 +4,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <ios>
 #include <iostream>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "base/digest.h"
@@ -27,14 +28,14 @@
 #include "partition/instantiator.h"
 #include "partition/partition.h"
 #include "platform/environment.h"
+#include "source/source_file.h"
 
 namespace crux {
 namespace fs = std::filesystem;
 
 namespace {
-InstanceVerdicts LoadInstanceVerdicts(const Program& program,
-                                      const Instantiator& inst,
-                                      const Partition& result) {
+std::expected<InstanceVerdicts, std::string> LoadInstanceVerdicts(
+    const Program& program, const Instantiator& inst, const Partition& result) {
   const size_t n = result.instances.size();
   if (n == 0 || program.units.empty() || !InstanceVerdictCacheEnabled() ||
       RecheckMode() == "fault" ||
@@ -50,7 +51,7 @@ InstanceVerdicts LoadInstanceVerdicts(const Program& program,
   } else {
     auto loaded = LoadOrCreateCacheSecret();
     if (!loaded) {
-      throw std::runtime_error(loaded.error());
+      return std::unexpected(loaded.error());
     }
     secret = *loaded;
   }
@@ -160,7 +161,14 @@ void WriteVerdictJsonReport(const fs::path& path,
 
 void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
                            Partition& result, uint64_t* borrow_work) {
-  auto decision = LoadInstanceVerdicts(program, inst, result);
+  auto loaded_decision = LoadInstanceVerdicts(program, inst, result);
+  if (!loaded_decision) {
+    if (!program.units.empty() && program.units[0]->source) {
+      program.units[0]->source->fail("E9000", loaded_decision.error(), {0, 0});
+    }
+    return;
+  }
+  auto& decision = *loaded_decision;
   auto& stats = decision.stats;
   const auto& next_cache = decision.next;
   RecheckInstances(program, result, decision.need_recheck, borrow_work,
@@ -178,7 +186,10 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
       } else {
         auto loaded = LoadOrCreateCacheSecret();
         if (!loaded) {
-          throw std::runtime_error(loaded.error());
+          if (!program.units.empty() && program.units[0]->source) {
+            program.units[0]->source->fail("E9000", loaded.error(), {0, 0});
+          }
+          return;
         }
         secret = *loaded;
       }

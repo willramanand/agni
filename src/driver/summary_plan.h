@@ -1,5 +1,6 @@
 #ifndef AGNI_SRC_DRIVER_SUMMARY_PLAN_H_
 #define AGNI_SRC_DRIVER_SUMMARY_PLAN_H_
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -45,9 +46,10 @@ struct SummaryPlan {
                        std::filesystem::path slot);
   SummaryPlan(const SummaryPlan&) = delete;
   SummaryPlan& operator=(const SummaryPlan&) = delete;
-  void Read(const FileRequest& file_request, const FilePlan& file_plan,
-            const BuildIdentity& build_identity, const NoopProbe& input_probe,
-            SnapshotPlan& snapshots, Timings& timings, SummaryOptions options);
+  [[nodiscard]] std::expected<void, std::string> Read(
+      const FileRequest& file_request, const FilePlan& file_plan,
+      const BuildIdentity& build_identity, const NoopProbe& input_probe,
+      SnapshotPlan& snapshots, Timings& timings, SummaryOptions options);
   void Publish(const FileRequest& file_request, SnapshotPlan& snapshots,
                Timings& timings, const SummaryProducts& products);
   const std::filesystem::path request_slot;

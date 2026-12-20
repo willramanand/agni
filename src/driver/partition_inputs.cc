@@ -4,13 +4,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -64,10 +65,10 @@ ReachabilityOptions ReachOptions(const FileRequest& file_request,
   return opts;
 }
 
-void VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& file_request,
-                      Program& program, const NoopProbe& input_probe,
-                      const WarmRecheck& warm, SummaryPlan& summary_plan,
-                      Timings& timings) {
+std::expected<void, std::string> VerifyUnitInputs(
+    PartitionInputs& inputs, const FileRequest& file_request, Program& program,
+    const NoopProbe& input_probe, const WarmRecheck& warm,
+    SummaryPlan& summary_plan, Timings& timings) {
   auto& unit_inputs = inputs.unit_inputs;
   auto& summaries = summary_plan.bodies;
   Digest build_secret;
@@ -76,7 +77,7 @@ void VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& file_request,
   } else {
     auto loaded = LoadOrCreateCacheSecret();
     if (!loaded) {
-      throw std::runtime_error(loaded.error());
+      return std::unexpected(loaded.error());
     }
     build_secret = *loaded;
   }
@@ -133,6 +134,7 @@ void VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& file_request,
       }
     });
   }
+  return {};
 }
 void LoadReachability(PartitionInputs& inputs, const FileRequest& file_request,
                       const Program& program, SnapshotPlan& snapshots,
@@ -218,23 +220,34 @@ void LoadReachability(PartitionInputs& inputs, const FileRequest& file_request,
 }
 }  // namespace
 
-Partition PartitionInputs::Prepare(
+std::expected<Partition, std::string> PartitionInputs::Prepare(
     const FileRequest& file_request, const FilePlan& file_plan,
     Program& program, const NoopProbe& input_probe, const WarmRecheck& warm,
     SnapshotPlan& snapshots, SummaryPlan& summary_plan, Timings& timings) {
   auto& summaries = summary_plan.bodies;
-  summary_reach_file = fs::absolute(
-      file_request.cache_root / summary_plan.request_slot / "summaries.reach");
-  VerifyUnitInputs(*this, file_request, program, input_probe, warm,
-                   summary_plan, timings);
+  std::error_code reach_ec;
+  const auto reach_path =
+      file_request.cache_root / summary_plan.request_slot / "summaries.reach";
+  const auto abs_reach = fs::absolute(reach_path, reach_ec);
+  summary_reach_file = reach_ec ? reach_path : abs_reach;
+  if (auto verified = VerifyUnitInputs(*this, file_request, program,
+                                       input_probe, warm, summary_plan,
+                                       timings);
+      !verified) {
+    return std::unexpected(verified.error());
+  }
   LoadReachability(*this, file_request, program, snapshots, summary_plan);
   // D33: one object per CGU, and under --emit-llvm one `ir/<i>.ll` each (D35).
-  auto cgus = timings.measure("partition", [&] {
-    return PlanPartition(program, file_request.opt_level,
-                         ReachOptions(file_request, file_plan, program),
-                         summary_reach ? &*summary_reach : nullptr,
-                         &timings.counters.borrow_work);
+  auto planned_cgus = timings.measure("partition", [&] {
+    return TryPlanPartition(program, file_request.opt_level,
+                            ReachOptions(file_request, file_plan, program),
+                            summary_reach ? &*summary_reach : nullptr,
+                            &timings.counters.borrow_work);
   });
+  if (!planned_cgus) {
+    return std::unexpected(planned_cgus.error());
+  }
+  auto cgus = std::move(*planned_cgus);
   timings.counters.instances = cgus.instances.size();         // R4c c4 (D117)
   timings.counters.instances_placed = cgus.instances_placed;  // P2 b7
   timings.counters.instance_verdict_hits = cgus.instance_verdict_hits;

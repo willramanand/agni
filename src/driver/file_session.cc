@@ -162,12 +162,22 @@ int FileSession::Execute(FileAttempt attempt) {
                        !file_plan.library;
   auto warm = TryWarmRecheck(*this, file_plan, build_identity, module,
                              {is_exec, retry, syntax_failed, fault});
-  SnapshotPlan snapshots(file_request, file_plan, build_identity, input_probe,
-                         timings, {warm.reused, retry, syntax_failed, fault});
+  SnapshotPlan snapshots;
+  if (auto loaded_snaps = snapshots.Load(
+          file_request, file_plan, build_identity, input_probe, timings,
+          {warm.reused, retry, syntax_failed, fault});
+      !loaded_snaps) {
+    source.fail("E9000", loaded_snaps.error(), {0, 0});
+  }
   SummaryPlan summary_plan(file_request.cache_root, std::move(initial_slot));
   const auto& request_slot = summary_plan.request_slot;
-  summary_plan.Read(file_request, file_plan, build_identity, input_probe,
-                    snapshots, timings, {warm.reused, retry, fault});
+  if (auto read_sum =
+          summary_plan.Read(file_request, file_plan, build_identity,
+                            input_probe, snapshots, timings,
+                            {warm.reused, retry, fault});
+      !read_sum) {
+    source.fail("E9000", read_sum.error(), {0, 0});
+  }
   auto& summaries = summary_plan.bodies;
   if (!file_request.file_export.selector.empty()) {
     models = exporter.open(source, file_request.file_export.selector);
@@ -227,9 +237,13 @@ int FileSession::Execute(FileAttempt attempt) {
       fs::absolute(file_request.cache_root / "objects");
   fs::create_directories(object_directory);
   PartitionInputs inputs;
-  const auto cgus =
+  auto prepared_cgus =
       inputs.Prepare(file_request, file_plan, program, input_probe, warm,
                      snapshots, summary_plan, timings);
+  if (!prepared_cgus) {
+    source.fail("E9000", prepared_cgus.error(), {0, 0});
+  }
+  const auto cgus = std::move(*prepared_cgus);
   const size_t cgu_count = cgus.cgus.size();
   // Per-run scratch space: everything is produced here (or beside the output)
   // and renamed into place, so an interrupted build leaves no partially written
@@ -237,7 +251,13 @@ int FileSession::Execute(FileAttempt attempt) {
   std::optional<ScratchDirectory> staging_scope;
   staging_scope.emplace(cache / "staging");
   const auto& staging = *staging_scope;
-  CacheState cache_state(file_request, fault, input_probe, snapshots, cache,
+  const bool use_store = fault == IrFault::None && !file_request.emit_llvm;
+  auto cache_secret =
+      CacheState::ResolveSecret(file_request, input_probe, snapshots, use_store);
+  if (!cache_secret) {
+    source.fail("E9000", cache_secret.error(), {0, 0});
+  }
+  CacheState cache_state(file_request, fault, *cache_secret, cache,
                          object_directory);
   CguArtifacts artifacts(cgu_count, cgus.cross_unit_inline);
   // Reached extern C declarations' vendored and system link libraries (L5.1b,

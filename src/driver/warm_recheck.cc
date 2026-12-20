@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -117,7 +118,12 @@ std::string BuildWarmKey(const FileRequest& file_request,
   add_field(file_plan.sanitize_key);
   add_field(file_plan.unsafe_checks_key);
   add_field(file_plan.lto_key);
-  add_field(fs::absolute(file_request.cache_root).lexically_normal().string());
+  std::error_code cache_ec;
+  const auto abs_cache = fs::absolute(file_request.cache_root, cache_ec);
+  add_field(
+      (cache_ec ? file_request.cache_root : abs_cache)
+          .lexically_normal()
+          .string());
   add_field(AgniEnv("STD_CACHE").value_or(""));
   add_field(EnvironmentValue("AGNI_INTERNAL_SUMMARIES").value_or(""));
   add_field(EnvironmentValue("AGNI_INTERNAL_BORROW_SMALL").value_or(""));
@@ -161,31 +167,27 @@ void ReturnWarmCandidate(std::unique_ptr<WarmProgramEntry>& cand,
       return;
     }
   }
-  try {
-    if (root_was_installed) {
-      forget_root_checking(*cand->program);
-      if (cand->program->instances_forgotten || cand->program->reclaim_failed ||
-          cand->program->snapshot_reclaim_failed) {
-        cand.reset();
-        return;
-      }
-      auto& root_unit = *cand->program->units[0];
-      Module clean_stub;
-      clean_stub.name = std::move(root_unit.module.name);
-      clean_stub.imports = std::move(root_unit.module.imports);
-      root_unit.module = std::move(clean_stub);
-      root_unit.inactive_spans.clear();
-      root_unit.implicit_import_uses.clear();
-      root_unit.source = cand->root_source.get();
-      cand->root_stubbed = true;
-    } else {
-      cand->program->units[0]->source = cand->root_source.get();
+  if (root_was_installed) {
+    forget_root_checking(*cand->program);
+    if (cand->program->instances_forgotten || cand->program->reclaim_failed ||
+        cand->program->snapshot_reclaim_failed) {
+      cand.reset();
+      return;
     }
-    cand->program->body_summaries = nullptr;
-    DaemonStoreWarmProgram(std::move(cand));
-  } catch (...) {
-    cand.reset();
+    auto& root_unit = *cand->program->units[0];
+    Module clean_stub;
+    clean_stub.name = std::move(root_unit.module.name);
+    clean_stub.imports = std::move(root_unit.module.imports);
+    root_unit.module = std::move(clean_stub);
+    root_unit.inactive_spans.clear();
+    root_unit.implicit_import_uses.clear();
+    root_unit.source = cand->root_source.get();
+    cand->root_stubbed = true;
+  } else {
+    cand->program->units[0]->source = cand->root_source.get();
   }
+  cand->program->body_summaries = nullptr;
+  DaemonStoreWarmProgram(std::move(cand));
 }
 
 }  // namespace

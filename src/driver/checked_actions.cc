@@ -51,6 +51,7 @@ void CheckLint(FileSession& session, const FilePlan& file_plan,
   auto& active = session.active;
   auto& checks = session.checks;
   active = "lint";
+  // Wave R6: lint_with_policy (src/lint.cpp) still throws std::runtime_error.
   try {
     for (auto& d : lint_with_policy(program, nullptr, file_request.strict_build,
                                     file_plan.source_plan.get(),
@@ -137,7 +138,10 @@ int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
     if (site.error) {
       source.fail("E0005", *site.error, {0, 0});
     }
-    const auto root = fs::absolute(file_request.doc_out).lexically_normal();
+    std::error_code root_ec;
+    const auto abs_root = fs::absolute(file_request.doc_out, root_ec);
+    const auto root =
+        (root_ec ? file_request.doc_out : abs_root).lexically_normal();
     for (const auto& page :
          site.pages) {  // check every page before writing any
       const auto place = (root / fs::path(page.path)).lexically_normal();
@@ -163,8 +167,10 @@ int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
   if (file_request.doc_out.empty()) {
     std::cout << text;
   } else {
+    std::error_code doc_ec;
+    const auto abs_doc = fs::absolute(file_request.doc_out, doc_ec);
     file_request.doc_out =
-        fs::absolute(file_request.doc_out).lexically_normal();
+        (doc_ec ? file_request.doc_out : abs_doc).lexically_normal();
     if (output_guard.Protects(file_request.doc_out)) {
       source.fail("E0005", "doc output must not overwrite an input source",
                   {0, 0});
@@ -193,7 +199,15 @@ void PublishModels(FileSession& session, Program& program,
       source.fail("E0005", exporter.conflict + path.string(), {0, 0});
     }
   }
-  fs::create_directories(file_request.file_export.output);
+  std::error_code dir_ec;
+  fs::create_directories(file_request.file_export.output, dir_ec);
+  if (dir_ec) {
+    source.fail("E9000",
+                "cannot create export directory " +
+                    file_request.file_export.output.string() + ": " +
+                    dir_ec.message(),
+                {0, 0});
+  }
   for (const auto& [name, bytes] : artifacts) {
     const auto path = file_request.file_export.output / name;
     std::error_code ec;

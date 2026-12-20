@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <system_error>
 #include <utility>
 
 #include "driver/file_plan.h"
@@ -37,10 +38,14 @@ BuildIdentity::BuildIdentity(const FileRequest& file_request,
   // the CGU slot.
   request.source_path = source.path;
   request.module_root = file_request.module_root;
+  std::error_code out_ec;
   request.requested_output =
       file_request.output.empty()
           ? fs::path{}
-          : fs::absolute(file_request.output).lexically_normal();
+          : [&] {
+              const auto abs = fs::absolute(file_request.output, out_ec);
+              return (out_ec ? file_request.output : abs).lexically_normal();
+            }();
   request.cache_root = file_request.cache_root;
   request.timings_path = file_request.timings_path;
   request.emit_deps_path = file_request.emit_deps_path;

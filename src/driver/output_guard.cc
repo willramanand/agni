@@ -63,10 +63,14 @@ bool OutputGuard::Protects(const fs::path& destination) {
         continue;
       }
       if (!dest_weak) {
-        dest_weak = fs::weakly_canonical(destination);
+        std::error_code ec;
+        const auto weak = fs::weakly_canonical(destination, ec);
+        dest_weak = ec ? destination.lexically_normal() : weak;
       }
       if (!entry.weak) {
-        entry.weak = fs::weakly_canonical(entry.path);
+        std::error_code ec;
+        const auto weak = fs::weakly_canonical(entry.path, ec);
+        entry.weak = ec ? entry.path.lexically_normal() : weak;
       }
       if (*dest_weak == *entry.weak) {
         return true;

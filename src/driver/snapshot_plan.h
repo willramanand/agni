@@ -1,5 +1,6 @@
 #ifndef AGNI_SRC_DRIVER_SNAPSHOT_PLAN_H_
 #define AGNI_SRC_DRIVER_SNAPSHOT_PLAN_H_
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -35,11 +36,13 @@ std::string StdSummaryContext(const FileRequest& file_request,
 // destroyed. The active index points into loaded_pkg_snapshots. Clearing the
 // index on fallback leaves the original storage alive.
 struct SnapshotPlan {
-  SnapshotPlan(const FileRequest& file_request, const FilePlan& file_plan,
-               const BuildIdentity& build_identity, NoopProbe& input_probe,
-               Timings& timings, SnapshotOptions options);
+  SnapshotPlan();
   SnapshotPlan(const SnapshotPlan&) = delete;
   SnapshotPlan& operator=(const SnapshotPlan&) = delete;
+  [[nodiscard]] std::expected<void, std::string> Load(
+      const FileRequest& file_request, const FilePlan& file_plan,
+      const BuildIdentity& build_identity, NoopProbe& input_probe,
+      Timings& timings, SnapshotOptions options);
   void EnsureStdCache(const FileRequest& file_request, const Digest& sec);
 
   std::optional<StdlibCache> std_cache;

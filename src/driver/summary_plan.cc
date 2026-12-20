@@ -1,8 +1,8 @@
 #include "driver/summary_plan.h"
 
+#include <expected>
 #include <filesystem>
 #include <iostream>
-#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -32,17 +32,24 @@
 namespace crux {
 namespace fs = std::filesystem;
 
+namespace {
+fs::path AbsolutePath(const fs::path& path) {
+  std::error_code ec;
+  const auto abs = fs::absolute(path, ec);
+  return ec ? path : abs;
+}
+}  // namespace
+
 SummaryPlan::SummaryPlan(const fs::path& cache_root, fs::path slot)
     : request_slot(std::move(slot)),
-      summary_file(fs::absolute(cache_root / request_slot / "summaries")),
+      summary_file(AbsolutePath(cache_root / request_slot / "summaries")),
       summary_size_file(
-          fs::absolute(cache_root / request_slot / "summaries.size")) {}
+          AbsolutePath(cache_root / request_slot / "summaries.size")) {}
 
-void SummaryPlan::Read(const FileRequest& file_request,
-                       const FilePlan& file_plan,
-                       const BuildIdentity& build_identity,
-                       const NoopProbe& input_probe, SnapshotPlan& snapshots,
-                       Timings& timings, SummaryOptions options) {
+std::expected<void, std::string> SummaryPlan::Read(
+    const FileRequest& file_request, const FilePlan& file_plan,
+    const BuildIdentity& build_identity, const NoopProbe& input_probe,
+    SnapshotPlan& snapshots, Timings& timings, SummaryOptions options) {
   auto& summaries = bodies;
   // P2 b4 (src/cache/summary.h): module summaries on builds that reach the CGU
   // store; every mode that reads checked bodies elsewhere (layout / lint / docs
@@ -94,7 +101,7 @@ void SummaryPlan::Read(const FileRequest& file_request,
     } else {
       auto loaded = LoadOrCreateCacheSecret();
       if (!loaded) {
-        throw std::runtime_error(loaded.error());
+        return std::unexpected(loaded.error());
       }
       summaries->secret = *loaded;
     }
@@ -135,6 +142,7 @@ void SummaryPlan::Read(const FileRequest& file_request,
     }
     summaries->Index();
   }
+  return {};
 }
 void SummaryPlan::Publish(const FileRequest& file_request,
                           SnapshotPlan& snapshots, Timings& timings,
@@ -164,7 +172,8 @@ void SummaryPlan::Publish(const FileRequest& file_request,
     const auto text = FormatSummaries(summaries->secret, collected_sum);
     const auto current = ReadBounded(summary_file, text.size() + 1);
     if (current.status != BoundedRead::kOk || current.text != text) {
-      fs::create_directories(summary_file.parent_path());
+      std::error_code ec;
+      fs::create_directories(summary_file.parent_path(), ec);
       ReplaceFileContents(summary_file, text);
     }
     DaemonStoreSummaryFile(summary_file, summaries->secret, collected_sum);

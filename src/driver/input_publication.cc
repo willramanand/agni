@@ -157,7 +157,8 @@ RecordedInputs InputPublication::Write(
                                InputManifestSizeBound());
   }
   if (text) {
-    fs::create_directories(input_manifest_file.parent_path());
+    std::error_code ec;
+    fs::create_directories(input_manifest_file.parent_path(), ec);
     ReplaceFileContents(input_manifest_file, *text);
   } else {
     std::error_code ignored;

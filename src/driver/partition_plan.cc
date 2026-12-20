@@ -3,12 +3,14 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
+#include <cstdio>
+#include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <optional>
 #include <ratio>
-#include <stdexcept>
+#include <string>
 #include <system_error>
 #include <utility>
 
@@ -42,6 +44,19 @@ Partition PlanPartition(Program& program, int opt_level,
                         const ReachabilityOptions& reach_opts,
                         const SummaryReachMap* summary_reach,
                         uint64_t* borrow_work) {
+  auto planned = TryPlanPartition(program, opt_level, reach_opts, summary_reach,
+                                  borrow_work);
+  if (!planned) {
+    std::fprintf(stderr, "internal error: %s\n", planned.error().c_str());
+    std::fflush(stderr);
+    std::abort();
+  }
+  return std::move(*planned);
+}
+
+std::expected<Partition, std::string> TryPlanPartition(
+    Program& program, int opt_level, const ReachabilityOptions& reach_opts,
+    const SummaryReachMap* summary_reach, uint64_t* borrow_work) {
   namespace fs = std::filesystem;
   const auto counters =
       active_work ? InstanceCounters{&active_work->user, &active_work->standard}
@@ -69,17 +84,18 @@ Partition PlanPartition(Program& program, int opt_level,
   if (use_memo) {
     memo_dir = PartitionMemoDirectory();
     if (memo_dir) {
-      try {
-        const auto t0 = std::chrono::steady_clock::now();
-        if (program.body_summaries) {
-          memo_secret = program.body_summaries->secret;
-        } else {
-          auto loaded = LoadOrCreateCacheSecret();
-          if (!loaded) {
-            throw std::runtime_error(loaded.error());
-          }
+      const auto t0 = std::chrono::steady_clock::now();
+      if (program.body_summaries) {
+        memo_secret = program.body_summaries->secret;
+      } else {
+        auto loaded = LoadOrCreateCacheSecret();
+        if (loaded) {
           memo_secret = *loaded;
+        } else if (trace_memo) {
+          std::cerr << "[partition-memo] invalid_or_tampered\n";
         }
+      }
+      if (memo_secret) {
         const Digest slot_key = ComputePartitionSlotKey(*memo_secret, program,
                                                         opt_level, reach_opts);
         const fs::path memo_file = *memo_dir / (ToHex(slot_key) + ".pmem");
@@ -99,52 +115,53 @@ Partition PlanPartition(Program& program, int opt_level,
               ComputePartitionMemoKey(*memo_secret, program, opt_level,
                                       reach_opts, summary_reach, &*candidate);
           if (!key_info) {
-            std::rethrow_exception(key_info.error());
-          }
-          const auto t2 = std::chrono::steady_clock::now();
-          if (DigestEqual(candidate->program_digest,
-                          key_info->program_digest) &&
-              MaterializePartitionMemo(program, *candidate, result, counters)) {
-            const auto t3 = std::chrono::steady_clock::now();
-            PopulateMemoryNames(program, result);
-            const auto t4 = std::chrono::steady_clock::now();
             if (trace_memo) {
-              auto ms = [](auto a, auto b) {
-                return std::chrono::duration<double, std::milli>(b - a).count();
-              };
-              std::cerr << "[partition-memo] hit " << memo_file.string()
-                        << " read=" << ms(t0, t1) << "ms key=" << ms(t1, t2)
-                        << "ms mat=" << ms(t2, t3) << "ms mem=" << ms(t3, t4)
-                        << "ms\n";
+              std::cerr << "[partition-memo] invalid_or_tampered\n";
             }
-            return result;
-          }
-          if (trace_memo) {
-            size_t mismatch_u = SIZE_MAX;
-            for (size_t u = 0; u < program.units.size() &&
-                               u < candidate->unit_placements.size() &&
-                               u < key_info->unit_placements.size();
-                 ++u) {
-              if (!DigestEqual(candidate->unit_placements[u],
-                               key_info->unit_placements[u])) {
-                mismatch_u = u;
-                break;
+            DiscardPartitionReplay(program, result, strategy, placement);
+          } else {
+            const auto t2 = std::chrono::steady_clock::now();
+            if (DigestEqual(candidate->program_digest,
+                            key_info->program_digest) &&
+                MaterializePartitionMemo(program, *candidate, result,
+                                         counters)) {
+              const auto t3 = std::chrono::steady_clock::now();
+              PopulateMemoryNames(program, result);
+              const auto t4 = std::chrono::steady_clock::now();
+              if (trace_memo) {
+                auto ms = [](auto a, auto b) {
+                  return std::chrono::duration<double, std::milli>(b - a)
+                      .count();
+                };
+                std::cerr << "[partition-memo] hit " << memo_file.string()
+                          << " read=" << ms(t0, t1) << "ms key=" << ms(t1, t2)
+                          << "ms mat=" << ms(t2, t3) << "ms mem=" << ms(t3, t4)
+                          << "ms\n";
+              }
+              return result;
+            }
+            if (trace_memo) {
+              size_t mismatch_u = SIZE_MAX;
+              for (size_t u = 0; u < program.units.size() &&
+                                 u < candidate->unit_placements.size() &&
+                                 u < key_info->unit_placements.size();
+                   ++u) {
+                if (!DigestEqual(candidate->unit_placements[u],
+                                 key_info->unit_placements[u])) {
+                  mismatch_u = u;
+                  break;
+                }
+              }
+              if (mismatch_u < program.units.size()) {
+                std::cerr << "[partition-memo] miss unit=" << mismatch_u << " ("
+                          << program.units[mismatch_u]->module.name << ")\n";
+              } else {
+                std::cerr << "[partition-memo] miss\n";
               }
             }
-            if (mismatch_u < program.units.size()) {
-              std::cerr << "[partition-memo] miss unit=" << mismatch_u << " ("
-                        << program.units[mismatch_u]->module.name << ")\n";
-            } else {
-              std::cerr << "[partition-memo] miss\n";
-            }
+            DiscardPartitionReplay(program, result, strategy, placement);
           }
-          DiscardPartitionReplay(program, result, strategy, placement);
         }
-      } catch (const std::exception&) {
-        if (trace_memo) {
-          std::cerr << "[partition-memo] invalid_or_tampered\n";
-        }
-        DiscardPartitionReplay(program, result, strategy, placement);
       }
     }
   }
@@ -167,7 +184,7 @@ Partition PlanPartition(Program& program, int opt_level,
       if (planned.error().kind == ReachabilityError::Kind::kSummaryStale) {
         throw SummaryStale{};
       }
-      throw std::runtime_error(planned.error().message);
+      return std::unexpected(planned.error().message);
     }
     plan.emplace(std::move(*planned));
     reach = &plan->reach;
@@ -184,12 +201,13 @@ Partition PlanPartition(Program& program, int opt_level,
   }
   PopulateMemoryNames(program, result);
   if (use_memo && memo_dir && memo_secret && plan) {
-    try {
-      auto key_info = ComputePartitionMemoKey(
-          *memo_secret, program, opt_level, reach_opts, summary_reach, nullptr);
-      if (!key_info) {
-        std::rethrow_exception(key_info.error());
+    auto key_info = ComputePartitionMemoKey(
+        *memo_secret, program, opt_level, reach_opts, summary_reach, nullptr);
+    if (!key_info) {
+      if (trace_memo) {
+        std::cerr << "[partition-memo] write failed: memo key error\n";
       }
+    } else {
       PartitionMemo out_memo;
       out_memo.slot_key = key_info->slot_key;
       out_memo.program_digest = key_info->program_digest;
@@ -200,11 +218,6 @@ Partition PlanPartition(Program& program, int opt_level,
         std::cerr << "[partition-memo] written "
                   << (*memo_dir / (ToHex(out_memo.slot_key) + ".pmem")).string()
                   << "\n";
-      }
-    } catch (const std::exception& ex) {
-      // Best effort: never fail a build on partition memo write error.
-      if (trace_memo) {
-        std::cerr << "[partition-memo] write failed: " << ex.what() << "\n";
       }
     }
   }

@@ -4,8 +4,9 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
-#include <stdexcept>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -248,12 +249,12 @@ void SnapshotPlan::EnsureStdCache(const FileRequest& file_request,
                       sec);
   }
 }
-SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
-                           const FilePlan& file_plan,
-                           const BuildIdentity& build_identity,
-                           NoopProbe& input_probe, Timings& timings,
-                           SnapshotOptions options)
-    : std_root_canon(shipped_std_root()) {
+SnapshotPlan::SnapshotPlan() : std_root_canon(shipped_std_root()) {}
+
+std::expected<void, std::string> SnapshotPlan::Load(
+    const FileRequest& file_request, const FilePlan& file_plan,
+    const BuildIdentity& build_identity, NoopProbe& input_probe,
+    Timings& timings, SnapshotOptions options) {
   // Phase 8A: binary precompiled checked-stdlib snapshot (`std.cxmod`) inside
   // `AGNI_STD_CACHE` (eliminates redundant stdlib parse, check, and
   // borrow-check on cold and direct non-daemon builds).
@@ -271,7 +272,7 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
     } else {
       auto loaded = LoadOrCreateCacheSecret();
       if (!loaded) {
-        throw std::runtime_error(loaded.error());
+        return std::unexpected(loaded.error());
       }
       sec = *loaded;
     }
@@ -314,6 +315,7 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
       !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
   if (pkg_snapshot_want) {
     StageScope load_scope("load_modules");
+    std::optional<std::string> secret_error;
     timings.measure("load_modules.pkg_snapshot", [&] {
       Digest sec;
       if (input_probe.secret_value) {
@@ -321,13 +323,18 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
       } else {
         auto loaded = LoadOrCreateCacheSecret();
         if (!loaded) {
-          throw std::runtime_error(loaded.error());
+          secret_error = loaded.error();
+          return;
         }
         sec = *loaded;
       }
       input_probe.secret_value = sec;
+      std::error_code pkg_dir_ec;
       const fs::path pkg_cache_dir =
-          fs::absolute(file_request.cache_root / "packages");
+          fs::absolute(file_request.cache_root / "packages", pkg_dir_ec);
+      if (pkg_dir_ec) {
+        return;
+      }
       pkg_topo_order = PackageOrder(*file_plan.source_plan);
       const std::int64_t now_ns = StdSnapshotNowNs();
       std::unordered_map<std::string, Digest> verified_package_std;
@@ -522,6 +529,10 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
         }
       }
     });
+    if (secret_error) {
+      return std::unexpected(*secret_error);
+    }
   }
+  return {};
 }
 }  // namespace crux

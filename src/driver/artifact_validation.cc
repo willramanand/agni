@@ -315,9 +315,11 @@ struct ValidationPass final : ArtifactValidation {
                                  "", file_plan.debug_name, file_request.output);
     const bool san_missing = sanitizer_runtime_missing(
         *file_plan.selected, file_request.sanitize, file_request.output);
+    std::error_code notices_ec;
     const bool notices_missing =
         require_notices &&
-        !fs::is_regular_file(ThirdPartyNoticesPath(file_request.output));
+        !fs::is_regular_file(ThirdPartyNoticesPath(file_request.output),
+                             notices_ec);
     bool dev_deps_missing = false;
     if (file_plan.dev_shared_deps_active) {
       RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");

@@ -1,5 +1,6 @@
 #ifndef AGNI_SRC_DRIVER_PARTITION_INPUTS_H_
 #define AGNI_SRC_DRIVER_PARTITION_INPUTS_H_
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -21,10 +22,10 @@ struct Timings;
 // Keep reachability and input digests alive through publication. Validate
 // skipped units before allowing the backend to use their stored summaries.
 struct PartitionInputs {
-  Partition Prepare(const FileRequest& file_request, const FilePlan& file_plan,
-                    Program& program, const NoopProbe& input_probe,
-                    const WarmRecheck& warm, SnapshotPlan& snapshots,
-                    SummaryPlan& summary_plan, Timings& timings);
+  [[nodiscard]] std::expected<Partition, std::string> Prepare(
+      const FileRequest& file_request, const FilePlan& file_plan,
+      Program& program, const NoopProbe& input_probe, const WarmRecheck& warm,
+      SnapshotPlan& snapshots, SummaryPlan& summary_plan, Timings& timings);
   std::vector<std::string> unit_inputs;
   std::filesystem::path summary_reach_file;
   std::optional<SummaryReachMap> summary_reach;

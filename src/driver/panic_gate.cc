@@ -22,6 +22,7 @@
 #include "model/unit.h"
 #include "partition/panic_graph.h"
 #include "partition/partition.h"
+#include "partition/reachability.h"
 #include "platform/files.h"
 #include "source/package_spelling.h"
 #include "source/source_file.h"
@@ -217,7 +218,12 @@ void CheckPanicReachability(Program& program, Source& report,
   // `--unsafe-checks`), so a dev `agni check` judges the same panics as the
   // release library ships with. The dev binary keeps them.
   lowering.unsafe_checks = false;
-  const auto cgus = PlanPartition(program, options.release);
+  auto planned_cgus =
+      TryPlanPartition(program, options.release, ReachabilityOptions{});
+  if (!planned_cgus) {
+    report.fail("E9000", planned_cgus.error(), {0, 0});
+  }
+  const auto cgus = std::move(*planned_cgus);
   SettleLoweringMemos(program);
   PanicGraph graph;
   for (size_t i = 0; i < cgus.cgus.size(); ++i) {

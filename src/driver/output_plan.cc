@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <string>
+#include <system_error>
 #include <string_view>
 
 #include "config.hpp"
@@ -112,7 +113,10 @@ void PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
     RequireNoLinks({}, file_request.output.parent_path(),
                    "build output directory");
   }
-  file_request.output = fs::absolute(file_request.output).lexically_normal();
+  std::error_code out_ec;
+  const auto abs_out = fs::absolute(file_request.output, out_ec);
+  file_request.output =
+      (out_ec ? file_request.output : abs_out).lexically_normal();
   if (output_guard.Protects(file_request.output)) {
     source.fail("E0005", "output must not overwrite an input source", {0, 0});
   }
@@ -127,7 +131,15 @@ void PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
                 {0, 0});
   }
   if (!file_request.output.parent_path().empty()) {
-    fs::create_directories(file_request.output.parent_path());
+    std::error_code dir_ec;
+    fs::create_directories(file_request.output.parent_path(), dir_ec);
+    if (dir_ec) {
+      source.fail("E9000",
+                  "cannot create output directory " +
+                      file_request.output.parent_path().string() + ": " +
+                      dir_ec.message(),
+                  {0, 0});
+    }
   }
   // Reported here, after the frontend and the output checks, as before the fast
   // path existed: the probes above only set the flags (a missing one also

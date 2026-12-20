@@ -2,6 +2,8 @@
 #define AGNI_SRC_DRIVER_PARTITION_PLAN_H_
 
 #include <cstdint>
+#include <expected>
+#include <string>
 
 #include "partition/partition.h"
 
@@ -23,6 +25,10 @@ Partition PlanPartition(Program& program, int opt_level,
                         const ReachabilityOptions& reach_opts,
                         const SummaryReachMap* summary_reach = nullptr,
                         uint64_t* borrow_work = nullptr);
+[[nodiscard]] std::expected<Partition, std::string> TryPlanPartition(
+    Program& program, int opt_level, const ReachabilityOptions& reach_opts,
+    const SummaryReachMap* summary_reach = nullptr,
+    uint64_t* borrow_work = nullptr);
 
 }  // namespace crux
 

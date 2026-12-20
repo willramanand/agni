@@ -1,7 +1,9 @@
 #ifndef AGNI_SRC_DRIVER_CACHE_STATE_H_
 #define AGNI_SRC_DRIVER_CACHE_STATE_H_
+#include <expected>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "base/digest.h"
@@ -19,8 +21,11 @@ enum class IrFault;
 // across validation and publication so reverting a source edit can reuse a
 // previous object. Shared objects and the stat index live outside the slot.
 struct CacheState {
-  CacheState(const FileRequest& request, IrFault fault, const NoopProbe& probe,
-             SnapshotPlan& snapshots, const std::filesystem::path& directory,
+  [[nodiscard]] static std::expected<Digest, std::string> ResolveSecret(
+      const FileRequest& request, const NoopProbe& probe,
+      SnapshotPlan& snapshots, bool use_store);
+  CacheState(const FileRequest& request, IrFault fault, Digest secret,
+             const std::filesystem::path& directory,
              const std::filesystem::path& object_directory);
 
   const std::filesystem::path ir_directory;

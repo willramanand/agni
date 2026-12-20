@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <set>
 #include <string>
+#include <system_error>
 #include <string_view>
 #include <utility>
 
@@ -325,7 +326,10 @@ bool FileRequest::ParseOutputOption(const Argument& option, Source& source) {
       source.fail("E0005", "--lib takes shared, static, or reloadable", {0, 0});
     }
   } else if (arg == "--emit-header") {
-    header_path = fs::absolute(option.Value(source)).lexically_normal();
+    const fs::path raw = option.Value(source);
+    std::error_code ec;
+    const auto abs = fs::absolute(raw, ec);
+    header_path = (ec ? raw : abs).lexically_normal();
   } else if (arg == "--test") {
     test_build = true;
   } else if (arg == "--bench") {

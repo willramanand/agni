@@ -4,6 +4,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <system_error>
 
 #include "backend/ir_failure.h"
 #include "driver/dependencies.h"
@@ -71,8 +72,9 @@ int ReuseOutput(const FileSession& session, const NoopRequest& request,
   WriteDepfile(file_request, hit.output.string(), hit.dep_inputs);
   if (const auto record = EnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
       record && !record->empty()) {
-    WriteWholeFile(*record,
-                   build_record_header(fs::absolute(hit.output), true));
+    std::error_code ec;
+    const auto abs = fs::absolute(hit.output, ec);
+    WriteWholeFile(*record, build_record_header(ec ? hit.output : abs, true));
   }
   if (file_request.strict_build) {
     progress::stop();
