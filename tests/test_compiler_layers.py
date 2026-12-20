@@ -21,6 +21,9 @@ class LayersTest(unittest.TestCase):
                                ("backend/llvm", "link"), ("backend/llvm", "driver"),
                                ("backend/llvm", "cache"),
                                ("ir", "lowering"), ("ir", "backend/llvm"), ("ir", "driver"),
+                               ("ir", "sema"), ("lowering", "sema"), ("lowering", "driver"),
+                               ("lowering", "backend/llvm"), ("lowering", "backend/x64"),
+                               ("lowering", "cache"), ("lowering", "cache/products"),
                                ("partition", "cache"), ("partition", "cache/products"),
                                ("partition", "driver"), ("partition", "lowering"),
                                ("partition", "backend/llvm"), ("partition", "backend/x64")):
