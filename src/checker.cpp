@@ -106,6 +106,7 @@
 #include "sema/generics/instance_bounds.h"
 #include "sema/generics/settle_instances.h"
 #include "sema/generics/parameters.h"
+#include "sema/generics/const_arguments.h"
 #include "sema/generics/const_evaluation.h"
 #include "sema/generics/bindings.h"
 #include "sema/generics/bounds.h"
@@ -698,67 +699,6 @@ std::pair<Structure*, Enumeration*> find_template(Program& program, Unit& unit,
     }
     return {};
 }
-Type const_arg_range_check(Source& source, const GenericParam& param, const std::string& owner,
-                           Wide value, Span span) {
-    const Type& want = *param.const_type;
-    const auto bits = static_cast<int>(want.bits());
-    const Wide low = want.signed_int() ? -(Wide{1} << (bits - 1)) : Wide{0};
-    const Wide high = want.signed_int() ? (Wide{1} << (bits - 1)) - 1 : (Wide{1} << bits) - 1;
-    if (value < low || value > high) {
-        source.fail("E0102",
-                    "const argument " + const_argument_text(value) + " is out of range for '" +
-                        param.name + ": " + want.name + "' of '" + owner + "'",
-                    span);
-    }
-    return Type{const_argument_text(value)};
-}
-// D484: the argument for `const N: usize`: an integer literal (optionally `-`), folded like an
-// array length and range-checked against N's type, an integer const item (`CAP`, `mod::CAP`), or
-// an enclosing const parameter (`Buf<T, N>`). A type there is E0102.
-Type const_type_argument(Program& program, Unit& unit, const GenericParam& param,
-                         const std::string& owner, const TypeArgument& written,
-                         const LocalNames* locals) {
-    auto& source = ActiveUnitSource(unit);
-    if (!written.value) {
-        const auto& t = written.type;
-        if (t.form == Type::Named && !t.args) {
-            if (const auto* enclosing = ConstParameter(program, t.name.str())) {
-                if (enclosing->const_type->name != param.const_type->name) {
-                    source.fail("E0102",
-                                "const parameter '" + param.name + "' of '" + owner +
-                                    "' has type " + param.const_type->name + ", got '" +
-                                    enclosing->name + "' of type " + enclosing->const_type->name,
-                                written.span);
-                }
-                return enclosing->type;
-            }
-            if (const auto found =
-                    FindCheckedIntConstant(program, unit, t.name.str(), written.span, locals,
-                                              "const generic argument", false)) {
-                return const_arg_range_check(source, param, owner, *found, written.span);
-            }
-        }
-        source.fail("E0102",
-                    "const parameter '" + param.name + "' of '" + owner +
-                        "' takes an integer constant, not a type",
-                    written.span);
-    }
-    const Expr& e = *written.value;
-    const bool negative = e.kind == Expr::Unary && e.text == "-";
-    LengthFold folded;
-    {
-        const PlaceholderScope placeholder_scope;
-        folded = FoldLengthNode(program, unit, negative ? *e.args[0] : e, locals);
-    }
-    if (folded.expr) {
-        source.fail("E0901",
-                    "const generic arguments cannot compute arithmetic on enclosing const "
-                    "parameters yet; pass the const parameter directly",
-                    written.span);
-    }
-    const Wide value = negative ? -folded.value : folded.value;
-    return const_arg_range_check(source, param, owner, value, written.span);
-}
 Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                       const LocalNames* locals) {
     const auto& written = *type.args;
@@ -848,7 +788,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
         const auto& param = generics[i];
         if (param.const_type) {
             args.push_back(
-                const_type_argument(program, unit, param, type.name.str(), written[i], locals));
+                ConstTypeArgument(program, unit, param, type.name.str(), written[i], locals));
             continue;
         }
         if (written[i].value) {
@@ -7081,7 +7021,7 @@ class Checker : private FunctionContext {
                         bound[slot] = written[wi].type;
                     } else {
                         const LocalNames locals = LocalBindingNames(scopes);
-                        bound[slot] = const_type_argument(program, unit, param, e->text,
+                        bound[slot] = ConstTypeArgument(program, unit, param, e->text,
                                                           written[wi], &locals);
                     }
                     ++wi;
@@ -7305,7 +7245,7 @@ class Checker : private FunctionContext {
             const Type& argument = *bound[i];
             if (p.const_type) {
                 if (IsConstArgument(argument)) {
-                    const_arg_range_check(s, p, e->text, const_argument_value(argument), e->span);
+                    ConstArgRangeCheck(s, p, e->text, const_argument_value(argument), e->span);
                 } else if (const auto* enclosing = ConstParameter(program, argument.name.str());
                            enclosing && enclosing->const_type->name != p.const_type->name) {
                     s.fail("E0102",

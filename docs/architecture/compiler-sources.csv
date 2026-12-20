@@ -1063,3 +1063,5 @@ src/checker.cpp,src/sema/generics/const_evaluation.h,sema,src/sema/generics/cons
 src/checker.cpp,src/sema/generics/const_evaluation.cc,sema,src/sema/generics/const_evaluation.cc,6,all,crux_frontend,bind generic const evaluation to substitution and checked IR layout
 src/checker.cpp,src/sema/types/length_folding.h,sema,src/sema/types/length_folding.h,6,all,,fold and substitute array lengths with checked arithmetic and arena-safe placeholders
 src/checker.cpp,src/sema/types/length_folding.cc,sema,src/sema/types/length_folding.cc,6,all,crux_frontend,fold and substitute array lengths with checked arithmetic and arena-safe placeholders
+src/checker.cpp,src/sema/generics/const_arguments.h,sema,src/sema/generics/const_arguments.h,6,all,,check integer const arguments against declaration ranges and enclosing parameters
+src/checker.cpp,src/sema/generics/const_arguments.cc,sema,src/sema/generics/const_arguments.cc,6,all,crux_frontend,check integer const arguments against declaration ranges and enclosing parameters

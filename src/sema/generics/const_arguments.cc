@@ -1,0 +1,85 @@
+#include "sema/generics/const_arguments.h"
+
+#include <string>
+
+#include "model/ast.h"
+#include "model/generic_param.h"
+#include "model/type.h"
+#include "model/wide_constant.h"
+#include "sema/body/worker_context.h"
+#include "sema/substitution.h"
+#include "sema/types/length_folding.h"
+#include "sema/types/resolve.h"
+#include "source/source_file.h"
+#include "source/span.h"
+
+namespace crux {
+
+Type ConstArgRangeCheck(Source& source, const GenericParam& param,
+                        const std::string& owner, Wide value, Span span) {
+  const Type& want = *param.const_type;
+  const auto bits = static_cast<int>(want.bits());
+  const Wide low = want.signed_int() ? -(Wide{1} << (bits - 1)) : Wide{0};
+  const Wide high =
+      want.signed_int() ? (Wide{1} << (bits - 1)) - 1 : (Wide{1} << bits) - 1;
+  if (value < low || value > high) {
+    source.fail("E0102",
+                "const argument " + const_argument_text(value) +
+                    " is out of range for '" + param.name + ": " + want.name +
+                    "' of '" + owner + "'",
+                span);
+  }
+  return Type{const_argument_text(value)};
+}
+// D484: the argument for `const N: usize`: an integer literal (optionally `-`),
+// folded like an array length and range-checked against N's type, an integer
+// const item (`CAP`, `mod::CAP`), or an enclosing const parameter (`Buf<T,
+// N>`). A type there is E0102.
+Type ConstTypeArgument(Program& program, Unit& unit, const GenericParam& param,
+                       const std::string& owner, const TypeArgument& written,
+                       const LocalNames* locals) {
+  auto& source = ActiveUnitSource(unit);
+  if (!written.value) {
+    const auto& t = written.type;
+    if (t.form == Type::Named && !t.args) {
+      if (const auto* enclosing = ConstParameter(program, t.name.str())) {
+        if (enclosing->const_type->name != param.const_type->name) {
+          source.fail("E0102",
+                      "const parameter '" + param.name + "' of '" + owner +
+                          "' has type " + param.const_type->name + ", got '" +
+                          enclosing->name + "' of type " +
+                          enclosing->const_type->name,
+                      written.span);
+        }
+        return enclosing->type;
+      }
+      if (const auto found =
+              FindCheckedIntConstant(program, unit, t.name.str(), written.span,
+                                     locals, "const generic argument", false)) {
+        return ConstArgRangeCheck(source, param, owner, *found, written.span);
+      }
+    }
+    source.fail("E0102",
+                "const parameter '" + param.name + "' of '" + owner +
+                    "' takes an integer constant, not a type",
+                written.span);
+  }
+  const Expr& e = *written.value;
+  const bool negative = e.kind == Expr::Unary && e.text == "-";
+  LengthFold folded;
+  {
+    const PlaceholderScope placeholder_scope;
+    folded = FoldLengthNode(program, unit, negative ? *e.args[0] : e, locals);
+  }
+  if (folded.expr) {
+    source.fail(
+        "E0901",
+        "const generic arguments cannot compute arithmetic on enclosing const "
+        "parameters yet; pass the const parameter directly",
+        written.span);
+  }
+  const Wide value = negative ? -folded.value : folded.value;
+  return ConstArgRangeCheck(source, param, owner, value, written.span);
+}
+
+}  // namespace crux
