@@ -325,6 +325,11 @@ target_link_libraries(crux-hash-tests PRIVATE agni_link agni_x64_fixtures agni_f
 target_compile_options(crux-hash-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME hash COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_hash.py"
   "$<TARGET_FILE:crux-hash-tests>" "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/test-hash-work")
+add_executable(agni-cache-wire-tests tests/cache/record_wire_test.cc)
+target_link_libraries(agni-cache-wire-tests PRIVATE crux_frontend crux_noop)
+target_compile_options(agni-cache-wire-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME cache-record-wire COMMAND agni-cache-wire-tests)
+
 add_executable(agni-program-tables-tests tests/cache/program_tables_test.cc)
 target_link_libraries(agni-program-tables-tests PRIVATE agni_snapshot_format)
 target_compile_options(agni-program-tables-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
