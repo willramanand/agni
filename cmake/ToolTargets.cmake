@@ -1,11 +1,11 @@
 # The agni tool minus its main(): the project driver, formatter and language server, shared
 # with the LSP fuzz harness (tests/fuzz/fuzz_lsp.cpp).
 add_library(crux_tool STATIC src/c_source.cpp src/upgrade.cpp src/format_main.cpp
-  src/lsp/diagnostics.cpp src/lsp/docs.cpp src/lsp/documents.cpp src/lsp/internal/project_context.cc src/lsp/features_completion.cpp src/lsp/features_format.cpp
-  src/lsp/features_navigation.cpp src/lsp/features_signature.cpp src/lsp/features_systems.cpp src/lsp/features_structure.cpp src/lsp/features_builtins.cpp
-  src/lsp/features_symbols.cpp src/lsp/interval_index.cpp src/lsp/positions.cpp src/lsp/protocol.cpp src/lsp/server.cpp
-  src/lsp/text_scan.cpp src/lsp/transport.cpp src/lsp/worker.cpp src/lsp/features_workspace.cpp src/lsp/features_rename.cpp src/lsp/features_tokens.cpp src/lsp/features_hints.cpp src/lsp/features_actions.cpp src/lsp/features_hierarchy.cpp
-  src/lsp/workspace.cpp)
+  src/lsp/diagnostics.cc src/lsp/docs.cc src/lsp/documents.cc src/lsp/internal/project_context.cc src/lsp/features_completion.cc src/lsp/features_format.cc
+  src/lsp/features_navigation.cc src/lsp/features_signature.cc src/lsp/features_systems.cc src/lsp/features_structure.cc src/lsp/features_builtins.cc
+  src/lsp/features_symbols.cc src/lsp/interval_index.cc src/lsp/positions.cc src/lsp/protocol.cc src/lsp/server.cc
+  src/lsp/text_scan.cc src/lsp/transport.cc src/lsp/worker.cc src/lsp/features_workspace.cc src/lsp/features_rename.cc src/lsp/features_tokens.cc src/lsp/features_hints.cc src/lsp/features_actions.cc src/lsp/features_hierarchy.cc
+  src/lsp/workspace.cc)
 
 # Package resolution needs manifest adapters, with no formatter generation,
 # editor navigation or code generation in its build closure.

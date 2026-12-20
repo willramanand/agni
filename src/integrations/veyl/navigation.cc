@@ -11,7 +11,7 @@
 
 #include "diagnostic_render.hpp"
 #include "integrations/veyl/cache.h"
-#include "lsp/positions.hpp"
+#include "lsp/positions.h"
 #include "lsp/project_navigation.h"
 #include "platform/files.h"
 #include "protocol/json.h"

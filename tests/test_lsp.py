@@ -25,10 +25,10 @@ TOOL=WORK=None
 TIMEOUT=30*SCALE # hang guard; shared-host load scales it (host_timing.py)
 
 def bound(name):
-    """A `constexpr size_t name = N;` from src/lsp/bounds.hpp, so tests track the real cap."""
-    text=(Path(__file__).resolve().parent.parent/'src'/'lsp'/'bounds.hpp').read_text(encoding='utf-8')
+    """A `constexpr size_t name = N;` from src/lsp/bounds.h, so tests track the real cap."""
+    text=(Path(__file__).resolve().parent.parent/'src'/'lsp'/'bounds.h').read_text(encoding='utf-8')
     found=re.search(r'constexpr\s+size_t\s+'+name+r"\s*=\s*([0-9']+)\s*;",text)
-    assert found,f'{name} not in bounds.hpp'
+    assert found,f'{name} not in bounds.h'
     return int(found.group(1).replace("'",''))
 
 def uri(path):
@@ -2570,7 +2570,7 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(),0)
 
     def test_completion_probe_double_miss_keeps_the_first_result(self):
-        # D256 miss path (features_completion.cpp): both probe texts of `foo(` miss; the first
+        # D256 miss path (features_completion.cc): both probe texts of `foo(` miss; the first
         # miss is let go for the second probe and taken back when that probe did not consume it,
         # so the answer is scope completion (module scope: the unclosed call hides the body's
         # locals) and the next probe still rechecks a base.
@@ -2997,7 +2997,7 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(),0)
 
     def test_hover_skips_four_slash_comments(self):
-        # c-debt-batch7 (crux-doc 4 row): `////` is a plain comment, never docs (src/lsp/docs.cpp);
+        # c-debt-batch7 (crux-doc 4 row): `////` is a plain comment, never docs (src/lsp/docs.cc);
         # a `///` block above still shows.
         text=('module main;\n\n'
               '//// Plain note, not docs.\n'
@@ -4600,7 +4600,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     @unittest.skipUnless(os.environ.get("CRUX_SLOW_TESTS"),"slow: its own ctest (lsp-rename-cap)")
     def test_rename_over_the_edit_cap_is_refused_whole(self):
-        # bounds.hpp max_rename_edits (100000): the declaration + cap uses = cap + 1 sites
+        # bounds.h max_rename_edits (100000): the declaration + cap uses = cap + 1 sites
         # (~8 s Debug, ~1.1 MiB doc -> full tier).
         cap=bound('max_rename_edits')
         per_line=10; lines_per_fn=100
@@ -4840,7 +4840,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def semantic_cap_case(self,functions,cap):
         # ~310 identifier references per generated fn -> the first `cap` in document order,
-        # counted + announced once per response; None = the real bounds.hpp cap.
+        # counted + announced once per response; None = the real bounds.h cap.
         body='    var x = a;\n'+'    x = x + a;\n'*100+'    return x;\n'
         text='module main;\n\n'+''.join(f'fn g{i}(a: i32): i32 {{\n{body}}}\n' for i in range(functions))
         main=self.write('main.agni',text)
@@ -4868,7 +4868,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def test_semantic_tokens_cut_at_the_cap(self):
-        # bounds.hpp max_semantic_tokens (200000), lowered to 2000 by the test-only
+        # bounds.h max_semantic_tokens (200000), lowered to 2000 by the test-only
         # agni.semanticTokenCap (D343: the 1 MiB doc took ~10 s Debug); the real cap runs in
         # test_semantic_tokens_cut_at_the_real_cap (full tier).
         self.semantic_cap_case(14,2000)
@@ -6196,7 +6196,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                     self.assertEqual(client.stop(),0)
 
     def test_code_action_no_message_predicates(self):
-        code=(Path(__file__).resolve().parents[1]/'src/lsp/features_actions.cpp').read_text(encoding='utf-8')
+        code=(Path(__file__).resolve().parents[1]/'src/lsp/features_actions.cc').read_text(encoding='utf-8')
         self.assertNotRegex(code,r'(?:\.|->)\s*message\b|parse_expected_found|split_result_type')
 
     def test_reviewed_mismatch_actions_use_current_snapshot(self):

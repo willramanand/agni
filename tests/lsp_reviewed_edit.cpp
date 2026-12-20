@@ -1,5 +1,5 @@
 // The server consumes only a complete compiler edit for the current snapshot.
-#include "lsp/reviewed_edit.hpp"
+#include "lsp/reviewed_edit.h"
 
 #include <cstdio>
 #include <exception>

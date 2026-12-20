@@ -15,7 +15,7 @@
 #include "driver/file_invocation.h"
 #include "formatter.hpp"
 #include "integrations/veyl/model_export.h"
-#include "lsp.hpp"
+#include "lsp/language_server.h"
 #include "platform/process_tuning.h"
 #include "stack.hpp"
 #include "support/tool_name.h"

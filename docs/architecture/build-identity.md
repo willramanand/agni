@@ -230,7 +230,7 @@ for the LSP edit at four jobs and 0.12 seconds unchanged.
 
 On 2026-12-12 we measured a Release build of `90106e600` on Windows x64 with Clang 23.1.1.
 Each trial used a fresh Ninja build directory. We timed `ninja -C <build> -j4 cruxc crux`
-after configuration. A comment in `src/lsp/diagnostics.cpp` changed the shared ID and caused
+after configuration. A comment in `src/lsp/diagnostics.cc` changed the shared ID and caused
 both tools to relink. The next build reported no work and preserved the header timestamp.
 Restoring the source restored the original ID. Both binaries contained the expected ID at
 each step.

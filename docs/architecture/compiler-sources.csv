@@ -165,46 +165,46 @@ src/lowering/sink.hpp,src/lowering/sink.hpp,ir,src/ir/sink.h,3,all,,relocate or 
 src/lowering/statements.cpp,src/lowering/statements.cpp,lowering,src/lowering/statements.cc,7,all,crux_frontend,relocate or retain
 src/lowering/text_sink.cpp,src/lowering/text_sink.cpp,ir,src/ir/text_sink.cc,3,all,crux_frontend,relocate or retain
 src/lowering/types.cpp,src/lowering/types.cpp,lowering,src/lowering/types.cc,7,all,crux_frontend,relocate or retain
-src/lsp.hpp,src/lsp.hpp,lsp,src/lsp/language_server.h,3,all,,relocate or retain
-src/lsp/bounds.hpp,src/lsp/bounds.hpp,lsp,src/lsp/bounds.h,3,all,,relocate or retain
-src/lsp/common.hpp,src/lsp/common.hpp,lsp/internal,src/lsp/internal/common.h,3,all,,relocate or retain
-src/lsp/diagnostics.cpp,src/lsp/diagnostics.cpp,lsp,src/lsp/diagnostics.cc,3,all,crux_tool,relocate or retain
-src/lsp/docs.cpp,src/lsp/docs.cpp,lsp,src/lsp/docs.cc,3,all,crux-doc-tests crux_tool,relocate or retain
-src/lsp/docs.hpp,src/lsp/docs.hpp,lsp,src/lsp/docs.h,3,all,,relocate or retain
-src/lsp/documents.cpp,src/lsp/documents.cpp,lsp,src/lsp/documents.cc,3,all,crux_tool,relocate or retain
-src/lsp/documents.hpp,src/lsp/documents.hpp,lsp,src/lsp/documents.h,3,all,,relocate or retain
-src/lsp/features_actions.cpp,src/lsp/features_actions.cpp,lsp,src/lsp/features_actions.cc,3,all,crux_tool,relocate or retain
-src/lsp/features_builtins.cpp,src/lsp/features_builtins.cpp,lsp,src/lsp/features_builtins.cc,3,all,crux_tool,relocate or retain
-src/lsp/features_completion.cpp,src/lsp/features_completion.cpp,lsp,src/lsp/features_completion.cc,3,all,crux_tool,relocate or retain
-src/lsp/features_format.cpp,src/lsp/features_format.cpp,lsp,src/lsp/features_format.cc,3,all,crux_tool,relocate or retain
-src/lsp/features_hierarchy.cpp,src/lsp/features_hierarchy.cpp,lsp,src/lsp/features_hierarchy.cc,3,all,crux_tool,relocate or retain
-src/lsp/features_hints.cpp,src/lsp/features_hints.cpp,lsp,src/lsp/features_hints.cc,3,all,crux_tool,relocate or retain
-src/lsp/features_navigation.cpp,src/lsp/features_navigation.cpp,lsp,src/lsp/features_navigation.cc,3,all,crux_tool,split by responsibility
-src/lsp/features_rename.cpp,src/lsp/features_rename.cpp,lsp,src/lsp/features_rename.cc,3,all,crux_tool,relocate or retain
-src/lsp/features_signature.cpp,src/lsp/features_signature.cpp,lsp,src/lsp/features_signature.cc,3,all,crux_tool,relocate or retain
-src/lsp/features_structure.cpp,src/lsp/features_structure.cpp,lsp,src/lsp/features_structure.cc,3,all,crux_tool,relocate or retain
-src/lsp/features_symbols.cpp,src/lsp/features_symbols.cpp,lsp,src/lsp/features_symbols.cc,3,all,crux_tool,relocate or retain
-src/lsp/features_systems.cpp,src/lsp/features_systems.cpp,lsp,src/lsp/features_systems.cc,3,all,crux_tool,relocate or retain
-src/lsp/features_tokens.cpp,src/lsp/features_tokens.cpp,lsp,src/lsp/features_tokens.cc,3,all,crux_tool,relocate or retain
-src/lsp/features_workspace.cpp,src/lsp/features_workspace.cpp,lsp,src/lsp/features_workspace.cc,3,all,crux_tool,relocate or retain
-src/lsp/interval_index.cpp,src/lsp/interval_index.cpp,lsp,src/lsp/interval_index.cc,3,all,crux-lsp-index-tests crux_tool,relocate or retain
-src/lsp/interval_index.hpp,src/lsp/interval_index.hpp,lsp,src/lsp/interval_index.h,3,all,,relocate or retain
-src/lsp/positions.cpp,src/lsp/positions.cpp,lsp,src/lsp/positions.cc,3,all,crux_tool,relocate or retain
-src/lsp/positions.hpp,src/lsp/positions.hpp,lsp,src/lsp/positions.h,3,all,,relocate or retain
-src/lsp/protocol.cpp,src/lsp/protocol.cpp,lsp,src/lsp/protocol.cc,3,all,crux_tool,relocate or retain
-src/lsp/protocol.hpp,src/lsp/protocol.hpp,lsp,src/lsp/protocol.h,3,all,,relocate or retain
-src/lsp/reviewed_edit.hpp,src/lsp/reviewed_edit.hpp,lsp,src/lsp/reviewed_edit.h,3,all,,relocate or retain
-src/lsp/server.cpp,src/lsp/server.cpp,lsp,src/lsp/server.cc,3,all,crux_tool,relocate or retain
-src/lsp/server.hpp,src/lsp/server.hpp,lsp,src/lsp/server.h,3,all,,relocate or retain
-src/lsp/systems.hpp,src/lsp/systems.hpp,lsp,src/lsp/systems.h,3,all,,relocate or retain
-src/lsp/text_scan.cpp,src/lsp/text_scan.cpp,lsp,src/lsp/text_scan.cc,3,all,crux_tool,relocate or retain
-src/lsp/text_scan.hpp,src/lsp/text_scan.hpp,lsp,src/lsp/text_scan.h,3,all,,relocate or retain
-src/lsp/transport.cpp,src/lsp/transport.cpp,lsp,src/lsp/transport.cc,3,all,crux_tool,relocate or retain
-src/lsp/transport.hpp,src/lsp/transport.hpp,lsp,src/lsp/transport.h,3,all,,relocate or retain
-src/lsp/worker.cpp,src/lsp/worker.cpp,lsp,src/lsp/worker.cc,3,all,crux_tool,relocate or retain
-src/lsp/worker.hpp,src/lsp/worker.hpp,lsp,src/lsp/worker.h,3,all,,relocate or retain
-src/lsp/workspace.cpp,src/lsp/workspace.cpp,lsp,src/lsp/workspace.cc,3,all,crux_tool,relocate or retain
-src/lsp/workspace.hpp,src/lsp/workspace.hpp,lsp,src/lsp/workspace.h,3,all,,relocate or retain
+src/lsp.hpp,src/lsp/language_server.h,lsp,src/lsp/language_server.h,3,all,,relocated
+src/lsp/bounds.hpp,src/lsp/bounds.h,lsp,src/lsp/bounds.h,3,all,,relocated
+src/lsp/common.hpp,src/lsp/internal/common.h,lsp/internal,src/lsp/internal/common.h,3,all,,relocated
+src/lsp/diagnostics.cpp,src/lsp/diagnostics.cc,lsp,src/lsp/diagnostics.cc,3,all,crux_tool,relocated
+src/lsp/docs.cpp,src/lsp/docs.cc,lsp,src/lsp/docs.cc,3,all,crux-doc-tests crux_tool,relocated
+src/lsp/docs.hpp,src/lsp/docs.h,lsp,src/lsp/docs.h,3,all,,relocated
+src/lsp/documents.cpp,src/lsp/documents.cc,lsp,src/lsp/documents.cc,3,all,crux_tool,relocated
+src/lsp/documents.hpp,src/lsp/documents.h,lsp,src/lsp/documents.h,3,all,,relocated
+src/lsp/features_actions.cpp,src/lsp/features_actions.cc,lsp,src/lsp/features_actions.cc,3,all,crux_tool,relocated
+src/lsp/features_builtins.cpp,src/lsp/features_builtins.cc,lsp,src/lsp/features_builtins.cc,3,all,crux_tool,relocated
+src/lsp/features_completion.cpp,src/lsp/features_completion.cc,lsp,src/lsp/features_completion.cc,3,all,crux_tool,relocated
+src/lsp/features_format.cpp,src/lsp/features_format.cc,lsp,src/lsp/features_format.cc,3,all,crux_tool,relocated
+src/lsp/features_hierarchy.cpp,src/lsp/features_hierarchy.cc,lsp,src/lsp/features_hierarchy.cc,3,all,crux_tool,relocated
+src/lsp/features_hints.cpp,src/lsp/features_hints.cc,lsp,src/lsp/features_hints.cc,3,all,crux_tool,relocated
+src/lsp/features_navigation.cpp,src/lsp/features_navigation.cc,lsp,src/lsp/features_navigation.cc,3,all,crux_tool,relocated
+src/lsp/features_rename.cpp,src/lsp/features_rename.cc,lsp,src/lsp/features_rename.cc,3,all,crux_tool,relocated
+src/lsp/features_signature.cpp,src/lsp/features_signature.cc,lsp,src/lsp/features_signature.cc,3,all,crux_tool,relocated
+src/lsp/features_structure.cpp,src/lsp/features_structure.cc,lsp,src/lsp/features_structure.cc,3,all,crux_tool,relocated
+src/lsp/features_symbols.cpp,src/lsp/features_symbols.cc,lsp,src/lsp/features_symbols.cc,3,all,crux_tool,relocated
+src/lsp/features_systems.cpp,src/lsp/features_systems.cc,lsp,src/lsp/features_systems.cc,3,all,crux_tool,relocated
+src/lsp/features_tokens.cpp,src/lsp/features_tokens.cc,lsp,src/lsp/features_tokens.cc,3,all,crux_tool,relocated
+src/lsp/features_workspace.cpp,src/lsp/features_workspace.cc,lsp,src/lsp/features_workspace.cc,3,all,crux_tool,relocated
+src/lsp/interval_index.cpp,src/lsp/interval_index.cc,lsp,src/lsp/interval_index.cc,3,all,crux-lsp-index-tests crux_tool,relocated
+src/lsp/interval_index.hpp,src/lsp/interval_index.h,lsp,src/lsp/interval_index.h,3,all,,relocated
+src/lsp/positions.cpp,src/lsp/positions.cc,lsp,src/lsp/positions.cc,3,all,crux_tool,relocated
+src/lsp/positions.hpp,src/lsp/positions.h,lsp,src/lsp/positions.h,3,all,,relocated
+src/lsp/protocol.cpp,src/lsp/protocol.cc,lsp,src/lsp/protocol.cc,3,all,crux_tool,relocated
+src/lsp/protocol.hpp,src/lsp/protocol.h,lsp,src/lsp/protocol.h,3,all,,relocated
+src/lsp/reviewed_edit.hpp,src/lsp/reviewed_edit.h,lsp,src/lsp/reviewed_edit.h,3,all,,relocated
+src/lsp/server.cpp,src/lsp/server.cc,lsp,src/lsp/server.cc,3,all,crux_tool,relocated
+src/lsp/server.hpp,src/lsp/server.h,lsp,src/lsp/server.h,3,all,,relocated
+src/lsp/systems.hpp,src/lsp/systems.h,lsp,src/lsp/systems.h,3,all,,relocated
+src/lsp/text_scan.cpp,src/lsp/text_scan.cc,lsp,src/lsp/text_scan.cc,3,all,crux_tool,relocated
+src/lsp/text_scan.hpp,src/lsp/text_scan.h,lsp,src/lsp/text_scan.h,3,all,,relocated
+src/lsp/transport.cpp,src/lsp/transport.cc,lsp,src/lsp/transport.cc,3,all,crux_tool,relocated
+src/lsp/transport.hpp,src/lsp/transport.h,lsp,src/lsp/transport.h,3,all,,relocated
+src/lsp/worker.cpp,src/lsp/worker.cc,lsp,src/lsp/worker.cc,3,all,crux_tool,relocated
+src/lsp/worker.hpp,src/lsp/worker.h,lsp,src/lsp/worker.h,3,all,,relocated
+src/lsp/workspace.cpp,src/lsp/workspace.cc,lsp,src/lsp/workspace.cc,3,all,crux_tool,relocated
+src/lsp/workspace.hpp,src/lsp/workspace.h,lsp,src/lsp/workspace.h,3,all,,relocated
 src/lsp_json.cpp,src/protocol/json.cc,protocol,src/protocol/json.cc,3,all,crux_frontend,relocated
 src/lsp_json.hpp,src/protocol/json.h,protocol,src/protocol/json.h,3,all,,relocated
 src/main.cpp,src/driver/file_session.cc,driver,src/driver/file_session.cc,5,all,agni_compiler,coordinate one checked build under the output lock

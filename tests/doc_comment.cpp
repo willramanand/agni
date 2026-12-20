@@ -5,7 +5,7 @@
 #include "diagnostics/diagnostic.h"
 #include "doc/editor.h"
 #include "doc/model.h"
-#include "lsp/docs.hpp"
+#include "lsp/docs.h"
 #include "model/module.h"
 #include "platform/environment.h"
 #include "source/source_file.h"
