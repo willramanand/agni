@@ -1,11 +1,36 @@
 # The agni tool minus its main(): the project driver, formatter and language server, shared
 # with the LSP fuzz harness (tests/fuzz/fuzz_lsp.cpp).
-add_library(crux_tool STATIC src/project.cpp src/c_source.cpp src/git_source.cpp src/registry_source.cpp src/upgrade.cpp src/format_main.cpp
+add_library(crux_tool STATIC src/c_source.cpp src/git_source.cpp src/registry_source.cpp src/upgrade.cpp src/format_main.cpp
   src/lsp/diagnostics.cpp src/lsp/docs.cpp src/lsp/documents.cpp src/lsp/features_completion.cpp src/lsp/features_format.cpp
   src/lsp/features_navigation.cpp src/lsp/features_signature.cpp src/lsp/features_systems.cpp src/lsp/features_structure.cpp src/lsp/features_builtins.cpp
   src/lsp/features_symbols.cpp src/lsp/interval_index.cpp src/lsp/positions.cpp src/lsp/protocol.cpp src/lsp/server.cpp
   src/lsp/text_scan.cpp src/lsp/transport.cpp src/lsp/worker.cpp src/lsp/features_workspace.cpp src/lsp/features_rename.cpp src/lsp/features_tokens.cpp src/lsp/features_hints.cpp src/lsp/features_actions.cpp src/lsp/features_hierarchy.cpp
   src/lsp/workspace.cpp src/package/manifest_section.cc)
+target_sources(crux_tool PRIVATE
+  src/package/add.cc
+  src/package/c_import_table.cc
+  src/package/c_imports.cc
+  src/package/c_interop_table.cc
+  src/package/c_source_lock.cc
+  src/package/c_source_table.cc
+  src/package/coff_runtime.cc
+  src/package/diagnostic.cc
+  src/package/document.cc
+  src/package/features.cc
+  src/package/graph_checks.cc
+  src/package/link_inputs.cc
+  src/package/lock_format.cc
+  src/package/lock_writer.cc
+  src/package/manifest.cc
+  src/package/manifest_path_options.cc
+  src/package/paths.cc
+  src/package/pins.cc
+  src/package/resolve.cc
+  src/package/resolve_fresh.cc
+  src/package/resolve_locked.cc
+  src/package/source_walk.cc
+  src/package/workspace.cc
+)
 # Project and editor consumers read settings and published revisions only.
 # Keep process execution, generation and deployment in the installed tool.
 add_library(agni_veyl_cache OBJECT src/integrations/veyl/manifest.cc src/integrations/veyl/cache.cc)

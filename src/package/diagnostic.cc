@@ -1,0 +1,91 @@
+#include "package/diagnostic.h"
+
+#include "project.hpp"
+#include <algorithm>
+#include <cstddef>
+#include <set>
+#include <string>
+#include <string_view>
+
+namespace crux::project::internal {
+
+[[noreturn]] void FailPackage(const std::string& code, const std::string& message) {
+    throw Error(code, message);
+}
+
+
+// H5.5 security review: a manifest / lock key echoed in a diagnostic is untrusted text (a quoted
+// TOML key may hold control bytes, terminal escapes or megabytes). Shown only when it is at most
+// 64 bytes of printable ASCII; otherwise a fixed placeholder.
+std::string ShownKey(std::string_view key) {
+    constexpr size_t max_shown = 64;
+    const bool printable =
+        std::all_of(key.begin(), key.end(), [](char c) { return c >= 0x20 && c < 0x7f; });
+    if (key.empty() || key.size() > max_shown || !printable) {
+        return "(key not shown: empty, over 64 bytes or not printable ASCII)";
+    }
+    return std::string(key);
+}
+
+
+void RequireDependencyAlias(const std::string& alias) {
+    if (!valid_alias(alias)) {
+        if (alias == "std") {
+            FailPackage("PKG0004", "dependency alias 'std' is reserved for the standard library");
+        }
+        FailPackage("PKG0004",
+             "dependency alias must be an explicit source identifier: " + ShownKey(alias));
+    }
+}
+
+
+// CI.2: a `library-dirs` entry (untrusted): `/`-separated segments of `[A-Za-z0-9_.+-]`, none
+// empty, `.` / `..` or starting with `-`, at most max_library_dir_bytes in all. So never
+// absolute, a drive (`C:`), UNC / `\` form, an alternate data stream or an escape by `..`.
+bool ValidLibraryDir(std::string_view text) {
+    if (text.empty() || text.size() > max_library_dir_bytes) {
+        return false;
+    }
+    size_t start = 0;
+    while (start <= text.size()) {
+        const auto slash = text.find('/', start);
+        const auto segment = text.substr(
+            start, slash == std::string_view::npos ? std::string_view::npos : slash - start);
+        if (segment.empty() || segment == "." || segment == ".." || segment.front() == '-' ||
+            !std::all_of(segment.begin(), segment.end(), [](char c) {
+                return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                       c == '_' || c == '.' || c == '+' || c == '-';
+            })) {
+            return false;
+        }
+        if (slash == std::string_view::npos) {
+            break;
+        }
+        start = slash + 1;
+    }
+    return true;
+}
+
+
+} // namespace crux::project::internal
+
+namespace crux::project {
+
+bool valid_alias(const std::string& value) {
+    if (value.empty() || !((value[0] >= 'a' && value[0] <= 'z') ||
+                           (value[0] >= 'A' && value[0] <= 'Z') || value[0] == '_')) {
+        return false;
+    }
+    static const std::set<std::string> reserved = {
+        "module", "import", "as",        "fn",   "struct", "enum",     "let",  "var",  "return",
+        "if",     "else",   "while",     "for",  "break",  "continue", "move", "own",  "new",
+        "drop",   "defer",  "discard",   "try",  "fails",  "match",    "pub",  "true", "false",
+        "null",   "unsafe", "interface", "impl", "const",  "std"};
+    return !reserved.contains(value) && std::all_of(value.begin(), value.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+               c == '_';
+    });
+}
+
+
+} // namespace crux::project
