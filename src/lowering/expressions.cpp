@@ -8,6 +8,7 @@
 #include "model/display.h"
 #include "model/link_name.h"
 #include "model/type.h"
+#include "model/type_identity.h"
 #include "model/wide_constant.h"
 #include "model/wide_decimal.h"
 #include "sema/reflection.h"
@@ -908,8 +909,8 @@ void Backend::construct(const Expr& e, const Addr& dest) {
             return;
         }
         if (e.text == "type_id" || e.text == "layout_id") {
-            const auto [hi, lo] = e.text == "layout_id" ? reflect_layout_id(program, e.cast_type)
-                                                        : reflect_type_id(e.cast_type);
+            const auto [hi, lo] = e.text == "layout_id" ? ReflectLayoutId(program, e.cast_type)
+                                                        : ReflectTypeId(e.cast_type);
             fn.store(fn.integer(types.i64(), std::to_string(hi)), fn.field(dest, 0));
             fn.store(fn.integer(types.i64(), std::to_string(lo)), fn.field(dest, 1));
             return;
@@ -2007,8 +2008,8 @@ Value Backend::pointer_method(const Expr& e, Value* present) {
         return fn.boolean(found_ann);
     }
     if (op == "type_id" || op == "layout_id") {
-        const auto [hi, lo] = op == "layout_id" ? reflect_layout_id(program, e.cast_type)
-                                                : reflect_type_id(e.cast_type);
+        const auto [hi, lo] = op == "layout_id" ? ReflectLayoutId(program, e.cast_type)
+                                                : ReflectTypeId(e.cast_type);
         const auto i64 = types.i64();
         auto val = fn.poison(ir(e.type));
         val = fn.insert(val, fn.integer(i64, std::to_string(hi)), 0);

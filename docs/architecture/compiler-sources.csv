@@ -1025,3 +1025,5 @@ src/layout.cpp,src/ir/record_layout.cc,ir,src/ir/record_layout.cc,3,all,agni_ir,
 src/checker.cpp,src/model/wide_decimal.h,model,src/model/wide_decimal.h,7,all,,decimal spelling of wide constants
 src/lowering/ir.cpp,src/ir/operand_text.cc,ir,src/ir/operand_text.cc,7,all,agni_ir,SSA slot names
 src/lowering/ir.hpp,src/ir/operand_text.h,ir,src/ir/operand_text.h,7,all,,SSA slot names
+src/checker.cpp,src/model/type_identity.cc,model,src/model/type_identity.cc,7,all,crux_frontend,type and layout identities
+src/checker.cpp,src/model/type_identity.h,model,src/model/type_identity.h,7,all,,type and layout identities

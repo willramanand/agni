@@ -8,7 +8,7 @@
 #include "model/link_name.h"
 #include "model/program.h"
 #include "model/type.h"
-#include "sema/reflection.h"
+#include "model/type_identity.h"
 #include "target.hpp"
 
 namespace {
@@ -16,8 +16,8 @@ using Id = std::pair<uint64_t, uint64_t>;
 
 void Check(const crux::Program& program, const crux::Type& t, Id type_id,
            Id layout_id, std::string_view link) {
-  if (crux::reflect_type_id(t) != type_id ||
-      crux::reflect_layout_id(program, t) != layout_id ||
+  if (crux::ReflectTypeId(t) != type_id ||
+      crux::ReflectLayoutId(program, t) != layout_id ||
       crux::instance_link_name("g", {t}) != link) {
     throw std::runtime_error(
         "persisted type identity, layout identity or instance name changed");

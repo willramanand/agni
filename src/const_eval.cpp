@@ -1,5 +1,6 @@
 // L-7 slice 3: the `const fn` interpreter (const_eval.hpp).
 #include "const_eval.hpp"
+#include "model/type_identity.h"
 
 #include "model/display.h"
 #include "sema/reflection.h"
@@ -577,7 +578,7 @@ struct Machine {
                     fail("type_id over an unresolved type parameter cannot run at compile time",
                          e.span);
                 }
-                const auto [hi, lo] = reflect_type_id(target);
+                const auto [hi, lo] = ReflectTypeId(target);
                 Value out;
                 out.parts.emplace_back(Wide(hi));
                 out.parts.emplace_back(Wide(lo));

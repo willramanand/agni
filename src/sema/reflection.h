@@ -6,7 +6,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "model/ast.h"
@@ -31,11 +30,6 @@ bool symbol_table_shape(const Program& program, const Type& t,
 std::optional<std::string> reflect_descriptor(const Program& program,
                                               const Type& t, std::string& why);
 uint32_t reflect_kind(const Program& program, const Type& t);
-// VG (G11): deterministic 128-bit BLAKE3 TypeId (hi, lo) and human type name of
-// `t`.
-std::pair<uint64_t, uint64_t> reflect_type_id(const Type& t);
-std::pair<uint64_t, uint64_t> reflect_layout_id(const Program& program,
-                                                const Type& t);
 std::string reflect_type_name(const Type& t);
 
 // UA.2 / UA.5 (checker.cpp -> instances.cpp): shared meta reflection queries
