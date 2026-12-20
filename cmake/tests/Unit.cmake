@@ -529,6 +529,12 @@ target_compile_options(agni-summary-tests PRIVATE -Wall -Wextra -Wconversion -Ws
 add_test(NAME summary-body-skips COMMAND agni-summary-tests)
 set_tests_properties(summary-body-skips PROPERTIES LABELS fast)
 
+add_executable(agni-reflection-tests tests/ir/reflection_test.cc)
+target_link_libraries(agni-reflection-tests PRIVATE crux_frontend)
+target_compile_options(agni-reflection-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME ir-reflection COMMAND agni-reflection-tests)
+set_tests_properties(ir-reflection PROPERTIES LABELS fast)
+
 add_executable(agni-ir-identity-tests tests/ir/identity_test.cc)
 target_link_libraries(agni-ir-identity-tests PRIVATE crux_frontend)
 target_compile_options(agni-ir-identity-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
