@@ -1,5 +1,3 @@
-#include "ast_codec.hpp"
-
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -19,6 +17,7 @@
 
 #include "base/digest.h"
 #include "build_cache.hpp"
+#include "cache/snapshot/syntax_codec.h"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
 #include "model/annotation.h"

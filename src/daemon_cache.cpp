@@ -1,6 +1,6 @@
 #include "daemon_cache.hpp"
 
-#include "ast_codec.hpp"
+#include "cache/snapshot/syntax_codec.h"
 #include "codegen/pool.hpp"
 #include "daemon.hpp"
 #include "platform/environment.h"

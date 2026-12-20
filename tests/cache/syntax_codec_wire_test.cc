@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-#include "ast_codec.hpp"
+#include "cache/snapshot/syntax_codec.h"
 #include "model/function.h"
 #include "model/module.h"
 #include "model/type.h"
