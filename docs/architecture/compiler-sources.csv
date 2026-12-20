@@ -1137,3 +1137,5 @@ src/lowering/module.cpp,src/lowering/CopyBudget.cpp,lowering,src/lowering/CopyBu
 src/lowering/module.cpp,src/lowering/Definitions.cpp,lowering,src/lowering/Definitions.cpp,7,all,agni_lowering,CGU declarations and fixed-point function and helper emission
 src/checker.cpp,src/sema/passes/TemplateSignatures.hpp,sema,src/sema/passes/TemplateSignatures.hpp,6,all,,resolve template bounds before checking module aliases in dependency order
 src/checker.cpp,src/sema/passes/TemplateSignatures.cpp,sema,src/sema/passes/TemplateSignatures.cpp,6,all,crux_frontend,resolve template bounds before checking module aliases in dependency order
+src/checker.cpp,src/sema/passes/LayoutDirectives.hpp,sema,src/sema/passes/LayoutDirectives.hpp,6,all,,resolve named layout arguments across units and validate resolved bit field widths
+src/checker.cpp,src/sema/passes/LayoutDirectives.cpp,sema,src/sema/passes/LayoutDirectives.cpp,6,all,crux_frontend,resolve named layout arguments across units and validate resolved bit field widths
