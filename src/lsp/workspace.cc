@@ -5,7 +5,6 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -376,8 +375,6 @@ class Builder {
                              // indexed
     } catch (const AnalysisCancelled&) {
       throw;
-    } catch (const std::exception& error) {
-      index_->notes.push_back(root.path.string() + ": " + error.what());
     }
     Degraded(root, program);
     if (!program || program->units.size() < 2) {

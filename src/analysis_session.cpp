@@ -33,46 +33,57 @@ const std::string* loader_overlay(const Program& program, const std::string& pat
 // `probe` answered now as the loader asks it (modules/paths.cc): open documents count as existing
 // regular files that resolve lexically while unsaved. A query that fails differs ("#", "!").
 std::string loader_answer(const InputProbe& probe, const SourceProvider& sources) {
-    try {
-        const auto path = probe_path(probe.path);
-        const auto flag = [](bool value) { return std::string(value ? "1" : "0"); };
-        std::error_code error;
-        switch (probe.kind) {
-        case InputProbe::Exists: {
-            if (sources.Text(path)) {
-                return "1";
-            }
-            return EvaluateProbe(probe);
+    const auto path = probe_path(probe.path);
+    const auto flag = [](bool value) { return std::string(value ? "1" : "0"); };
+    std::error_code error;
+    switch (probe.kind) {
+    case InputProbe::Exists: {
+        if (sources.Text(path)) {
+            return "1";
         }
-        case InputProbe::Regular: {
-            if (sources.Text(path)) {
-                return "1";
-            }
-            const bool value = fs::is_regular_file(path, error);
-            return error ? "!" : flag(value);
+        return EvaluateProbe(probe);
+    }
+    case InputProbe::Regular: {
+        if (sources.Text(path)) {
+            return "1";
         }
-        case InputProbe::Canonical: {
-            const bool exists = fs::exists(path, error);
-            if (error) {
-                return "!";
-            }
-            const auto value = sources.Text(path) && !exists ? fs::weakly_canonical(path, error)
-                                                             : fs::canonical(path, error);
-            return error ? "!" : ProbePathBytes(value);
+        const bool value = fs::is_regular_file(path, error);
+        return error ? "!" : flag(value);
+    }
+    case InputProbe::Canonical: {
+        const bool exists = fs::exists(path, error);
+        if (error) {
+            return "!";
         }
-        case InputProbe::Equivalent: {
-            const auto other = probe_path(probe.other);
-            const bool both = fs::exists(path) && fs::exists(other);
-            return flag(both ? fs::equivalent(path, other)
-                             : fs::weakly_canonical(path) == fs::weakly_canonical(other));
+        const auto value = sources.Text(path) && !exists ? fs::weakly_canonical(path, error)
+                                                         : fs::canonical(path, error);
+        return error ? "!" : ProbePathBytes(value);
+    }
+    case InputProbe::Equivalent: {
+        const auto other = probe_path(probe.other);
+        const bool exists_a = fs::exists(path, error);
+        if (error) {
+            return "#";
         }
-        case InputProbe::WeaklyCanonical:
-        case InputProbe::Directory:
-        case InputProbe::DirListing:
-            return EvaluateProbe(probe);
+        const bool exists_b = fs::exists(other, error);
+        if (error) {
+            return "#";
         }
-    } catch (const std::exception&) {
-        return "#";
+        if (exists_a && exists_b) {
+            const bool eq = fs::equivalent(path, other, error);
+            return error ? "#" : flag(eq);
+        }
+        const auto canon_a = fs::weakly_canonical(path, error);
+        if (error) {
+            return "#";
+        }
+        const auto canon_b = fs::weakly_canonical(other, error);
+        return error ? "#" : flag(canon_a == canon_b);
+    }
+    case InputProbe::WeaklyCanonical:
+    case InputProbe::Directory:
+    case InputProbe::DirListing:
+        return EvaluateProbe(probe);
     }
     return "#";
 }

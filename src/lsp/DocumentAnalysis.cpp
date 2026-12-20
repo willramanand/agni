@@ -5,15 +5,13 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
-#include <exception>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <iterator>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -43,7 +41,6 @@
 #include "source/source_file.h"
 #include "source/span.h"
 #include "support/generated_source_tree.h"
-#include "support/tool_name.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "syntax/selection.h"
@@ -236,13 +233,6 @@ Recheck Recheck(Analysis& result, Analysis& base, Module& module,
     throw;
   } catch (const Stop&) {
     return again("stopped");
-  } catch (const std::exception& error) {
-    // One counter key for every exception (agni/stats `fallbacks`); the text
-    // goes to the log.
-    const auto cli = tool_name;
-    std::fprintf(stderr, "%.*s lsp: root recheck threw, rerunning full: %s\n",
-                 static_cast<int>(cli.size()), cli.data(), error.what());
-    return again("error");
   }
   if (needs_full) {
     return again("shape");  // D242
@@ -373,20 +363,20 @@ std::shared_ptr<Analysis> AnalyzeOnce(
         result->program) {
       // D-C219: lints of the open file (W0920 counting `for`, with a quick
       // fix).
-      try {
-        for (auto& d : lint_with_policy(*result->program, &source, false,
+      auto lints = try_lint_with_policy(*result->program, &source, false,
                                         context.plan.get(),
-                                        project::kGeneratedSourceTree)) {
-          source.warnings.push_back(std::move(d));
-        }
-      } catch (const std::runtime_error& error) {
+                                        project::kGeneratedSourceTree);
+      if (!lints) {
         result->complete = false;
         source.diagnostics.push_back(
             {"E0005",
-             "lint policy unavailable, results incomplete: " +
-                 std::string(error.what()),
+             "lint policy unavailable, results incomplete: " + lints.error(),
              {0, 0},
              std::nullopt});
+      } else {
+        for (auto& d : *lints) {
+          source.warnings.push_back(std::move(d));
+        }
       }
       for (auto& d : doc::CheckDocs(*result->program, {}, &source)) {
         if (d.code != "W0700") {
@@ -399,8 +389,6 @@ std::shared_ptr<Analysis> AnalyzeOnce(
         false;  // first error already recorded in source.diagnostics
   } catch (const AnalysisCancelled&) {
     throw;  // superseded (D212): the worker drops it
-  } catch (const std::exception& error) {
-    source.diagnostics.push_back({"E9000", error.what(), {0, 0}, std::nullopt});
   }
   if (!probing && result->program && !result->program->units.empty() &&
       result->program->structures) {

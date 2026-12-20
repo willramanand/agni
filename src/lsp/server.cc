@@ -16,7 +16,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
-#include <exception>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -854,20 +853,7 @@ int Server::Run() {
     }
     auto item = std::move(pending_.front());
     pending_.pop_front();
-    try {
-      Dispatch(item);
-    } catch (const std::exception& error) {
-      Log(std::string("internal error: ") + error.what());
-      if (transport_hooks.internal_error) {
-        transport_hooks.internal_error(error.what());
-      }
-      const auto* id =
-          item.message.IsObject() ? item.message.Get("id") : nullptr;
-      if (id && item.message.Get("method")) {
-        Send(ErrorResponse(*id, -32603,
-                           std::string("internal error: ") + error.what()));
-      }
-    }
+    Dispatch(item);
     inbox_.Release(item.cost);
   }
   return *exit_code_;

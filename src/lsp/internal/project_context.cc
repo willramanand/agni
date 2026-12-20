@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdint>
 #include <exception>
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -98,7 +99,8 @@ bool IsFresh(const CachedGraph& cached) {
 }
 // The package graph of `root`, resolved once and reused while fresh. Failures
 // are not cached: the next analysis resolves again, as before the cache.
-std::shared_ptr<const CachedGraph> ResolvedGraph(const fs::path& root) {
+std::expected<std::shared_ptr<const CachedGraph>, cp::Error> ResolvedGraph(
+    const fs::path& root) {
   auto& cache = GetContextCache();
   {
     std::lock_guard guard(cache.lock);
@@ -112,7 +114,11 @@ std::shared_ptr<const CachedGraph> ResolvedGraph(const fs::path& root) {
   auto before = RootStamps(root);
   cache.resolutions.fetch_add(1, std::memory_order_relaxed);
   auto entry = std::make_shared<CachedGraph>();
-  entry->graph = cp::Resolve(root, false, false);
+  auto resolved = cp::TryResolve(root, false, false);
+  if (!resolved) {
+    return std::unexpected(resolved.error());
+  }
+  entry->graph = std::move(*resolved);
   entry->stamps = RootStamps(root);
   if (entry->stamps != before) {
     return entry;  // the manifest or lock changed while resolving: use it once,
@@ -139,21 +145,33 @@ std::shared_ptr<const CachedGraph> ResolvedGraph(const fs::path& root) {
   }
   // R6a.9e: c-import modules come from the build cache only (never libclang); a
   // cold cache is one PKG0002 "run agni build" project diagnostic.
-  cp::AttachCImports(entry->graph);
-  entry->navigation =
-      LoadProjectNavigation(entry->graph, [&](const fs::path& pointer) {
-        entry->stamps.push_back(ReadStamp(pointer));
-      });
+  if (auto attached = cp::TryAttachCImports(entry->graph); !attached) {
+    return std::unexpected(attached.error());
+  }
+  // Wave R6b: switch to TryLoadProjectNavigation
+  try {
+    entry->navigation =
+        LoadProjectNavigation(entry->graph, [&](const fs::path& pointer) {
+          entry->stamps.push_back(ReadStamp(pointer));
+        });
+  } catch (const cp::Error& error) {
+    return std::unexpected(error);
+  } catch (const std::exception& error) {
+    return std::unexpected(cp::Error{"", error.what()});
+  }
   std::lock_guard guard(cache.lock);
   cache.graphs[root] = entry;
   return entry;
 }
-std::unique_ptr<SourcePlan> PlanFor(const cp::Graph& graph,
-                                    const cp::Package& owner,
-                                    const fs::path& entry) {
+std::expected<std::unique_ptr<SourcePlan>, cp::Error> PlanFor(
+    const cp::Graph& graph, const cp::Package& owner, const fs::path& entry) {
+  auto rendered = cp::TryRenderSourcePlan(graph);
+  if (!rendered) {
+    return std::unexpected(rendered.error());
+  }
   auto plan = std::make_unique<SourcePlan>();
   plan->entry_package = owner.id;
-  plan->identity = fingerprint(cp::RenderSourcePlan(graph));
+  plan->identity = fingerprint(*rendered);
   for (const auto& [id, package] : graph.packages) {
     CompilerPackage compiler;
     compiler.root = NormalizeProjectPath(package.root);
@@ -211,39 +229,50 @@ ProjectContext ResolveProjectContext(const fs::path& file) {
                    "); analyzing this file as a standalone file";
     return context;
   }
-  try {
-    const auto cached = ResolvedGraph(canonical_root);
-    const auto& graph = cached->graph;
-    const cp::Package* owner = nullptr;
-    for (const auto& [id, package] : graph.packages) {
-      (void)id;
-      if (IsInside(file, NormalizeProjectPath(package.source_root)) &&
-          (!owner ||
-           DisplayPath(NormalizeProjectPath(package.source_root)).size() >
-               DisplayPath(NormalizeProjectPath(owner->source_root)).size())) {
-        owner = &package;
-      }
-    }
-    if (!owner) {
-      // Only a resolved graph proves the file is outside every source root; a
-      // broken manifest (resolution throws below) says nothing about the index.
-      context.outside_roots = true;
-      context.note = "file is outside the package source roots of " +
-                     DisplayPath(*manifest_root) +
-                     "; analyzing it as a standalone file";
-      return context;
-    }
-    // The open document is analyzed as the root of its own package.
-    context.navigation = cached->navigation;
-    context.plan = PlanFor(graph, *owner, file);
-    context.root = NormalizeProjectPath(owner->source_root);
-  } catch (const cp::Error& error) {
-    context.note = "project context unavailable (" + error.code + ": " +
-                   error.what() + "); analyzing this file as a standalone file";
-  } catch (const std::exception& error) {
-    context.note = std::string("project context unavailable (") + error.what() +
+  auto cached = ResolvedGraph(canonical_root);
+  if (!cached) {
+    const auto& error = cached.error();
+    const std::string detail =
+        error.code.empty() ? std::string(error.what())
+                           : error.code + ": " + error.what();
+    context.note = "project context unavailable (" + detail +
                    "); analyzing this file as a standalone file";
+    return context;
   }
+  const auto& graph = (*cached)->graph;
+  const cp::Package* owner = nullptr;
+  for (const auto& [id, package] : graph.packages) {
+    (void)id;
+    if (IsInside(file, NormalizeProjectPath(package.source_root)) &&
+        (!owner ||
+         DisplayPath(NormalizeProjectPath(package.source_root)).size() >
+             DisplayPath(NormalizeProjectPath(owner->source_root)).size())) {
+      owner = &package;
+    }
+  }
+  if (!owner) {
+    // Only a resolved graph proves the file is outside every source root; a
+    // broken manifest (resolution fails above) says nothing about the index.
+    context.outside_roots = true;
+    context.note = "file is outside the package source roots of " +
+                   DisplayPath(*manifest_root) +
+                   "; analyzing it as a standalone file";
+    return context;
+  }
+  auto plan = PlanFor(graph, *owner, file);
+  if (!plan) {
+    const auto& error = plan.error();
+    const std::string detail =
+        error.code.empty() ? std::string(error.what())
+                           : error.code + ": " + error.what();
+    context.note = "project context unavailable (" + detail +
+                   "); analyzing this file as a standalone file";
+    return context;
+  }
+  // The open document is analyzed as the root of its own package.
+  context.navigation = (*cached)->navigation;
+  context.plan = std::move(*plan);
+  context.root = NormalizeProjectPath(owner->source_root);
   return context;
 }
 std::vector<WorkspacePackage> WorkspacePackages(const fs::path& manifest_root,
@@ -257,24 +286,36 @@ std::vector<WorkspacePackage> WorkspacePackages(const fs::path& manifest_root,
            canonical_error.message() + ")";
     return result;
   }
-  try {
-    const auto cached = ResolvedGraph(canonical_root);
-    const auto& graph = cached->graph;
-    for (const auto& [id, package] : graph.packages) {
-      WorkspacePackage found;
-      found.id = id;
-      found.source_root = NormalizeProjectPath(package.source_root);
-      found.plan = PlanFor(graph, package, found.source_root / entry_name);
-      found.entry = package.entry.empty() ? fs::path{}
-                                          : NormalizeProjectPath(package.entry);
-      result.push_back(std::move(found));
+  auto cached = ResolvedGraph(canonical_root);
+  if (!cached) {
+    const auto& error = cached.error();
+    const std::string detail =
+        error.code.empty() ? std::string(error.what())
+                           : error.code + ": " + error.what();
+    note = DisplayPath(manifest_root) + ": project context unavailable (" +
+           detail + ")";
+    return result;
+  }
+  const auto& graph = (*cached)->graph;
+  for (const auto& [id, package] : graph.packages) {
+    WorkspacePackage found;
+    found.id = id;
+    found.source_root = NormalizeProjectPath(package.source_root);
+    auto plan = PlanFor(graph, package, found.source_root / entry_name);
+    if (!plan) {
+      const auto& error = plan.error();
+      const std::string detail =
+          error.code.empty() ? std::string(error.what())
+                             : error.code + ": " + error.what();
+      note = DisplayPath(manifest_root) + ": project context unavailable (" +
+             detail + ")";
+      result.clear();
+      return result;
     }
-  } catch (const cp::Error& error) {
-    note = DisplayPath(manifest_root) + ": project context unavailable (" +
-           error.code + ": " + error.what() + ")";
-  } catch (const std::exception& error) {
-    note = DisplayPath(manifest_root) + ": project context unavailable (" +
-           error.what() + ")";
+    found.plan = std::move(*plan);
+    found.entry = package.entry.empty() ? fs::path{}
+                                        : NormalizeProjectPath(package.entry);
+    result.push_back(std::move(found));
   }
   return result;
 }

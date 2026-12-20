@@ -2,7 +2,6 @@
 #include "lsp/worker.h"
 
 #include <cstddef>
-#include <exception>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -10,7 +9,6 @@
 
 #include "base/cancellation.h"
 #include "lsp/documents.h"
-#include "lsp/transport.h"
 #include "lsp/workspace.h"
 #include "stack.hpp"
 
@@ -75,13 +73,6 @@ void AnalysisWorker::Loop() {
       }
     } catch (const AnalysisCancelled&) {
       result.cancelled = true;
-    } catch (const std::exception& error) {
-      result.error = error.what();
-      if (transport_hooks.internal_error) {
-        transport_hooks.internal_error(result.error);
-      }
-    } catch (...) {
-      result.error = "unknown exception";
     }
     job.reset();  // the snapshots die here, not on the main thread's watch
     {
