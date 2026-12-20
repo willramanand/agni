@@ -396,6 +396,7 @@ class Builder {
       }
       if (HasThreadBail()) {
         ClearThreadBail();
+        program.reset();
       } else {
         program->resolutions = &resolution;
         check(*program, false);

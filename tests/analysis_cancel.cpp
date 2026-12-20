@@ -50,15 +50,24 @@ void non_throwing_polls() {
     const CancellationScope scope(&clear);
     require(!PollCancellationNonThrowing(), "bound unset flag never cancels");
 }
-#if defined(__cpp_exceptions)
 template <typename Body> bool cancels(Body&& body) {
+    ClearThreadBail();
+#if defined(__cpp_exceptions)
+    // Wave R6g-final: auto-eliminated under -fno-exceptions
     try {
         body();
     } catch (const AnalysisCancelled&) {
+        ClearThreadBail();
         return true;
     }
-    return false;
+#else
+    body();
+#endif
+    const bool cancelled = CurrentThreadBail() == ThreadBailKind::kCancelled;
+    ClearThreadBail();
+    return cancelled;
 }
+#if defined(__cpp_exceptions)
 void recover_polls() {
     std::atomic<bool> set{true};
     Source source{"cancel.agni", entry_text, {}};
@@ -76,6 +85,7 @@ void recover_polls() {
     const CancellationScope scope(&clear);
     require(recover(source, [&] { ran = true; }) && ran, "a bound, unset flag runs the body");
 }
+#endif
 void loader_polls() {
     std::atomic<bool> set{true};
     Source source{"cancel.agni", entry_text, {}};
@@ -89,24 +99,22 @@ void checker_polls() {
     Source source{"cancel.agni", entry_text, {}};
     auto module = parsed(source);
     const CancellationScope scope(&flag);
+    ClearThreadBail();
     auto program = LoadProgram(source, std::move(module), ".");
+    require(!HasThreadBail(), "loader must not cancel while flag is clear");
     flag.store(true);
     require(cancels([&] { check(program, false); }),
             "checking stops a cancelled analysis at its first declaration");
     require(source.diagnostics.empty(), "cancellation reports nothing");
 }
-#endif
 } // namespace
 int main() {
     non_throwing_polls();
 #if defined(__cpp_exceptions)
     recover_polls();
+#endif
     loader_polls();
     checker_polls();
-#else
-    (void)entry_text;
-    (void)parsed;
-#endif
     std::puts("Analysis cancellation tests passed.");
     return 0;
 }

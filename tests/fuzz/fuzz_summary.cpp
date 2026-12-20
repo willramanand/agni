@@ -31,10 +31,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#if defined(__cpp_exceptions)
+#include <exception>
+#endif
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace {

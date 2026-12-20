@@ -19,9 +19,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#if defined(__cpp_exceptions)
+#include <exception>
+#endif
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 

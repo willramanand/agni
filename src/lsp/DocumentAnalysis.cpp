@@ -426,6 +426,7 @@ std::shared_ptr<Analysis> AnalyzeOnce(
       }
       if (HasThreadBail()) {
         ClearThreadBail();
+        result->program.reset();
         result->complete = false;
         analysis_stopped = true;
       } else {

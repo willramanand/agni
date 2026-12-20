@@ -2,6 +2,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#if defined(__cpp_exceptions)
+#include <exception>
+#endif
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -424,9 +427,9 @@ Program check_pkg(const fs::path& entry_path, const fs::path& root_dir,
   } catch (const Stop&) {
     ClearThreadBail();
     fail_parse();
+    std::abort();
   }
 #endif
-  std::abort();
 }
 
 int run_suite(const fs::path& work) {
@@ -695,12 +698,17 @@ pub fn main(): i32 {
     Module m;
     require(TryLex(*std_only_src, toks) && TryParse(*std_only_src, toks, m),
             "stub parse failed");
+    ClearThreadBail();
     Program base =
         LoadProgram(*std_only_src, std::move(m), work, nullptr, target);
+    require(!HasThreadBail(), "stub load bailed");
     check(base, true);
+    require(!HasThreadBail(), "stub check bailed");
     uint64_t bw = 0;
-    require(TryCheckBorrows(base, bw), "stub borrow check failed");
+    require(TryCheckBorrows(base, bw) && !HasThreadBail(),
+            "stub borrow check failed");
     async_transform(base);
+    require(!HasThreadBail(), "stub async_transform bailed");
 
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>
         live_up_ok{
@@ -813,11 +821,16 @@ pub fn main(): i32 {
     Module m;
     require(TryLex(*stub_src, toks) && TryParse(*stub_src, toks, m),
             "stub2 parse failed");
+    ClearThreadBail();
     p = LoadProgram(*stub_src, std::move(m), work, nullptr, target);
+    require(!HasThreadBail(), "stub2 load bailed");
     check(p, true);
+    require(!HasThreadBail(), "stub2 check bailed");
     uint64_t bw = 0;
-    require(TryCheckBorrows(p, bw), "stub2 borrow check failed");
+    require(TryCheckBorrows(p, bw) && !HasThreadBail(),
+            "stub2 borrow check failed");
     async_transform(p);
+    require(!HasThreadBail(), "stub2 async_transform bailed");
 
     auto hydration = std::make_shared<StdSnapshotHydration>();
     const size_t base = p.units.size();
@@ -998,11 +1011,16 @@ pub fn main(): i32 {
       Module m;
       require(TryLex(*stub_src, toks) && TryParse(*stub_src, toks, m),
               "stub2 parse failed");
+      ClearThreadBail();
       Program p = LoadProgram(*stub_src, std::move(m), work, nullptr, target);
+      require(!HasThreadBail(), "stub2 load bailed");
       check(p, true);
+      require(!HasThreadBail(), "stub2 check bailed");
       uint64_t bw = 0;
-      require(TryCheckBorrows(p, bw), "stub2 borrow check failed");
+      require(TryCheckBorrows(p, bw) && !HasThreadBail(),
+              "stub2 borrow check failed");
       async_transform(p);
+      require(!HasThreadBail(), "stub2 async_transform bailed");
       return p;
     };
 
@@ -1280,12 +1298,22 @@ int run_refuse_link(const fs::path& linked_dir, const fs::path& real_snap_path,
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc == 4 && std::string_view(argv[1]) == "--refuse-link") {
-    return run_refuse_link(
-        fs::path(argv[2]), fs::path(argv[3]),
-        fs::path(argv[3]).parent_path().parent_path() / "pkg_alpha");
+#if defined(__cpp_exceptions)
+  // Wave R6g-final: auto-eliminated under -fno-exceptions
+  try {
+#endif
+    if (argc == 4 && std::string_view(argv[1]) == "--refuse-link") {
+      return run_refuse_link(
+          fs::path(argv[2]), fs::path(argv[3]),
+          fs::path(argv[3]).parent_path().parent_path() / "pkg_alpha");
+    }
+    require(argc == 2, "usage: pkg_snapshot_probe <work_dir>");
+    return crux::run_on_frontend_stack(
+        [&] { return run_suite(fs::path(argv[1])); });
+#if defined(__cpp_exceptions)
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "FAIL: %s\n", e.what());
+    return 1;
   }
-  require(argc == 2, "usage: pkg_snapshot_probe <work_dir>");
-  return crux::run_on_frontend_stack(
-      [&] { return run_suite(fs::path(argv[1])); });
+#endif
 }
