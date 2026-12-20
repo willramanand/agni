@@ -97,7 +97,7 @@ auto ShippedStdText(std::string_view relative) -> std::string
         return {};
     }
     const auto k_Read = ReadBounded(root / std::filesystem::path(relative), 1U << 20U);
-    return k_Read.m_Status == BoundedRead::Ok ? k_Read.m_Text : std::string{};
+    return k_Read.m_Status == BoundedRead::Status::Ok ? k_Read.m_Text : std::string{};
 }
 
 } // namespace Agni

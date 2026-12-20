@@ -111,8 +111,8 @@ std::shared_ptr<const HintIndex> BuildHintIndex(const Analysis& analysis) {
   std::vector<IntervalIndex::Entry> calls;
   for (size_t id = 0; id < references.size(); ++id) {
     const auto& reference = references[id];
-    if (reference.file != path || reference.span.end <= reference.span.m_Start ||
-        reference.span.end > text.size()) {
+    if (reference.file != path || reference.span.m_End <= reference.span.m_Start ||
+        reference.span.m_End > text.size()) {
       continue;
     }
     index->by_end.push_back(static_cast<uint32_t>(id));
@@ -120,18 +120,18 @@ std::shared_ptr<const HintIndex> BuildHintIndex(const Analysis& analysis) {
         reference.kind != SymbolReference::Method) {
       continue;
     }
-    const auto open = SkipSpace(text, reference.span.end, text.size());
+    const auto open = SkipSpace(text, reference.span.m_End, text.size());
     const auto frame = std::lower_bound(
         frames.begin(), frames.end(), open,
         [](const ScanFrame& f, size_t at) { return f.start < at; });
     if (open < text.size() && text[open] == '(' && frame != frames.end() &&
         frame->start == open && frame->end != TextScan::kUnclosed) {
-      calls.push_back({reference.span.end, frame->end, id});
+      calls.push_back({reference.span.m_End, frame->end, id});
     }
   }
   std::stable_sort(index->by_end.begin(), index->by_end.end(),
                    [&](uint32_t a, uint32_t b) {
-                     return references[a].span.end < references[b].span.end;
+                     return references[a].span.m_End < references[b].span.m_End;
                    });
   index->calls = IntervalIndex(std::move(calls));
   return index;
@@ -184,15 +184,15 @@ Json Server::InlayHints(Document& document, const Json& params) {
     // reference before the end.
     std::vector<uint32_t> visit;
     for (const auto id : index.calls.Containing(from)) {
-      if (references[id].span.end < from) {
+      if (references[id].span.m_End < from) {
         visit.push_back(static_cast<uint32_t>(id));
       }
     }
     const auto first = std::lower_bound(
         index.by_end.begin(), index.by_end.end(), from,
-        [&](uint32_t id, size_t at) { return references[id].span.end < at; });
+        [&](uint32_t id, size_t at) { return references[id].span.m_End < at; });
     for (auto at = first;
-         at != index.by_end.end() && references[*at].span.end <= to; ++at) {
+         at != index.by_end.end() && references[*at].span.m_End <= to; ++at) {
       visit.push_back(*at);
     }
     stats_.hint_references += static_cast<int64_t>(visit.size());
@@ -201,20 +201,20 @@ Json Server::InlayHints(Document& document, const Json& params) {
       const bool declaration =
           reference.target == path &&
           reference.span.m_Start == reference.declaration.m_Start &&
-          reference.span.end == reference.declaration.end;
+          reference.span.m_End == reference.declaration.m_End;
       if (reference.kind == SymbolReference::Local && declaration) {
-        if (!hint_settings_.binding_types || !inside(reference.span.end)) {
+        if (!hint_settings_.binding_types || !inside(reference.span.m_End)) {
           continue;
         }
         // Written type (`let x: T`, parameters) -> no hint.
-        const auto next = SkipSpace(text, reference.span.end, text.size());
+        const auto next = SkipSpace(text, reference.span.m_End, text.size());
         if (next < text.size() && text[next] == ':') {
           continue;
         }
         const auto type = BindingType(reference.detail);
         if (!type.empty()) {
           hints.push_back(
-              {reference.span.end, ": " + type, 1, false, false, {}});
+              {reference.span.m_End, ": " + type, 1, false, false, {}});
         }
         continue;
       }
@@ -224,7 +224,7 @@ Json Server::InlayHints(Document& document, const Json& params) {
            reference.kind != SymbolReference::Method)) {
         continue;
       }
-      const auto open = SkipSpace(text, reference.span.end, text.size());
+      const auto open = SkipSpace(text, reference.span.m_End, text.size());
       if (open >= text.size() || text[open] != '(') {
         continue;  // named, not called
       }
@@ -352,12 +352,12 @@ Json Server::InlayHints(Document& document, const Json& params) {
     // stopped earlier) has no facts and no hints.
     if (hint_settings_.moves) {
       for (const auto& move : analysis->facts.moves) {
-        if (move.source->m_Path == path && move.value.end <= text.size() &&
-            inside(move.value.end)) {
-          hints.push_back({move.value.end, "moved", 0, true, false,
+        if (move.source->m_Path == path && move.value.m_End <= text.size() &&
+            inside(move.value.m_End)) {
+          hints.push_back({move.value.m_End, "moved", 0, true, false,
                            "`" +
                                text.substr(move.value.m_Start,
-                                           move.value.end - move.value.m_Start) +
+                                           move.value.m_End - move.value.m_Start) +
                                "` moves here: later uses are errors",
                            true});
         }
@@ -478,8 +478,8 @@ Json Server::InlayHints(Document& document, const Json& params) {
     for (const auto& function : functions) {
       const auto lo = std::min(function.span.m_Start, text.size());
       const auto hi =
-          std::min(std::max(function.span.end,
-                            function.body ? function.body->span.end : 0),
+          std::min(std::max(function.span.m_End,
+                            function.body ? function.body->span.m_End : 0),
                    text.size());
       // A method's name already carries its owner (`Point.sum`), so same-name
       // methods on two types differ; twins of one name (target_conditions

@@ -28,7 +28,7 @@ void CheckCopies() {
   if (Agni::CopiedFrom(units, f) != 1) {
     throw std::runtime_error("dependency at threshold");
   }
-  ++f.span.end;
+  ++f.span.m_End;
   if (Agni::CopiedFrom(units, f) || Agni::CopiedFrom(units, f, true, 0) != 1 ||
       Agni::CopiedFrom(units, f, true, 1)) {
     throw std::runtime_error("loop bonus outside direct call");

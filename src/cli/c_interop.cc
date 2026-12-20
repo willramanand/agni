@@ -280,7 +280,7 @@ std::expected<cp::CImportLock, cp::Error> CInteropLockRow(
   }
   const auto bytes =
       Agni::ReadBounded(cx_path, Agni::bind_c::kManifestMaxBytes);
-  if (bytes.m_Status != Agni::BoundedRead::Ok) {
+  if (bytes.m_Status != Agni::BoundedRead::Status::Ok) {
     return std::unexpected(
         cp::Error("PKG0001",
                   "[c-interop] cached module unreadable or too large: " +
@@ -383,7 +383,7 @@ PackageBindings::Scan() const {
       return;
     }
     const auto read = Agni::ReadBounded(cx_file, size_t{16} * 1024 * 1024);
-    if (read.m_Status != Agni::BoundedRead::Ok) {
+    if (read.m_Status != Agni::BoundedRead::Status::Ok) {
       return;
     }
     ScanCImports(cx_file, read.m_Text, cfg, scanned_sites);
@@ -517,7 +517,7 @@ std::expected<void, cp::Error> PackageBindings::Bind(
     std::string mwhy;
     const auto man = Agni::bind_c::ReadManifest(vend_man, mwhy);
     const auto cxb = Agni::ReadBounded(vend_cx, Agni::bind_c::kHeaderMaxBytes);
-    if (!man || cxb.m_Status != Agni::BoundedRead::Ok) {
+    if (!man || cxb.m_Status != Agni::BoundedRead::Status::Ok) {
       return std::unexpected(
           cp::Error("PKG0002", "vendored [c-interop] module '" + job.module +
                                    "' is missing or unreadable"));
@@ -623,7 +623,7 @@ std::expected<void, cp::Error> PackageBindings::Bind(
     }
     const auto man_bytes = Agni::ReadBounded(hit->paths.manifest_path,
                                              Agni::bind_c::kManifestMaxBytes);
-    if (man_bytes.m_Status == Agni::BoundedRead::Ok) {
+    if (man_bytes.m_Status == Agni::BoundedRead::Status::Ok) {
       if (const auto ok = Agni::cli::WriteGeneratedFileIfChanged(
               Agni::bind_c::ManifestPath(vend_cx), man_bytes.m_Text);
           !ok) {

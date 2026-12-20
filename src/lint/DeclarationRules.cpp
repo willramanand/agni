@@ -31,14 +31,14 @@ namespace Agni {
 namespace {
 
 Span marker_removal_span(std::string_view text, const ConformanceDecl& decl) {
-    if (decl.statement && decl.statement_span.m_Start < decl.statement_span.end &&
-        decl.statement_span.end <= text.size()) {
+    if (decl.statement && decl.statement_span.m_Start < decl.statement_span.m_End &&
+        decl.statement_span.m_End <= text.size()) {
         return decl.statement_span;
     }
-    if (decl.span.m_Start >= decl.span.end || decl.span.end > text.size()) {
+    if (decl.span.m_Start >= decl.span.m_End || decl.span.m_End > text.size()) {
         return {};
     }
-    size_t after = decl.span.end;
+    size_t after = decl.span.m_End;
     while (after < text.size() && (text[after] == ' ' || text[after] == '\t')) {
         ++after;
     }
@@ -58,7 +58,7 @@ Span marker_removal_span(std::string_view text, const ConformanceDecl& decl) {
         while (before > 0 && (text[before - 1] == ' ' || text[before - 1] == '\t')) {
             --before;
         }
-        return {before, decl.span.end};
+        return {before, decl.span.m_End};
     }
     if (before >= 4 && text.substr(before - 4, 4) == "impl" &&
         (before == 4 || !word_byte(text[before - 5]))) {
@@ -66,7 +66,7 @@ Span marker_removal_span(std::string_view text, const ConformanceDecl& decl) {
         if (start > 0 && (text[start - 1] == ' ' || text[start - 1] == '\t')) {
             --start;
         }
-        return {start, decl.span.end};
+        return {start, decl.span.m_End};
     }
     return decl.span;
 }
@@ -152,9 +152,9 @@ void redundant_marker_overrides(const Unit& unit, std::vector<Diagnostic>& out) 
         d.m_Message += "' (the type satisfies `";
         d.m_Message += path;
         d.m_Message += "` structurally)";
-        d.m_Span = fix_span.m_Start < fix_span.end ? fix_span : decl.span;
+        d.m_Span = fix_span.m_Start < fix_span.m_End ? fix_span : decl.span;
         d.m_Location = unit.source->Locate(d.m_Span);
-        if (fix_span.m_Start < fix_span.end) {
+        if (fix_span.m_Start < fix_span.m_End) {
             d.m_Fix = std::string{};
         }
         auto& facts = d.m_Facts.emplace();
@@ -183,11 +183,11 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
         return is_ident_start(c) || (u >= '0' && u <= '9');
     };
     auto find_from_removal_span = [&](const Function& f) -> std::optional<Span> {
-        if (f.borrow_from.empty() || f.span.m_Start >= f.span.end || f.span.end > text.size()) {
+        if (f.borrow_from.empty() || f.span.m_Start >= f.span.m_End || f.span.m_End > text.size()) {
             return std::nullopt;
         }
-        size_t limit = f.span.end;
-        if (f.body && f.body->span.m_Start > f.span.m_Start && f.body->span.m_Start <= f.span.end) {
+        size_t limit = f.span.m_End;
+        if (f.body && f.body->span.m_Start > f.span.m_Start && f.body->span.m_Start <= f.span.m_End) {
             limit = f.body->span.m_Start;
         }
         size_t pos = f.span.m_Start;
@@ -429,10 +429,10 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
             return;
         }
         const auto rm = find_from_removal_span(f);
-        if (!rm || rm->m_Start >= rm->end) {
+        if (!rm || rm->m_Start >= rm->m_End) {
             return;
         }
-        const auto key = std::pair<size_t, size_t>{rm->m_Start, rm->end};
+        const auto key = std::pair<size_t, size_t>{rm->m_Start, rm->m_End};
         if (std::find(seen_spans.begin(), seen_spans.end(), key) != seen_spans.end()) {
             return;
         }

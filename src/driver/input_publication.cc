@@ -139,7 +139,7 @@ std::expected<RecordedInputs, std::string> InputPublication::Write(
   }
   const bool vendor_recorded = *vendor_recorded_res;
   if (cache_state.use_store && vendor_recorded &&
-      cgu_manifest.m_Status == BoundedRead::Ok && executable) {
+      cgu_manifest.m_Status == BoundedRead::Status::Ok && executable) {
     InputManifest record;
     record.context = InputContext(cache_state.secret,
                                   noop_context_fields(build_identity.request));

@@ -59,10 +59,10 @@ void BorrowChecker::suggest_argument_move(const Expr& e, const State& state,
   }
   const auto place = direct_field ? root->text + "." + e.text : root->text;
   const bool valid_span =
-      e.span.m_Start < e.span.end && e.span.end <= source.m_Text.size();
+      e.span.m_Start < e.span.m_End && e.span.m_End <= source.m_Text.size();
   const std::string_view written =
       valid_span ? std::string_view(source.m_Text)
-                       .substr(e.span.m_Start, e.span.end - e.span.m_Start)
+                       .substr(e.span.m_Start, e.span.m_End - e.span.m_Start)
                  : std::string_view{};
   if (deref_root && written != place) {
     return;
@@ -79,8 +79,8 @@ void BorrowChecker::suggest_argument_move(const Expr& e, const State& state,
         index < callee->parameters.size()) {
       const auto* declaration = program.units[unit]->source;
       const auto span = callee->parameters[index].span;
-      if (declaration && span.m_Start < span.end &&
-          span.end <= declaration->m_Text.size()) {
+      if (declaration && span.m_Start < span.m_End &&
+          span.m_End <= declaration->m_Text.size()) {
         facts.m_Origin.push_back({"contract", declaration->Locate(span),
                                 "this parameter takes its argument by value"});
       }
@@ -90,7 +90,7 @@ void BorrowChecker::suggest_argument_move(const Expr& e, const State& state,
                      current_call->dyn_slot == -1 &&
                      !current_call->operands_first && !registering_defer &&
                      e.span.m_Start > current_call->span.m_Start &&
-                     e.span.end <= current_call->span.end && valid_span &&
+                     e.span.m_End <= current_call->span.m_End && valid_span &&
                      !e.type.contains_borrow() && !deref_root;
   if (can_suggest && direct_field) {
     const auto owner = program.structures->find(root->type.name);
@@ -117,7 +117,7 @@ bool BorrowChecker::isolated_move(const Expr& e, const Expr& root,
   // this call, a later use, a loop or a write back to the same binding
   // can make a move invalid even when the argument itself is ready.
   const auto encloses = [&](Span span) {
-    return span.m_Start <= e.span.m_Start && e.span.end <= span.end;
+    return span.m_Start <= e.span.m_Start && e.span.m_End <= span.m_End;
   };
   for (const auto& instruction : cfg.instructions) {
     const auto* use = instruction.expr;
@@ -187,10 +187,10 @@ void BorrowChecker::reject_discard(const Expr& e, const Local& local,
         local.status == Local::Ready && local.moved_fields.empty() &&
         !e.type.contains_borrow() &&
         !place_index.loaned(local_root(e.symbol)) &&
-        st->span.m_Start < e.span.m_Start && e.span.m_Start < e.span.end &&
-        e.span.end <= text.size() &&
+        st->span.m_Start < e.span.m_Start && e.span.m_Start < e.span.m_End &&
+        e.span.m_End <= text.size() &&
         text.substr(st->span.m_Start).starts_with("discard") &&
-        text.substr(e.span.m_Start, e.span.end - e.span.m_Start) == e.text &&
+        text.substr(e.span.m_Start, e.span.m_End - e.span.m_Start) == e.text &&
         isolated_move(e, e, st->span.m_Start)) {
       facts.m_Notes.push_back("Write `discard move " + facts.m_Place +
                             "` only if its lifetime should end here.");

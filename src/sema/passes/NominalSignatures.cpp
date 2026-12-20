@@ -135,15 +135,15 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                                              "declare-field", std::move(note));
                             auto& facts = *d.m_Facts;
                             facts.m_Place = structure.name + "." + field.name;
-                            if (structure.span.m_Start < structure.span.end &&
-                                structure.span.end <= unit->source->m_Text.size())
+                            if (structure.span.m_Start < structure.span.m_End &&
+                                structure.span.m_End <= unit->source->m_Text.size())
                             {
                                 facts.m_Origin.push_back({"declaration", unit->source->Locate(structure.span),
                                                         "the containing structure is declared here"});
                                 if (!structure.c_layout)
                                 {
                                     const std::string& text = unit->source->m_Text;
-                                    const size_t limit = std::min(field.span.m_Start, structure.span.end);
+                                    const size_t limit = std::min(field.span.m_Start, structure.span.m_End);
                                     auto is_ident = [](unsigned char ch)
                                     {
                                         return std::isalnum(ch) || ch == '_';
@@ -195,8 +195,8 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                 "a ref struct cannot have C layout", "declare-field",
                                 "Keep the borrowed view separate from the C layout.");
                             d.m_Facts->m_Place = structure.name + "." + field.name;
-                            if (structure.span.m_Start < structure.span.end &&
-                                structure.span.end <= unit->source->m_Text.size())
+                            if (structure.span.m_Start < structure.span.m_End &&
+                                structure.span.m_End <= unit->source->m_Text.size())
                             {
                                 d.m_Facts->m_Origin.push_back({"declaration", unit->source->Locate(structure.span),
                                                            "the containing structure is declared here"});
@@ -220,8 +220,8 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                 "Keep the owner and view separate. Borrow the underlying data "
                                 "directly.");
                             d.m_Facts->m_Place = structure.name + "." + field.name;
-                            if (structure.span.m_Start < structure.span.end &&
-                                structure.span.end <= unit->source->m_Text.size())
+                            if (structure.span.m_Start < structure.span.m_End &&
+                                structure.span.m_End <= unit->source->m_Text.size())
                             {
                                 d.m_Facts->m_Origin.push_back({"declaration", unit->source->Locate(structure.span),
                                                            "the containing structure is declared here"});
@@ -323,7 +323,7 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                         annotations::DeprecationInfo var_dep_info;
                         const bool var_dep =
                             unit->source && annotations::ParseLeadingDeprecation(unit->source->m_Text, variant.span.m_Start,
-                                                                                 variant.span.end, var_dep_info);
+                                                                                 variant.span.m_End, var_dep_info);
                         const DeprecatedSuppressGuard var_dep_guard(var_dep);
                         if (!names.insert(variant.name).second)
                         {
@@ -391,8 +391,8 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                     "Use a `ref enum` for a borrowed payload or store owned "
                                     "data.");
                                 d.m_Facts->m_Place = variant.name + "." + field.name;
-                                if (variant.span.m_Start < variant.span.end &&
-                                    variant.span.end <= unit->source->m_Text.size())
+                                if (variant.span.m_Start < variant.span.m_End &&
+                                    variant.span.m_End <= unit->source->m_Text.size())
                                 {
                                     d.m_Facts->m_Origin.push_back({"declaration", unit->source->Locate(variant.span),
                                                                "the containing variant is declared here"});
@@ -409,8 +409,8 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                     "Use a `ref enum` for a borrowed payload or store owned "
                                     "data.");
                                 d.m_Facts->m_Place = variant.name + "." + field.name;
-                                if (variant.span.m_Start < variant.span.end &&
-                                    variant.span.end <= unit->source->m_Text.size())
+                                if (variant.span.m_Start < variant.span.m_End &&
+                                    variant.span.m_End <= unit->source->m_Text.size())
                                 {
                                     d.m_Facts->m_Origin.push_back({"declaration", unit->source->Locate(variant.span),
                                                                "the containing variant is declared here"});

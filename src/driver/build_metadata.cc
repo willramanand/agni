@@ -129,7 +129,7 @@ void BuildMetadata::AppendUnits(
       metadata += "{\"start_byte\":";
       metadata += std::to_string(unit.inactive_spans[j].m_Start);
       metadata += ",\"end_byte\":";
-      metadata += std::to_string(unit.inactive_spans[j].end);
+      metadata += std::to_string(unit.inactive_spans[j].m_End);
       metadata.push_back('}');
     }
     metadata += "]}";

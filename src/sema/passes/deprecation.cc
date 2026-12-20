@@ -96,7 +96,7 @@ bool CommentAllowsW0937(std::string_view raw) {
 
 bool IsW0937Suppressed(const Source& source, Span span) {
   const std::string_view text = source.m_Text;
-  if (span.m_Start >= span.end || span.end > text.size()) {
+  if (span.m_Start >= span.m_End || span.m_End > text.size()) {
     return false;
   }
   auto line_start_of = [&](size_t at) {
@@ -165,7 +165,7 @@ bool IsW0937Suppressed(const Source& source, Span span) {
   };
 
   const size_t ls = line_start_of(span.m_Start);
-  const size_t end_le = line_end_of(span.end);
+  const size_t end_le = line_end_of(span.m_End);
   if (check_range_comments(ls, end_le, false)) {
     return true;
   }
@@ -217,7 +217,7 @@ void EmitDeprecationWarning(const Program& program, const Unit& unit,
   if (decl_ptr && decl_ptr == DeprecatedOwnerGuard::Owner()) {
     return;
   }
-  if (span.m_Start >= span.end || span.end > src.m_Text.size()) {
+  if (span.m_Start >= span.m_End || span.m_End > src.m_Text.size()) {
     return;
   }
   if (IsW0937Suppressed(src, span)) {
@@ -226,7 +226,7 @@ void EmitDeprecationWarning(const Program& program, const Unit& unit,
   std::string msg = annotations::FormatDeprecationMessage(item_name, info);
   for (const auto& w : src.m_Warnings) {
     if (w.m_Code == diagnostic_rules::deprecated_use.code &&
-        w.m_Span.m_Start == span.m_Start && w.m_Span.end == span.end &&
+        w.m_Span.m_Start == span.m_Start && w.m_Span.m_End == span.m_End &&
         w.m_Message == msg) {
       return;
     }
@@ -261,7 +261,7 @@ void WarnVariantDeprecated(const Program& program, const Unit& unit, Source& s,
   const auto& v = base.variants[variant_idx];
   annotations::DeprecationInfo info;
   if (annotations::ParseLeadingDeprecation(owner->source->m_Text, v.span.m_Start,
-                                           v.span.end, info)) {
+                                           v.span.m_End, info)) {
     EmitDeprecationWarning(program, unit, s, span, base.name + "." + v.name,
                            info, &v);
   }
@@ -273,7 +273,7 @@ void WarnConstantDeprecated(const Program& program, const Unit& unit, Source& s,
   }
   annotations::DeprecationInfo info;
   if (annotations::ParseLeadingDeprecation(owner->source->m_Text, c.span.m_Start,
-                                           c.span.end, info)) {
+                                           c.span.m_End, info)) {
     EmitDeprecationWarning(program, unit, s, span, c.name, info, &c);
   }
 }

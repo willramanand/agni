@@ -163,18 +163,18 @@ std::optional<SymbolReference> EditorLinks::IndexNominal(
 // identifier spans.
 std::vector<Span> EditorLinks::IndexQualifiers(const std::string& name,
                                                Span span) {
-  auto segments = PathSpans(source_.m_Text, span.m_Start, span.end);
+  auto segments = PathSpans(source_.m_Text, span.m_Start, span.m_End);
   const auto parts = PathParts(name);
   if (segments.size() == parts.size() + 1 &&
       source_.m_Text.compare(segments.front().m_Start,
-                           segments.front().end - segments.front().m_Start,
+                           segments.front().m_End - segments.front().m_Start,
                            "new") == 0) {
     segments.erase(segments.begin());
   }
   // The root of an expanded `local.field` path carries the whole path span;
   // keep its prefix.
   if (segments.size() > parts.size()) {
-    const auto gap_start = segments[parts.size() - 1].end;
+    const auto gap_start = segments[parts.size() - 1].m_End;
     const auto gap = source_.m_Text.substr(
         gap_start, segments[parts.size()].m_Start - gap_start);
     if (gap.find(':') == std::string::npos) {
@@ -190,11 +190,11 @@ std::vector<Span> EditorLinks::IndexQualifiers(const std::string& name,
     // (D482); the `Self` segment links to it. A single-segment `Self { .. }`
     // literal never gets here (a lone `Self` segment is refused by the `i + 1
     // == parts.size()` rule below); it is linked outside IndexQualifiers.
-    if ((segment.end - segment.m_Start != parts[i].size() ||
-         source_.m_Text.compare(segment.m_Start, segment.end - segment.m_Start,
+    if ((segment.m_End - segment.m_Start != parts[i].size() ||
+         source_.m_Text.compare(segment.m_Start, segment.m_End - segment.m_Start,
                               parts[i]) != 0) &&
         (i + 1 == parts.size() ||
-         source_.m_Text.compare(segment.m_Start, segment.end - segment.m_Start,
+         source_.m_Text.compare(segment.m_Start, segment.m_End - segment.m_Start,
                               "Self") != 0)) {
       return {};
     }
@@ -249,9 +249,9 @@ void EditorLinks::IndexMember(const Expr& e, const Field& f) {
   if (!program_.resolutions || e.args.empty()) {
     return;
   }
-  Span at = MemberAfter(source_.m_Text, e.args[0]->span.end);
+  Span at = MemberAfter(source_.m_Text, e.args[0]->span.m_End);
   if (e.args[0]->span.m_Start == e.span.m_Start &&
-      e.args[0]->span.end == e.span.end) {
+      e.args[0]->span.m_End == e.span.m_End) {
     // Expanded `local.field.field` path: every node shares the whole path span.
     size_t depth = 0;
     for (const Expr* node = &e; node;
@@ -262,7 +262,7 @@ void EditorLinks::IndexMember(const Expr& e, const Field& f) {
         break;
       }
     }
-    const auto segments = PathSpans(source_.m_Text, e.span.m_Start, e.span.end);
+    const auto segments = PathSpans(source_.m_Text, e.span.m_Start, e.span.m_End);
     at = depth < segments.size() ? segments[depth] : Span{};
   }
   auto found = program_.structures->find(e.args[0]->type.name);
@@ -270,8 +270,8 @@ void EditorLinks::IndexMember(const Expr& e, const Field& f) {
     return;
   }
   if (found->second->tuple) {
-    if (e.span.end >= e.span.m_Start + f.name.size()) {
-      const Span field_span{e.span.end - f.name.size(), e.span.end};
+    if (e.span.m_End >= e.span.m_Start + f.name.size()) {
+      const Span field_span{e.span.m_End - f.name.size(), e.span.m_End};
       if (source_.m_Text.compare(field_span.m_Start, f.name.size(), f.name) == 0) {
         SymbolReference ref;
         ref.kind = SymbolReference::Field;
@@ -298,10 +298,10 @@ void EditorLinks::IndexCall(const Expr& e, const Function& f, bool instance) {
     // A bound call links to the interface requirement (the LSP adds the impls);
     // a static `T.make(..)` / `T.I.make(..)` (R4-1 slice 3) on its last path
     // segment.
-    const auto segments = PathSpans(source_.m_Text, e.span.m_Start, e.span.end);
+    const auto segments = PathSpans(source_.m_Text, e.span.m_Start, e.span.m_End);
     const auto at =
-        instance && !e.args.empty() && e.args[0]->span.end < e.span.end
-            ? MemberAfter(source_.m_Text, e.args[0]->span.end)
+        instance && !e.args.empty() && e.args[0]->span.m_End < e.span.m_End
+            ? MemberAfter(source_.m_Text, e.args[0]->span.m_End)
         : segments.empty() ? Span{}
                            : segments.back();
     AttachDerefTrace(
@@ -327,15 +327,15 @@ void EditorLinks::IndexCall(const Expr& e, const Function& f, bool instance) {
   if (!owner) {
     return;
   }
-  if (instance && !e.args.empty() && e.args[0]->span.end < e.span.end) {
+  if (instance && !e.args.empty() && e.args[0]->span.m_End < e.span.m_End) {
     AttachDerefTrace(IndexLink(program_, source_,
-                               MemberAfter(source_.m_Text, e.args[0]->span.end),
+                               MemberAfter(source_.m_Text, e.args[0]->span.m_End),
                                describe(*owner, f)),
                      e.args[0].get());
     return;
   }
   const auto segments = instance
-                            ? PathSpans(source_.m_Text, e.span.m_Start, e.span.end)
+                            ? PathSpans(source_.m_Text, e.span.m_Start, e.span.m_End)
                             : IndexQualifiers(e.text, e.span);
   if (!segments.empty()) {
     const auto ref_idx =
@@ -346,7 +346,7 @@ void EditorLinks::IndexCall(const Expr& e, const Function& f, bool instance) {
   } else if (!instance && f.method_type) {
     if (const auto at =
             OnTypeMember(e.span, f.name.substr(f.name.rfind('.') + 1));
-        at.end > at.m_Start) {
+        at.m_End > at.m_Start) {
       IndexLink(program_, source_, at, describe(*owner, f));
       IndexGenericTypePath(e);
     }
@@ -356,7 +356,7 @@ void EditorLinks::IndexCall(const Expr& e, const Function& f, bool instance) {
 // matched; link the module and type segments before the type args
 // (c-raw-mem-ed2, `memory::Uninit<u32>.new()`).
 void EditorLinks::IndexGenericTypePath(const Expr& e) {
-  const auto segments = PathSpans(source_.m_Text, e.span.m_Start, e.span.end);
+  const auto segments = PathSpans(source_.m_Text, e.span.m_Start, e.span.m_End);
   const auto parts = PathParts(e.text);
   if (segments.empty() || segments.size() + 1 != parts.size()) {
     return;
@@ -366,7 +366,7 @@ void EditorLinks::IndexGenericTypePath(const Expr& e) {
   for (size_t i = 0; i < segments.size(); ++i) {
     const auto& segment = segments[i];
     names.push_back(
-        source_.m_Text.substr(segment.m_Start, segment.end - segment.m_Start));
+        source_.m_Text.substr(segment.m_Start, segment.m_End - segment.m_Start));
     // c-raw-mem-ed4: `Twin<u8>.make()` was rewritten to the alias target
     // (D483); the type segment keeps its spelling, so it links to the alias.
     if (names.back() != parts[i] && i + 1 != segments.size()) {
@@ -392,7 +392,7 @@ void EditorLinks::IndexGenericTypePath(const Expr& e) {
 // `>` (c-generic-methods).
 Span EditorLinks::OnTypeMember(Span span, const std::string& name) const {
   const auto& text = source_.m_Text;
-  const auto end = std::min(span.end, text.size());
+  const auto end = std::min(span.m_End, text.size());
   int depth = 0;
   for (size_t i = span.m_Start; i < end; ++i) {
     const char c = text[i];
@@ -473,8 +473,8 @@ void EditorLinks::IndexInitializer(const Expr& e) {
     const auto at = IdentifierBefore(source_.m_Text, e.args[i]->span.m_Start, ':');
     for (const auto& field : found->second->fields) {
       if (field.name == e.field_names[i] &&
-          at.end - at.m_Start == field.name.size() &&
-          source_.m_Text.compare(at.m_Start, at.end - at.m_Start, field.name) == 0) {
+          at.m_End - at.m_Start == field.name.size() &&
+          source_.m_Text.compare(at.m_Start, at.m_End - at.m_Start, field.name) == 0) {
         IndexLink(program_, source_, at,
                   describe(*owner, *found->second, field));
       }

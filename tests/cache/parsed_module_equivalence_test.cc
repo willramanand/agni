@@ -46,12 +46,12 @@ struct EquivChecker {
   }
 
   bool EqSpan(const Span& x, const Span& y, std::string_view label) const {
-    return (x.m_Start == y.m_Start && x.end == y.end) ? true : Fail(label);
+    return (x.m_Start == y.m_Start && x.m_End == y.m_End) ? true : Fail(label);
   }
 
   bool EqTargetPred(const TargetPredicate& x, const TargetPredicate& y) const {
     if (x.kind != y.kind || x.predicate != y.predicate || x.value != y.value ||
-        x.span.m_Start != y.span.m_Start || x.span.end != y.span.end ||
+        x.span.m_Start != y.span.m_Start || x.span.m_End != y.span.m_End ||
         x.children.size() != y.children.size()) {
       return Fail("TargetPredicate mismatch");
     }
@@ -86,10 +86,10 @@ struct EquivChecker {
       const auto& b = y[i];
       if (a.space != b.space || a.name != b.name || a.number != b.number ||
           a.text != b.text || a.span.m_Start != b.span.m_Start ||
-          a.span.end != b.span.end || a.more_texts != b.more_texts ||
+          a.span.m_End != b.span.m_End || a.more_texts != b.more_texts ||
           a.constant != b.constant ||
           a.constant_span.m_Start != b.constant_span.m_Start ||
-          a.constant_span.end != b.constant_span.end) {
+          a.constant_span.m_End != b.constant_span.m_End) {
         return Fail("BuiltinAnnotation mismatch");
       }
     }
@@ -107,8 +107,8 @@ struct EquivChecker {
       if (a.path != b.path ||
           a.segment_spans.size() != b.segment_spans.size() ||
           a.path_span.m_Start != b.path_span.m_Start ||
-          a.path_span.end != b.path_span.end || a.span.m_Start != b.span.m_Start ||
-          a.span.end != b.span.end || a.resolved_struct != b.resolved_struct ||
+          a.path_span.m_End != b.path_span.m_End || a.span.m_Start != b.span.m_Start ||
+          a.span.m_End != b.span.m_End || a.resolved_struct != b.resolved_struct ||
           a.canonical_value != b.canonical_value ||
           a.display_value != b.display_value) {
         return Fail("UserAnnotation field mismatch");

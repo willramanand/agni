@@ -14,7 +14,7 @@ void boolean_parameters(const Function& f) {
         if (i - first > 1) {
             const auto& a = f.parameters[first];
             const auto& b = f.parameters[i - 1];
-            suggest(Idiom::ambiguous_boolean_parameters, {a.span.m_Start, b.span.end}, f.span,
+            suggest(Idiom::ambiguous_boolean_parameters, {a.span.m_Start, b.span.m_End}, f.span,
                     "adjacent public boolean parameters from " + a.name + " to " + b.name +
                         " hide intent at call sites. Consider named modes or options");
         }
@@ -66,7 +66,7 @@ void quality_statement(const Stmt& st, const Stmt* next) {
         bound_value(returned(next), st.symbol) && simple_value(*st.expr) &&
         st.type == st.expr->type && st.type == enclosing->result &&
         binding.find(':') == std::string_view::npos &&
-        !comment_in({st.span.m_Start, next->span.end}) && !used_in_inactive_block(st.name.Str())) {
+        !comment_in({st.span.m_Start, next->span.m_End}) && !used_in_inactive_block(st.name.Str())) {
         suggest(Idiom::redundant_binding, st.span, st.span,
                 "consider returning the scalar value directly", {}, next->span);
     }

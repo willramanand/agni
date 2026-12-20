@@ -69,7 +69,7 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
     }
   }
   if (!error) {
-    RecordProbe(program_.inputs_log, InputProbe::Regular, path, regular);
+    RecordProbe(program_.inputs_log, InputProbe::Kind::Regular, path, regular);
   }
   if (error || !regular) {
     return &export_summary_cache_.emplace(cache_key, std::move(summary))
@@ -82,7 +82,7 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
     return &export_summary_cache_.emplace(cache_key, std::move(summary))
                 .first->second;
   }
-  RecordProbe(program_.inputs_log, InputProbe::Canonical, requested_path, ProbePathBytes(path));
+  RecordProbe(program_.inputs_log, InputProbe::Kind::Canonical, requested_path, ProbePathBytes(path));
   if (!WithinRoot(path, req.allowed_root)) {
     return &export_summary_cache_.emplace(cache_key, std::move(summary))
                 .first->second;
@@ -154,13 +154,13 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
         ModuleAstLookup cached;
         const bool source_cached =
             reuse_.lookup(path, SourceSizeLimit(), cached);
-        BoundedRead read{BoundedRead::Ok, {}};
+        BoundedRead read{BoundedRead::Status::Ok, {}};
         if (source_cached || !cached.m_SourceText.empty()) {
-          read = BoundedRead{BoundedRead::Ok, std::move(cached.m_SourceText)};
+          read = BoundedRead{BoundedRead::Status::Ok, std::move(cached.m_SourceText)};
         } else {
           read = ReadBounded(path, SourceSizeLimit());
         }
-        if (read.m_Status != BoundedRead::Ok) {
+        if (read.m_Status != BoundedRead::Status::Ok) {
           return &export_summary_cache_.emplace(cache_key, std::move(summary))
                       .first->second;
         }
@@ -223,7 +223,7 @@ const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
 
   const Module& mod = *mod_ptr;
   if (!req.shipped_std &&
-      (mod.declared_std_root.end != 0 || !mod.std_only.empty())) {
+      (mod.declared_std_root.m_End != 0 || !mod.std_only.empty())) {
     return &export_summary_cache_.emplace(cache_key, std::move(summary))
                 .first->second;
   }
@@ -341,12 +341,12 @@ bool ModuleLoader::ResolveExportRoute(Unit& importer, const Request& start_req,
           break;
         }
         const auto read = ReadBounded(canon, SourceSizeLimit());
-        if (read.m_Status != BoundedRead::Ok) {
+        if (read.m_Status != BoundedRead::Status::Ok) {
           hops_fresh = false;
           break;
         }
-        RecordProbe(program_.inputs_log, InputProbe::Regular, hop_path, true);
-        RecordProbe(program_.inputs_log, InputProbe::Canonical, hop_path, ProbePathBytes(canon));
+        RecordProbe(program_.inputs_log, InputProbe::Kind::Regular, hop_path, true);
+        RecordProbe(program_.inputs_log, InputProbe::Kind::Canonical, hop_path, ProbePathBytes(canon));
         hop_files.emplace_back(canon, read.m_Text);
       }
       if (hops_fresh) {

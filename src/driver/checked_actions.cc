@@ -286,7 +286,7 @@ int FinishCheck(FileSession& session, Program& program,
                 file_request.version);
   for (const auto& unit : program.units) {
     for (const auto& f : unit->module.functions) {
-      timings.counters.bodies_unparsed += f.lazy_body.end != 0 ? 1 : 0;
+      timings.counters.bodies_unparsed += f.lazy_body.m_End != 0 ? 1 : 0;
     }
   }
   if (!file_request.timings_path.empty()) {

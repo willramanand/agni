@@ -77,11 +77,11 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
     if (!match->statement_match) {
       for (const auto& arm : match->arms) {
         if (arm->wildcard || !arm->bindings.empty() || !arm->expr ||
-            arm->span.end > text.size()) {
+            arm->span.m_End > text.size()) {
           continue;
         }
         const auto arm_text =
-            text.substr(arm->span.m_Start, arm->span.end - arm->span.m_Start);
+            text.substr(arm->span.m_Start, arm->span.m_End - arm->span.m_Start);
         const auto arrow = arm_text.find("=>");
         if (arrow != std::string::npos) {
           auto rest = Trimmed(arm_text.substr(arrow + 2));
@@ -144,7 +144,7 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
     sink.emit(missing == 1 ? "Add the missing match arm"
                            : "Add the missing match arms",
               source.m_Path, text,
-              {{Span{last.span.end, last.span.end}, std::move(inserted)}},
+              {{Span{last.span.m_End, last.span.m_End}, std::move(inserted)}},
               true);
   } else if (diagnostic.m_Code == "E0100") {
     // The standard facade is a suggestion. A workspace declaration
@@ -210,11 +210,11 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
       return;
     }
     const auto stmt_span = found->stmt->span;
-    if (stmt_span.m_Start >= stmt_span.end || stmt_span.end > text.size()) {
+    if (stmt_span.m_Start >= stmt_span.m_End || stmt_span.m_End > text.size()) {
       return;
     }
     const std::string_view stmt_view(text.data() + stmt_span.m_Start,
-                                     stmt_span.end - stmt_span.m_Start);
+                                     stmt_span.m_End - stmt_span.m_Start);
     if (stmt_view.starts_with("unsafe") && stmt_view.size() > 6 &&
         !ActionIdentifierChar(stmt_view[6])) {
       return;
@@ -235,7 +235,7 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
                  diagnostic_rules::ambiguous_function.name) {
     for (const auto& function : root->module.functions) {
       if (function.span.m_Start != span.m_Start ||
-          function.span.end != span.end || !function.body ||
+          function.span.m_End != span.m_End || !function.body ||
           function.closure || function.partial_body ||
           function.body->span.m_Start > text.size()) {
         continue;
@@ -300,7 +300,7 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
     sink.emit(
         "Make '" +
             text.substr(found->declaration.m_Start,
-                        found->declaration.end - found->declaration.m_Start) +
+                        found->declaration.m_End - found->declaration.m_Start) +
             "' mutable (var)",
         source.m_Path, text, {{Span{at - 3, at}, "var"}}, true);
   } else if (diagnostic.m_Code == "E0108" && root) {
@@ -308,7 +308,7 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
     // `}`; types with no obvious zero get no action.
     for (const auto& function : root->module.functions) {
       if (function.span.m_Start != span.m_Start ||
-          function.span.end != span.end || !function.body) {
+          function.span.m_End != span.m_End || !function.body) {
         continue;
       }
       const auto& result = function.result;
@@ -322,7 +322,7 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
       } else if (result.form == Type::Named && result.name == "bool") {
         value = "false";
       }
-      auto close = std::min(function.body->span.end, text.size());
+      auto close = std::min(function.body->span.m_End, text.size());
       while (close > 0 &&
              std::isspace(static_cast<unsigned char>(text[close - 1]))) {
         --close;
@@ -381,11 +381,11 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
                 {{Span{place.at, place.at}, place.line("import " + path + ';')}},
                 paths.size() == 1);
     }
-  } else if (diagnostic.m_Code == "E0311" && span.m_Start < span.end) {
+  } else if (diagnostic.m_Code == "E0311" && span.m_Start < span.m_End) {
     // The arm span runs to its trailing comma; an arm alone on its line(s)
     // takes the whole lines with it.
     auto start = span.m_Start;
-    auto end = span.end;
+    auto end = span.m_End;
     while (end < text.size() && (text[end] == ' ' || text[end] == '\t')) {
       ++end;
     }
@@ -478,15 +478,15 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
     // spelling so compound / generic / parser-recovered targets get no stub.
     const auto matched =
         std::ranges::find_if(root->module.conformances, [&](const auto& c) {
-          return c.span.m_Start <= span.m_Start && span.m_Start < c.span.end;
+          return c.span.m_Start <= span.m_Start && span.m_Start < c.span.m_End;
         });
     if (matched == root->module.conformances.end()) {
       return;
     }
     std::string owner;
     if (matched->statement) {
-      if (matched->target_span.m_Start >= matched->target_span.end ||
-          matched->target_span.end > text.size()) {
+      if (matched->target_span.m_Start >= matched->target_span.m_End ||
+          matched->target_span.m_End > text.size()) {
         return;
       }
       // c-debt-batch6/7/8: only a plain or `a::B` path target gets a stub;
@@ -508,7 +508,7 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
       }
       for (const char ch : std::string_view(text).substr(
                matched->target_span.m_Start,
-               matched->target_span.end - matched->target_span.m_Start)) {
+               matched->target_span.m_End - matched->target_span.m_Start)) {
         if (ActionIdentifierChar(ch) || ch == ':') {
           owner += ch;
         } else if (!std::isspace(static_cast<unsigned char>(ch))) {
@@ -549,17 +549,17 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
     const auto insertion_at = [&]() {
       size_t at = std::string::npos;
       for (const auto& s : root->module.structures) {
-        if (s.span.m_Start <= span.m_Start && span.end <= s.span.end) {
-          at = s.span.end;
+        if (s.span.m_Start <= span.m_Start && span.m_End <= s.span.m_End) {
+          at = s.span.m_End;
         }
       }
       for (const auto& e : root->module.enumerations) {
-        if (e.span.m_Start <= span.m_Start && span.end <= e.span.end) {
-          at = e.span.end;
+        if (e.span.m_Start <= span.m_Start && span.m_End <= e.span.m_End) {
+          at = e.span.m_End;
         }
       }
       if (at == std::string::npos) {
-        const auto semicolon = text.find(';', span.end);
+        const auto semicolon = text.find(';', span.m_End);
         at = semicolon == std::string::npos ? text.size() : semicolon + 1;
       }
       return at;
@@ -619,13 +619,13 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
     const auto at = insertion_at();
     sink.emit("Add `fn " + member + "` stub", source.m_Path, text,
               {{Span{at, at}, "\n\n" + *signature + " {\n}"}}, true);
-  } else if (diagnostic.m_Code == "E0419" && span.m_Start < span.end &&
-             span.end <= text.size() && text[span.m_Start] == '<' &&
-             text[span.end - 1] == '>') {
+  } else if (diagnostic.m_Code == "E0419" && span.m_Start < span.m_End &&
+             span.m_End <= text.size() && text[span.m_Start] == '<' &&
+             text[span.m_End - 1] == '>') {
     // IS1 A8 (D727): a generic owner's params are implicit; drop the written
     // `<..>`.
     sink.emit("Remove the owner's parameters", source.m_Path, text,
-              {{Span{span.m_Start, span.end}, ""}}, true);
+              {{Span{span.m_Start, span.m_End}, ""}}, true);
   } else if (diagnostic.m_Code == "E0006") {
     sink.emit("Close the block comment", source.m_Path, text,
               {{Span{text.size(), text.size()}, "*/"}}, true);
@@ -641,8 +641,8 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
       }
       const auto& unit_text = unit->source->m_Text;
       const auto key = PathKey(fs::path(unit->source->m_Path));
-      if (item->m_Span.m_Start >= item->m_Span.end ||
-          item->m_Span.end > unit_text.size() ||
+      if (item->m_Span.m_Start >= item->m_Span.m_End ||
+          item->m_Span.m_End > unit_text.size() ||
           !sink.can_make_public(key, unit_text)) {
         break;
       }
@@ -659,7 +659,7 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
       // `pub` goes after leading annotations (`@target::os("linux") fn f`),
       // never before the `@` (c-debt-batch2). The declaration span starts at
       // its first annotation.
-      while (at < item->m_Span.end && unit_text[at] == '@') {
+      while (at < item->m_Span.m_End && unit_text[at] == '@') {
         ++at;
         while (at < unit_text.size() &&
                (ActionIdentifierChar(unit_text[at]) || unit_text[at] == ':')) {

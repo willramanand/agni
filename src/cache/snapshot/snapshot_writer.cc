@@ -90,7 +90,7 @@ std::optional<std::string> SerializeSnapshotImpl(
       return std::nullopt;
     };
     for (const auto& f : u.module.functions) {
-      if (f.summary_skipped || f.lazy_body.end != 0) {
+      if (f.summary_skipped || f.lazy_body.m_End != 0) {
         return fail_snap("lazy_or_skipped_fn");
       }
       if (f.async_body || (f.async_function != (f.async_op && f.async_poll))) {
@@ -98,7 +98,7 @@ std::optional<std::string> SerializeSnapshotImpl(
       }
     }
     for (const auto& fp : u.module.synthesized_methods) {
-      if (fp && (fp->summary_skipped || fp->lazy_body.end != 0)) {
+      if (fp && (fp->summary_skipped || fp->lazy_body.m_End != 0)) {
         return fail_snap("lazy_synth");
       }
       if (fp && fp->async_function) {

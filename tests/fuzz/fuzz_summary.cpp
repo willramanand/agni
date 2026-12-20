@@ -90,7 +90,7 @@ void lex_spans(const Agni::UnitSummary& unit, std::string_view text) {
             continue;
         }
         require(at < spans.size() && token.span.m_Start == spans[at].m_Start &&
-                    token.span.end == spans[at].end,
+                    token.span.m_End == spans[at].m_End,
                 "a placeholder off its span");
         ++at;
     }

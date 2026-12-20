@@ -32,7 +32,7 @@ int run() {
                              Agni::Span{at, 0}, Agni::Span{at, text.size() + 1}}) {
         fix.m_Edits.front().first = range;
         if (current.Matches(fix)) {
-            std::fprintf(stderr, "invalid edit accepted: %zu..%zu\n", range.m_Start, range.end);
+            std::fprintf(stderr, "invalid edit accepted: %zu..%zu\n", range.m_Start, range.m_End);
             return 5;
         }
     }

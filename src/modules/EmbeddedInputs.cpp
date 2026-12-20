@@ -180,13 +180,13 @@ bool EmbedFile(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan
         FailEmbed(source, "E0891", "cannot find file '" + written + "' for " + spelled, e.span);
         return false;
     }
-    RecordProbe(inputLog, InputProbe::Canonical, joined, ProbePathBytes(path));
+    RecordProbe(inputLog, InputProbe::Kind::Canonical, joined, ProbePathBytes(path));
     if (!WithinRoot(path, allowed))
     {
         return refuse("it resolves outside the package root (symlink or junction escape)");
     }
     const bool regular = fs::is_regular_file(path, error);
-    RecordProbe(inputLog, InputProbe::Regular, path, regular && !error);
+    RecordProbe(inputLog, InputProbe::Kind::Regular, path, regular && !error);
     if (error || !regular)
     {
         FailEmbed(source, "E0891", "'" + written + "' is not a regular file (" + spelled + ")", e.span);
@@ -196,16 +196,16 @@ bool EmbedFile(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan
     // HX1.7 (L1346 / L1348, D-C331): the read re-checks the opened handle, so a
     // link swapped in after the checks above is refused, and so is a hard link.
     auto read = ReadBoundedConfined(path, EmbedSizeLimit(), allowed);
-    if (read.m_Status == BoundedRead::Outside)
+    if (read.m_Status == BoundedRead::Status::Outside)
     {
         return refuse("it resolves outside the package root (a link swapped in after the "
                       "check)");
     }
-    if (read.m_Status == BoundedRead::HardLink)
+    if (read.m_Status == BoundedRead::Status::HardLink)
     {
         return refuse("the file has more than one name (hard link)");
     }
-    if (read.m_Status == BoundedRead::TooLarge)
+    if (read.m_Status == BoundedRead::Status::TooLarge)
     {
         FailEmbed(source, "E0892",
                   "'" + written + "' exceeds the embed limit of " + std::to_string(EmbedSizeLimit()) + " bytes (" +
@@ -213,7 +213,7 @@ bool EmbedFile(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan
                   e.span);
         return false;
     }
-    if (read.m_Status != BoundedRead::Ok)
+    if (read.m_Status != BoundedRead::Status::Ok)
     {
         FailEmbed(source, "E0891", "cannot read '" + written + "' (" + spelled + ")", e.span);
         return false;
@@ -274,13 +274,13 @@ bool EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan*
         FailEmbed(source, "E0891", "cannot find directory '" + written + "' for " + spelled, e.span);
         return false;
     }
-    RecordProbe(inputLog, InputProbe::Canonical, joined, ProbePathBytes(dir_path));
+    RecordProbe(inputLog, InputProbe::Kind::Canonical, joined, ProbePathBytes(dir_path));
     if (!WithinRoot(dir_path, allowed))
     {
         return refuse("it resolves outside the package root (symlink or junction escape)");
     }
     const bool is_dir = fs::is_directory(dir_path, error);
-    RecordProbe(inputLog, InputProbe::Directory, dir_path, is_dir && !error);
+    RecordProbe(inputLog, InputProbe::Kind::Directory, dir_path, is_dir && !error);
     if (error || !is_dir)
     {
         FailEmbed(source, "E0891", "'" + written + "' is not a directory (" + spelled + ")", e.span);
@@ -310,7 +310,7 @@ bool EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan*
     };
     auto walk = [&](auto& self, const fs::path& cur_dir, const std::string& rel_prefix) -> bool
     {
-        RecordProbe(inputLog, InputProbe::DirListing, cur_dir, DirectoryListingProbe(cur_dir));
+        RecordProbe(inputLog, InputProbe::Kind::DirListing, cur_dir, DirectoryListingProbe(cur_dir));
         std::error_code dir_ec;
         fs::directory_iterator it(cur_dir, dir_ec);
         if (dir_ec)
@@ -353,7 +353,7 @@ bool EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan*
             const std::string rel = rel_prefix + name;
             std::error_code ce;
             const auto canon = fs::canonical(entry_path, ce);
-            RecordProbe(inputLog, InputProbe::Canonical, entry_path, ce ? std::string("!") : ProbePathBytes(canon));
+            RecordProbe(inputLog, InputProbe::Kind::Canonical, entry_path, ce ? std::string("!") : ProbePathBytes(canon));
             if (ce)
             {
                 FailEmbed(source, "E0891", msg_spelled("cannot resolve '", rel, "'"), e.span);
@@ -393,24 +393,24 @@ bool EmbedDir(Unit& unit, Expr& e, const fs::path& moduleRoot, const SourcePlan*
                 return false;
             }
             auto read = ReadBoundedConfined(canon, max_file, allowed);
-            if (read.m_Status == BoundedRead::Outside)
+            if (read.m_Status == BoundedRead::Status::Outside)
             {
                 return refuse("'" + rel +
                               "' resolves outside the package root (a link swapped in after the "
                               "check)");
             }
-            if (read.m_Status == BoundedRead::HardLink)
+            if (read.m_Status == BoundedRead::Status::HardLink)
             {
                 return refuse("'" + rel + "' has more than one name (hard link)");
             }
-            if (read.m_Status == BoundedRead::TooLarge)
+            if (read.m_Status == BoundedRead::Status::TooLarge)
             {
                 FailEmbed(source, "E0892",
                           msg_spelled("'", rel, "' exceeds the embed limit of ", std::to_string(max_file), " bytes"),
                           e.span);
                 return false;
             }
-            if (read.m_Status != BoundedRead::Ok)
+            if (read.m_Status != BoundedRead::Status::Ok)
             {
                 FailEmbed(source, "E0891", msg_spelled("cannot read '", rel, "'"), e.span);
                 return false;

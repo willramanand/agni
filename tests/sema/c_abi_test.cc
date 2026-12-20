@@ -17,7 +17,7 @@ void Reject(std::string_view body, std::string_view message, size_t start,
   const auto program = CheckModule(body, true);
   const auto& error = program.units[0]->source->m_Diagnostics.at(0);
   Require(error.m_Code == "E0609" && error.m_Message == message &&
-              error.m_Span.m_Start == start && error.m_Span.end == end,
+              error.m_Span.m_Start == start && error.m_Span.m_End == end,
           "C ABI diagnostic changed");
 }
 void TestStorageAndSignatures() {

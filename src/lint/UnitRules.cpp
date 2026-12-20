@@ -18,7 +18,7 @@
 namespace Agni {
 
 bool span_is_inactive(const std::vector<Span>& merged_inactive, Span s) {
-    if (s.m_Start >= s.end || merged_inactive.empty()) {
+    if (s.m_Start >= s.m_End || merged_inactive.empty()) {
         return false;
     }
     const auto it = std::upper_bound(merged_inactive.begin(), merged_inactive.end(), s.m_Start,
@@ -27,7 +27,7 @@ bool span_is_inactive(const std::vector<Span>& merged_inactive, Span s) {
         return false;
     }
     const Span prev = *(it - 1);
-    return prev.m_Start <= s.m_Start && s.end <= prev.end;
+    return prev.m_Start <= s.m_Start && s.m_End <= prev.m_End;
 }
 
 const diagnostic_rules::Rule& idiom_rule(Idiom id) {
@@ -104,9 +104,9 @@ void UnitRules::directives() {
             invalid(span, label + " requires a nonempty reason after `-`");
             continue;
         }
-        const size_t pos = span.end == text.size()
+        const size_t pos = span.m_End == text.size()
                                ? std::string_view::npos
-                               : text.find_first_not_of(" \t\r", span.end + 1);
+                               : text.find_first_not_of(" \t\r", span.m_End + 1);
         if (level == LintLevel::Off || pos == std::string_view::npos || text[pos] == '\n') {
             invalid(span, "stale " + label +
                               (level == LintLevel::Off
@@ -137,7 +137,7 @@ std::string UnitRules::preview(std::string_view name, std::string_view reason) {
 }
 
 bool UnitRules::allow(std::string_view name, Span site) {
-    if (exceptions.empty() || site.m_Start >= site.end) {
+    if (exceptions.empty() || site.m_Start >= site.m_End) {
         return false;
     }
     if (auto found = exceptions.find(site.m_Start); found != exceptions.end()) {

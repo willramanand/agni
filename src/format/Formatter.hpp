@@ -14,30 +14,34 @@ struct FormatOptions
     size_t m_IndentWidth = 4;
     size_t m_LineWidth = 100;
     bool m_UseTabs = false;
-    enum Braces
+    enum class Braces
     {
         Attached,
         NextLine
-    } m_Braces = Attached;
-    enum Wrapping
+    };
+    enum class Wrapping
     {
         Width,
         Preserve,
         Always
-    } m_Wrapping = Width;
-    enum Commas
+    };
+    enum class Commas
     {
         Keep,
         Multiline
-    } m_Commas = Keep;
+    };
     // Auto = the first line end outside comments in the input (LF when there is
     // none), D206.
-    enum Newline
+    enum class Newline
     {
         Auto,
         Lf,
         Crlf
-    } m_Newline = Auto;
+    };
+    Braces m_Braces = Braces::Attached;
+    Wrapping m_Wrapping = Wrapping::Width;
+    Commas m_Commas = Commas::Keep;
+    Newline m_Newline = Newline::Auto;
 };
 struct FormatConfiguration
 {

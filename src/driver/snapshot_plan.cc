@@ -415,7 +415,7 @@ std::expected<void, std::string> SnapshotPlan::Load(
           continue;
         }
         const auto dep_read = ReadBounded(dep_entry_canon, SourceSizeLimit());
-        if (dep_read.m_Status != BoundedRead::Ok) {
+        if (dep_read.m_Status != BoundedRead::Status::Ok) {
           continue;
         }
 

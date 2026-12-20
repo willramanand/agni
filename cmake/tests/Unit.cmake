@@ -108,7 +108,8 @@ add_executable(agni-cache-record-tests
   tests/model/surface_hash_test.cc
   tests/source/InputProbeTests.cpp)
 target_include_directories(agni-cache-record-tests PRIVATE src)
-target_compile_options(agni-cache-record-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+set_target_properties(agni-cache-record-tests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(agni-cache-record-tests PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME cache-records COMMAND agni-cache-record-tests)
 set_tests_properties(cache-records PROPERTIES LABELS fast)
 

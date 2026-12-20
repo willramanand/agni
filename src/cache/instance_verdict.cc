@@ -302,7 +302,7 @@ std::optional<InstanceVerdictCache> ReadInstanceVerdictCache(
     }
   }
   const auto read = ReadBounded(file, max_bytes);
-  if (read.m_Status != BoundedRead::Ok) {
+  if (read.m_Status != BoundedRead::Status::Ok) {
     return std::nullopt;
   }
   return ParseInstanceVerdictCache(secret, read.m_Text, max_bytes);

@@ -129,12 +129,12 @@ std::optional<std::string> RequirementSignature(
   const auto& text = root.source->m_Text;
   const auto& source = *home.source;
   const auto span = requirement.span;
-  if (span.m_Start >= span.end || span.end > source.m_Text.size() ||
-      source.m_Text[span.end - 1] != ';') {
+  if (span.m_Start >= span.m_End || span.m_End > source.m_Text.size() ||
+      source.m_Text[span.m_End - 1] != ';') {
     return std::nullopt;
   }
   Source signature{source.m_Path,
-                   source.m_Text.substr(span.m_Start, span.end - span.m_Start - 1),
+                   source.m_Text.substr(span.m_Start, span.m_End - span.m_Start - 1),
                    {}};
   std::vector<Token> tokens;
   if (!TryLex(signature, tokens)) {
@@ -218,17 +218,17 @@ std::optional<std::string> RequirementSignature(
       if (arguments && index < arguments->size()) {
         const auto arg = (*arguments)[index].span;
         const auto list = conformance.interface_span;
-        if (list.m_Start >= list.end || list.end > text.size() ||
-            arg.m_Start <= list.m_Start || arg.end > list.end ||
-            arg.m_Start >= arg.end) {
+        if (list.m_Start >= list.m_End || list.m_End > text.size() ||
+            arg.m_Start <= list.m_Start || arg.m_End > list.m_End ||
+            arg.m_Start >= arg.m_End) {
           return std::nullopt;
         }
         // A final `>>` can be one token. The parser consumes its first
         // angle for the argument while leaving the token for the list.
         const auto end =
-            index + 1 == arguments->size() && text[list.end - 2] == '>'
-                ? list.end - 1
-                : arg.end;
+            index + 1 == arguments->size() && text[list.m_End - 2] == '>'
+                ? list.m_End - 1
+                : arg.m_End;
         replacement = text.substr(arg.m_Start, end - arg.m_Start);
       } else if (generic->default_type &&
                  generic->default_type->name == "Self") {
@@ -250,7 +250,7 @@ std::optional<std::string> RequirementSignature(
     }
     result.append(signature.m_Text, copied, token.span.m_Start - copied);
     result += replacement;
-    copied = tokens[i].span.end;
+    copied = tokens[i].span.m_End;
   }
   result.append(signature.m_Text, copied);
   return result;
@@ -286,7 +286,7 @@ const Expr* MatchAt(const Expr* e, Span span) {
     return nullptr;
   }
   if (e->kind == Expr::Match && e->span.m_Start == span.m_Start &&
-      e->span.end == span.end) {
+      e->span.m_End == span.m_End) {
     return e;
   }
   for (const auto& arg : e->args) {
@@ -383,7 +383,7 @@ std::optional<EnclosingStmt> FindEnclosingStmtInExpr(const Expr* e, Span target,
 std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
                                                bool in_unsafe,
                                                const std::string& text) {
-  if (!s || target.m_Start < s->span.m_Start || target.end > s->span.end ||
+  if (!s || target.m_Start < s->span.m_Start || target.m_End > s->span.m_End ||
       s->destructure_part || s->destructure_end ||
       (s->kind == Stmt::Binding && s->name.StartsWith('$'))) {
     return std::nullopt;
@@ -405,7 +405,7 @@ std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
       if (auto found =
               FindEnclosingStmt(child.get(), target, next_unsafe, text)) {
         if (found->stmt == child.get()) {
-          found->scope_end = s->span.end;
+          found->scope_end = s->span.m_End;
         }
         return found;
       }
@@ -440,8 +440,8 @@ std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
     }
   }
   const bool tail_expr = s->kind == Stmt::Expression &&
-                         (s->span.end == 0 || s->span.end > text.size() ||
-                          text[s->span.end - 1] != ';');
+                         (s->span.m_End == 0 || s->span.m_End > text.size() ||
+                          text[s->span.m_End - 1] != ';');
   if (tail_expr) {
     return std::nullopt;
   }
@@ -578,13 +578,13 @@ bool UnsafeWrapHidesBinding(const EnclosingStmt& found,
   if (stmt.kind != Stmt::Binding) {
     return false;
   }
-  if (found.scope_end <= stmt.span.end || tokens.empty()) {
+  if (found.scope_end <= stmt.span.m_End || tokens.empty()) {
     return true;
   }
   const auto& name = stmt.name.Str();
   auto it = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const Token& t) { return t.span.m_Start < stmt.span.end; });
+      [&](const Token& t) { return t.span.m_Start < stmt.span.m_End; });
   for (; it != tokens.end() && it->span.m_Start < found.scope_end; ++it) {
     if ((it->kind == Token::kWord && it->text == name) ||
         (it->kind == Token::kText && it->text.find('{') != std::string::npos &&
@@ -598,10 +598,10 @@ bool UnsafeWrapHidesBinding(const EnclosingStmt& found,
 std::vector<std::pair<Span, std::string>> UnsafeWrapEdits(
     const std::string& text, Span stmt_span) {
   const std::string_view stmt(text.data() + stmt_span.m_Start,
-                              stmt_span.end - stmt_span.m_Start);
+                              stmt_span.m_End - stmt_span.m_Start);
   if (stmt.find('\n') == std::string_view::npos) {
     return {{Span{stmt_span.m_Start, stmt_span.m_Start}, "unsafe { "},
-            {Span{stmt_span.end, stmt_span.end}, " }"}};
+            {Span{stmt_span.m_End, stmt_span.m_End}, " }"}};
   }
   const auto indent = LineIndent(text, stmt_span.m_Start);
   const std::string newline =
@@ -609,15 +609,15 @@ std::vector<std::pair<Span, std::string>> UnsafeWrapEdits(
   std::vector<std::pair<Span, std::string>> edits;
   edits.push_back({Span{stmt_span.m_Start, stmt_span.m_Start},
                    "unsafe {" + newline + indent + "    "});
-  for (size_t i = stmt_span.m_Start; i < stmt_span.end; ++i) {
+  for (size_t i = stmt_span.m_Start; i < stmt_span.m_End; ++i) {
     if (text[i] == '\n') {
       const size_t next = i + 1;
-      if (next < stmt_span.end && text[next] != '\n' && text[next] != '\r') {
+      if (next < stmt_span.m_End && text[next] != '\n' && text[next] != '\r') {
         edits.push_back({Span{next, next}, "    "});
       }
     }
   }
-  edits.push_back({Span{stmt_span.end, stmt_span.end}, newline + indent + "}"});
+  edits.push_back({Span{stmt_span.m_End, stmt_span.m_End}, newline + indent + "}"});
   return edits;
 }
 

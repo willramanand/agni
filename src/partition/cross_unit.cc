@@ -111,7 +111,7 @@ std::unordered_set<std::string> CollectLoopCalled(const Cgu& cgu) {
   return out;
 }
 size_t FunctionSourceBytes(const Function& f) {
-  return f.span.end > f.span.m_Start ? f.span.end - f.span.m_Start : 0;
+  return f.span.m_End > f.span.m_Start ? f.span.m_End - f.span.m_Start : 0;
 }
 // A bucketed unit's functions call across its own buckets (D36); a unit
 // declaring generics has its functions called by instances other CGUs place

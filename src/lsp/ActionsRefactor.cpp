@@ -42,8 +42,8 @@ void EmitWarningActions(const ActionSink& sink, const Analysis& analysis,
   };
   for (const auto& warning : source.m_Warnings) {
     const auto span = warning.m_Span;
-    if (span.end < from || span.m_Start > to || span.end > text.size() ||
-        span.m_Start >= span.end) {
+    if (span.m_End < from || span.m_Start > to || span.m_End > text.size() ||
+        span.m_Start >= span.m_End) {
       continue;
     }
     if (warning.m_Code == "W0920" && warning.m_Fix) {
@@ -65,7 +65,7 @@ void EmitWarningActions(const ActionSink& sink, const Analysis& analysis,
       // Include the line break only when the edit removes the whole line.
       auto removed = warning.EditRange(span);
       const auto start = line_start(removed.m_Start);
-      auto end = removed.end;
+      auto end = removed.m_End;
       while (end < text.size() &&
              (text[end] == ' ' || text[end] == '\t' || text[end] == '\r')) {
         ++end;
@@ -78,7 +78,7 @@ void EmitWarningActions(const ActionSink& sink, const Analysis& analysis,
                 {{removed, *warning.m_Fix}}, true);
     } else if (warning.m_Code == "W0701") {
       std::vector<std::pair<Span, std::string>> edits;
-      for (auto at = span.m_Start; at < span.end;) {
+      for (auto at = span.m_Start; at < span.m_End;) {
         const auto mark = first_non_blank(at);
         if (text.compare(mark, 3, "///") == 0) {
           edits.push_back({Span{mark, mark + 3}, "//"});
@@ -121,7 +121,7 @@ void EmitWarningActions(const ActionSink& sink, const Analysis& analysis,
       }
       const auto tag_end = text.find_first_of(" \t\r\n", span.m_Start);
       const auto tag =
-          text.substr(span.m_Start, std::min(tag_end, span.end) - span.m_Start);
+          text.substr(span.m_Start, std::min(tag_end, span.m_End) - span.m_Start);
       sink.emit("Remove the " + tag + " tag", source.m_Path, text,
                 {{Span{start, end}, ""}}, true);
     }
@@ -139,14 +139,14 @@ void EmitReceiverViewActions(const ActionSink& sink, const Analysis& analysis,
   for (const auto& f : root.module.functions) {
     if (!f.public_symbol || f.receiver_view_written ||
         !f.inferred_receiver_view.active || f.parameters.empty() ||
-        f.span.m_Start >= f.span.end) {
+        f.span.m_Start >= f.span.m_End) {
       continue;
     }
-    const size_t header_end = f.body ? f.body->span.m_Start : f.span.end;
+    const size_t header_end = f.body ? f.body->span.m_Start : f.span.m_End;
     if (to < f.span.m_Start || from > header_end) {
       continue;
     }
-    const size_t search_from = f.parameters[0].span.end;
+    const size_t search_from = f.parameters[0].span.m_End;
     auto it = std::partition_point(
         lexed.begin(), lexed.end(),
         [&](const Agni::Token& t) { return t.span.m_Start < search_from; });
@@ -175,7 +175,7 @@ void EmitReceiverViewActions(const ActionSink& sink, const Analysis& analysis,
           }
         }
       }
-      insert_at = it->span.end;
+      insert_at = it->span.m_End;
     }
     if (!insert_at || *insert_at > text.size()) {
       continue;

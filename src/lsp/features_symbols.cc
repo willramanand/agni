@@ -22,8 +22,8 @@ using Agni::Protocol::Json;
 Json Server::Symbol(const std::string& name, int kind,
                     const std::string& detail, const LineIndex& lines,
                     Span range, Span selection, bool utf8_positions) {
-  if (selection.end <= selection.m_Start || selection.m_Start < range.m_Start ||
-      selection.end > range.end) {
+  if (selection.m_End <= selection.m_Start || selection.m_Start < range.m_Start ||
+      selection.m_End > range.m_End) {
     selection = {range.m_Start, range.m_Start};
   }
   auto result =
@@ -175,12 +175,12 @@ Json Server::DocumentSymbols(Document& document) const {
   // the line) and associated definitions (`type T.Name = X;`, kind
   // TypeParameter, named `T.Name`).
   for (const auto& c : module.conformances) {
-    if (!c.statement || c.target_span.end <= c.target_span.m_Start) {
+    if (!c.statement || c.target_span.m_End <= c.target_span.m_Start) {
       continue;
     }
-    const auto semicolon = text.find(';', c.span.end);
+    const auto semicolon = text.find(';', c.span.m_End);
     const Span range{c.target_span.m_Start, semicolon == std::string::npos
-                                              ? c.span.end
+                                              ? c.span.m_End
                                               : semicolon + 1};
     symbols.Push(Symbol(
         display_type(c.target) + " impl " + display_type(c.interface_type), 11,
@@ -189,7 +189,7 @@ Json Server::DocumentSymbols(Document& document) const {
   for (const auto& definition : module.associated_definitions) {
     const auto equals = text.find('=', definition.span.m_Start);
     Span name{};
-    if (equals != std::string::npos && equals < definition.span.end) {
+    if (equals != std::string::npos && equals < definition.span.m_End) {
       auto stop = equals;
       while (stop > definition.span.m_Start &&
              std::isspace(static_cast<unsigned char>(text[stop - 1]))) {
@@ -230,7 +230,7 @@ Json Server::DocumentSymbols(Document& document) const {
   const Span module_name =
       module_names.empty()
           ? Span{}
-          : Span{module_names.front().m_Start, module_names.back().end};
+          : Span{module_names.front().m_Start, module_names.back().m_End};
   auto root = Symbol(display_type(Type{module.name}), 2, "", lines,
                      {0, text.size()}, module_name, utf8_);
   root.Set("children", std::move(symbols));

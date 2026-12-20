@@ -131,7 +131,7 @@ ImportInsertion import_position(const std::string& text, size_t last_import_end)
         if (path.empty()) {
             return {0, true, crlf};
         }
-        const size_t end = SkipPathTrivia(text, path.back().end, text.size());
+        const size_t end = SkipPathTrivia(text, path.back().m_End, text.size());
         if (end == text.size() || text[end] != ';') {
             return {0, true, crlf};
         }
@@ -185,7 +185,7 @@ SymbolReference describe(const Unit& owner, const Structure& structure) {
 }
 SymbolReference describe(const Unit& owner, const Structure& structure, const Field& field) {
     auto span = IdentifierSpan(owner.source->m_Text, field.span, field.name);
-    return described(owner, SymbolReference::Field, span.end ? span : field.span,
+    return described(owner, SymbolReference::Field, span.m_End ? span : field.span,
                      structure.name + '.' + display_field(field), field.public_symbol);
 }
 SymbolReference describe(const Unit& owner, const Enumeration& enumeration) {
@@ -202,7 +202,7 @@ SymbolReference describe(const Unit& owner, const Enumeration& enumeration) {
 SymbolReference describe(const Unit& owner, const Enumeration& enumeration, size_t variant) {
     const auto& selected = enumeration.variants.at(variant);
     auto span = IdentifierSpan(owner.source->m_Text, selected.span, selected.name);
-    return described(owner, SymbolReference::Variant, span.end ? span : selected.span,
+    return described(owner, SymbolReference::Variant, span.m_End ? span : selected.span,
                      module_line(owner.module) + display_variant(enumeration, selected));
 }
 SymbolReference describe(const Unit& owner, const Constant& constant) {
@@ -233,7 +233,7 @@ SymbolReference describe(const Unit& owner, const TypeAlias& alias) {
 SymbolReference describe_module(const Unit& owner) {
     const auto& text = owner.source->m_Text;
     const auto names = KeywordPath(text, {0, text.size()}, "module");
-    const Span declared = names.empty() ? Span{} : Span{names.front().m_Start, names.back().end};
+    const Span declared = names.empty() ? Span{} : Span{names.front().m_Start, names.back().m_End};
     return described(owner, SymbolReference::Module, declared,
                      "module " + DisplayName(owner.module.name));
 }
@@ -242,7 +242,7 @@ void index_declarations(const Program& program, size_t unit_index, ResolutionInd
     const auto& path = unit.source->m_Path;
     const auto& module = unit.module;
     auto add = [&](SymbolReference reference) {
-        if (reference.declaration.end > reference.declaration.m_Start) {
+        if (reference.declaration.m_End > reference.declaration.m_Start) {
             reference.file = path;
             reference.span = reference.declaration;
             index.references.push_back(std::move(reference));
@@ -283,7 +283,7 @@ void index_declarations(const Program& program, size_t unit_index, ResolutionInd
         if (segments.empty()) {
             // D1104: a grouped item's span holds only its own path (`b::Y as Z` of
             // `import a::{X, b::Y as Z};`), no keyword.
-            segments = PathSpans(text, import.span.m_Start, import.span.end);
+            segments = PathSpans(text, import.span.m_Start, import.span.m_End);
         }
         if (segments.empty()) {
             continue;
@@ -341,8 +341,8 @@ void index_declarations(const Program& program, size_t unit_index, ResolutionInd
         target->span = segments.back();
         index.references.push_back(*target);
         const auto alias =
-            IdentifierSpan(text, {segments.back().end, import.span.end}, import.alias);
-        if (alias.end > alias.m_Start) {
+            IdentifierSpan(text, {segments.back().m_End, import.span.m_End}, import.alias);
+        if (alias.m_End > alias.m_Start) {
             target->span = alias;
             target->detail = "import alias " + import.alias + " =\n" + target->detail;
             index.references.push_back(*target);

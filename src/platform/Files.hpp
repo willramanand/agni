@@ -14,7 +14,7 @@ namespace Agni
 
 struct BoundedRead
 {
-    enum Status
+    enum class Status
     {
         Ok,
         TooLarge,
@@ -22,7 +22,8 @@ struct BoundedRead
         Unreadable,
         Outside,
         HardLink
-    } m_Status = Unreadable;
+    };
+    Status m_Status = Status::Unreadable;
     std::string m_Text;
 };
 // Reads a regular file of at most `limit` bytes. The type is checked before and

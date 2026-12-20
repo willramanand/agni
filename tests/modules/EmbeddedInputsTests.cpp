@@ -98,7 +98,7 @@ auto ReadInputs(const Fs::path& root) -> bool
     unsigned listings = 0;
     for (const auto& probe : k_Program.inputs_log)
     {
-        if (probe.m_Kind == Agni::InputProbe::DirListing)
+        if (probe.m_Kind == Agni::InputProbe::Kind::DirListing)
         {
             ++listings;
         }

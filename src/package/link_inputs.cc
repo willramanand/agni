@@ -62,7 +62,7 @@ std::vector<std::pair<std::string, bool>> ReadLinkCrt(const fs::path& file) {
   std::vector<std::pair<std::string, bool>> rows;
   const auto read =
       ReadBounded(file, kLinkCrtHeader.size() + kMaxLinkCrtEntries * 67);
-  if (read.m_Status != BoundedRead::Ok ||
+  if (read.m_Status != BoundedRead::Status::Ok ||
       !read.m_Text.starts_with(kLinkCrtHeader)) {
     return rows;
   }

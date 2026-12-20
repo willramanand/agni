@@ -109,7 +109,7 @@ std::optional<Span> find_generic_ref_span(const std::string& text, const Generic
 
 std::optional<Span> find_fn_bound_token_span(const std::string& text, const GenericParam& gp,
                                              size_t limit, std::string_view expected) {
-    if (gp.span.end >= limit || limit > text.size()) {
+    if (gp.span.m_End >= limit || limit > text.size()) {
         return std::nullopt;
     }
     auto is_ident_start = [](char c) {
@@ -120,7 +120,7 @@ std::optional<Span> find_fn_bound_token_span(const std::string& text, const Gene
         const unsigned char u = static_cast<unsigned char>(c);
         return is_ident_start(c) || (u >= '0' && u <= '9');
     };
-    size_t pos = gp.span.end;
+    size_t pos = gp.span.m_End;
     auto skip_trivia = [&]() {
         while (pos < limit) {
             const char ch = text[pos];
@@ -256,10 +256,10 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
                 continue;
             }
             const auto rm = find_generic_ref_span(text, gp);
-            if (!rm || rm->m_Start >= rm->end) {
+            if (!rm || rm->m_Start >= rm->m_End) {
                 continue;
             }
-            const auto key = std::pair<size_t, size_t>{rm->m_Start, rm->end};
+            const auto key = std::pair<size_t, size_t>{rm->m_Start, rm->m_End};
             if (std::find(seen_ref_spans.begin(), seen_ref_spans.end(), key) !=
                 seen_ref_spans.end()) {
                 continue;
@@ -309,9 +309,9 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
             continue;
         }
         const size_t decl_limit =
-            (f.body->span.m_Start > f.span.m_Start && f.body->span.m_Start <= f.span.end)
+            (f.body->span.m_Start > f.span.m_Start && f.body->span.m_Start <= f.span.m_End)
                 ? f.body->span.m_Start
-                : f.span.end;
+                : f.span.m_End;
 
         for (size_t gp_idx = f.owner_generics; gp_idx < f.generics.size(); ++gp_idx) {
             const auto& gp = f.generics[gp_idx];

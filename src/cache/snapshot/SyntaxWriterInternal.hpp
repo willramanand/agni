@@ -168,7 +168,7 @@ class CodecWriter {
 
   void WriteSpan(const Span& s) {
     WriteVarUint(s.m_Start);
-    WriteVarUint(s.end);
+    WriteVarUint(s.m_End);
   }
 
   void VecSize(size_t n) {

@@ -1,3 +1,5 @@
+#include <utility>
+
 #include "cache/input_manifest.h"
 
 #include <algorithm>
@@ -41,10 +43,13 @@ void PutField(std::string& out, std::string_view bytes) {
   out += bytes;
 }
 bool ProbeKind(char c) {
-  return c == InputProbe::Exists || c == InputProbe::Regular ||
-         c == InputProbe::Directory || c == InputProbe::Canonical ||
-         c == InputProbe::WeaklyCanonical || c == InputProbe::Equivalent ||
-         c == InputProbe::DirListing;
+  return c == std::to_underlying(InputProbe::Kind::Exists) ||
+         c == std::to_underlying(InputProbe::Kind::Regular) ||
+         c == std::to_underlying(InputProbe::Kind::Directory) ||
+         c == std::to_underlying(InputProbe::Kind::Canonical) ||
+         c == std::to_underlying(InputProbe::Kind::WeaklyCanonical) ||
+         c == std::to_underlying(InputProbe::Kind::Equivalent) ||
+         c == std::to_underlying(InputProbe::Kind::DirListing);
 }
 // Strict reader over the authenticated body: every token is consumed exactly or
 // the whole manifest is refused.
@@ -226,7 +231,7 @@ std::optional<InputManifest> ReadInputManifest(const Digest& secret,
                                                const fs::path& file,
                                                size_t max_bytes) {
   const auto read = ReadBounded(file, max_bytes);
-  if (read.m_Status != BoundedRead::Ok) {
+  if (read.m_Status != BoundedRead::Status::Ok) {
     return std::nullopt;
   }
   return ParseInputManifest(secret, read.m_Text, max_bytes);

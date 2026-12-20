@@ -97,9 +97,9 @@ constexpr std::string_view profile_name(LintProfile profile) {
 constexpr auto policy_file = "agni-lint.toml";
 std::expected<toml::table, std::string> read_settings(const fs::path& path, size_t limit = 65536) {
     const auto data = ReadBounded(path, limit);
-    if (data.m_Status != BoundedRead::Ok) {
+    if (data.m_Status != BoundedRead::Status::Ok) {
         return std::unexpected(
-            path.string() + (data.m_Status == BoundedRead::TooLarge
+            path.string() + (data.m_Status == BoundedRead::Status::TooLarge
                                  ? ": configuration exceeds " + std::to_string(limit) + " bytes"
                                  : ": cannot read configuration"));
     }

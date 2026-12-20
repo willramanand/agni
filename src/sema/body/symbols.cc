@@ -126,7 +126,7 @@ void BodySymbols::IndexBinding(const std::string& name, const Type& type,
     return;
   }
   const auto at = IdentifierSpan(source_.m_Text, span, name);
-  if (at.end <= at.m_Start) {
+  if (at.m_End <= at.m_Start) {
     return;
   }
   SymbolReference declaration;

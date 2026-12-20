@@ -103,7 +103,7 @@ void CheckBodySignatures(Program& program, Unit& unit,
           "The checker cannot preserve exclusive access through a shared "
           "result. Return a shared view of just the data the caller needs.");
       const Span sig = diagnostic_rules::signature(f);
-      if (sig.m_Start < sig.end && sig.end <= unit.source->m_Text.size()) {
+      if (sig.m_Start < sig.m_End && sig.m_End <= unit.source->m_Text.size()) {
         d.m_Facts->m_Origin.push_back(
             {"contract", unit.source->Locate(sig),
              "the referenced result type contains a mutable borrow"});

@@ -19,7 +19,7 @@ namespace {
 std::expected<std::string, Error> ReadFileText(
     const fs::path& path, size_t limit = size_t{256} * 1024 * 1024) {
   auto read = ReadBounded(path, limit);
-  if (read.m_Status != BoundedRead::Ok) {
+  if (read.m_Status != BoundedRead::Status::Ok) {
     return internal::PackageError("", "cannot read file: " + path.string());
   }
   return std::move(read.m_Text);

@@ -271,7 +271,7 @@ StatIndex::StatIndex(const Digest& secret, fs::path file, bool bypass)
     return;
   }
   const auto read = ReadBounded(file_, kStatIndexMaxBytes);
-  if (read.m_Status != BoundedRead::Ok) {
+  if (read.m_Status != BoundedRead::Status::Ok) {
     return;
   }
   if (auto parsed = ParseStatIndex(secret_, read.m_Text, kStatIndexMaxBytes)) {

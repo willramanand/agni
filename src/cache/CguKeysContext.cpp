@@ -428,7 +428,7 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
       return;
     }
     if (!f.body) {
-      if (f.lazy_body.end != 0) {
+      if (f.lazy_body.m_End != 0) {
         all_template_bodies_present = false;
       }
       return;
@@ -462,7 +462,7 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
         (f.body && ContainsConstFor(*f.body))) {
       return false;
     }
-    if (!(f.span.m_Start < f.span.end && f.span.end <= text.size())) {
+    if (!(f.span.m_Start < f.span.m_End && f.span.m_End <= text.size())) {
       return false;
     }
     return !template_referenced.contains(f.link_name);
@@ -488,12 +488,12 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
       continue;
     }
     Span body{};
-    if (f.lazy_body.end != 0) {
+    if (f.lazy_body.m_End != 0) {
       body = f.lazy_body;
     } else if (f.body) {
       body = f.body->span;
     }
-    const bool valid_span = body.m_Start < body.end && body.end <= text.size();
+    const bool valid_span = body.m_Start < body.m_End && body.m_End <= text.size();
     const bool maskable_plain =
         !f.closure && f.generics.empty() && f.owner_generics == 0 &&
         !f.const_fn && !f.async_function && !f.instance &&
@@ -510,11 +510,11 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
     }
   }
   auto inside_masked_plain = [&](Span s) {
-    if (s.m_Start >= s.end) {
+    if (s.m_Start >= s.m_End) {
       return false;
     }
     for (const auto& mp : masked_plain_spans) {
-      if (s.m_Start >= mp.m_Start && s.end <= mp.end) {
+      if (s.m_Start >= mp.m_Start && s.m_End <= mp.m_End) {
         return true;
       }
     }
@@ -592,7 +592,7 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
   std::sort(masked_ranges.begin(), masked_ranges.end(),
             [](const MaskedRange& a, const MaskedRange& b) {
               return a.span.m_Start != b.span.m_Start ? a.span.m_Start < b.span.m_Start
-                                                  : a.span.end > b.span.end;
+                                                  : a.span.m_End > b.span.m_End;
             });
   auto is_ws = [](char c) {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
@@ -601,7 +601,7 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
   masked.Update("crux-masked-src-2\n");
   size_t pos = 0;
   for (const auto& range : masked_ranges) {
-    if (range.span.end <= pos) {
+    if (range.span.m_End <= pos) {
       continue;
     }
     size_t start = range.span.m_Start;
@@ -616,7 +616,7 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
     if (!range.omit && range.span.m_Start > pos) {
       masked.Update("\x01BODY\x01", 6);
     }
-    pos = range.span.end;
+    pos = range.span.m_End;
   }
   size_t tail_end = text.size();
   while (tail_end > pos && is_ws(text[tail_end - 1])) {

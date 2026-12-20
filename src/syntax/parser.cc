@@ -94,15 +94,15 @@ Module ParseDeclOnly(Source& source, const std::vector<Token>& tokens,
 }
 bool ParseLazyBody(Source& source, Function& f) {
   const Span span = f.lazy_body;
-  if (span.end <= span.m_Start || span.end > source.m_Text.size()) {
+  if (span.m_End <= span.m_Start || span.m_End > source.m_Text.size()) {
     return false;
   }
   const size_t diagnostics = source.m_Diagnostics.size(),
                warnings = source.m_Warnings.size();
   S body;
   std::vector<Token> tokens;
-  if (TryLexRange(source, span.m_Start, span.end, nullptr, tokens) &&
-      tokens.back().span.m_Start == span.end) {
+  if (TryLexRange(source, span.m_Start, span.m_End, nullptr, tokens) &&
+      tokens.back().span.m_Start == span.m_End) {
     Parser parser(source, tokens, nullptr);
     body = parser.ParseLazyBody(f);
     if (parser.Stopped()) {
@@ -111,7 +111,7 @@ bool ParseLazyBody(Source& source, Function& f) {
   }
   if (!body || source.m_Diagnostics.size() != diagnostics ||
       source.m_Warnings.size() != warnings || body->span.m_Start != span.m_Start ||
-      body->span.end != span.end) {
+      body->span.m_End != span.m_End) {
     source.m_Diagnostics.resize(diagnostics);
     source.m_Warnings.resize(warnings);
     return false;

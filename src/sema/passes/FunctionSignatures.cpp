@@ -135,8 +135,8 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                             "The checker cannot track inner loans through this wrapper. "
                             "Pass a reference to the record as a separate parameter.");
                         d.m_Facts->m_Place = parameter.name;
-                        if (parameter.span.m_Start < parameter.span.end &&
-                            parameter.span.end <= unit.source->m_Text.size())
+                        if (parameter.span.m_Start < parameter.span.m_End &&
+                            parameter.span.m_End <= unit.source->m_Text.size())
                         {
                             d.m_Facts->m_Origin.push_back({"declaration", unit.source->Locate(parameter.span),
                                                        "this parameter nests a reference to a value carrying "
@@ -197,7 +197,7 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                         "borrowed record by value or a direct shared reference with only "
                         "shared loans.");
                     const Span sig = diagnostic_rules::signature(f);
-                    if (sig.m_Start < sig.end && sig.end <= unit.source->m_Text.size())
+                    if (sig.m_Start < sig.m_End && sig.m_End <= unit.source->m_Text.size())
                     {
                         d.m_Facts->m_Origin.push_back({"contract", unit.source->Locate(sig),
                                                    "this result requires tracking a reference carrying other "

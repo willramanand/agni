@@ -31,20 +31,20 @@ void CheckProbes(const Fs::path& root)
     const auto k_Directory = root / "alpha";
     const auto k_Path = ProbePathBytes(k_File);
     const auto k_Where = ProbePathBytes(k_Directory);
-    const auto k_Listing = InputProbe{InputProbe::DirListing, ProbePathBytes(root), {}, {}};
+    const auto k_Listing = InputProbe{InputProbe::Kind::DirListing, ProbePathBytes(root), {}, {}};
     Require(EvaluateProbe(k_Listing) == "!empty", "empty directory");
-    Require(EvaluateProbe({InputProbe::Exists, k_Path, {}, {}}) == "0", "missing file");
-    Require(EvaluateProbe({InputProbe::Canonical, k_Path, {}, {}}) == "!", "missing canonical path");
-    Require(EvaluateProbe({InputProbe::WeaklyCanonical, k_Path, {}, {}}) == k_Path, "weak path");
+    Require(EvaluateProbe({InputProbe::Kind::Exists, k_Path, {}, {}}) == "0", "missing file");
+    Require(EvaluateProbe({InputProbe::Kind::Canonical, k_Path, {}, {}}) == "!", "missing canonical path");
+    Require(EvaluateProbe({InputProbe::Kind::WeaklyCanonical, k_Path, {}, {}}) == k_Path, "weak path");
     std::ofstream(k_File) << "contents";
     Fs::create_directory(k_Directory);
-    Require(EvaluateProbe({InputProbe::Exists, k_Path, {}, {}}) == "1", "existing file");
-    Require(EvaluateProbe({InputProbe::Exists, ProbePathBytes(root / "Z"), {}, {}}) == "0", "exact spelling");
-    Require(EvaluateProbe({InputProbe::Regular, k_Path, {}, {}}) == "1", "regular file");
-    Require(EvaluateProbe({InputProbe::Directory, k_Where, {}, {}}) == "1", "directory");
+    Require(EvaluateProbe({InputProbe::Kind::Exists, k_Path, {}, {}}) == "1", "existing file");
+    Require(EvaluateProbe({InputProbe::Kind::Exists, ProbePathBytes(root / "Z"), {}, {}}) == "0", "exact spelling");
+    Require(EvaluateProbe({InputProbe::Kind::Regular, k_Path, {}, {}}) == "1", "regular file");
+    Require(EvaluateProbe({InputProbe::Kind::Directory, k_Where, {}, {}}) == "1", "directory");
     const auto k_Alias = ProbePathBytes(k_Directory / ".." / "z");
-    Require(EvaluateProbe({InputProbe::Equivalent, k_Path, k_Alias, {}}) == "1", "equivalent");
-    Require(EvaluateProbe({InputProbe::Canonical, k_Alias, {}, {}}) == k_Path, "canonical");
+    Require(EvaluateProbe({InputProbe::Kind::Equivalent, k_Path, k_Alias, {}}) == "1", "equivalent");
+    Require(EvaluateProbe({InputProbe::Kind::Canonical, k_Alias, {}, {}}) == k_Path, "canonical");
     // Independent oracle for the stored directory probe. Sort the two names,
     // append NUL and the entry kind, then prefix each field with its byte count.
     const auto k_Expected = Agni::HashHex(std::string("7:alpha\0d3:z\0f", 14));

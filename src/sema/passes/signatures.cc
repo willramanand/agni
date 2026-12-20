@@ -65,7 +65,7 @@ SemaBailKind RecordRuleStop(
   auto& facts = *d.m_Facts;
   facts.m_Place = std::move(place);
   for (const auto& item : origins) {
-    if (item.span.m_Start < item.span.end && item.span.end <= source.m_Text.size()) {
+    if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size()) {
       facts.m_Origin.push_back(
           {item.role, source.Locate(item.span), item.message});
     }

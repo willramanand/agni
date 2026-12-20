@@ -92,12 +92,12 @@ bool Checker::run_single_body_serial(Function& f, bool focused) {
     if (f.poisoned || f.partial_body || f.c_abi == Function::CAbi::Extern || f.builtin) {
         return true; // R6a.1: an `extern C fn` (or a builtin) has no body to check
     }
-    if (unit.shipped_std && f.lazy_body.end != 0) {
+    if (unit.shipped_std && f.lazy_body.m_End != 0) {
         return true; // L5.3 Part 2: declaration-only std body left unparsed
     }
     if (focused && !f.const_fn &&
         !(f.body && f.body->span.m_Start <= *program.resolutions->probe_focus &&
-          *program.resolutions->probe_focus <= f.body->span.end)) {
+          *program.resolutions->probe_focus <= f.body->span.m_End)) {
         ++program.resolutions->probe_bodies_skipped;
         return true;
     }
@@ -596,7 +596,7 @@ WorkerOutcome Checker::run_speculative_worker(Checker& parent, Function& orig,
     }
     if (orig.poisoned || orig.partial_body || orig.c_abi == Function::CAbi::Extern ||
         (orig.builtin && parent.unit.shipped_std) ||
-        (parent.unit.shipped_std && orig.lazy_body.end != 0) || orig.summary_skipped) {
+        (parent.unit.shipped_std && orig.lazy_body.m_End != 0) || orig.summary_skipped) {
         out.skipped = true;
         return out;
     }
@@ -1130,7 +1130,7 @@ void Checker::check_plain_body(Function& f) {
     if (f.poisoned || f.partial_body || f.c_abi == Function::CAbi::Extern || f.builtin) {
         return;
     }
-    if (unit.shipped_std && f.lazy_body.end != 0) {
+    if (unit.shipped_std && f.lazy_body.m_End != 0) {
         return; // L5.3 Part 2: declaration-only std body left unparsed
     }
     const Unwind restore(*this);

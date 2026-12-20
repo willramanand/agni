@@ -132,7 +132,7 @@ bool CheckSnapshot(bool package) {
                      module.functions.front().span.m_Start == 20 &&
                      module.functions.front().result.name == "i32" &&
                      inactive.size() == 1 && inactive.front().m_Start == 1 &&
-                     inactive.front().end == 4,
+                     inactive.front().m_End == 4,
                  "decoded unit fields");
 }
 }  // namespace

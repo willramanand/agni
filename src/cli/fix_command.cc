@@ -611,7 +611,7 @@ std::expected<int, project::Error> FixRequest::RunMigration(
     }
     const auto abs_diag = abs_diag_res.lexically_normal();
     const auto read = Agni::ReadBounded(abs_diag, Agni::SourceSizeLimit());
-    if (read.m_Status != Agni::BoundedRead::Ok) {
+    if (read.m_Status != Agni::BoundedRead::Status::Ok) {
       return std::unexpected(project::Error(
           "PKG0002", "cannot read diagnostics json: " + abs_diag.string()));
     }
@@ -675,7 +675,7 @@ std::expected<int, project::Error> FixRequest::RunMigration(
   for (auto& [file_path, edits] : plan.by_file) {
     const auto& rel_str = plan.rel_names[file_path];
     const auto read = Agni::ReadBounded(file_path, Agni::SourceSizeLimit());
-    if (read.m_Status != Agni::BoundedRead::Ok) {
+    if (read.m_Status != Agni::BoundedRead::Status::Ok) {
       return std::unexpected(project::Error(
           "PKG0002", "cannot read fix target source: " + rel_str));
     }
@@ -986,7 +986,7 @@ std::expected<int, project::Error> FixRequest::RunFix(
     const auto rel_str =
         file_path.lexically_relative(norm_root).generic_string();
     const auto read = Agni::ReadBounded(file_path, Agni::SourceSizeLimit());
-    if (read.m_Status != Agni::BoundedRead::Ok) {
+    if (read.m_Status != Agni::BoundedRead::Status::Ok) {
       return std::unexpected(project::Error(
           "PKG0002", "cannot read fix target source: " + rel_str));
     }

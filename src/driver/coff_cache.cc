@@ -63,7 +63,7 @@ bool InspectCachedCoff(const std::string& cache_key,
     }
   }
   const auto read = ReadBounded(path, static_cast<std::size_t>(max_bytes));
-  if (read.m_Status != BoundedRead::Ok) {
+  if (read.m_Status != BoundedRead::Status::Ok) {
     return false;
   }
   const bool ok = is_archive ? InspectCoffArchive(read.m_Text, out)

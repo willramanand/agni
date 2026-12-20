@@ -85,7 +85,7 @@ void Parser::ParseInitializer(Expr& e) {
   if (stopped_) {
     return;
   }
-  e.span.end = rbrace.span.end;
+  e.span.m_End = rbrace.span.m_End;
   TreeLimit(e);
 }
 
@@ -173,7 +173,7 @@ E Parser::ParseIfExpression(const Token& t) {
     if (stopped_) {
       return {};
     }
-    otherwise->span.end = otherwise->expr->span.end;
+    otherwise->span.m_End = otherwise->expr->span.m_End;
   } else {
     ParseIfArm(*otherwise);
     if (stopped_) {
@@ -182,7 +182,7 @@ E Parser::ParseIfExpression(const Token& t) {
   }
   match->arms.push_back(std::move(then));
   match->arms.push_back(std::move(otherwise));
-  match->span.end = tokens_[position_ - 1].span.end;
+  match->span.m_End = tokens_[position_ - 1].span.m_End;
   return match;
 }
 
@@ -235,7 +235,7 @@ E Parser::ParseInterpolated(const Token& t) {
       masked += '\x01';
       at = hole.close + 1;
     }
-    masked.append(source_.m_Text, at, t.span.end - at);
+    masked.append(source_.m_Text, at, t.span.m_End - at);
     if (static_cast<size_t>(std::count(masked.begin(), masked.end(), '\x01')) !=
         holes.size()) {
       Fail("E0007", "an interpolated raw text literal cannot hold U+0001",
@@ -244,7 +244,7 @@ E Parser::ParseInterpolated(const Token& t) {
     }
     std::string value;
     if (!TryDecodeRawMasked(
-            source_, Token{masked, {t.span.m_Start + 1, t.span.end}, Token::kText},
+            source_, Token{masked, {t.span.m_Start + 1, t.span.m_End}, Token::kText},
             marks, value)) {
       stopped_ = true;
       return {};
@@ -260,7 +260,7 @@ E Parser::ParseInterpolated(const Token& t) {
   } else {
     size_t at = t.span.m_Start + 2;
     for (size_t i = 0; i <= holes.size(); ++i) {
-      const size_t to = i < holes.size() ? holes[i].open : t.span.end - 1;
+      const size_t to = i < holes.size() ? holes[i].open : t.span.m_End - 1;
       const auto text = CollapseBraces(
           std::string_view(source_.m_Text).substr(at, to - at), true);
       // The segment's own span (quotes stand on `$"` / the braces): escape
@@ -367,7 +367,7 @@ void Parser::FailAsyncGenerator(Span span, const char* message) {
 E Parser::ParseAsyncClosure(const Token& async_tok) {
   if (Eat("gen")) {
     Span err_span = async_tok.span;
-    err_span.end = tokens_[position_ - 1].span.end;
+    err_span.m_End = tokens_[position_ - 1].span.m_End;
     FailAsyncGenerator(err_span, "`async gen fn` closures have been removed");
     return {};
   }
@@ -509,7 +509,7 @@ E Parser::ParseClosureLiteral(const Token& t, bool async_closure,
       f.generics = outer_generics;
     }
   }
-  f.span.end = f.body->span.end;
+  f.span.m_End = f.body->span.m_End;
   auto name = make_expr();
   name->kind = Expr::Name;
   name->text = f.name;
@@ -540,11 +540,11 @@ S Parser::ParseExpressionBody(Function& f, bool closure) {
   }
   // A closure's `=> e` ends with the expression (the enclosing statement owns
   // the `;`).
-  const auto end = closure ? statement->expr->span.end : Need(";").span.end;
+  const auto end = closure ? statement->expr->span.m_End : Need(";").span.m_End;
   if (stopped_) {
     return {};
   }
-  statement->span.end = end;
+  statement->span.m_End = end;
   auto b = make_stmt();
   b->kind = Stmt::Block;
   b->span = {arrow.span.m_Start, end};

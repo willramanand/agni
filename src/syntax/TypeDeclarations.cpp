@@ -54,7 +54,7 @@ void Parser::ParseConstDeclaration(Module& m, Function& f) {
                          {},
                          ty,
                          std::move(value),
-                         {f.span.m_Start, end.span.end},
+                         {f.span.m_Start, end.span.m_End},
                          f.public_symbol});
   m.constants.back().target_conditions = std::move(f.target_conditions);
 }
@@ -139,7 +139,7 @@ void Parser::ParseTypeOrAssocDeclaration(Module& m, Function& f) {
     if (stopped_) {
       return;
     }
-    definition.span = {f.span.m_Start, semi.span.end};
+    definition.span = {f.span.m_Start, semi.span.m_End};
     definition.target_conditions = std::move(f.target_conditions);
     m.associated_definitions.push_back(std::move(definition));
     return;
@@ -158,7 +158,7 @@ void Parser::ParseTypeOrAssocDeclaration(Module& m, Function& f) {
     return;
   }
   TypeAlias alias{
-      name.text, target, {f.span.m_Start, end.span.end}, f.public_symbol};
+      name.text, target, {f.span.m_Start, end.span.m_End}, f.public_symbol};
   alias.target_conditions = std::move(f.target_conditions);
   alias.generics = std::move(generics);
   m.aliases.push_back(std::move(alias));
@@ -194,7 +194,7 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linear_enum,
     if (stopped_) {
       return;
     }
-    enumeration.repr_span = {repr_start, tokens_[position_ - 1].span.end};
+    enumeration.repr_span = {repr_start, tokens_[position_ - 1].span.m_End};
   }
   if (Eat("impl")) {
     ParseConformanceList(m, Type{enumeration.name}, enumeration_name.span,
@@ -262,7 +262,7 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linear_enum,
           variant.fields.back().user_annotations = std::move(field_users);
         } while (Eat(",") && !At("}"));
       }
-      variant.span.end = Need("}").span.end;
+      variant.span.m_End = Need("}").span.m_End;
       if (stopped_) {
         return;
       }
@@ -274,7 +274,7 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linear_enum,
       if (stopped_) {
         return;
       }
-      variant.span.end = variant.discriminant->span.end;
+      variant.span.m_End = variant.discriminant->span.m_End;
       if (At("wraps") || At("{")) {
         Fail("E0003",
              "a variant with a discriminant cannot have payload fields",
@@ -287,7 +287,7 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linear_enum,
       break;
     }
   }
-  enumeration.span.end = Need("}").span.end;
+  enumeration.span.m_End = Need("}").span.m_End;
   if (stopped_) {
     return;
   }
@@ -320,7 +320,7 @@ void Parser::ParseDistinctDeclaration(Module& m, Function& f) {
   }
   structure.fields.push_back(
       {"repr", repr, {repr_start, end.span.m_Start}, false});
-  structure.span.end = end.span.end;
+  structure.span.m_End = end.span.m_End;
   m.structures.push_back(std::move(structure));
 }
 
@@ -345,7 +345,7 @@ void Parser::ParseCTypeDeclaration(Module& m, Function& f, bool c_enum,
     return;
   }
   if (c_opaque) {
-    structure.span.end = Need(";").span.end;
+    structure.span.m_End = Need(";").span.m_End;
     if (stopped_) {
       return;
     }
@@ -360,7 +360,7 @@ void Parser::ParseCTypeDeclaration(Module& m, Function& f, bool c_enum,
     if (stopped_) {
       return;
     }
-    repr_span = {repr_start, tokens_[position_ - 1].span.end};
+    repr_span = {repr_start, tokens_[position_ - 1].span.m_End};
   }
   structure.fields.push_back({"repr", repr, repr_span, false});
   if (Eat("impl")) {
@@ -393,12 +393,12 @@ void Parser::ParseCTypeDeclaration(Module& m, Function& f, bool c_enum,
     }
     value += number.text;
     structure.c_enum_members.push_back(
-        {member.text, value, {member.span.m_Start, number.span.end}});
+        {member.text, value, {member.span.m_Start, number.span.m_End}});
     if (!Eat(",")) {
       break;
     }
   }
-  structure.span.end = Need("}").span.end;
+  structure.span.m_End = Need("}").span.m_End;
   if (stopped_) {
     return;
   }
@@ -510,7 +510,7 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflect_struct,
       return;
     }
     structure.fields.push_back(
-        {name.text, field_type, {name.span.m_Start, end.span.end}, visible});
+        {name.text, field_type, {name.span.m_Start, end.span.m_End}, visible});
     structure.fields.back().package_only = package;
     structure.fields.back().annotations = std::move(field_annotations);
     structure.fields.back().user_annotations = std::move(field_users);
@@ -527,7 +527,7 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflect_struct,
     }
   }
   type_parameter_names_.clear();
-  structure.span.end = Need("}").span.end;
+  structure.span.m_End = Need("}").span.m_End;
   if (stopped_) {
     return;
   }
@@ -565,7 +565,7 @@ void Parser::ParseInterfaceMember(Interface& interface) {
            Peek().span);
       return;
     }
-    c.span.end = Need(";").span.end;
+    c.span.m_End = Need(";").span.m_End;
     if (stopped_) {
       return;
     }
@@ -600,7 +600,7 @@ void Parser::ParseInterfaceMember(Interface& interface) {
     if (At("gen") && position_ + 1 < tokens_.size() &&
         tokens_[position_ + 1].text == "fn") {
       Span gen_span = async_span;
-      gen_span.end = Take().span.end;
+      gen_span.m_End = Take().span.m_End;
       FailAsyncGenerator(gen_span, "`async gen fn` has been removed");
       return;
     }
@@ -616,7 +616,7 @@ void Parser::ParseInterfaceMember(Interface& interface) {
     if (At("gen") && position_ + 1 < tokens_.size() &&
         tokens_[position_ + 1].text == "fn") {
       Span gen_span = async_span;
-      gen_span.end = Take().span.end;
+      gen_span.m_End = Take().span.m_End;
       FailAsyncGenerator(gen_span, "`async gen fn` has been removed");
       return;
     }
@@ -656,9 +656,9 @@ void Parser::ParseInterfaceMember(Interface& interface) {
       return;
     }
     requirement.has_default_body = true;
-    requirement.span.end = requirement.body->span.end;
+    requirement.span.m_End = requirement.body->span.m_End;
   } else {
-    requirement.span.end = Need(";").span.end;
+    requirement.span.m_End = Need(";").span.m_End;
     if (stopped_) {
       return;
     }
@@ -723,7 +723,7 @@ void Parser::ParseInterfaceDeclaration(Module& m, Function& f,
   if (stopped_) {
     return;
   }
-  m.interfaces.back().span.end = rbrace.span.end;
+  m.interfaces.back().span.m_End = rbrace.span.m_End;
 }
 
 }  // namespace Agni::syntax_internal

@@ -222,7 +222,7 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
   const auto& tokens = analysis.layout.tokens;
   const auto at = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const Token& token) { return token.span.end <= offset; });
+      [&](const Token& token) { return token.span.m_End <= offset; });
   if (at == tokens.end() || at->span.m_Start > offset) {
     return std::nullopt;
   }
@@ -250,7 +250,7 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     auto before = at;
     while (before != tokens.begin() && (before - 1)->kind == Token::kSymbol &&
            (before - 1)->text == "*" &&
-           (before - 1)->span.end == before->span.m_Start) {
+           (before - 1)->span.m_End == before->span.m_Start) {
       --before, ++stars;
     }
     const auto* type = previous(before);
@@ -259,9 +259,9 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     }
     const auto path = std::find_if(
         analysis.layout.type_paths.begin(), analysis.layout.type_paths.end(),
-        [&](const Span& span) { return span.end == type->span.end; });
+        [&](const Span& span) { return span.m_End == type->span.m_End; });
     if (path == analysis.layout.type_paths.end() ||
-        path->end > analysis.source->m_Text.size()) {
+        path->m_End > analysis.source->m_Text.size()) {
       return std::nullopt;
     }
     const auto* qualifier = previous(std::partition_point(
@@ -270,14 +270,14 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     const bool read_only = qualifier && qualifier->kind == Token::kWord &&
                            qualifier->text == "const";
     const auto pointee =
-        analysis.source->m_Text.substr(path->m_Start, path->end - path->m_Start) +
+        analysis.source->m_Text.substr(path->m_Start, path->m_End - path->m_Start) +
         std::string(stars - 1, '*');
     // `T*?`: the `?` right after this star makes the pointer optional (may be
     // `none`).
     const auto after = at + 1;
     const bool optional = after != tokens.end() &&
                           after->kind == Token::kSymbol && after->text == "?" &&
-                          after->span.m_Start == at->span.end;
+                          after->span.m_Start == at->span.m_End;
     const auto code =
         (read_only ? "const " : "") + pointee + "*" + (optional ? "?" : "");
     return answer(
@@ -318,7 +318,7 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
       const auto part =
           std::find_if(inner.begin(), inner.end(), [&](const Token& t) {
             return t.kind != Token::kEnd && t.span.m_Start <= offset &&
-                   offset < t.span.end;
+                   offset < t.span.m_End;
           });
       if (part == inner.end()) {
         return std::nullopt;
@@ -462,15 +462,15 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
       if (!scan.truncated && !scan.tokens.empty()) {
         const auto& comment = scan.tokens.back();
         if (comment.kind == ScanToken::kBlockComment && comment.closed &&
-            comment.span.end > line &&
-            text.find_first_not_of(" \t", comment.span.end) == at->span.m_Start) {
+            comment.span.m_End > line &&
+            text.find_first_not_of(" \t", comment.span.m_End) == at->span.m_Start) {
           size_t from = comment.span.m_Start == 0
                             ? 0
                             : text.rfind('\n', comment.span.m_Start - 1);
           from = from == std::string::npos ? 0 : from + 1;
           if (text.find_first_not_of(" \t", from) == comment.span.m_Start) {
             safety = text.substr(comment.span.m_Start,
-                                 comment.span.end - comment.span.m_Start)
+                                 comment.span.m_End - comment.span.m_Start)
                          .find("SAFETY:") != std::string::npos;
             line = from;
           } else {
@@ -494,7 +494,7 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
         }
         const auto& comment = *(after - 1);
         if (comment.kind == ScanToken::kString || !comment.closed ||
-            comment.span.end < last || comment.span.end > line - 1) {
+            comment.span.m_End < last || comment.span.m_End > line - 1) {
           break;  // the line above ends in code, a text or a blank line
         }
         size_t from = comment.span.m_Start == 0
@@ -510,14 +510,14 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
         const auto first = comment.span.m_Start;
         const bool doc_line =
             comment.kind == ScanToken::kLineComment &&
-            first + 2 < comment.span.end &&
+            first + 2 < comment.span.m_End &&
             (text[first + 2] == '!' ||
              (text[first + 2] == '/' &&
-              (first + 3 >= comment.span.end || text[first + 3] != '/')));
+              (first + 3 >= comment.span.m_End || text[first + 3] != '/')));
         if (doc_line) {
           break;
         }
-        safety = text.substr(first, comment.span.end - first).find("SAFETY:") !=
+        safety = text.substr(first, comment.span.m_End - first).find("SAFETY:") !=
                  std::string::npos;
         line = from;
       }

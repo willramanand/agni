@@ -51,7 +51,7 @@ bool DaemonCaptureSingleWarmStamp(const Unit& u, size_t source_limit,
   if (!fast_verified) {
     const auto disk = ReadBounded(upath, source_limit);
     const auto st_after = QueryFileStat(upath);
-    if (disk.m_Status != BoundedRead::Ok || !st_after || *st_after != *st ||
+    if (disk.m_Status != BoundedRead::Status::Ok || !st_after || *st_after != *st ||
         HashBytes(disk.m_Text) != compiled_digest) {
       return false;
     }
@@ -69,7 +69,7 @@ bool DaemonCaptureSingleWarmStamp(const Unit& u, size_t source_limit,
     const Digest emb_digest = HashBytes(emb.bytes);
     const auto disk = ReadBounded(epath, EmbedSizeLimit());
     const auto est_after = QueryFileStat(epath);
-    if (disk.m_Status != BoundedRead::Ok || !est_after || *est_after != *est ||
+    if (disk.m_Status != BoundedRead::Status::Ok || !est_after || *est_after != *est ||
         HashBytes(disk.m_Text) != emb_digest) {
       return false;
     }
@@ -118,7 +118,7 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
       return false;
     }
     const auto disk = ReadBounded(path, source_limit);
-    if (disk.m_Status != BoundedRead::Ok || disk.m_Text != hop.bytes ||
+    if (disk.m_Status != BoundedRead::Status::Ok || disk.m_Text != hop.bytes ||
         QueryFileStat(path) != before) {
       return false;
     }
@@ -163,7 +163,7 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
       if (!StatOutsideRacyWindow(*cur_estat, stamp.stored_at_ns) ||
           !StatOutsideRacyWindow(*cur_estat, now_ns)) {
         const auto read = ReadBounded(fs::path(epath), EmbedSizeLimit());
-        if (read.m_Status != BoundedRead::Ok ||
+        if (read.m_Status != BoundedRead::Status::Ok ||
             HashBytes(read.m_Text) != edigest ||
             read.m_Text != unit.embedded[e].bytes) {
           ok.store(false, std::memory_order_relaxed);
@@ -189,7 +189,7 @@ bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
     const int64_t read_start_ns = WallNowNs();
     auto read = ReadBounded(upath, source_limit);
     const auto post_stat = QueryFileStat(upath);
-    if (read.m_Status != BoundedRead::Ok) {
+    if (read.m_Status != BoundedRead::Status::Ok) {
       ok.store(false, std::memory_order_relaxed);
       return false;
     }

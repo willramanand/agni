@@ -225,7 +225,7 @@ void Checker::params_arguments(E& e, const Function& f) {
     auto literal = make_expr();
     literal->kind = Expr::ArrayLiteral;
     literal->span = last < e->args.size()
-                        ? Span{e->args[last]->span.m_Start, e->args.back()->span.end}
+                        ? Span{e->args[last]->span.m_Start, e->args.back()->span.m_End}
                         : e->span;
     for (size_t i = last; i < e->args.size(); ++i) {
         literal->args.push_back(std::move(e->args[i]));

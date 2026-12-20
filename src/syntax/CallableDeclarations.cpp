@@ -98,7 +98,7 @@ bool Parser::ParseGlobalDeclaration(Module& m, Function& f,
     global.annotation = ParseType();
     Need("=");
     global.initializer = ParseExpression();
-    global.span.end = Need(";").span.end;
+    global.span.m_End = Need(";").span.m_End;
     if (stopped_) {
       return true;
     }
@@ -159,7 +159,7 @@ bool Parser::ParseGlobalDeclaration(Module& m, Function& f,
              Peek().span);
         return true;
       }
-      global.span.end = Need(";").span.end;
+      global.span.m_End = Need(";").span.m_End;
       if (stopped_) {
         return true;
       }
@@ -168,7 +168,7 @@ bool Parser::ParseGlobalDeclaration(Module& m, Function& f,
     }
     Need("=");
     global.initializer = ParseExpression();
-    global.span.end = Need(";").span.end;
+    global.span.m_End = Need(";").span.m_End;
     if (stopped_) {
       return true;
     }
@@ -196,7 +196,7 @@ void Parser::ParseConformanceStatement(Module& m, const Function& f) {
   if (stopped_) {
     return;
   }
-  const Span target_span{start.m_Start, tokens_[position_ - 1].span.end};
+  const Span target_span{start.m_Start, tokens_[position_ - 1].span.m_End};
   if (!Eat("impl")) {
     Fail("E0003", "expected function or constant declaration", start);
     return;
@@ -218,7 +218,7 @@ void Parser::ParseConformanceStatement(Module& m, const Function& f) {
     return;
   }
   if (m.conformances.size() == first + 1) {
-    m.conformances[first].statement_span = {start.m_Start, semi.span.end};
+    m.conformances[first].statement_span = {start.m_Start, semi.span.m_End};
   }
 }
 
@@ -333,7 +333,7 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f,
   } else if (definition_qualifiers) {
     Fail("E0003",
          "define functions inside their module; members use 'Type.member'",
-         {f.span.m_Start, tokens_[position_ - 1].span.end});
+         {f.span.m_Start, tokens_[position_ - 1].span.m_End});
     return;
   }
   if (At(".") || At("::")) {
@@ -380,7 +380,7 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f,
     empty->span = end.span;
     f.body = std::move(empty);
     type_parameter_names_.clear();
-    f.span.end = end.span.end;
+    f.span.m_End = end.span.m_End;
     m.functions.push_back(std::move(f));
     return;
   }
@@ -415,7 +415,7 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f,
   }
   type_parameter_names_.clear();
   f.partial_body = resyncs_ != resyncs_before;
-  f.span.end = f.body->span.end;
+  f.span.m_End = f.body->span.m_End;
   m.functions.push_back(std::move(f));
 }
 
@@ -481,7 +481,7 @@ Function Parser::ParseTestDeclaration(const Module& m, size_t start,
     return f;
   }
   f.partial_body = resyncs_ != resyncs_before;
-  f.span.end = f.body->span.end;
+  f.span.m_End = f.body->span.m_End;
   return f;
 }
 
@@ -546,7 +546,7 @@ Function Parser::BenchDeclaration(const Module& m, size_t start,
     return f;
   }
   f.partial_body = resyncs_ != resyncs_before;
-  f.span.end = f.body->span.end;
+  f.span.m_End = f.body->span.m_End;
   return f;
 }
 

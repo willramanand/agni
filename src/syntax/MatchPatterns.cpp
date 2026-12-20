@@ -36,7 +36,7 @@ std::vector<MatchValuePattern> Parser::ParseValuePatterns() {
     if (stopped_) {
       return {};
     }
-    pattern.span.end = tokens_[position_ - 1].span.end;
+    pattern.span.m_End = tokens_[position_ - 1].span.m_End;
     list.push_back(std::move(pattern));
   } while (Eat("|"));
   return list;
@@ -67,7 +67,7 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
     if (stopped_) {
       return nullptr;
     }
-    p->span.end = tokens_[position_ - 1].span.end;
+    p->span.m_End = tokens_[position_ - 1].span.m_End;
     return p;
   }
   if (At("(")) {
@@ -79,7 +79,7 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
     Mark(opening, SyntaxLayout::kList);
     if (At(")")) {
       Fail("E0003", "a tuple pattern needs at least 2 elements",
-           Span{opening.span.m_Start, Peek().span.end});
+           Span{opening.span.m_Start, Peek().span.m_End});
       return nullptr;
     }
     while (!At(")")) {
@@ -107,7 +107,7 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
     if (stopped_) {
       return nullptr;
     }
-    p->span = {opening.span.m_Start, closing.span.end};
+    p->span = {opening.span.m_Start, closing.span.m_End};
     if (p->arity == 0) {
       Fail("E0003", "expected a match pattern instead of '(..)'", p->span);
       return nullptr;
@@ -175,7 +175,7 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
     if (stopped_) {
       return nullptr;
     }
-    p->span.end = closing.span.end;
+    p->span.m_End = closing.span.m_End;
     return p;
   }
   if (ResultPatternFollows()) {
@@ -201,7 +201,7 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
     if (stopped_) {
       return nullptr;
     }
-    p->span.end = rparen.span.end;
+    p->span.m_End = rparen.span.m_End;
     return p;
   }
   if (At(".")) {
@@ -219,7 +219,7 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
       return nullptr;
     }
     p->name = '.' + name.text;
-    p->span.end = name.span.end;
+    p->span.m_End = name.span.m_End;
     if (Eat("{")) {
       MarkPrevious(SyntaxLayout::kList);
       while (!At("}")) {
@@ -251,7 +251,7 @@ std::shared_ptr<MatchPattern> Parser::ParseMatchPattern(
       if (stopped_) {
         return nullptr;
       }
-      p->span.end = rbrace.span.end;
+      p->span.m_End = rbrace.span.m_End;
     }
     return p;
   }
@@ -371,7 +371,7 @@ void Parser::ParseVariantArmPattern(Target& out) {
   if (stopped_) {
     return;
   }
-  out.span.end = tokens_[position_ - 1].span.end;
+  out.span.m_End = tokens_[position_ - 1].span.m_End;
 }
 
 std::vector<std::string> Parser::SortedBindingNames(
@@ -478,7 +478,7 @@ E Parser::ParsePatternLiteral() {
   if (negative && t.kind == Token::kChar) {
     Fail("E0003",
          "negative char literal: a char or byte pattern cannot be negated",
-         {start, t.span.end});
+         {start, t.span.m_End});
     return {};
   }
   auto value = make_expr();
@@ -502,7 +502,7 @@ E Parser::ParsePatternLiteral() {
   auto unary = make_expr();
   unary->kind = Expr::Unary;
   unary->text = "-";
-  unary->span = {start, t.span.end};
+  unary->span = {start, t.span.m_End};
   unary->args.push_back(std::move(value));
   return unary;
 }

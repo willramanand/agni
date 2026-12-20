@@ -211,7 +211,7 @@ struct Caps
 // argument properties.
 struct CapFormulaNode
 {
-    enum Op : uint8_t
+    enum class Op : uint8_t
     {
         ConstFalse = 0,
         ConstTrue = 1,
@@ -222,7 +222,7 @@ struct CapFormulaNode
         And = 6,
         Or = 7,
     };
-    Op m_Op = ConstFalse;
+    Op m_Op = Op::ConstFalse;
     uint8_t m_Prop = 0;
     uint16_t m_ParamIndex = 0;
     uint32_t m_Lhs = 0;

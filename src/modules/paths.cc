@@ -174,7 +174,7 @@ bool ModuleLoader::EntryFile(const fs::path& path) {
       regular_memo_.emplace(path, Answer<bool>{result, error});
     }
   }
-  RecordProbe(program_.inputs_log, InputProbe::Regular, path, result);
+  RecordProbe(program_.inputs_log, InputProbe::Kind::Regular, path, result);
   return result;
 }
 
@@ -195,7 +195,7 @@ bool ModuleLoader::EquivalentFiles(const fs::path& a, const fs::path& b) {
   } else {
     result = EquivalentOf(a, b);
   }
-  RecordProbe(program_.inputs_log, InputProbe::Equivalent, a, result, b);
+  RecordProbe(program_.inputs_log, InputProbe::Kind::Equivalent, a, result, b);
   return result;
 }
 
@@ -248,7 +248,7 @@ bool ModuleLoader::ProbePath(const fs::path& path, std::error_code& error) {
   if (found && !Overlay(path)) {
     found = ExactCase(path);
   }
-  RecordProbe(program_.inputs_log, InputProbe::Exists, path, found);
+  RecordProbe(program_.inputs_log, InputProbe::Kind::Exists, path, found);
   return found;
 }
 
@@ -351,7 +351,7 @@ fs::path ModuleLoader::WeaklyCanonicalPath(const fs::path& path,
     weak_memo_.emplace(
         path, Answer<fs::path>{result, error});  // package roots repeat
   }
-  RecordProbe(program_.inputs_log, InputProbe::WeaklyCanonical, path,
+  RecordProbe(program_.inputs_log, InputProbe::Kind::WeaklyCanonical, path,
               error ? std::string("!") : ProbePathBytes(result));
   return result;
 }

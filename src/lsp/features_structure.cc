@@ -63,7 +63,7 @@ class BlankRuns {
     end = std::min(end, size_);
     start = std::min(start, end);
     if (const auto* run = Covering(start); run != nullptr && start < end) {
-      start = std::min(run->end, end);
+      start = std::min(run->m_End, end);
     }
     if (end > start) {
       if (const auto* run = Covering(end - 1); run != nullptr) {
@@ -79,7 +79,7 @@ class BlankRuns {
     const auto it = std::upper_bound(
         runs_.begin(), runs_.end(), at,
         [](size_t value, const Span& run) { return value < run.m_Start; });
-    if (it == runs_.begin() || (it - 1)->end <= at) {
+    if (it == runs_.begin() || (it - 1)->m_End <= at) {
       return nullptr;
     }
     return &*(it - 1);
@@ -133,7 +133,7 @@ Json Server::FoldingRanges(Document& document) {
     if (token.kind == ScanToken::kBlockComment) {
       flush();
       const auto last =
-          lines.LineOf(token.span.end > 0 ? token.span.end - 1 : 0);
+          lines.LineOf(token.span.m_End > 0 ? token.span.m_End - 1 : 0);
       if (token.closed && last > first) {
         folds.push_back({first, last, "comment"});
       }
@@ -157,13 +157,13 @@ Json Server::FoldingRanges(Document& document) {
     size_t j = i;
     while (
         j + 1 < scan.imports.size() &&
-        Trimmed(text, scan.imports[j].end, scan.imports[j + 1].m_Start).m_Start ==
+        Trimmed(text, scan.imports[j].m_End, scan.imports[j + 1].m_Start).m_Start ==
             scan.imports[j + 1].m_Start) {
       ++j;
     }
     const auto first = lines.LineOf(scan.imports[i].m_Start);
     const auto last =
-        lines.LineOf(std::max(scan.imports[j].m_Start, scan.imports[j].end - 1));
+        lines.LineOf(std::max(scan.imports[j].m_Start, scan.imports[j].m_End - 1));
     if (last > first) {
       folds.push_back({first, last, "imports"});
     }
@@ -232,8 +232,8 @@ Json Server::SelectionRanges(Document& document, const Json& params) const {
       }
       if (!chain.empty()) {
         const auto& inner = chain.back();
-        if (start > inner.m_Start || end < inner.end ||
-            (start == inner.m_Start && end == inner.end)) {
+        if (start > inner.m_Start || end < inner.m_End ||
+            (start == inner.m_Start && end == inner.m_End)) {
           return;
         }
       }
@@ -246,14 +246,14 @@ Json Server::SelectionRanges(Document& document, const Json& params) const {
       while (from > 0 && IdentifierChar(text[from - 1])) {
         --from;
       }
-      while (to < token->span.end && IdentifierChar(text[to])) {
+      while (to < token->span.m_End && IdentifierChar(text[to])) {
         ++to;
       }
       push(from, to);
       if (token->kind == ScanToken::kString && token->closed) {
-        push(token->span.m_Start + 1, token->span.end - 1);
+        push(token->span.m_Start + 1, token->span.m_End - 1);
       }
-      push(token->span.m_Start, token->span.end);
+      push(token->span.m_Start, token->span.m_End);
     } else {
       size_t from = offset, to = offset;
       while (from > 0 && IdentifierChar(text[from - 1])) {
@@ -285,10 +285,10 @@ Json Server::SelectionRanges(Document& document, const Json& params) const {
                            ? std::min<size_t>(cuts[index].end, close)
                            : close;
       const auto segment = blanks.Trimmed(begin, end);
-      push(segment.m_Start, segment.end);
+      push(segment.m_Start, segment.m_End);
       if (!document_level) {
         const auto inner = blanks.Trimmed(open, close);
-        push(inner.m_Start, inner.end);
+        push(inner.m_Start, inner.m_End);
         const auto& frame = scan.frames[static_cast<size_t>(frame_id)];
         push(frame.start,
              frame.end == TextScan::kUnclosed ? text.size() : frame.end + 1);

@@ -206,9 +206,9 @@ void BorrowChecker::path_move(Span span, Span moved, const std::string& message,
           : "The value must be available on every incoming path. Return from "
             "the "
             "branch that moves it or move it once after the branches join.");
-  if (span.m_Start < span.end && span.end <= source.m_Text.size()) {
+  if (span.m_Start < span.m_End && span.m_End <= source.m_Text.size()) {
     const auto place =
-        std::string_view(source.m_Text).substr(span.m_Start, span.end - span.m_Start);
+        std::string_view(source.m_Text).substr(span.m_Start, span.m_End - span.m_Start);
     auto part = place;
     while (ValidIdentifier(part.substr(0, part.find('.')))) {
       const auto dot = part.find('.');
@@ -219,7 +219,7 @@ void BorrowChecker::path_move(Span span, Span moved, const std::string& message,
       part.remove_prefix(dot + 1);
     }
   }
-  if (moved.end > 0) {
+  if (moved.m_End > 0) {
     const auto& [at, note] = diagnostic.m_Related.emplace_back(
         source.Locate(moved), field ? "field moved here" : "moved here");
     diagnostic.m_Facts->m_Origin.push_back({"move", at, note});
@@ -235,7 +235,7 @@ void BorrowChecker::fail_local_moved(const Local& local,
     return;
   }
   Diagnostic diagnostic{"E0201", message, span, source.Locate(span)};
-  if (local.move_site.span.end > 0) {
+  if (local.move_site.span.m_End > 0) {
     diagnostic.m_Related.push_back({source.Locate(local.move_site.span),
                                   local.move_site.inferred_capture
                                       ? "moved here (inferred move capture)"

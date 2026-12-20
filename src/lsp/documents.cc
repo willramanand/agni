@@ -317,7 +317,7 @@ Json Server::DumpAnalysis(Document& document, const Json& params) {
   }
   const PackageSpellingScope spelling(analysis->spellings);
   const auto span = [](Span at) {
-    return std::to_string(at.m_Start) + '-' + std::to_string(at.end);
+    return std::to_string(at.m_Start) + '-' + std::to_string(at.m_End);
   };
   const auto sorted = [](std::vector<std::string> lines) {
     std::sort(lines.begin(), lines.end());

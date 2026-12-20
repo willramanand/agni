@@ -346,7 +346,7 @@ void check_fn_pin_signature(Source& src, const detail::FnLookup& lookup,
     if (p.pinning && p.type.form != Type::MutableReference) {
       auto d = diagnostic_rules::error(
           src, diagnostic_rules::pin_non_pin_mut,
-          p.span.m_Start < p.span.end ? p.span : fn.span,
+          p.span.m_Start < p.span.m_End ? p.span : fn.span,
           "pin parameter '" + p.name + "' must have '&mut' type",
           "pin.signature", "Pin parameters accept '&mut T' references only.");
       src.m_Diagnostics.push_back(std::move(d));
@@ -365,7 +365,7 @@ void check_fn_pin_signature(Source& src, const detail::FnLookup& lookup,
           const Parameter& p = fn.parameters[i];
           auto d = diagnostic_rules::error(
               src, diagnostic_rules::pin_non_pin_mut,
-              p.span.m_Start < p.span.end ? p.span : fn.span,
+              p.span.m_Start < p.span.m_End ? p.span : fn.span,
               "conformance method parameter '" + p.name +
                   "' cannot add 'pin' when interface requirement '" + req.name +
                   "' does not mark it 'pin'",
@@ -480,7 +480,7 @@ size_t check_pinning(Program& program, Source& root_source,
     // Flow-sensitive per-function CFG verification (P1-P4 + base no-move).
     for (const auto& f : unit->module.functions) {
       if (f.poisoned || f.partial_body || f.summary_skipped ||
-          f.lazy_body.end != 0 || f.c_abi == Function::CAbi::Extern ||
+          f.lazy_body.m_End != 0 || f.c_abi == Function::CAbi::Extern ||
           f.builtin) {
         continue;
       }
@@ -489,7 +489,7 @@ size_t check_pinning(Program& program, Source& root_source,
     }
     for (const auto& fp : unit->module.synthesized_methods) {
       if (!fp || fp->poisoned || fp->partial_body || fp->summary_skipped ||
-          fp->lazy_body.end != 0 || fp->c_abi == Function::CAbi::Extern ||
+          fp->lazy_body.m_End != 0 || fp->c_abi == Function::CAbi::Extern ||
           fp->builtin) {
         continue;
       }

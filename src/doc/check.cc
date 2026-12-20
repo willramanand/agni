@@ -73,7 +73,7 @@ struct Checker {
 
   void Missing(bool is_public, Span doc, Span at, const std::string& kind,
                const std::string& name) {
-    if (is_public && doc.end == 0) {
+    if (is_public && doc.m_End == 0) {
       Report("W0700", "missing docs on pub " + kind + " '" + name + "'", at);
     }
   }
@@ -101,7 +101,7 @@ struct Checker {
 
   // Non-function items: `@param` / `@returns` / `@fails` name nothing there.
   void Item(Span doc) {
-    if (doc.end == 0) {
+    if (doc.m_End == 0) {
       return;
     }
     for (const auto& tag : ParseDocComment(source.m_Text, doc).tags) {
@@ -166,7 +166,7 @@ struct Checker {
   }
 
   void Function(const Function& function, const std::string& module_name) {
-    if (function.doc.end == 0) {
+    if (function.doc.m_End == 0) {
       return;
     }
     auto comment = ParseDocComment(source.m_Text, function.doc);
@@ -289,14 +289,14 @@ bool Inactive(const Unit& unit, Span block) {
   const std::string& text = unit.source->m_Text;
   return std::any_of(
       unit.inactive_spans.begin(), unit.inactive_spans.end(), [&](Span span) {
-        bool inside = block.m_Start >= span.m_Start && block.end <= span.end;
-        if (inside || block.end > span.m_Start || span.m_Start > text.size()) {
+        bool inside = block.m_Start >= span.m_Start && block.m_End <= span.m_End;
+        if (inside || block.m_End > span.m_Start || span.m_Start > text.size()) {
           return inside;
         }
         // Directly above: only blanks and at most one newline before the (maybe
         // indented) item.
         auto gap =
-            std::string_view(text).substr(block.end, span.m_Start - block.end);
+            std::string_view(text).substr(block.m_End, span.m_Start - block.m_End);
         return gap.find_first_not_of(" \t\r\n") == std::string_view::npos &&
                std::count(gap.begin(), gap.end(), '\n') <= 1;
       });
@@ -329,7 +329,7 @@ void Links(const Program& program, size_t index, std::vector<Diagnostic>& out) {
     }
   }
   for (Span doc : docs) {
-    if (doc.end == 0) {
+    if (doc.m_End == 0) {
       continue;
     }
     for (const auto& link : DocLinks(unit.source->m_Text, doc)) {

@@ -148,7 +148,7 @@ struct MovedField {
   Span span;
   bool operator==(const MovedField& other) const {
     return path == other.path && certain == other.certain &&
-           span.m_Start == other.span.m_Start && span.end == other.span.end;
+           span.m_Start == other.span.m_Start && span.m_End == other.span.m_End;
   }
 };
 inline bool prefix_of(const Projection& prefix, const Projection& path) {
@@ -512,7 +512,7 @@ struct StateTraits {
     if (mine.status != theirs.status) {
       mine.status = Local::MaybeMoved;
     }
-    if (mine.move_site.span.end ==
+    if (mine.move_site.span.m_End ==
         0) {  // R3d.5: keep a move site from either side
       mine.move_site = theirs.move_site;
     }

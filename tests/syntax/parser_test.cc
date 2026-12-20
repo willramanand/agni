@@ -31,7 +31,7 @@ void Require(bool condition, const char* message) {
 }
 
 bool At(Agni::Span span, std::size_t start, std::size_t end) {
-  return span.m_Start == start && span.end == end;
+  return span.m_Start == start && span.m_End == end;
 }
 
 void CheckScanReport() {

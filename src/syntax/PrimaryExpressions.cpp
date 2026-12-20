@@ -120,7 +120,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer,
       if (stopped_) {
         return {};
       }
-      arm->span.end = tokens_[position_ - 1].span.end;
+      arm->span.m_End = tokens_[position_ - 1].span.m_End;
       if (!arm->target_conditions.empty()) {
         condition_blocks_.push_back(
             {{}, nullptr, left.get(), arm.get(), arm->span.m_Start});
@@ -160,7 +160,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer,
         return {};
       }
       left->args.push_back(std::move(closure));
-      left->span = {t.span.m_Start, left->args[0]->span.end};
+      left->span = {t.span.m_Start, left->args[0]->span.m_End};
       return left;
     }
     if (AsyncClosureFollows()) {
@@ -169,7 +169,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer,
         return {};
       }
       left->args.push_back(std::move(closure));
-      left->span = {t.span.m_Start, left->args[0]->span.end};
+      left->span = {t.span.m_Start, left->args[0]->span.m_End};
       return left;
     }
     auto value = make_expr();
@@ -393,7 +393,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer,
   if (stopped_) {
     return {};
   }
-  left->span = {t.span.m_Start, tokens_[position_ - 1].span.end};
+  left->span = {t.span.m_Start, tokens_[position_ - 1].span.m_End};
   TreeLimit(*left);
   if (stopped_) {
     return {};
@@ -446,7 +446,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer,
         if (stopped_) {
           return {};
         }
-        left->span.end = rparen.span.end;
+        left->span.m_End = rparen.span.m_End;
         TreeLimit(*left);
         if (stopped_) {
           return {};
@@ -472,7 +472,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer,
       if (stopped_) {
         return {};
       }
-      left->span.end = rparen.span.end;
+      left->span.m_End = rparen.span.m_End;
       TreeLimit(*left);
       if (stopped_) {
         return {};
@@ -494,7 +494,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer,
       if (stopped_) {
         return {};
       }
-      cast->span.end = tokens_[position_ - 1].span.end;
+      cast->span.m_End = tokens_[position_ - 1].span.m_End;
       cast->args.push_back(std::move(left));
       TreeLimit(*cast);
       if (stopped_) {
@@ -520,7 +520,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer,
         auto member = make_expr();
         member->kind = Expr::Member;
         member->text = tok.text;
-        member->span = {left->span.m_Start, tok.span.end};
+        member->span = {left->span.m_Start, tok.span.m_End};
         member->args.push_back(std::move(left));
         TreeLimit(*member);
         if (stopped_) {
@@ -558,7 +558,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer,
           return {};
         }
       }
-      inner->span = {outer->span.m_Start, tokens_[position_ - 1].span.end};
+      inner->span = {outer->span.m_Start, tokens_[position_ - 1].span.m_End};
       inner->args.push_back(std::move(outer));
       TreeLimit(*inner);
       if (stopped_) {
@@ -576,7 +576,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer,
         return {};
       }
       left->text += '.' + mname.text;
-      left->span.end = tokens_[position_ - 1].span.end;
+      left->span.m_End = tokens_[position_ - 1].span.m_End;
       // The checker expands a local-rooted dotted name into one Member node per
       // segment, and every later pass recurses through that chain: charge it as
       // expression depth here, before any tree is built.
@@ -596,7 +596,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer,
         if (stopped_) {
           return {};
         }
-        left->span.end = tokens_[position_ - 1].span.end;
+        left->span.m_End = tokens_[position_ - 1].span.m_End;
       }
       continue;
     }
@@ -617,7 +617,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer,
           return {};
         }
       }
-      member->span = {left->span.m_Start, tokens_[position_ - 1].span.end};
+      member->span = {left->span.m_Start, tokens_[position_ - 1].span.m_End};
       member->args.push_back(std::move(left));
       TreeLimit(*member);
       if (stopped_) {
@@ -667,7 +667,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer,
       if (stopped_) {
         return {};
       }
-      index->span = {index->args[0]->span.m_Start, rbracket.span.end};
+      index->span = {index->args[0]->span.m_Start, rbracket.span.m_End};
       TreeLimit(*index);
       if (stopped_) {
         return {};
@@ -695,7 +695,7 @@ E Parser::ParseExpression(int lowest, bool named_initializer,
     auto binary = make_expr();
     binary->kind = Expr::Binary;
     binary->text = op.text;
-    binary->span = {left->span.m_Start, right->span.end};
+    binary->span = {left->span.m_Start, right->span.m_End};
     binary->args.push_back(std::move(left));
     binary->args.push_back(std::move(right));
     TreeLimit(*binary);

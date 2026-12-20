@@ -705,7 +705,7 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
             if (const auto* literal = callback->literal) {
                 const auto* owner = FindDeclarationOwner(program, *literal);
                 if (owner && (owner != &unit || literal->span.m_Start < use.m_Start ||
-                              literal->span.end > use.end)) {
+                              literal->span.m_End > use.m_End)) {
                     diagnostic.m_Related.push_back(
                         {owner->source->Locate(literal->span), "closure defined here"});
                 }

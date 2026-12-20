@@ -948,10 +948,10 @@ InputManifest sample_input() {
     m.files.push_back({"main.agni", 120, test_key(4)});
     m.files.push_back({std::string("dir/with\nnewline 3:x.agni"), 0, test_key(5)});
     m.files.push_back({"big.agni", kObjectSizeLimit, test_key(6)});
-    m.probes.push_back({InputProbe::Exists, "dep.crn", "", "0"});
-    m.probes.push_back({InputProbe::Canonical, "a/../b.agni", "", "C:/b.agni"});
-    m.probes.push_back({InputProbe::Equivalent, "x", "y", "1"});
-    m.probes.push_back({InputProbe::WeaklyCanonical, "", "", "!"});
+    m.probes.push_back({InputProbe::Kind::Exists, "dep.crn", "", "0"});
+    m.probes.push_back({InputProbe::Kind::Canonical, "a/../b.agni", "", "C:/b.agni"});
+    m.probes.push_back({InputProbe::Kind::Equivalent, "x", "y", "1"});
+    m.probes.push_back({InputProbe::Kind::WeaklyCanonical, "", "", "!"});
     return m;
 }
 void input_manifest_format(const Digest& secret, const fs::path& directory) {
@@ -1063,15 +1063,15 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
     // Probe replay answers what the loader recorded.
     write_bytes(directory / "a.agni", "x");
     const auto bytes = [](const fs::path& p) { return ProbePathBytes(p); };
-    require(EvaluateProbe({InputProbe::Exists, bytes(directory / "a.agni"), "", ""}) == "1" &&
-                EvaluateProbe({InputProbe::Exists, bytes(directory / "b.agni"), "", ""}) == "0" &&
-                EvaluateProbe({InputProbe::Regular, bytes(directory / "dir"), "", ""}) == "0" &&
-                EvaluateProbe({InputProbe::Directory, bytes(directory / "dir"), "", ""}) == "1" &&
-                EvaluateProbe({InputProbe::Equivalent, bytes(directory / "a.agni"),
+    require(EvaluateProbe({InputProbe::Kind::Exists, bytes(directory / "a.agni"), "", ""}) == "1" &&
+                EvaluateProbe({InputProbe::Kind::Exists, bytes(directory / "b.agni"), "", ""}) == "0" &&
+                EvaluateProbe({InputProbe::Kind::Regular, bytes(directory / "dir"), "", ""}) == "0" &&
+                EvaluateProbe({InputProbe::Kind::Directory, bytes(directory / "dir"), "", ""}) == "1" &&
+                EvaluateProbe({InputProbe::Kind::Equivalent, bytes(directory / "a.agni"),
                                bytes(directory / "dir/../a.agni"), ""}) == "1" &&
-                EvaluateProbe({InputProbe::Canonical, bytes(directory / "dir/../a.agni"), "",
+                EvaluateProbe({InputProbe::Kind::Canonical, bytes(directory / "dir/../a.agni"), "",
                                ""}) == bytes(fs::canonical(directory / "a.agni")) &&
-                EvaluateProbe({InputProbe::Canonical, bytes(directory / "b.agni"), "", ""}) == "!",
+                EvaluateProbe({InputProbe::Kind::Canonical, bytes(directory / "b.agni"), "", ""}) == "!",
             "probe replay");
     fs::remove_all(directory);
     std::cout << "ok input manifest format: " << text.size() << " bytes, " << grammar.size()

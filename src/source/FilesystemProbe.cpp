@@ -245,7 +245,7 @@ auto PathExactCase(const Fs::path& path) -> bool
     }
     std::error_code dirErr;
     Fs::directory_iterator it(k_Parent, dirErr);
-    for (const Fs::directory_iterator end; !dirErr && it != end; it.increment(dirErr))
+    for (const Fs::directory_iterator k_End; !dirErr && it != k_End; it.increment(dirErr))
     {
         if (it->path().filename() == k_Fname)
         {
@@ -272,7 +272,7 @@ auto EvaluateProbe(const InputProbe& probe) -> std::string
     };
     switch (probe.m_Kind)
     {
-    case InputProbe::Exists:
+    case InputProbe::Kind::Exists:
     {
         const bool k_Value = Fs::exists(*k_Path, error);
         if (error)
@@ -281,17 +281,17 @@ auto EvaluateProbe(const InputProbe& probe) -> std::string
         }
         return k_Flag(k_Value && PathExactCase(*k_Path));
     }
-    case InputProbe::Regular:
+    case InputProbe::Kind::Regular:
     {
         const bool k_Value = Fs::is_regular_file(*k_Path, error);
         return k_Flag(k_Value);
     }
-    case InputProbe::Directory:
+    case InputProbe::Kind::Directory:
     {
         const bool k_Value = Fs::is_directory(*k_Path, error);
         return k_Flag(k_Value);
     }
-    case InputProbe::Canonical:
+    case InputProbe::Kind::Canonical:
     {
         const auto k_Value = Fs::canonical(*k_Path, error);
         if (error)
@@ -301,7 +301,7 @@ auto EvaluateProbe(const InputProbe& probe) -> std::string
         auto bytes = TryProbePathBytes(k_Value);
         return bytes ? std::move(*bytes) : "#";
     }
-    case InputProbe::WeaklyCanonical:
+    case InputProbe::Kind::WeaklyCanonical:
     {
         const auto k_Value = Fs::weakly_canonical(*k_Path, error);
         if (error)
@@ -311,7 +311,7 @@ auto EvaluateProbe(const InputProbe& probe) -> std::string
         auto bytes = TryProbePathBytes(k_Value);
         return bytes ? std::move(*bytes) : "#";
     }
-    case InputProbe::Equivalent:
+    case InputProbe::Kind::Equivalent:
     {
         const auto k_Other = TryDecodeProbePath(probe.m_Other);
         if (!k_Other)
@@ -321,7 +321,7 @@ auto EvaluateProbe(const InputProbe& probe) -> std::string
         const bool k_Value = Fs::equivalent(*k_Path, *k_Other, error);
         return k_Flag(k_Value);
     }
-    case InputProbe::DirListing:
+    case InputProbe::Kind::DirListing:
     {
         return DirectoryListingProbe(*k_Path);
     }

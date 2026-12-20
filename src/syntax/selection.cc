@@ -336,7 +336,7 @@ bool TrySelectTarget(Source& source, Module& module, const BuildConfig& build,
       return function.closure &&
              std::any_of(removed.begin(), removed.end(), [&](Span span) {
                return function.span.m_Start >= span.m_Start &&
-                      function.span.m_Start < span.end;
+                      function.span.m_Start < span.m_End;
              });
     });
   }
@@ -365,7 +365,7 @@ bool TrySelectTarget(Source& source, Module& module, const BuildConfig& build,
   if (!removed.empty()) {
     std::erase_if(module.embeds, [&](const Module::EmbedSite& site) {
       return std::any_of(removed.begin(), removed.end(), [&](Span span) {
-        return site.start >= span.m_Start && site.start < span.end;
+        return site.start >= span.m_Start && site.start < span.m_End;
       });
     });
   }

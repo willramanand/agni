@@ -145,9 +145,9 @@ std::vector<DocLink> DocLinks(std::string_view text, Span doc) {
   bool code =
       false;  // an inline code span opened on an earlier line of the paragraph
   size_t line = doc.m_Start;
-  while (line < doc.end && line < text.size()) {
+  while (line < doc.m_End && line < text.size()) {
     size_t end =
-        std::min(text.find('\n', line), std::min<size_t>(doc.end, text.size()));
+        std::min(text.find('\n', line), std::min<size_t>(doc.m_End, text.size()));
     // D348: every search stops at the line end; an unbounded `find` scanned the
     // rest of the file per doc line (quadratic: +3.6 s on a 100k-line
     // documented file, Debug).

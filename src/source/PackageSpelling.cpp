@@ -112,16 +112,16 @@ auto UserText(std::string_view text) -> std::string
         {
             continue;
         }
-        const auto& [k_Spelling, end] = *k_Found;
+        const auto& [k_Spelling, k_End] = *k_Found;
         result.append(text.substr(copied, at - copied));
-        const bool k_Colons = text.compare(end, 2, "::") == 0;
-        const bool k_Dotted = k_Colons || (end < text.size() && text[end] == '.');
+        const bool k_Colons = text.compare(k_End, 2, "::") == 0;
+        const bool k_Dotted = k_Colons || (k_End < text.size() && text[k_End] == '.');
         if (!(k_Spelling.m_Entry && k_Dotted))
         {
             result += k_Spelling.m_Label;
             result += k_Dotted ? "::" : "";
         }
-        copied = k_Dotted ? end + (k_Colons ? 2 : 1) : end;
+        copied = k_Dotted ? k_End + (k_Colons ? 2 : 1) : k_End;
         at = copied - 1;
     }
     if (copied == 0)
@@ -138,14 +138,14 @@ auto DisplayName(std::string_view internal) -> std::string
     size_t at = 0;
     if (const auto k_Found = RegisteredIdentity(k_Spellings.get(), internal, 0))
     {
-        const auto& [k_Spelling, end] = *k_Found;
-        const bool k_Dotted = end < internal.size() && internal[end] == '.';
+        const auto& [k_Spelling, k_End] = *k_Found;
+        const bool k_Dotted = k_End < internal.size() && internal[k_End] == '.';
         if (!(k_Spelling.m_Entry && k_Dotted))
         {
             result = k_Spelling.m_Label;
             result += k_Dotted ? "::" : "";
         }
-        at = k_Dotted ? end + 1 : end;
+        at = k_Dotted ? k_End + 1 : k_End;
     }
     for (; at < internal.size(); ++at)
     {
@@ -153,9 +153,9 @@ auto DisplayName(std::string_view internal) -> std::string
         // append_parameter_key).
         if (internal[at] == '@' && internal.substr(at, 2) == "@{")
         {
-            if (const auto end = internal.find('}', at + 2); end != std::string_view::npos)
+            if (const auto k_End = internal.find('}', at + 2); k_End != std::string_view::npos)
             {
-                at = end;
+                at = k_End;
                 continue;
             }
         }

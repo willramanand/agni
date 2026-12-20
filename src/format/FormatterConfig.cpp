@@ -162,11 +162,11 @@ auto ReadFormatConfiguration(const Fs::path& logicalFile, const Fs::path& explic
     // Bounded by the bytes read, not the stat size (a /proc-style file reports
     // 0).
     const auto k_Input = ReadBounded(result.m_Path, 65536);
-    if (k_Input.m_Status == BoundedRead::TooLarge)
+    if (k_Input.m_Status == BoundedRead::Status::TooLarge)
     {
         return std::unexpected(FormatError("FMT0001", "formatter configuration exceeds 64 KiB: " + *k_PathText));
     }
-    if (k_Input.m_Status != BoundedRead::Ok)
+    if (k_Input.m_Status != BoundedRead::Status::Ok)
     {
         return std::unexpected(FormatError("FMT0001", "cannot read formatter configuration: " + *k_PathText));
     }
@@ -212,7 +212,7 @@ auto ReadFormatConfiguration(const Fs::path& logicalFile, const Fs::path& explic
             {
                 return invalid();
             }
-            result.m_Options.m_Braces = *k_Text == "attached" ? FormatOptions::Attached : FormatOptions::NextLine;
+            result.m_Options.m_Braces = *k_Text == "attached" ? FormatOptions::Braces::Attached : FormatOptions::Braces::NextLine;
         }
         else if (k_Name == "wrap")
         {
@@ -221,9 +221,9 @@ auto ReadFormatConfiguration(const Fs::path& logicalFile, const Fs::path& explic
             {
                 return invalid();
             }
-            result.m_Options.m_Wrapping = *k_Text == "width"      ? FormatOptions::Width
-                                          : *k_Text == "preserve" ? FormatOptions::Preserve
-                                                                  : FormatOptions::Always;
+            result.m_Options.m_Wrapping = *k_Text == "width"      ? FormatOptions::Wrapping::Width
+                                          : *k_Text == "preserve" ? FormatOptions::Wrapping::Preserve
+                                                                  : FormatOptions::Wrapping::Always;
         }
         else if (k_Name == "trailing_commas")
         {
@@ -232,7 +232,7 @@ auto ReadFormatConfiguration(const Fs::path& logicalFile, const Fs::path& explic
             {
                 return invalid();
             }
-            result.m_Options.m_Commas = *k_Text == "preserve" ? FormatOptions::Keep : FormatOptions::Multiline;
+            result.m_Options.m_Commas = *k_Text == "preserve" ? FormatOptions::Commas::Keep : FormatOptions::Commas::Multiline;
         }
         else if (k_Name == "newline")
         {
@@ -241,9 +241,9 @@ auto ReadFormatConfiguration(const Fs::path& logicalFile, const Fs::path& explic
             {
                 return invalid();
             }
-            result.m_Options.m_Newline = *k_Text == "auto" ? FormatOptions::Auto
-                                         : *k_Text == "lf" ? FormatOptions::Lf
-                                                           : FormatOptions::Crlf;
+            result.m_Options.m_Newline = *k_Text == "auto" ? FormatOptions::Newline::Auto
+                                         : *k_Text == "lf" ? FormatOptions::Newline::Lf
+                                                           : FormatOptions::Newline::Crlf;
         }
         else
         {

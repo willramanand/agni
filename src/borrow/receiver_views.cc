@@ -53,7 +53,7 @@ const Structure* rv_lookup_struct(const Program& program, const Type& type) {
 bool rv_eligible_method(const Program& program, const Function& f,
                         const Structure*& out_struct) {
   out_struct = nullptr;
-  if (!f.body || f.summary_skipped || f.lazy_body.end > f.lazy_body.m_Start ||
+  if (!f.body || f.summary_skipped || f.lazy_body.m_End > f.lazy_body.m_Start ||
       f.placeholder || f.partial_body || f.default_body_template ||
       !f.receiver || f.parameters.empty() ||
       !f.parameters[0].type.reference() || !f.parameters[0].type.element ||

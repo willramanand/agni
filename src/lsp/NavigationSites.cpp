@@ -71,7 +71,7 @@ const Expr* FoldedText(const Module& module, Span span) {
     // The text segments and joins of one literal all carry its span: the
     // outermost node (seen first) decides; an unfolded join means a runtime
     // hole.
-    if (e->span.m_Start == span.m_Start && e->span.end == span.end) {
+    if (e->span.m_Start == span.m_Start && e->span.m_End == span.m_End) {
       if (e->kind == Expr::Integer && e->literal == Expr::Literal::Text) {
         return e;
       }
@@ -214,15 +214,15 @@ std::optional<std::pair<Span, std::string>> Server::NewSite(Analysis& analysis,
   // the offset.
   auto at = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const Token& token) { return token.span.end <= offset; });
+      [&](const Token& token) { return token.span.m_End <= offset; });
   if ((at == tokens.end() || at->span.m_Start > offset) && at != tokens.begin()) {
     --at;
   }
   if (at == tokens.end() || at->kind != Token::kWord || at->text != "new" ||
-      at->span.m_Start > offset || at->span.end < offset) {
+      at->span.m_Start > offset || at->span.m_End < offset) {
     return std::nullopt;
   }
-  const auto start = at->span.m_Start, end = at->span.end;
+  const auto start = at->span.m_Start, end = at->span.m_End;
   // The checker records no link for the type of a `new`: resolve the spelled
   // path from the root.
   std::string name, spelled;  // spelled: as written (`mod::T`, c-debt-batch10)
@@ -260,7 +260,7 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
   const auto& tokens = analysis.layout.tokens;
   auto found = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const Token& token) { return token.span.end <= offset; });
+      [&](const Token& token) { return token.span.m_End <= offset; });
   if (found == tokens.end() || found->span.m_Start > offset ||
       (found->kind != Token::kChar && found->kind != Token::kText)) {
     return std::nullopt;
@@ -291,14 +291,14 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
       const auto part =
           std::find_if(inner.begin(), inner.end(), [&](const Token& t) {
             return t.kind != Token::kEnd && t.span.m_Start <= offset &&
-                   offset < t.span.end;
+                   offset < t.span.m_End;
           });
       if (part == inner.end() ||
           (part->kind != Token::kText && part->kind != Token::kChar)) {
         return std::nullopt;
       }
       chosen = Token{scan.m_Text.substr(part->span.m_Start,
-                                      part->span.end - part->span.m_Start),
+                                      part->span.m_End - part->span.m_Start),
                      part->span, part->kind};
       if (!chosen.text.starts_with('$')) {
         break;
@@ -437,7 +437,7 @@ std::optional<std::pair<Span, std::string>> Server::LayoutSite(
   const auto& tokens = analysis.layout.tokens;
   const auto at = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const Token& token) { return token.span.end <= offset; });
+      [&](const Token& token) { return token.span.m_End <= offset; });
   if (at == tokens.end() || at->span.m_Start > offset ||
       at->kind != Token::kWord) {
     return std::nullopt;
@@ -450,9 +450,9 @@ std::optional<std::pair<Span, std::string>> Server::LayoutSite(
   }
   const Expr* best = nullptr;
   EachExpr(analysis.program->units[0]->module, [&](const Expr& e) {
-    if (e.span.m_Start > at->span.m_Start || e.span.end < at->span.end ||
+    if (e.span.m_Start > at->span.m_Start || e.span.m_End < at->span.m_End ||
         (best &&
-         best->span.end - best->span.m_Start <= e.span.end - e.span.m_Start)) {
+         best->span.m_End - best->span.m_Start <= e.span.m_End - e.span.m_Start)) {
       return;
     }
     // The checker tags each folded query (layout_query): offset_of becomes an
@@ -471,7 +471,7 @@ std::optional<std::pair<Span, std::string>> Server::LayoutSite(
     return std::nullopt;
   }
   const auto& text = analysis.source->m_Text;
-  auto code = text.substr(best->span.m_Start, best->span.end - best->span.m_Start);
+  auto code = text.substr(best->span.m_Start, best->span.m_End - best->span.m_Start);
   if (const auto newline = code.find('\n');
       newline != std::string::npos || code.size() > 80) {
     size_t cut = std::min<size_t>(newline, 77);

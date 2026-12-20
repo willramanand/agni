@@ -272,10 +272,10 @@ void HashFnSourceOrAst(const Program& program, size_t unit, const Function& f,
                        Hasher& h) {
   bool hashed_source = false;
   if (unit < program.units.size() && program.units[unit]->source &&
-      f.span.m_Start < f.span.end &&
-      f.span.end <= program.units[unit]->source->m_Text.size() && !f.closure) {
+      f.span.m_Start < f.span.m_End &&
+      f.span.m_End <= program.units[unit]->source->m_Text.size() && !f.closure) {
     VerdictField(h, std::string_view(program.units[unit]->source->m_Text)
-                        .substr(f.span.m_Start, f.span.end - f.span.m_Start));
+                        .substr(f.span.m_Start, f.span.m_End - f.span.m_Start));
     hashed_source = true;
   }
   if (!hashed_source && f.body) {

@@ -35,8 +35,8 @@ namespace Agni::lsp {
 using Agni::Protocol::Json;
 namespace {
 std::string Spelled(const std::string& text, Span span) {
-  return span.end <= text.size() && span.m_Start < span.end
-             ? text.substr(span.m_Start, span.end - span.m_Start)
+  return span.m_End <= text.size() && span.m_Start < span.m_End
+             ? text.substr(span.m_Start, span.m_End - span.m_Start)
              : std::string{};
 }
 bool Blank(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
@@ -63,14 +63,14 @@ const ScanToken* TokenFrom(const TextScan& scan, size_t at) {
 bool InComment(const TextScan& scan, size_t at) {
   const auto* token = at == 0 ? nullptr : TokenFrom(scan, at - 1);
   return token &&
-         (at < token->span.end ||
-          (token->kind == ScanToken::kLineComment && at == token->span.end));
+         (at < token->span.m_End ||
+          (token->kind == ScanToken::kLineComment && at == token->span.m_End));
 }
 // The start of the `//` or `/* */` comment holding byte `at`, or npos (code or
 // a text literal).
 size_t CommentHolding(const TextScan& scan, size_t at) {
   const auto* token = TokenFrom(scan, at);
-  return token && token->kind != ScanToken::kString && at < token->span.end
+  return token && token->kind != ScanToken::kString && at < token->span.m_End
              ? token->span.m_Start
              : std::string::npos;
 }
@@ -128,7 +128,7 @@ bool Qualified(const std::string& text, const TextScan& scan, Span span) {
       InComment(scan, keyword)) {
     return true;
   }
-  auto after = std::min(span.end, text.size());
+  auto after = std::min(span.m_End, text.size());
   while (after < text.size() && Blank(text[after])) {
     ++after;
   }
@@ -176,7 +176,7 @@ std::optional<Server::RenameTarget> Server::FindRenameTarget(
   }
   const auto found = ResolveAt(*renamed.analysis, *offset);
   if (!found || found->target.empty() ||
-      found->declaration.end <= found->declaration.m_Start) {
+      found->declaration.m_End <= found->declaration.m_Start) {
     return refuse("no symbol at this position");
   }
   renamed.found = *found;
@@ -356,7 +356,7 @@ Json Server::Rename(Document& document, const Json& params) {
       if (start <= found.declaration.m_Start) {
         item.m_Start = start;
       } else {
-        item.end = start;
+        item.m_End = start;
         break;
       }
     }
@@ -375,7 +375,7 @@ Json Server::Rename(Document& document, const Json& params) {
   };
   const auto in_scope = [&](const std::string& key, Span span) {
     return affected.contains(key) &&
-           (!scope || (span.m_Start >= scope->m_Start && span.end <= scope->end));
+           (!scope || (span.m_Start >= scope->m_Start && span.m_End <= scope->m_End));
   };
   const auto collides = [&](const std::string& where) {
     return refuse("'" + name + "' already names another symbol in " + where);
@@ -399,7 +399,7 @@ Json Server::Rename(Document& document, const Json& params) {
     }
     if (key_of(reference.target) == target_key &&
         reference.declaration.m_Start == found.declaration.m_Start &&
-        reference.declaration.end == found.declaration.end) {
+        reference.declaration.m_End == found.declaration.m_End) {
       continue;  // the renamed symbol itself
     }
     const auto* text = UnitText(analysis, reference.file);

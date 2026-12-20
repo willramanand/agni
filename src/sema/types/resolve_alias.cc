@@ -60,7 +60,7 @@ void FinishAlias(Program& program, Unit& owner, TypeAlias& alias,
     const bool self_deprecated =
         owner.source &&
         annotations::ParseLeadingDeprecation(
-            owner.source->m_Text, alias.span.m_Start, alias.span.end, dep_info);
+            owner.source->m_Text, alias.span.m_Start, alias.span.m_End, dep_info);
     const DeprecatedSuppressGuard dep_guard(self_deprecated);
     Resolving resolving{ActiveAliasTargetsResolving(program)};
     // A generic alias's template target checks once with its parameters opaque

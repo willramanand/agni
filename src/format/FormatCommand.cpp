@@ -69,12 +69,12 @@ struct FileEdit
 auto SourceText(const FileEdit& edit) -> std::expected<std::string, FormatError>
 {
     auto source = ReadBounded(edit.m_Target, SourceSizeLimit());
-    if (source.m_Status == BoundedRead::TooLarge)
+    if (source.m_Status == BoundedRead::Status::TooLarge)
     {
         return std::unexpected(
             FormatError("FMT0001", "source exceeds " + SourceSizeLimitText() + ": " + edit.m_Logical.string()));
     }
-    if (source.m_Status != BoundedRead::Ok)
+    if (source.m_Status != BoundedRead::Status::Ok)
     {
         return std::unexpected(FormatError("FMT0002", "cannot read source: " + edit.m_Logical.string()));
     }
@@ -85,7 +85,7 @@ auto SourceText(const FileEdit& edit) -> std::expected<std::string, FormatError>
 auto Unchanged(const FileEdit& edit) -> bool
 {
     const auto k_Current = ReadBounded(edit.m_Target, edit.m_Original.size());
-    return k_Current.m_Status == BoundedRead::Ok && k_Current.m_Text == edit.m_Original;
+    return k_Current.m_Status == BoundedRead::Status::Ok && k_Current.m_Text == edit.m_Original;
 }
 auto Replace(FileEdit& edit) -> std::expected<void, FormatError>
 {
@@ -271,11 +271,11 @@ std::expected<std::vector<Fs::path>, FormatError> ResponseFile(const std::string
         return std::unexpected(FormatError("FMT0001", "@ must be followed by a path list file"));
     }
     const auto k_List = ReadBounded(name, MetadataSizeLimit());
-    if (k_List.m_Status == BoundedRead::TooLarge)
+    if (k_List.m_Status == BoundedRead::Status::TooLarge)
     {
         return std::unexpected(FormatError("FMT0001", "path list exceeds " + MetadataSizeLimitText() + ": " + name));
     }
-    if (k_List.m_Status != BoundedRead::Ok)
+    if (k_List.m_Status != BoundedRead::Status::Ok)
     {
         return std::unexpected(FormatError("FMT0002", "cannot read path list: @" + name));
     }
@@ -353,7 +353,7 @@ void Report(int code, bool check, const std::vector<FileEdit>& files, const std:
         {
             const auto& location = *item.m_Location;
             std::cout << ",\"file\":" << Agni::Support::JsonString(location.m_File)
-                      << ",\"start_byte\":" << location.m_Bytes.m_Start << ",\"end_byte\":" << location.m_Bytes.end
+                      << ",\"start_byte\":" << location.m_Bytes.m_Start << ",\"end_byte\":" << location.m_Bytes.m_End
                       << ",\"line\":" << location.m_Start.first << ",\"column\":" << location.m_Start.second;
         }
         std::cout << '}';

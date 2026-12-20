@@ -563,7 +563,7 @@ void Checker::index_offset_path(const Expr& path, Type at) {
             return;
         }
         const auto use = MemberAfter(
-            s.m_Text, step->kind == Expr::Member ? step->args[0]->span.end : step->span.m_Start);
+            s.m_Text, step->kind == Expr::Member ? step->args[0]->span.m_End : step->span.m_Start);
         if (const auto* owner = FindUnitByModule(program, structure.module_name)) {
             IndexLink(program, s, use, describe(*owner, structure, *field));
         }
@@ -625,7 +625,7 @@ void Checker::assertion(E& e) {
         return;
     }
     const auto& span = e->args[0]->span;
-    std::string condition = s.m_Text.substr(span.m_Start, span.end - span.m_Start);
+    std::string condition = s.m_Text.substr(span.m_Start, span.m_End - span.m_Start);
     for (auto& c : condition) {
         c = c == '\n' || c == '\r' || c == '\t' ? ' ' : c;
     }

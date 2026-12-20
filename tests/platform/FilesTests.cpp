@@ -42,9 +42,9 @@ void TestFiles(const Fs::path& root)
         Require(k_Metadata && k_Metadata->m_Size == k_Bytes.size() &&
                     Agni::QueryFileStat(root / "." / "input.bin") == k_Metadata,
                 "stable metadata and byte count for a regular file");
-        Require(Agni::ReadBounded(k_File, 2).m_Status == BoundedRead::TooLarge, "bounded read");
+        Require(Agni::ReadBounded(k_File, 2).m_Status == BoundedRead::Status::TooLarge, "bounded read");
         const auto k_Read = Agni::ReadBoundedConfined(k_File, k_Bytes.size(), root);
-        Require(k_Read.m_Status == BoundedRead::Ok && k_Read.m_Text == k_Bytes, "confined exact limit");
+        Require(k_Read.m_Status == BoundedRead::Status::Ok && k_Read.m_Text == k_Bytes, "confined exact limit");
         const auto k_Identity = Agni::GetFileIdentity(k_File);
         Require(k_Identity.has_value() && Agni::GetFileIdentity(root / "." / "input.bin") == k_Identity,
                 "file identity");

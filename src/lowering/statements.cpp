@@ -376,7 +376,7 @@ void Backend::lower_statement(const Stmt& st) {
     switch (st.kind) {
     case Stmt::Block: {
         // H1.1: one lexical block per body; its cleanup / defer runs at the closing brace.
-        const bool scoped = debug() && st.span.end > st.span.m_Start;
+        const bool scoped = debug() && st.span.m_End > st.span.m_Start;
         if (scoped) {
             const auto [line, column] = source->Position(st.span.m_Start);
             sink.scope_open(line, column);
@@ -387,7 +387,7 @@ void Backend::lower_statement(const Stmt& st) {
         }
         if (!fn.ended()) {
             if (scoped) {
-                locate_at(st.span.end - 1);
+                locate_at(st.span.m_End - 1);
             }
             cleanup_from(scopes.size() - 1);
         }

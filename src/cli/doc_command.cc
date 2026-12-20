@@ -91,7 +91,7 @@ std::expected<bool, project::Error> EmitConventionViolations(
   const auto& entry_pkg = graph.packages.at(graph.entry);
   const auto read =
       Agni::ReadBounded(entry_pkg.entry, size_t{256} * 1024 * 1024);
-  if (read.m_Status != Agni::BoundedRead::Ok) {
+  if (read.m_Status != Agni::BoundedRead::Status::Ok) {
     return std::unexpected(project::Error(
         "PKG0002", "cannot read entry source: " + entry_pkg.entry.string()));
   }

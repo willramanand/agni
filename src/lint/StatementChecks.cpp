@@ -533,7 +533,7 @@ void check_redundant_return_move_expr(const Source& source, const SourceIndex& i
             return;
         }
         const Expr& inner = *e->args[0];
-        if (e->span.m_Start >= inner.span.m_Start || e->span.end > source.m_Text.size()) {
+        if (e->span.m_Start >= inner.span.m_Start || e->span.m_End > source.m_Text.size()) {
             return;
         }
         const auto whole = text_of(source, e->span);
@@ -587,7 +587,7 @@ void check_receiver_view_fn(const Program& program, const Source& source, const 
                             const Function& f, std::vector<Diagnostic>& out) {
     if (!f.public_symbol || !f.receiver_view_written || !f.exported_receiver_view.active ||
         !f.inferred_receiver_view.active ||
-        f.receiver_view_span.end <= f.receiver_view_span.m_Start) {
+        f.receiver_view_span.m_End <= f.receiver_view_span.m_Start) {
         return;
     }
     // Only suggest narrowing when the body itself respects the written view.

@@ -325,7 +325,7 @@ struct ValidationPass final : ArtifactValidation {
           true;  // Fail closed unless MAC-verified sidecar & runtime match.
       if (QueryFileStat(cache_state.dev_deps_sidecar_file)) {
         const auto sc = ReadBounded(cache_state.dev_deps_sidecar_file, 512);
-        if (sc.m_Status == BoundedRead::Ok) {
+        if (sc.m_Status == BoundedRead::Status::Ok) {
           if (const auto parsed =
                   parse_dev_deps_sidecar(cache_state.secret, sc.m_Text)) {
             if (!parsed->has_runtime) {
@@ -389,7 +389,7 @@ struct ValidationPass final : ArtifactValidation {
       timings.counters.units_summarized = summaries->skipped_units;
       for (const auto& unit : program.units) {
         for (const auto& f : unit->module.functions) {
-          timings.counters.bodies_unparsed += f.lazy_body.end != 0 ? 1 : 0;
+          timings.counters.bodies_unparsed += f.lazy_body.m_End != 0 ? 1 : 0;
         }
       }
     } else if (warm.reused && warm.cached) {

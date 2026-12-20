@@ -150,7 +150,7 @@ bool CheckImports(Program& program, const Selection& selection) {
 std::expected<std::unique_ptr<ModelSelection>, std::string> TryOpen(
     const Source& entry, const fs::path& file) {
   const auto read = ReadBounded(file, size_t{1024} * 1024);
-  if (read.m_Status != BoundedRead::Ok) {
+  if (read.m_Status != BoundedRead::Status::Ok) {
     return std::unexpected("cannot read file: " + file.string());
   }
   auto table_res = TryParseToml(read.m_Text, file.string());
@@ -332,7 +332,7 @@ struct Exporter {
                ",\"file\":" + Agni::Support::JsonString(path) + ",\"native\":" +
                Agni::Support::JsonString(DisplayName(unit.module.name) + "::" + name) +
                ",\"start\":" + std::to_string(span.m_Start) +
-               ",\"end\":" + std::to_string(span.end) +
+               ",\"end\":" + std::to_string(span.m_End) +
                ",\"generatedStart\":" + std::to_string(start) +
                ",\"generatedEnd\":" + std::to_string(start + length) + details +
                "}";

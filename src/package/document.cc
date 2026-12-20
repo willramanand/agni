@@ -58,12 +58,12 @@ std::expected<toml::table, Error> ReadDocument(const fs::path& path) {
   // The limit is enforced on the bytes read, not the stat size, which can
   // understate a growing file or a /proc-style file that reports 0.
   auto input = ReadBounded(path, MetadataSizeLimit());
-  if (input.m_Status == BoundedRead::TooLarge) {
+  if (input.m_Status == BoundedRead::Status::TooLarge) {
     return PackageError("PKG0001", "manifest/lock input exceeds " +
                                        MetadataSizeLimitText() + ": " +
                                        path.string());
   }
-  if (input.m_Status != BoundedRead::Ok) {
+  if (input.m_Status != BoundedRead::Status::Ok) {
     return PackageError("PKG0002", "cannot read input: " + path.string());
   }
   auto parsed = TryParseToml(input.m_Text, path.string());
@@ -133,7 +133,7 @@ std::expected<void, Error> WriteIfChanged(
     // Reading one byte past the expected size is enough to tell whether the
     // file differs.
     const auto current = ReadBounded(path, value.size());
-    if (current.m_Status == BoundedRead::Ok && current.m_Text == value) {
+    if (current.m_Status == BoundedRead::Status::Ok && current.m_Text == value) {
       continue;
     }
     // A rename would replace a read-only file the in-place writer refused;

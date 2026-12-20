@@ -5,12 +5,12 @@ bool enabled(Idiom rule) const {
 }
 bool comment_in(Span span) const {
     const auto it = std::lower_bound(index.comments.begin(), index.comments.end(), span.m_Start,
-                                     [](Span c, size_t pos) { return c.end <= pos; });
-    return it != index.comments.end() && it->m_Start < span.end;
+                                     [](Span c, size_t pos) { return c.m_End <= pos; });
+    return it != index.comments.end() && it->m_Start < span.m_End;
 }
 void suggest(Idiom id, Span span, Span site, std::string message,
              std::optional<std::string> edit = {}, Span related = {}) {
-    if (span.m_Start >= span.end || span.end > source.m_Text.size() || is_inactive(span)) {
+    if (span.m_Start >= span.m_End || span.m_End > source.m_Text.size() || is_inactive(span)) {
         return;
     }
     const auto& rule = idiom_rule(id);
@@ -24,7 +24,7 @@ void suggest(Idiom id, Span span, Span site, std::string message,
     if (edit && !comment_in(span)) {
         d.m_Fix = std::move(edit);
     }
-    if (related.m_Start < related.end) {
+    if (related.m_Start < related.m_End) {
         d.m_Related.emplace_back(source.Locate(related), "related branch or operation");
     }
     d.m_Facts.emplace(rule.kind, rule.name, "lint");
@@ -164,7 +164,7 @@ void guards(const Stmt& st, const Stmt* next) {
     if (enabled(Idiom::needless_bool_return) && yes && no && yes->kind == Expr::Boolean &&
         no->kind == Expr::Boolean && yes->text != no->text && enclosing->result == Type{"bool"} &&
         yes->type == enclosing->result && no->type == enclosing->result) {
-        const Span whole{st.span.m_Start, st.otherwise ? st.span.end : alternate->span.end};
+        const Span whole{st.span.m_Start, st.otherwise ? st.span.m_End : alternate->span.m_End};
         const auto operand = text_of(source, cond.span);
         const auto original = text_of(source, whole);
         std::optional<std::string> edit;
@@ -468,7 +468,7 @@ void while_range(const Stmt& counter, const Stmt& loop) {
     if (limit.kind != Expr::Name || limit.symbol < 0 || limit.type != counter.type ||
         limit.symbol == counter.symbol || !bound_value(addend(first.get()), counter.symbol) ||
         first->place->symbol == limit.symbol || first->place->symbol == counter.symbol ||
-        !unit_step(last.get(), counter.symbol) || !use || use->last > loop.span.end ||
+        !unit_step(last.get(), counter.symbol) || !use || use->last > loop.span.m_End ||
         used_in_inactive_block(counter.name.Str())) {
         return;
     }
@@ -513,7 +513,7 @@ void iterator_loop(const Stmt& st) {
         // the iterator again nor retains a separate reference to the old optional.
         const auto last_in_loop = [&](int symbol, Span at) {
             auto it = used_symbols.lookup(symbol);
-            return it && it->last <= at.end;
+            return it && it->last <= at.m_End;
         };
         if (!last_in_loop(step.symbol, final.condition->span) ||
             !last_in_loop(borrow.args[0]->symbol, step.expr->span) ||
@@ -583,8 +583,8 @@ void boolean_runs(const Expr& call, Span statement) {
     const auto literal = [&](size_t i) {
         const auto& e = *call.args[i];
         return e.kind == Expr::Boolean && e.type == Type{"bool"} &&
-               e.span.m_Start >= call.span.m_Start && e.span.end <= call.span.end &&
-               e.span.m_Start < e.span.end && text_of(source, e.span) == e.text;
+               e.span.m_Start >= call.span.m_Start && e.span.m_End <= call.span.m_End &&
+               e.span.m_Start < e.span.m_End && text_of(source, e.span) == e.text;
     };
     for (size_t i = 0; i < call.args.size();) {
         const size_t first = i++;
@@ -612,7 +612,7 @@ void boolean_runs(const Expr& call, Span statement) {
             const auto& p = f.parameters[j];
             if (p.type != Type{"bool"} || p.name.empty() || p.name == "_" ||
                 p.name.starts_with('$') ||
-                (j > first && call.args[j - 1]->span.end > call.args[j]->span.m_Start)) {
+                (j > first && call.args[j - 1]->span.m_End > call.args[j]->span.m_Start)) {
                 named = false;
                 break;
             }
@@ -625,7 +625,7 @@ void boolean_runs(const Expr& call, Span statement) {
             continue;
         }
         suggest(Idiom::adjacent_boolean_arguments,
-                {call.args[first]->span.m_Start, call.args[i - 1]->span.end}, statement,
+                {call.args[first]->span.m_Start, call.args[i - 1]->span.m_End}, statement,
                 "consecutive boolean literals set these flags in " + f.name + ": " + flags +
                     ". Consider a named operation or an options type",
                 {}, target->owner == &unit ? f.parameters[first].span : Span{});

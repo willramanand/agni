@@ -294,7 +294,7 @@ std::vector<Server::Site> Server::DeclarationSites(
   std::unordered_map<std::string, const std::string*> texts;
   for (const auto& reference : analysis.index.references) {
     if (reference.declaration.m_Start != found.declaration.m_Start ||
-        reference.declaration.end != found.declaration.end ||
+        reference.declaration.m_End != found.declaration.m_End ||
         reference.target.empty() || keys(reference.target) != target_key) {
       continue;
     }
@@ -302,7 +302,7 @@ std::vector<Server::Site> Server::DeclarationSites(
     const bool declaration =
         file_key == target_key &&
         reference.span.m_Start == reference.declaration.m_Start &&
-        reference.span.end == reference.declaration.end;
+        reference.span.m_End == reference.declaration.m_End;
     if (declaration && !include_declaration) {
       continue;
     }
@@ -328,14 +328,14 @@ std::vector<Server::Site> Server::DeclarationSites(
     }
   }
   std::sort(hits.begin(), hits.end(), [](const Site& a, const Site& b) {
-    return std::tie(a.key, a.span.m_Start, a.span.end) <
-           std::tie(b.key, b.span.m_Start, b.span.end);
+    return std::tie(a.key, a.span.m_Start, a.span.m_End) <
+           std::tie(b.key, b.span.m_Start, b.span.m_End);
   });
   hits.erase(std::unique(hits.begin(), hits.end(),
                          [](const Site& a, const Site& b) {
                            return a.key == b.key &&
                                   a.span.m_Start == b.span.m_Start &&
-                                  a.span.end == b.span.end;
+                                  a.span.m_End == b.span.m_End;
                          }),
              hits.end());
   return hits;
@@ -361,7 +361,7 @@ Json Server::References(Document& document, const Json& params) {
       RequirementSites(*analysis, *offset, found ? &*found : nullptr);
   if (requirement.empty() &&
       (!found || found->target.empty() ||
-       found->declaration.end <= found->declaration.m_Start)) {
+       found->declaration.m_End <= found->declaration.m_Start)) {
     return {};
   }
   const auto* context = params.Get("context");
@@ -375,7 +375,7 @@ Json Server::References(Document& document, const Json& params) {
   }
   std::vector<Site> hits;
   if (found && !found->target.empty() &&
-      found->declaration.end > found->declaration.m_Start) {
+      found->declaration.m_End > found->declaration.m_Start) {
     hits =
         DeclarationSites(*analysis, *found, include_declaration, index.get());
   }
@@ -433,9 +433,9 @@ std::optional<Json> Server::LoanRegion(const Analysis& analysis, size_t offset,
     }
     if (exclusive && at + 1 != tokens.end() && at[1].kind == Token::kWord &&
         at[1].text == "mut") {
-      return at[1].span.end;
+      return at[1].span.m_End;
     }
-    return at->span.end;
+    return at->span.m_End;
   };
   std::vector<Span> spans;
   bool mut = false;
@@ -457,11 +457,11 @@ std::optional<Json> Server::LoanRegion(const Analysis& analysis, size_t offset,
     return std::nullopt;
   }
   std::sort(spans.begin(), spans.end(), [](Span a, Span b) {
-    return std::tie(a.m_Start, a.end) < std::tie(b.m_Start, b.end);
+    return std::tie(a.m_Start, a.m_End) < std::tie(b.m_Start, b.m_End);
   });
   spans.erase(std::unique(spans.begin(), spans.end(),
                           [](Span a, Span b) {
-                            return a.m_Start == b.m_Start && a.end == b.end;
+                            return a.m_Start == b.m_Start && a.m_End == b.m_End;
                           }),
               spans.end());
   if (spans.size() > kMaxReferences) {
@@ -492,7 +492,7 @@ Json Server::DocumentHighlight(Document& document, const Json& params) {
   }
   const auto found = ResolveAt(*analysis, *offset);
   if (!found || found->target.empty() ||
-      found->declaration.end <= found->declaration.m_Start) {
+      found->declaration.m_End <= found->declaration.m_Start) {
     return {};
   }
   Keys keys;
@@ -501,17 +501,17 @@ Json Server::DocumentHighlight(Document& document, const Json& params) {
   for (const auto& reference : analysis->index.references) {
     if (reference.file == analysis->source->m_Path &&
         reference.declaration.m_Start == found->declaration.m_Start &&
-        reference.declaration.end == found->declaration.end &&
+        reference.declaration.m_End == found->declaration.m_End &&
         !reference.target.empty() && keys(reference.target) == target_key) {
       spans.push_back(reference.span);
     }
   }
   std::sort(spans.begin(), spans.end(), [](Span a, Span b) {
-    return std::tie(a.m_Start, a.end) < std::tie(b.m_Start, b.end);
+    return std::tie(a.m_Start, a.m_End) < std::tie(b.m_Start, b.m_End);
   });
   spans.erase(std::unique(spans.begin(), spans.end(),
                           [](Span a, Span b) {
-                            return a.m_Start == b.m_Start && a.end == b.end;
+                            return a.m_Start == b.m_Start && a.m_End == b.m_End;
                           }),
               spans.end());
   if (spans.size() > kMaxReferences) {

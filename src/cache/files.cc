@@ -110,7 +110,7 @@ std::optional<std::string> ReadRegularCacheFile(const fs::path& file,
     }
   }
   const auto read = ReadBounded(file, max_bytes);
-  if (read.m_Status != BoundedRead::Ok) {
+  if (read.m_Status != BoundedRead::Status::Ok) {
     return std::nullopt;
   }
   return read.m_Text;

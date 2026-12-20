@@ -567,8 +567,8 @@ std::optional<std::vector<Token>> LexSkipping(Source& s,
   size_t i = s.m_Text.starts_with("\xef\xbb\xbf") ? 3 : 0;
   std::vector<Token> out;
   for (const auto& skip : skips) {
-    if (skip.m_Start < i || skip.end <= skip.m_Start || skip.end > s.m_Text.size() ||
-        s.m_Text[skip.m_Start] != '{' || s.m_Text[skip.end - 1] != '}') {
+    if (skip.m_Start < i || skip.m_End <= skip.m_Start || skip.m_End > s.m_Text.size() ||
+        s.m_Text[skip.m_Start] != '{' || s.m_Text[skip.m_End - 1] != '}') {
       return std::nullopt;
     }
     std::vector<Token> part;
@@ -589,7 +589,7 @@ std::optional<std::vector<Token>> LexSkipping(Source& s,
                  std::make_move_iterator(part.end()));
     }
     out.push_back({std::string(kLazyBodyText), skip, Token::kSymbol});
-    i = skip.end;
+    i = skip.m_End;
   }
   std::vector<Token> rest;
   if (!TryLexRange(s, i, s.m_Text.size(), nullptr, rest)) {

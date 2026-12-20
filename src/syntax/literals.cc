@@ -152,7 +152,7 @@ bool TryDecodeText(Source& source, const Token& token, std::string& out) {
   // A token whose span covers exactly its text (a source literal, an
   // interpolation segment without `{{` / `}}`) reports an escape error at the
   // escape; else at the whole token.
-  const bool exact = token.span.end - token.span.m_Start == token.text.size();
+  const bool exact = token.span.m_End - token.span.m_Start == token.text.size();
   size_t escape = 0;
   const auto where = [&](size_t end) {
     return exact ? Span{token.span.m_Start + escape,
@@ -232,7 +232,7 @@ bool TryDecodeCText(Source& source, const Token& token, std::string& out) {
     return false;
   }
   const Token body{token.text.substr(1),
-                   {token.span.m_Start + 1, token.span.end},
+                   {token.span.m_Start + 1, token.span.m_End},
                    Token::kText};
   std::string result;
   if (!TryDecodeText(source, body, result)) {
@@ -264,7 +264,7 @@ bool TryDecodeByteText(Source& source, const Token& token, std::string& out) {
                 token.span);
     return false;
   }
-  const bool exact = token.span.end - token.span.m_Start == text.size();
+  const bool exact = token.span.m_End - token.span.m_Start == text.size();
   const auto where = [&](size_t from, size_t to) {
     return exact ? Span{token.span.m_Start + from,
                         token.span.m_Start + std::min(to, text.size())}

@@ -101,7 +101,7 @@ void TestLimit() {
   const auto& error = program.units[0]->source->m_Diagnostics.at(0);
   Require(error.m_Code == "E0002" &&
               error.m_Message == "aggregate layout exceeds 1 MiB" &&
-              error.m_Span.m_Start == 13 && error.m_Span.end == 42,
+              error.m_Span.m_Start == 13 && error.m_Span.m_End == 42,
           "oversized aggregate diagnostic changed");
 }
 }  // namespace

@@ -29,10 +29,10 @@ class ReviewedEdits {
     // edit if the other parts conflict or lie outside this snapshot.
     std::optional<Span> previous;
     for (const auto& [bytes, replacement] : fix.m_Edits) {
-      if (bytes.end < bytes.m_Start || !Boundary(bytes.m_Start) ||
-          !Boundary(bytes.end) ||
+      if (bytes.m_End < bytes.m_Start || !Boundary(bytes.m_Start) ||
+          !Boundary(bytes.m_End) ||
           (previous &&
-           (bytes.m_Start < previous->end || bytes.m_Start == previous->m_Start))) {
+           (bytes.m_Start < previous->m_End || bytes.m_Start == previous->m_Start))) {
         return false;
       }
       previous = bytes;

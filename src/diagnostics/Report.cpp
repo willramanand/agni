@@ -44,9 +44,9 @@ namespace
 void WriteSpan(std::ostream& out, const Location& at)
 {
     out << "{\"file\":" << Agni::Support::JsonString(at.m_File) << ",\"start_byte\":" << at.m_Bytes.m_Start
-        << ",\"end_byte\":" << at.m_Bytes.end << ",\"start_line\":" << at.m_Start.first
-        << ",\"start_column\":" << at.m_Start.second << ",\"end_line\":" << at.end.first
-        << ",\"end_column\":" << at.end.second << '}';
+        << ",\"end_byte\":" << at.m_Bytes.m_End << ",\"start_line\":" << at.m_Start.first
+        << ",\"start_column\":" << at.m_Start.second << ",\"end_line\":" << at.m_End.first
+        << ",\"end_column\":" << at.m_End.second << '}';
 }
 
 void WriteFacts(std::ostream& out, const DiagnosticFacts& facts)
@@ -138,7 +138,7 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
             return &it->second;
         }
         const auto k_Read = ReadBounded(std::filesystem::path(file), SourceSizeLimit());
-        if (k_Read.m_Status != BoundedRead::Ok)
+        if (k_Read.m_Status != BoundedRead::Status::Ok)
         {
             fileShaCache.emplace(file, std::string{});
             return nullptr;
@@ -152,12 +152,12 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
         const auto& d = *all[i].first;
         auto location = d.m_Location.value_or(Locate(d.m_Span));
         auto [line, col] = location.m_Start;
-        auto [endline, endcol] = location.end;
+        auto [endline, endcol] = location.m_End;
         out << (i ? "," : "") << "{\"code\":" << Agni::Support::JsonString(d.m_Code) << ",\"severity\":\""
             << all[i].second << "\",\"message\":"
             << Agni::Support::JsonString(UserText(diagnostic_rules::display_message(d, k_Structured)))
             << ",\"primary_span\":{\"file\":" << Agni::Support::JsonString(location.m_File)
-            << ",\"start_byte\":" << d.m_Span.m_Start << ",\"end_byte\":" << d.m_Span.end << ",\"start_line\":" << line
+            << ",\"start_byte\":" << d.m_Span.m_Start << ",\"end_byte\":" << d.m_Span.m_End << ",\"start_line\":" << line
             << ",\"start_column\":" << col << ",\"end_line\":" << endline << ",\"end_column\":" << endcol
             << "},\"related\":[";
         size_t relatedCount = 0;
@@ -191,7 +191,7 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
                 {
                     out << (edits++ ? "," : "") << "{\"file\":" << Agni::Support::JsonString(fix.m_File)
                         << ",\"original_sha256\":" << Agni::Support::JsonString(fix.m_OriginalSha256)
-                        << ",\"start_byte\":" << k_Bytes.m_Start << ",\"end_byte\":" << k_Bytes.end
+                        << ",\"start_byte\":" << k_Bytes.m_Start << ",\"end_byte\":" << k_Bytes.m_End
                         << ",\"replacement\":" << Agni::Support::JsonString(k_Replacement) << '}';
                 }
                 out << "]}";
@@ -202,12 +202,12 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
             if (const auto* sha = k_FileSha256(location.m_File))
             {
                 const Span k_FixSpan = d.EditRange(
-                    (location.m_Bytes.m_Start != 0 || location.m_Bytes.end != 0) ? location.m_Bytes : d.m_Span);
+                    (location.m_Bytes.m_Start != 0 || location.m_Bytes.m_End != 0) ? location.m_Bytes : d.m_Span);
                 out << "{\"title\":" << Agni::Support::JsonString(UserText(d.m_Message))
                     << ",\"applicability\":\"machine_applicable\",\"edits\":[{\"file\":"
                     << Agni::Support::JsonString(location.m_File)
                     << ",\"original_sha256\":" << Agni::Support::JsonString(*sha)
-                    << ",\"start_byte\":" << k_FixSpan.m_Start << ",\"end_byte\":" << k_FixSpan.end
+                    << ",\"start_byte\":" << k_FixSpan.m_Start << ",\"end_byte\":" << k_FixSpan.m_End
                     << ",\"replacement\":" << Agni::Support::JsonString(*d.m_Fix) << "}]}";
             }
         }

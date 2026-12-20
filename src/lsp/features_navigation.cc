@@ -43,14 +43,14 @@ void Server::IndexPositions(Analysis& analysis) {
   for (size_t i = 0; i < analysis.index.references.size(); ++i) {
     const auto& reference = analysis.index.references[i];
     if (reference.file == analysis.source->m_Path) {
-      references.push_back({reference.span.m_Start, reference.span.end, i});
+      references.push_back({reference.span.m_Start, reference.span.m_End, i});
     }
   }
   std::vector<IntervalIndex::Entry> type_paths;
   type_paths.reserve(analysis.layout.type_paths.size());
   for (size_t i = 0; i < analysis.layout.type_paths.size(); ++i) {
     type_paths.push_back({analysis.layout.type_paths[i].m_Start,
-                          analysis.layout.type_paths[i].end, i});
+                          analysis.layout.type_paths[i].m_End, i});
   }
   analysis.reference_spans.emplace(std::move(references));
   analysis.type_path_spans.emplace(std::move(type_paths));
@@ -76,7 +76,7 @@ std::optional<std::pair<Span, std::string>> UserAnnotationSite(
     for (const auto& ua : list) {
       const Span span = full_span ? ua.span : ua.path_span;
       if (!ua.display_value.empty() && span.m_Start <= offset &&
-          offset < span.end) {
+          offset < span.m_End) {
         return std::pair{span, ua.display_value};
       }
     }
@@ -131,8 +131,8 @@ std::optional<SymbolReference> Server::ResolveAt(Analysis& analysis,
   const SymbolReference* best = nullptr;
   for (const auto i : analysis.reference_spans->Containing(offset)) {
     const auto& reference = analysis.index.references[i];
-    if (!best || reference.span.end - reference.span.m_Start <
-                     best->span.end - best->span.m_Start) {
+    if (!best || reference.span.m_End - reference.span.m_Start <
+                     best->span.m_End - best->span.m_Start) {
       best = &reference;
     }
   }
@@ -145,12 +145,12 @@ std::optional<SymbolReference> Server::ResolveAt(Analysis& analysis,
   const auto& text = analysis.source->m_Text;
   for (const auto path : analysis.type_path_spans->Containing(offset)) {
     const auto& type_path = analysis.layout.type_paths[path];
-    const auto segments = PathSpans(text, type_path.m_Start, type_path.end);
+    const auto segments = PathSpans(text, type_path.m_Start, type_path.m_End);
     std::string name;
     for (size_t i = 0; i < segments.size(); ++i) {
       name += (i ? "." : "") + text.substr(segments[i].m_Start,
-                                           segments[i].end - segments[i].m_Start);
-      if (offset < segments[i].m_Start || offset > segments[i].end) {
+                                           segments[i].m_End - segments[i].m_Start);
+      if (offset < segments[i].m_Start || offset > segments[i].m_End) {
         continue;
       }
       std::optional<SymbolReference> found;
@@ -193,7 +193,7 @@ std::optional<OwnerWord> FindOwnerWord(const Analysis& analysis,
   const auto& tokens = analysis.layout.tokens;
   const auto at = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const Token& token) { return token.span.end < offset; });
+      [&](const Token& token) { return token.span.m_End < offset; });
   if (at == tokens.end() || at->span.m_Start > offset ||
       at->kind != Token::kWord) {
     return std::nullopt;
@@ -201,7 +201,7 @@ std::optional<OwnerWord> FindOwnerWord(const Analysis& analysis,
   OwnerWord word{at->span, "", at->text == "Self"};
   if (word.self) {
     for (const auto& function : analysis.program->units[0]->module.functions) {
-      if (function.span.m_Start <= offset && offset < function.span.end) {
+      if (function.span.m_Start <= offset && offset < function.span.m_End) {
         const auto dot = function.name.find('.');
         word.owner = !function.destructor_target.empty()
                          ? function.destructor_target
@@ -299,7 +299,7 @@ Json Server::Hover(Document& document, const Json& params) {
              (explained ? "\n\n---\n\n" + explained->second : "");
     } else {
       for (const auto& span : analysis->inactive) {
-        if (span.m_Start <= *offset && *offset < span.end) {
+        if (span.m_Start <= *offset && *offset < span.m_End) {
           at = span;
           note =
               "Inactive: compiled out for target '" + analysis->target + "'.";
@@ -325,7 +325,7 @@ Json Server::Hover(Document& document, const Json& params) {
   // local.
   std::string documentation;
   if (found->kind != SymbolReference::Local &&
-      found->declaration.end > found->declaration.m_Start) {
+      found->declaration.m_End > found->declaration.m_Start) {
     if (const auto* owner = UnitText(*analysis, found->target)) {
       Docs docs;
       documentation = docs(*owner, found->declaration);
@@ -372,20 +372,20 @@ Json Server::Hover(Document& document, const Json& params) {
     std::string owner_params;
     const auto& text = analysis->source->m_Text;
     if (found->target == analysis->source->m_Path &&
-        found->declaration.end < text.size() &&
-        text[found->declaration.end] == '<') {
+        found->declaration.m_End < text.size() &&
+        text[found->declaration.m_End] == '<') {
       // The `>` matching the list's `<`: a nested bound (`<T: Show<u8>>`) keeps
       // its own `>` (c-debt-batch2). Parser tokens (c-debt-batch3): comments
       // are no tokens; a declaration list keeps a nested `>>` joined, so each
       // leading `>` closes one level.
       auto close = std::string::npos;
-      const auto limit = std::min(text.size(), found->declaration.end + 201);
+      const auto limit = std::min(text.size(), found->declaration.m_End + 201);
       const auto& lexed = analysis->layout.tokens;
       size_t depth = 0;
       for (auto t = std::partition_point(lexed.begin(), lexed.end(),
                                          [&](const Agni::Token& token) {
                                            return token.span.m_Start <
-                                                  found->declaration.end;
+                                                  found->declaration.m_End;
                                          });
            t != lexed.end() && t->span.m_Start < limit &&
            close == std::string::npos;
@@ -410,8 +410,8 @@ Json Server::Hover(Document& document, const Json& params) {
         }
       }
       if (close != std::string::npos) {
-        owner_params = text.substr(found->declaration.end,
-                                   close + 1 - found->declaration.end);
+        owner_params = text.substr(found->declaration.m_End,
+                                   close + 1 - found->declaration.m_End);
       }
     }
     const auto note = OwnerWordNote(*word, owner_params);
@@ -432,7 +432,7 @@ Json Server::Hover(Document& document, const Json& params) {
       for (const auto& function : unit->module.functions) {
         const auto at = describe(*unit, function).declaration;
         if (at.m_Start != found->declaration.m_Start ||
-            at.end != found->declaration.end) {
+            at.m_End != found->declaration.m_End) {
           continue;
         }
         if (!hovered_contract && function.public_symbol) {
@@ -452,7 +452,7 @@ Json Server::Hover(Document& document, const Json& params) {
           for (const auto& req : iface.requirements) {
             const auto at = describe(*unit, req).declaration;
             if (at.m_Start == found->declaration.m_Start &&
-                at.end == found->declaration.end) {
+                at.m_End == found->declaration.m_End) {
               auto card = doc::DeriveSignatureContract(*analysis->program, req);
               if (iface.name == "Allocator") {
                 card.alloc = doc::ContractLevel::kMay;
@@ -597,7 +597,7 @@ Json Server::Definition(Document& document, const Json& params) {
         const auto& text = analysis->source->m_Text;
         const auto name = std::string_view(text).substr(
             hit->projection->m_Start,
-            hit->projection->end - hit->projection->m_Start);
+            hit->projection->m_End - hit->projection->m_Start);
         const auto bound = BoundDeclaring(*analysis->program, *hit->unit,
                                           *hit->site.param, name);
         if (!bound.type) {

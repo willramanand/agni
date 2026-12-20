@@ -70,12 +70,12 @@ void TestSourceLinks() {
   Require(index.references.size() == 2 &&
               index.references.back().file == source.m_Path &&
               index.references.back().span.m_Start == 5 &&
-              index.references.back().span.end == 9 &&
+              index.references.back().span.m_End == 9 &&
               index.references.back().declaration.m_Start == 0,
           "expanded path linked the wrong local token");
   const auto at = links.OnTypeMember({15, source.m_Text.size()}, "make");
-  Require(at.m_Start == source.m_Text.find("make") && at.end == at.m_Start + 4 &&
-              links.OnTypeMember({15, source.m_Text.size()}, "mak").end == 0,
+  Require(at.m_Start == source.m_Text.find("make") && at.m_End == at.m_Start + 4 &&
+              links.OnTypeMember({15, source.m_Text.size()}, "mak").m_End == 0,
           "nested generic method path matched the wrong token");
   scopes.Pop();
   Require(!scopes.HasLocalRoot("root.leaf"),

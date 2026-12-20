@@ -144,7 +144,7 @@ bool ModuleLoader::Fetch(Fetched& fetched) const {
         Source{fetched.canonical.string(), std::move(cached.m_SourceText), {}});
   } else {
     auto read = ReadBounded(fetched.canonical, SourceSizeLimit());
-    if (read.m_Status != BoundedRead::Ok) {
+    if (read.m_Status != BoundedRead::Status::Ok) {
       return true;  // the walk reads it again and reports
     }
     fetched.source = std::make_unique<Source>(

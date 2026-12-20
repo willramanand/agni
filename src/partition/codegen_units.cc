@@ -55,7 +55,7 @@ void AssignFunctions(std::span<Cgu> units,
     std::vector<BucketItem> items;
     items.reserve(live_fns.size());
     const auto span_weight = [](const Function& f) -> size_t {
-      return f.span.end > f.span.m_Start ? f.span.end - f.span.m_Start : 0;
+      return f.span.m_End > f.span.m_Start ? f.span.m_End - f.span.m_Start : 0;
     };
     for (const Function* f : live_fns) {
       size_t w = span_weight(*f) + 64;

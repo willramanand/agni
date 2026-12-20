@@ -72,10 +72,10 @@ void TestPath() {
   arguments->front().span = {7, 10};
   call.type_args = arguments;
   const Span name = GenericNameSpan(source, call);
-  Require(GenericPath(call) == "m.Box" && name.m_Start == 3 && name.end == 6,
+  Require(GenericPath(call) == "m.Box" && name.m_Start == 3 && name.m_End == 6,
           "generic call diagnostic did not isolate the type identifier");
   arguments->front().resolved = true;
-  Require(GenericNameSpan(source, call).end == source.m_Text.size(),
+  Require(GenericNameSpan(source, call).m_End == source.m_Text.size(),
           "synthesized argument used a written span");
   Require(!BuiltinArgumentError(call, 1, 0) &&
               std::string(BuiltinArgumentError(call, 2)) == "E0127",

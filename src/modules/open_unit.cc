@@ -52,8 +52,8 @@ bool TryLexSkipping(Source& s, const std::vector<Span>& skips,
   size_t i = s.m_Text.starts_with("\xef\xbb\xbf") ? 3 : 0;
   std::vector<Token> tokens;
   for (const auto& skip : skips) {
-    if (skip.m_Start < i || skip.end <= skip.m_Start || skip.end > s.m_Text.size() ||
-        s.m_Text[skip.m_Start] != '{' || s.m_Text[skip.end - 1] != '}') {
+    if (skip.m_Start < i || skip.m_End <= skip.m_Start || skip.m_End > s.m_Text.size() ||
+        s.m_Text[skip.m_Start] != '{' || s.m_Text[skip.m_End - 1] != '}') {
       out.reset();
       return true;
     }
@@ -74,7 +74,7 @@ bool TryLexSkipping(Source& s, const std::vector<Span>& skips,
                     std::make_move_iterator(part.end()));
     }
     tokens.push_back({std::string(kLazyBodyText), skip, Token::kSymbol});
-    i = skip.end;
+    i = skip.m_End;
   }
   std::vector<Token> rest;
   if (!syntax_internal::TryLexRange(s, i, s.m_Text.size(), nullptr, rest)) {
@@ -107,7 +107,7 @@ bool TryValidateSource(Source& source) {
 }
 
 bool TryRefuseStdOnly(const Unit& unit) {
-  if (!unit.shipped_std && unit.module.declared_std_root.end != 0) {
+  if (!unit.shipped_std && unit.module.declared_std_root.m_End != 0) {
     FailAndStop(
         *unit.source, "E0116",
         "only the shipped standard library can declare modules under the "
@@ -146,7 +146,7 @@ bool ModuleLoader::LexAndParse(Source& source, Module& module,
     }
     if (used_skips) {
       for (const auto& f : module.functions) {
-        if (f.lazy_body.end != 0) {
+        if (f.lazy_body.m_End != 0) {
           used_skips->push_back(f.lazy_body);
         }
       }
@@ -170,7 +170,7 @@ bool ModuleLoader::LexAndParse(Source& source, Module& module,
         if (parsed) {
           const auto lazy = std::ranges::count_if(
               module.functions,
-              [](const Function& f) { return f.lazy_body.end != 0; });
+              [](const Function& f) { return f.lazy_body.m_End != 0; });
           taken = source.m_Diagnostics.size() == diagnostics &&
                   source.m_Warnings.size() == warnings &&
                   static_cast<size_t>(lazy) == spans.size();
@@ -213,7 +213,7 @@ ModuleLoader::Opened ModuleLoader::OpenUnit(
     regular = regular && RegularOf(path, error);
   }
   if (!error) {
-    RecordProbe(program_.inputs_log, InputProbe::Regular, path, regular);
+    RecordProbe(program_.inputs_log, InputProbe::Kind::Regular, path, regular);
   }
   if (!regular) {
     return error ? Opened::kUnusable : Opened::kMissing;
@@ -225,7 +225,7 @@ ModuleLoader::Opened ModuleLoader::OpenUnit(
   if (error) {
     return Opened::kUnusable;
   }
-  RecordProbe(program_.inputs_log, InputProbe::Canonical, requested_path, ProbePathBytes(path));
+  RecordProbe(program_.inputs_log, InputProbe::Kind::Canonical, requested_path, ProbePathBytes(path));
   if (!WithinRoot(path, allowed_root)) {
     return Opened::kOutside;
   }
@@ -266,16 +266,16 @@ ModuleLoader::Opened ModuleLoader::OpenUnit(
   bool source_cached = false;
   StageTimer read_scope(observer_.Timings(), "load_modules.read");
   const auto before = !open && sources_ ? DiskStamp(path) : std::nullopt;
-  BoundedRead read{BoundedRead::Ok, {}};
+  BoundedRead read{BoundedRead::Status::Ok, {}};
   if (!hit) {
     if (open) {
       read = open->size() > SourceSizeLimit()
-                 ? BoundedRead{BoundedRead::TooLarge, {}}
-                 : BoundedRead{BoundedRead::Ok, *open};
+                 ? BoundedRead{BoundedRead::Status::TooLarge, {}}
+                 : BoundedRead{BoundedRead::Status::Ok, *open};
     } else {
       source_cached = reuse_.lookup(path, SourceSizeLimit(), cached);
       if (source_cached || !cached.m_SourceText.empty()) {
-        read = BoundedRead{BoundedRead::Ok, std::move(cached.m_SourceText)};
+        read = BoundedRead{BoundedRead::Status::Ok, std::move(cached.m_SourceText)};
       } else {
         read = ReadBounded(path, SourceSizeLimit());
       }
@@ -283,13 +283,13 @@ ModuleLoader::Opened ModuleLoader::OpenUnit(
   }
   const auto after = before ? DiskStamp(path) : std::nullopt;
   read_scope.Stop();
-  if (read.m_Status == BoundedRead::TooLarge) {
+  if (read.m_Status == BoundedRead::Status::TooLarge) {
     return Opened::kTooLarge;
   }
-  if (read.m_Status == BoundedRead::NotRegular) {
+  if (read.m_Status == BoundedRead::Status::NotRegular) {
     return Opened::kNotRegular;
   }
-  if (read.m_Status != BoundedRead::Ok) {
+  if (read.m_Status != BoundedRead::Status::Ok) {
     return Opened::kUnreadable;
   }
   auto loaded = std::make_unique<Unit>();

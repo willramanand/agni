@@ -201,7 +201,7 @@ class BinWriter {
       return;
     }
     WriteVarUint(s.m_Start);
-    WriteVarUint(s.end);
+    WriteVarUint(s.m_End);
   }
   void LocalSym(int64_t s) {
     if (!normalize_locals_ || s < 0) {
@@ -440,7 +440,7 @@ class BinReader {
   Span ReadSpan() noexcept {
     Span s;
     s.m_Start = static_cast<size_t>(ReadVarUint());
-    s.end = static_cast<size_t>(ReadVarUint());
+    s.m_End = static_cast<size_t>(ReadVarUint());
     return s;
   }
   Wide ReadWide() noexcept {

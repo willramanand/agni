@@ -145,10 +145,10 @@ std::string GenericTemplateDigest(const Program& program, size_t unit_index,
   const auto& unit = *program.units.at(unit_index);
   const auto& text = unit.source->m_Text;
   const bool has_span =
-      tmpl.span.m_Start < tmpl.span.end && tmpl.span.end <= text.size();
+      tmpl.span.m_Start < tmpl.span.m_End && tmpl.span.m_End <= text.size();
   const bool has_body = tmpl.body &&
-                        tmpl.body->span.m_Start < tmpl.body->span.end &&
-                        tmpl.body->span.end <= text.size();
+                        tmpl.body->span.m_Start < tmpl.body->span.m_End &&
+                        tmpl.body->span.m_End <= text.size();
   Hasher hasher;
   hasher.Update("crux-cgu-generic-tmpl-1\n");
   HashField(hasher, tmpl.link_name);
@@ -163,7 +163,7 @@ std::string GenericTemplateDigest(const Program& program, size_t unit_index,
     HashField(hasher,
               std::to_string(body_line) + ':' + std::to_string(body_col));
     const size_t slice_start = std::min(tmpl.span.m_Start, tmpl.body->span.m_Start);
-    const size_t slice_end = std::max(tmpl.span.end, tmpl.body->span.end);
+    const size_t slice_end = std::max(tmpl.span.m_End, tmpl.body->span.m_End);
     HashField(hasher, std::string_view(text.data() + slice_start,
                                        slice_end - slice_start));
     HashField(hasher, tmpl.inline_hint);
@@ -522,10 +522,10 @@ std::string CopiedFunctionDigest(
     const Function& cur = *worklist[wi];
     HashField(hasher, cur.link_name);
     const bool has_span =
-        cur.span.m_Start < cur.span.end && cur.span.end <= text.size();
+        cur.span.m_Start < cur.span.m_End && cur.span.m_End <= text.size();
     const bool has_body = cur.body &&
-                          cur.body->span.m_Start < cur.body->span.end &&
-                          cur.body->span.end <= text.size();
+                          cur.body->span.m_Start < cur.body->span.m_End &&
+                          cur.body->span.m_End <= text.size();
     if (!has_span || !has_body) {
       HashField(hasher, "full-unit");
       HashField(hasher, inputs(unit_idx));
@@ -537,7 +537,7 @@ std::string CopiedFunctionDigest(
       HashField(hasher,
                 std::to_string(body_line) + ':' + std::to_string(body_col));
       const size_t slice_start = std::min(cur.span.m_Start, cur.body->span.m_Start);
-      const size_t slice_end = std::max(cur.span.end, cur.body->span.end);
+      const size_t slice_end = std::max(cur.span.m_End, cur.body->span.m_End);
       const std::string_view slice(text.data() + slice_start,
                                    slice_end - slice_start);
       if (auto* counter = inputs.BytesHashed()) {

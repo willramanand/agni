@@ -49,7 +49,7 @@ bool CheckWireFormat() {
                    decoded.functions.front().name == "answer" &&
                    decoded.functions.front().public_symbol &&
                    decoded.functions.front().span.m_Start == 11 &&
-                   decoded.functions.front().span.end == 24 &&
+                   decoded.functions.front().span.m_End == 24 &&
                    decoded.functions.front().result.name == "i32",
                "decoded module fields")) {
     return false;

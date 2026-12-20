@@ -843,8 +843,8 @@ void Checker::boxed_closure(E& e, ExpectedType expected, ExpectedType callback_r
                 borrowed + "; move them in with `fn [move x, ..]`",
             "box-closure",
             "Keep the closure local or capture owned data that can leave this scope.");
-        if (e->args[0]->span.m_Start < e->args[0]->span.end &&
-            e->args[0]->span.end <= s.m_Text.size()) {
+        if (e->args[0]->span.m_Start < e->args[0]->span.m_End &&
+            e->args[0]->span.m_End <= s.m_Text.size()) {
             diagnostic.m_Facts->m_Origin.push_back(
                 {"capture", s.Locate(e->args[0]->span), "this closure borrows " + borrowed});
         }
@@ -858,8 +858,8 @@ void Checker::boxed_closure(E& e, ExpectedType expected, ExpectedType callback_r
             s, diagnostic_rules::linear_storage, e->span,
             "a boxed closure cannot own a linear capture", "box-closure",
             "Consume the value outside the closure and capture only non-linear data.");
-        if (e->args[0]->span.m_Start < e->args[0]->span.end &&
-            e->args[0]->span.end <= s.m_Text.size()) {
+        if (e->args[0]->span.m_Start < e->args[0]->span.m_End &&
+            e->args[0]->span.m_End <= s.m_Text.size()) {
             diagnostic.m_Facts->m_Origin.push_back(
                 {"capture", s.Locate(e->args[0]->span), "this closure owns a linear value"});
         }

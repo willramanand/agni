@@ -115,7 +115,7 @@ std::optional<DevDepsResult> PrepareDevDeps(
 
   if (QueryFileStat(meta_path)) {
     const auto meta_read = ReadBounded(meta_path, kDevDepsMaxMetaBytes);
-    if (meta_read.m_Status == BoundedRead::Ok) {
+    if (meta_read.m_Status == BoundedRead::Status::Ok) {
       if (const auto expected = ParseDevDepsMeta(secret, meta_read.m_Text);
           expected && verify_pair(*expected)) {
         std::error_code touch_ec;

@@ -109,7 +109,7 @@ std::expected<std::string, Error> UpdateManifestDependency(
     const fs::path& manifest_path, const std::string& alias,
     const toml::table& entry) {
   const auto raw_read = ReadBounded(manifest_path, MetadataSizeLimit());
-  if (raw_read.m_Status != BoundedRead::Ok) {
+  if (raw_read.m_Status != BoundedRead::Status::Ok) {
     return PackageError(
         "PKG0002", "cannot read package manifest: " + manifest_path.string());
   }

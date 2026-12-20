@@ -306,7 +306,7 @@ bool depfile_meta_matches(const fs::path& meta_path, const fs::path& obj_path,
         return false;
     }
     const auto meta = ReadBounded(meta_path, max_c_source_depfile_bytes);
-    if (meta.m_Status != BoundedRead::Ok) {
+    if (meta.m_Status != BoundedRead::Status::Ok) {
         return false;
     }
     std::istringstream in(meta.m_Text);
@@ -873,7 +873,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                     // Read & strictly confine depfile before caching metadata.
                     const auto dep_read =
                         ReadBounded(item.dep_path, max_c_source_depfile_bytes);
-                    if (dep_read.m_Status != BoundedRead::Ok) {
+                    if (dep_read.m_Status != BoundedRead::Status::Ok) {
                         record_error(item.idx, "PKG0001",
                                      where + ": missing or oversized depfile after compile");
                         return false;

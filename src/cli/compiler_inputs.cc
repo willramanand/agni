@@ -95,7 +95,7 @@ std::expected<bool, project::Error> WriteGeneratedFileIfChanged(
   std::error_code ec;
   if (fs::is_regular_file(dst, ec)) {
     const auto existing = Agni::ReadBounded(dst, size_t{64} * 1024 * 1024);
-    if (existing.m_Status == Agni::BoundedRead::Ok && existing.m_Text == content) {
+    if (existing.m_Status == Agni::BoundedRead::Status::Ok && existing.m_Text == content) {
       return false;
     }
   }

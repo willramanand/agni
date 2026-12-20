@@ -324,14 +324,14 @@ void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
     const uint64_t param_idx = r.ReadVarUint();
     const uint64_t lhs = r.ReadVarUint();
     const uint64_t rhs = r.ReadVarUint();
-    if (r.failed_ || op <= static_cast<uint8_t>(CapFormulaNode::ConstTrue) ||
-        op > static_cast<uint8_t>(CapFormulaNode::Or)) {
+    if (r.failed_ || op <= static_cast<uint8_t>(CapFormulaNode::Op::ConstTrue) ||
+        op > static_cast<uint8_t>(CapFormulaNode::Op::Or)) {
       r.Fail();
       return;
     }
     const auto node_op = static_cast<CapFormulaNode::Op>(op);
     switch (node_op) {
-      case CapFormulaNode::Param:
+      case CapFormulaNode::Op::Param:
         if (param_idx >= param_count ||
             param_idx > std::numeric_limits<uint16_t>::max() ||
             prop >= k_CapPropCount || lhs != 0 || rhs != 0) {
@@ -341,8 +341,8 @@ void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
         local_to_id[i] = g->MakeParam(static_cast<uint16_t>(param_idx),
                                        static_cast<CapProp>(prop));
         break;
-      case CapFormulaNode::ParamIsOptional:
-      case CapFormulaNode::ParamNotOptional:
+      case CapFormulaNode::Op::ParamIsOptional:
+      case CapFormulaNode::Op::ParamNotOptional:
         if (param_idx >= param_count ||
             param_idx > std::numeric_limits<uint16_t>::max() || prop != 0 ||
             lhs != 0 || rhs != 0) {
@@ -351,9 +351,9 @@ void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
         }
         local_to_id[i] =
             g->MakeParamOpt(static_cast<uint16_t>(param_idx),
-                              node_op == CapFormulaNode::ParamIsOptional);
+                              node_op == CapFormulaNode::Op::ParamIsOptional);
         break;
-      case CapFormulaNode::ParamNotLinear:
+      case CapFormulaNode::Op::ParamNotLinear:
         if (param_idx >= param_count ||
             param_idx > std::numeric_limits<uint16_t>::max() || prop != 0 ||
             lhs != 0 || rhs != 0) {
@@ -363,7 +363,7 @@ void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
         local_to_id[i] =
             g->MakeParamNotLinear(static_cast<uint16_t>(param_idx));
         break;
-      case CapFormulaNode::And:
+      case CapFormulaNode::Op::And:
         if (param_idx != 0 || prop != 0 || lhs >= i || rhs >= i) {
           r.Fail();
           return;
@@ -375,7 +375,7 @@ void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
         }
         local_to_id[i] = g->MakeAnd(local_to_id[lhs], local_to_id[rhs]);
         break;
-      case CapFormulaNode::Or:
+      case CapFormulaNode::Op::Or:
         if (param_idx != 0 || prop != 0 || lhs >= i || rhs >= i) {
           r.Fail();
           return;

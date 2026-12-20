@@ -135,7 +135,7 @@ load_source_text(const Source& primary_source, const std::string& file,
         return std::string_view(primary_source.m_Text);
     }
     auto read = ReadBounded(fs::path(file), SourceSizeLimit());
-    if (read.m_Status != BoundedRead::Ok) {
+    if (read.m_Status != BoundedRead::Status::Ok) {
         cache.emplace(file, std::nullopt);
         return std::nullopt;
     }
@@ -156,9 +156,9 @@ VisualSpan compute_visual_span(const LineView& lv, const Location& loc) {
     const size_t start_vis = lv.visual_col.empty() ? 0 : lv.visual_col[clamped_start];
 
     size_t raw_end = raw_start + 1;
-    if (loc.end.first == loc.m_Start.first && loc.end.second > loc.m_Start.second) {
-        raw_end = loc.end.second - 1;
-    } else if (loc.end.first > loc.m_Start.first) {
+    if (loc.m_End.first == loc.m_Start.first && loc.m_End.second > loc.m_Start.second) {
+        raw_end = loc.m_End.second - 1;
+    } else if (loc.m_End.first > loc.m_Start.first) {
         raw_end = std::max(raw_start + 1, max_scalar_col);
     }
     const size_t clamped_end = std::min(raw_end, max_scalar_col);
@@ -355,15 +355,15 @@ void render_diagnostics_human(const Source& primary_source,
         if (!location.m_File.empty()) {
             err << pad << p.blue_bold << "-->" << p.reset << ' ' << location.m_File << ':' << line
                 << ':' << col;
-            if (location.end.first > line) {
-                err << ".." << location.end.first << ':' << location.end.second;
+            if (location.m_End.first > line) {
+                err << ".." << location.m_End.first << ':' << location.m_End.second;
             }
             err << '\n';
         }
 
         bool primary_visible = false;
         const bool has_primary_span =
-            d->m_Span.m_Start != 0 || d->m_Span.end != 0 || d->m_Location.has_value();
+            d->m_Span.m_Start != 0 || d->m_Span.m_End != 0 || d->m_Location.has_value();
         if (has_primary_span && line >= 1) {
             if (const auto text = load_source_text(primary_source, location.m_File, file_cache)) {
                 if (const auto raw = raw_line_at(*text, line)) {

@@ -609,7 +609,7 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     if (const auto& owner = OwnerUnit(program, *target); owner.source) {
       annotations::DeprecationInfo info;
       if (annotations::ParseLeadingDeprecation(
-              owner.source->m_Text, alias.span.m_Start, alias.span.end, info)) {
+              owner.source->m_Text, alias.span.m_Start, alias.span.m_End, info)) {
         EmitDeprecationWarning(program, unit, src, span,
                                alias.name, info, &alias);
       }

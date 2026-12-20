@@ -308,8 +308,8 @@ Type Checker::function_pointer_of(const Function& f, Span span, const Bindings* 
             "Use a direct call so the checker can track where borrowed arguments are stored.");
         const auto* owner = FindDeclarationOwner(program, f);
         const auto at = diagnostic_rules::signature(f);
-        if (owner && owner->source && at.m_Start < at.end &&
-            at.end <= owner->source->m_Text.size()) {
+        if (owner && owner->source && at.m_Start < at.m_End &&
+            at.m_End <= owner->source->m_Text.size()) {
             diagnostic.m_Facts->m_Origin.push_back({"contract", owner->source->Locate(at),
                                                 "this function may store a borrowed argument"});
         }
@@ -419,7 +419,7 @@ void Checker::check_closure_bound_call(E& e, const Type& sig, bool lending) {
             "a mutable returned borrow requires an exclusive input", "call",
             "Return a shared view for read-only access or borrow from an exclusive input.");
         diagnostic.m_Facts->m_Place = std::move(place);
-        if (contract_span.m_Start < contract_span.end && contract_span.end <= s.m_Text.size()) {
+        if (contract_span.m_Start < contract_span.m_End && contract_span.m_End <= s.m_Text.size()) {
             diagnostic.m_Facts->m_Origin.push_back(
                 {"contract", s.Locate(contract_span), "the result borrows from this input"});
         }
@@ -1335,7 +1335,7 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
                     "box-closure",
                     "Write `[move " + c.name + "]` if an independent copy should mutate.");
                 diagnostic.m_Facts->m_Place = c.name;
-                if (e->span.m_Start < e->span.end && e->span.end <= s.m_Text.size()) {
+                if (e->span.m_Start < e->span.m_End && e->span.m_End <= s.m_Text.size()) {
                     diagnostic.m_Facts->m_Origin.push_back(
                         {"capture", s.Locate(e->span), "mutated copyable capture without `[move]`"});
                 }
@@ -1838,7 +1838,7 @@ bool Checker::whole_conversion(Span span) const {
     constexpr std::string_view space = " \t\r\n";
     const std::string_view text = s.m_Text;
     const auto before = text.substr(0, span.m_Start).find_last_not_of(space);
-    const auto after = text.find_first_not_of(space, span.end);
+    const auto after = text.find_first_not_of(space, span.m_End);
     if (before == text.npos || after == text.npos ||
         std::string_view(";,)]}").find(text[after]) == text.npos) {
         return false;
@@ -1879,7 +1879,7 @@ void Checker::reject_mismatch(const E& value, const Type& target, std::string me
         span, std::move(message), wrap ? "construct-result" : "convert",
         wrap ? "Choose ok for a success value or err for a failure value."
              : "Check the expected type and the value supplied here.");
-    if (span.m_Start >= span.end || span.end > s.m_Text.size()) {
+    if (span.m_Start >= span.m_End || span.m_End > s.m_Text.size()) {
         record_stop(s, std::move(diagnostic));
         return;
     }
@@ -1895,7 +1895,7 @@ void Checker::reject_mismatch(const E& value, const Type& target, std::string me
             fix.m_Edits.push_back({{span.m_Start, span.m_Start}, prefix});
         }
         if (!suffix.empty()) {
-            fix.m_Edits.push_back({{span.end, span.end}, suffix});
+            fix.m_Edits.push_back({{span.m_End, span.m_End}, suffix});
         }
     };
     if (wrap) {
@@ -1950,7 +1950,7 @@ void Checker::reject_mismatch(const E& value, const Type& target, std::string me
 }
 void Checker::coerce(E& e, const Type& target) {
     if (e.get() == cast_site.value && e->kind == Expr::Cast && e->type == target &&
-        e->args.size() == 1 && e->args[0]->span.end < e->span.end &&
+        e->args.size() == 1 && e->args[0]->span.m_End < e->span.m_End &&
         (e->args[0]->type == target || widens(e->args[0]->type, target))) {
         e->redundant_cast = true;
     }

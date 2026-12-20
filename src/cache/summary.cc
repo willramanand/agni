@@ -320,7 +320,7 @@ std::expected<void, SummaryStale> BodySummaries::EnterUnit(
   auto& unit = *program.units[index];
   AstArenaScope arena_scope(ensure_arena(unit.module).get());
   for (auto& f : unit.module.functions) {
-    if (f.lazy_body.end == 0 || f.summary_skipped) {
+    if (f.lazy_body.m_End == 0 || f.summary_skipped) {
       continue;
     }
     if (!parse_lazy_body(*unit.source, f)) {
@@ -773,14 +773,14 @@ SummaryFile CollectSummaries(const Program& program,
       // span when it parses alone exactly as in the file
       // (Function::body_portable).
       Span body{};
-      if (f.lazy_body.end != 0) {
+      if (f.lazy_body.m_End != 0) {
         body = f.lazy_body;
       } else if (f.body_portable && f.body) {
         body = f.body->span;
       }
-      if (body.m_Start < body.end && body.end <= kSummaryOffsetLimit) {
+      if (body.m_Start < body.m_End && body.m_End <= kSummaryOffsetLimit) {
         function.body_start = static_cast<uint32_t>(body.m_Start);
-        function.body_end = static_cast<uint32_t>(body.end);
+        function.body_end = static_cast<uint32_t>(body.m_End);
       }
       unit.functions.push_back(std::move(function));
     }

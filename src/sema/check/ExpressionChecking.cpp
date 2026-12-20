@@ -461,8 +461,8 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 "a ref struct cannot be placed in owned storage (`new`)" +
                     BorrowedInstanceNote(program, e->args[0]->type),
                 "allocate", "Store an owned value and borrow it locally when needed.");
-            if (e->args[0]->span.m_Start < e->args[0]->span.end &&
-                e->args[0]->span.end <= s.m_Text.size()) {
+            if (e->args[0]->span.m_Start < e->args[0]->span.m_End &&
+                e->args[0]->span.m_End <= s.m_Text.size()) {
                 diagnostic.m_Facts->m_Origin.push_back(
                     {"expression", s.Locate(e->args[0]->span), "this value carries a borrow"});
             }
@@ -476,8 +476,8 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             auto diagnostic = diagnostic_rules::error(
                 s, diagnostic_rules::linear_storage, e->span, std::move(message), "allocate",
                 "Keep this value outside owned storage and consume it explicitly.");
-            if (e->args[0]->span.m_Start < e->args[0]->span.end &&
-                e->args[0]->span.end <= s.m_Text.size()) {
+            if (e->args[0]->span.m_Start < e->args[0]->span.m_End &&
+                e->args[0]->span.m_End <= s.m_Text.size()) {
                 diagnostic.m_Facts->m_Origin.push_back(
                     {"expression", s.Locate(e->args[0]->span),
                      "this value carries a linear obligation"});
@@ -1175,7 +1175,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             }
             {
                 Span fspan = IdentifierBefore(s.m_Text, e->args[i]->span.m_Start, ':');
-                if (fspan.end <= fspan.m_Start) {
+                if (fspan.m_End <= fspan.m_Start) {
                     fspan = e->args[i]->span;
                 }
                 WarnFieldDeprecated(program, unit, s, structure, index, fspan);
@@ -1897,14 +1897,14 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         auto& f = *function;
         if (const auto info = FindDeprecation(f.annotations)) {
             Span use_span = e->span;
-            if (instance && !e->args.empty() && e->args[0]->span.end < e->span.end) {
-                const Span m = MemberAfter(s.m_Text, e->args[0]->span.end);
-                if (m.end > m.m_Start) {
+            if (instance && !e->args.empty() && e->args[0]->span.m_End < e->span.m_End) {
+                const Span m = MemberAfter(s.m_Text, e->args[0]->span.m_End);
+                if (m.m_End > m.m_Start) {
                     use_span = m;
                 }
             } else if (!instance && f.method_type && e->type_args && e->type_args_on_type) {
                 const Span m = links_.OnTypeMember(e->span, f.name.substr(f.name.rfind('.') + 1));
-                if (m.end > m.m_Start) {
+                if (m.m_End > m.m_Start) {
                     use_span = m;
                 }
             }
@@ -2770,10 +2770,10 @@ void Checker::member_of_checked_base(E& e) {
     links_.IndexMember(*e, *f);
     if (auto found = program.structures->find(e->args[0]->type.name);
         found != program.structures->end() && !found->second->tuple) {
-        Span at = (!e->args.empty() && e->args[0]->span.end < e->span.end)
-                      ? MemberAfter(s.m_Text, e->args[0]->span.end)
+        Span at = (!e->args.empty() && e->args[0]->span.m_End < e->span.m_End)
+                      ? MemberAfter(s.m_Text, e->args[0]->span.m_End)
                       : Span{};
-        if (at.end <= at.m_Start) {
+        if (at.m_End <= at.m_Start) {
             at = e->span;
         }
         WarnFieldDeprecated(program, unit, s, *found->second, index, at);

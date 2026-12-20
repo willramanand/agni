@@ -13,7 +13,7 @@ namespace Agni {
 // package ID. Shipped imports are resolved under std_root(). Entry files use
 // shipped_std_entry().
 bool RefuseStdOnly(const Unit& unit) {
-  if (!unit.shipped_std && unit.module.declared_std_root.end != 0) {
+  if (!unit.shipped_std && unit.module.declared_std_root.m_End != 0) {
     RecordFailure(
         *unit.source,
         Diagnostic{

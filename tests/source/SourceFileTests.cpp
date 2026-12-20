@@ -28,8 +28,8 @@ auto CheckLocations() -> bool
     const auto k_Correct = [&]
     {
         const auto k_At = source.Locate({3, 7});
-        return k_At.m_File == source.m_Path && k_At.m_Bytes.m_Start == 3 && k_At.m_Bytes.end == 7 &&
-               k_At.m_Start == Position{1, 3} && k_At.end == Position{1, 4} && source.Position(9) == Position{2, 1} &&
+        return k_At.m_File == source.m_Path && k_At.m_Bytes.m_Start == 3 && k_At.m_Bytes.m_End == 7 &&
+               k_At.m_Start == Position{1, 3} && k_At.m_End == Position{1, 4} && source.Position(9) == Position{2, 1} &&
                source.Position(11) == Position{3, 1} && source.Position(99) == Position{3, 1};
     };
     if (!k_Correct())
@@ -66,7 +66,7 @@ auto CheckInvalidUtf8() -> bool
         return false;
     }
     const auto& error = source.m_Diagnostics.front();
-    return error.m_Code == "E0001" && error.m_Span.m_Start == 2 && error.m_Span.end == 3 && error.m_Sequence != 0 &&
+    return error.m_Code == "E0001" && error.m_Span.m_Start == 2 && error.m_Span.m_End == 3 && error.m_Sequence != 0 &&
            error.m_Location && error.m_Location->m_Start == Position{2, 1};
 }
 

@@ -376,7 +376,7 @@ bool UpToDate(const Manifest& old, const Options& options,
       return false;
     }
     const BoundedRead bytes = ReadBounded(file, kHeaderMaxBytes);
-    if (bytes.m_Status != BoundedRead::Ok) {
+    if (bytes.m_Status != BoundedRead::Status::Ok) {
       return false;
     }
     current.push_back({input.root, input.path, TextDigest(bytes.m_Text)});
@@ -385,7 +385,7 @@ bool UpToDate(const Manifest& old, const Options& options,
     return false;
   }
   const BoundedRead output = ReadBounded(out, kHeaderMaxBytes);
-  return output.m_Status == BoundedRead::Ok &&
+  return output.m_Status == BoundedRead::Status::Ok &&
          TextDigest(output.m_Text) == old.output;
 }
 

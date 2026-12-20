@@ -209,7 +209,7 @@ Json Server::Completion(Document& document, const Json& params) {
     const auto& imports = base ? base->imports : chosen.imports;
     for (const auto& [path, where] : imports) {
       (void)path;
-      if (!base && where.end > start) {
+      if (!base && where.m_End > start) {
         return;
       }
     }
@@ -235,9 +235,9 @@ Json Server::Completion(Document& document, const Json& params) {
       }
       std::string name =
           last == std::string::npos ? path : path.substr(last + 2);
-      if (where.m_Start <= where.end && where.end <= text.size()) {
+      if (where.m_Start <= where.m_End && where.m_End <= text.size()) {
         const auto line =
-            std::string_view(text).substr(where.m_Start, where.end - where.m_Start);
+            std::string_view(text).substr(where.m_Start, where.m_End - where.m_Start);
         if (const auto as = line.rfind(" as "); as != std::string_view::npos) {
           auto alias = line.substr(as + 4);
           while (!alias.empty() && !IdentifierChar(alias.back())) {

@@ -108,7 +108,7 @@ void DeclareGenerics(const Unit& unit, Function& f) {
     Span site = p.span;
     if (i < f.owner_bounds.size()) {
       site = f.owner_bounds[i].span;
-    } else if (p.span.end == 0 ||
+    } else if (p.span.m_End == 0 ||
                (f.conformance_statement && i < f.owner_generics)) {
       site = f.span;
     }

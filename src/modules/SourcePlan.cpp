@@ -100,14 +100,14 @@ std::unique_ptr<SourcePlan> try_read_source_plan(Source& diagnostics, const fs::
         return nullptr;
     };
     auto read =
-        text ? BoundedRead{BoundedRead::Ok, *text} : ReadBounded(path, MetadataSizeLimit());
-    if (read.m_Status == BoundedRead::Ok && read.m_Text.size() > MetadataSizeLimit()) {
-        read.m_Status = BoundedRead::TooLarge;
+        text ? BoundedRead{BoundedRead::Status::Ok, *text} : ReadBounded(path, MetadataSizeLimit());
+    if (read.m_Status == BoundedRead::Status::Ok && read.m_Text.size() > MetadataSizeLimit()) {
+        read.m_Status = BoundedRead::Status::TooLarge;
     }
-    if (read.m_Status == BoundedRead::TooLarge) {
+    if (read.m_Status == BoundedRead::Status::TooLarge) {
         return fail("compiler source plan exceeds " + MetadataSizeLimitText());
     }
-    if (read.m_Status != BoundedRead::Ok) {
+    if (read.m_Status != BoundedRead::Status::Ok) {
         return fail("cannot read compiler source plan " + path.string());
     }
     input.m_Text = std::move(read.m_Text);

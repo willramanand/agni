@@ -84,10 +84,10 @@ void TestSafetyDiagnostics()
     Require(missing.m_Code == "E0422" && missing.m_Sequence == k_Before.m_Count + 1 &&
                 missing.m_Message ==
                     "interface Raw is an unsafe interface; write `impl unsafe Raw` and keep its documented contract" &&
-                missing.m_Span.m_Start == 5 && missing.m_Span.end == 13 && missing.m_Location &&
+                missing.m_Span.m_Start == 5 && missing.m_Span.m_End == 13 && missing.m_Location &&
                 missing.m_Location->m_File == source.m_Path && missing.m_Location->m_Bytes.m_Start == 5 &&
-                missing.m_Location->m_Bytes.end == 13 && missing.m_Location->m_Start == source.Position(5) &&
-                missing.m_Location->end == source.Position(13),
+                missing.m_Location->m_Bytes.m_End == 13 && missing.m_Location->m_Start == source.Position(5) &&
+                missing.m_Location->m_End == source.Position(13),
             "missing marker identity, location or message changed");
 
     CheckConformanceSafety(other, true, safe, {0, 16});
@@ -98,7 +98,7 @@ void TestSafetyDiagnostics()
     Require(extra.m_Code == "E0102" && extra.m_Sequence == k_Before.m_Count + 2 &&
                 extra.m_Message == "'unsafe' marks only a conformance to an unsafe interface or Share / Transfer; "
                                  "interface Safe is safe" &&
-                extra.m_Span.m_Start == 0 && extra.m_Span.end == 16 && extra.m_Location && extra.m_Location->m_File == other.m_Path,
+                extra.m_Span.m_Start == 0 && extra.m_Span.m_End == 16 && extra.m_Location && extra.m_Location->m_File == other.m_Path,
             "extra marker identity, location or message changed");
 
     const auto k_Recovered = RecoverNonThrowing(source,
@@ -138,7 +138,7 @@ void TestSafetyCutoff()
     ClearThreadBail();
     Require(k_Stopped.bail == SemaBailKind::Stop && source.m_Diagnostics.size() == k_Limit + 2 &&
                 source.m_Diagnostics.back().m_Code == "E0002" && source.m_Diagnostics.back().m_Span.m_Start == 1 &&
-                source.m_Diagnostics.back().m_Span.end == 3,
+                source.m_Diagnostics.back().m_Span.m_End == 3,
             "a subsequent stop did not apply the cutoff at the new failure");
     const std::atomic<bool> k_Cancel = true;
     const CancellationScope k_Scope(&k_Cancel);

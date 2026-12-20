@@ -50,7 +50,7 @@ std::expected<Graph, Error> TryResolve(const fs::path& root, bool locked,
     if (*maybe_graph) {
       if (prepare && !locked) {
         const auto raw = ReadBounded(lock, MetadataSizeLimit());
-        if (raw.m_Status == BoundedRead::Ok &&
+        if (raw.m_Status == BoundedRead::Status::Ok &&
             raw.m_Text.find('\r') != std::string::npos) {
           if (auto ok =
                   internal::WriteMetadata(lock, internal::NormalizeLf(raw.m_Text));

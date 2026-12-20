@@ -220,7 +220,7 @@ std::optional<SummaryReachMap> ParseSummaryReach(const Digest& secret,
 std::optional<SummaryReachMap> ReadSummaryReach(
     const Digest& secret, const std::filesystem::path& file, size_t max_bytes) {
   const auto read = ReadBounded(file, max_bytes);
-  if (read.m_Status != BoundedRead::Ok) {
+  if (read.m_Status != BoundedRead::Status::Ok) {
     return std::nullopt;
   }
   return ParseSummaryReach(secret, read.m_Text, max_bytes);

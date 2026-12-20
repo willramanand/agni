@@ -82,7 +82,7 @@ struct Linter {
             return false;
         }
         for (const auto& s : it->second) {
-            if (s.m_Start >= current_fn_span.m_Start && s.end <= current_fn_span.end &&
+            if (s.m_Start >= current_fn_span.m_Start && s.m_End <= current_fn_span.m_End &&
                 is_inactive(s)) {
                 return true;
             }
@@ -242,15 +242,15 @@ struct Linter {
         } else if (!restrictions_only && st->kind == Stmt::Binding && !st->destructure_end) {
             Span search = st->span;
             if (st->expr && st->expr->span.m_Start > search.m_Start &&
-                st->expr->span.m_Start < search.end) {
-                search.end = st->expr->span.m_Start;
+                st->expr->span.m_Start < search.m_End) {
+                search.m_End = st->expr->span.m_Start;
             }
             if (!st->destructure_part) {
                 const Span let_kw =
                     find_ident_span(source, search, st->mutable_binding ? "var" : "let");
-                if (let_kw.end < search.end &&
+                if (let_kw.m_End < search.m_End &&
                     text_of(source, let_kw) == (st->mutable_binding ? "var" : "let")) {
-                    search.m_Start = let_kw.end;
+                    search.m_Start = let_kw.m_End;
                 }
             }
             check_unused_binding(st->name, st->symbol, st->span,
@@ -258,12 +258,12 @@ struct Linter {
         } else if (!restrictions_only && st->kind == Stmt::IfLet) {
             Span search = st->span;
             if (st->condition && st->condition->span.m_Start > search.m_Start &&
-                st->condition->span.m_Start < search.end) {
-                search.end = st->condition->span.m_Start;
+                st->condition->span.m_Start < search.m_End) {
+                search.m_End = st->condition->span.m_Start;
             }
             const Span let_kw = find_ident_span(source, search, "let");
-            if (let_kw.end < search.end && text_of(source, let_kw) == "let") {
-                search.m_Start = let_kw.end;
+            if (let_kw.m_End < search.m_End && text_of(source, let_kw) == "let") {
+                search.m_Start = let_kw.m_End;
             }
             check_unused_binding(st->name, st->symbol, st->span,
                                  find_ident_span(source, search, st->name));
@@ -283,7 +283,7 @@ struct Linter {
                     continue;
                 }
                 if (ended) {
-                    if (!warned && s->span.m_Start < s->span.end && !s->destructure_end &&
+                    if (!warned && s->span.m_Start < s->span.m_End && !s->destructure_end &&
                         !s->destructure_part &&
                         !has_intentional_comment(source, index, s->span, "W0926",
                                                  "unreachable_code", kUnreachWords)) {
@@ -436,12 +436,12 @@ struct Linter {
     }
 
     void check_unsafe_block_safety(const Stmt& st) {
-        if (st.span.m_Start >= st.span.end || st.span.end > source.m_Text.size()) {
+        if (st.span.m_Start >= st.span.m_End || st.span.m_End > source.m_Text.size()) {
             return;
         }
         Span header_end = st.span;
         const size_t le = line_end_of(source.m_Text, st.span.m_Start);
-        header_end.end = std::min(st.span.end, le);
+        header_end.m_End = std::min(st.span.m_End, le);
         check_safety_target(source, index, st.span, header_end, {}, "unsafe-block",
                             "untagged `unsafe` block; add a `/// SAFETY(<class>): ...` comment",
                             out);

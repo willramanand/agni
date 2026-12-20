@@ -270,9 +270,9 @@ void CheckTypeParser() {
   size_t position = 0;
   for (auto part : pieces) {
     Require(
-        part.m_Start == position && part.end > part.m_Start,
+        part.m_Start == position && part.m_End > part.m_Start,
         "tokens and trivia must partition every original byte exactly once");
-    position = part.end;
+    position = part.m_End;
   }
   Require(position == preserved.m_Text.size(),
           "lossless token stream must include trailing trivia");
@@ -285,13 +285,13 @@ void CheckTypeParser() {
           "layout collection must preserve parser acceptance");
   size_t previous = 0;
   for (const auto& token : layout.tokens) {
-    Require(token.span.m_Start >= previous && token.span.end > token.span.m_Start,
+    Require(token.span.m_Start >= previous && token.span.m_End > token.span.m_Start,
             "logical syntax tokens must occur once in source order");
     Require(
         preserved.m_Text.substr(token.span.m_Start,
-                              token.span.end - token.span.m_Start) == token.text,
+                              token.span.m_End - token.span.m_Start) == token.text,
         "logical tokens must retain exact source spans");
-    previous = token.span.end;
+    previous = token.span.m_End;
   }
   Require(
       std::count_if(layout.tokens.begin(), layout.tokens.end(),

@@ -52,7 +52,7 @@ void ExpectFailure(Program& program, std::string_view code, size_t begin,
     Require(errors.size() == 1, "unexpected signature diagnostic count");
     const auto& error = errors.front();
     Require(error.m_Code == code && error.m_Span.m_Start == begin &&
-                error.m_Span.end == end && error.m_Message == message,
+                error.m_Span.m_End == end && error.m_Message == message,
             "signature diagnostic or declaration span changed");
     Require(rule.empty() || (error.m_Facts && error.m_Facts->m_Rule == rule),
             "signature diagnostic rule changed");

@@ -132,7 +132,7 @@ auto ReadBoundedIn(const std::filesystem::path& path, size_t limit, const std::f
     }
     if (!std::filesystem::is_regular_file(k_Status))
     {
-        result.m_Status = BoundedRead::NotRegular;
+        result.m_Status = BoundedRead::Status::NotRegular;
         return result;
     }
     // The handle is re-checked after opening, so a path swapped after the stat is
@@ -151,7 +151,7 @@ auto ReadBoundedIn(const std::filesystem::path& path, size_t limit, const std::f
         (information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
     {
         CloseHandle(file);
-        result.m_Status = BoundedRead::NotRegular;
+        result.m_Status = BoundedRead::Status::NotRegular;
         return result;
     }
     if (confine)
@@ -160,10 +160,10 @@ auto ReadBoundedIn(const std::filesystem::path& path, size_t limit, const std::f
         // junction / link since then shows in the handle's final path; a second
         // name is a hard link.
         const auto k_Opened = HandlePath(file);
-        const auto k_Verdict = k_Opened.empty() || !UnderRoot(k_Opened, *confine) ? BoundedRead::Outside
-                               : information.nNumberOfLinks != 1                  ? BoundedRead::HardLink
-                                                                                  : BoundedRead::Ok;
-        if (k_Verdict != BoundedRead::Ok)
+        const auto k_Verdict = k_Opened.empty() || !UnderRoot(k_Opened, *confine) ? BoundedRead::Status::Outside
+                               : information.nNumberOfLinks != 1                  ? BoundedRead::Status::HardLink
+                                                                                  : BoundedRead::Status::Ok;
+        if (k_Verdict != BoundedRead::Status::Ok)
         {
             CloseHandle(file);
             result.m_Status = k_Verdict;
@@ -174,7 +174,7 @@ auto ReadBoundedIn(const std::filesystem::path& path, size_t limit, const std::f
     if (k_Size > limit)
     {
         CloseHandle(file);
-        result.m_Status = BoundedRead::TooLarge;
+        result.m_Status = BoundedRead::Status::TooLarge;
         return result;
     }
     text.resize(std::min<uint64_t>(k_Size + 1, k_Wanted));
@@ -279,11 +279,11 @@ auto ReadBoundedIn(const std::filesystem::path& path, size_t limit, const std::f
     // + 1 bytes.
     if (total > limit)
     {
-        result.m_Status = BoundedRead::TooLarge;
+        result.m_Status = BoundedRead::Status::TooLarge;
         return result;
     }
     text.resize(total);
-    result.m_Status = BoundedRead::Ok;
+    result.m_Status = BoundedRead::Status::Ok;
     result.m_Text = std::move(text);
     return result;
 }
@@ -376,15 +376,15 @@ auto TryReadWholeFile(const std::filesystem::path& path, size_t limit) -> std::e
     auto read = ReadBounded(path, limit);
     switch (read.m_Status)
     {
-    case BoundedRead::Ok:
+    case BoundedRead::Status::Ok:
         return std::move(read.m_Text);
-    case BoundedRead::TooLarge:
+    case BoundedRead::Status::TooLarge:
         return std::unexpected(path.string() + " exceeds the " + std::to_string(limit) + "-byte read limit");
-    case BoundedRead::NotRegular:
+    case BoundedRead::Status::NotRegular:
         return std::unexpected(path.string() + " is not a regular file");
-    case BoundedRead::Unreadable:
-    case BoundedRead::Outside:
-    case BoundedRead::HardLink:
+    case BoundedRead::Status::Unreadable:
+    case BoundedRead::Status::Outside:
+    case BoundedRead::Status::HardLink:
         break;
     }
     return std::unexpected("cannot read " + path.string());

@@ -1673,7 +1673,7 @@ class Checker : private FunctionContext {
                     if (target_unit && !ua.segment_spans.empty()) {
                         if (ua.segment_spans.size() >= 2) {
                             Span mod_span{ua.segment_spans.front().m_Start,
-                                          ua.segment_spans[ua.segment_spans.size() - 2].end};
+                                          ua.segment_spans[ua.segment_spans.size() - 2].m_End};
                             IndexLink(program, s, mod_span, describe_module(*target_unit));
                         }
                         IndexLink(program, s, ua.segment_spans.back(),
@@ -1712,7 +1712,7 @@ class Checker : private FunctionContext {
                             "annotation '@" + ua.path + "': " +
                                 (outcome.error.empty() ? "value is not a compile-time constant"
                                                        : outcome.error),
-                            outcome.at.end > outcome.at.m_Start ? outcome.at : ua.span);
+                            outcome.at.m_End > outcome.at.m_Start ? outcome.at : ua.span);
                         return;
                     }
                     E tree = constant_tree(*outcome.full, target_struct->type, ua.span);

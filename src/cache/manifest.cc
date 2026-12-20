@@ -161,7 +161,7 @@ std::optional<Manifest> ReadManifest(const Digest& secret, const fs::path& file,
                                      size_t max_entries) {
   max_entries = std::min(max_entries, kManifestEntryLimit);
   const auto read = ReadBounded(file, ManifestSizeBound(max_entries));
-  if (read.m_Status != BoundedRead::Ok) {
+  if (read.m_Status != BoundedRead::Status::Ok) {
     return std::nullopt;
   }
   return ParseManifest(secret, read.m_Text, max_entries);
@@ -322,7 +322,7 @@ std::optional<std::vector<CopyRecord>> ReadCopies(const Digest& secret,
                                                   const fs::path& file,
                                                   size_t max_bytes) {
   const auto read = ReadBounded(file, max_bytes);
-  if (read.m_Status != BoundedRead::Ok) {
+  if (read.m_Status != BoundedRead::Status::Ok) {
     return std::nullopt;
   }
   return ParseCopies(secret, read.m_Text, max_bytes);

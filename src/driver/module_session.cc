@@ -36,7 +36,7 @@ bool SameSkipSpans(const std::vector<Span>& a,
     return false;
   }
   for (size_t i = 0; i < a.size(); ++i) {
-    if (a[i].m_Start != b[i].m_Start || a[i].end != b[i].end) {
+    if (a[i].m_Start != b[i].m_Start || a[i].m_End != b[i].m_End) {
       return false;
     }
   }

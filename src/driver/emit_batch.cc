@@ -100,8 +100,8 @@ std::uint64_t CguWeight(const FileRequest& file_request, const Partition& cgus,
       continue;
     }
     const std::uint64_t span =
-        f.span.end > f.span.m_Start
-            ? static_cast<std::uint64_t>(f.span.end - f.span.m_Start)
+        f.span.m_End > f.span.m_Start
+            ? static_cast<std::uint64_t>(f.span.m_End - f.span.m_Start)
             : 0;
     weight += span + 64;
   }

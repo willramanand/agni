@@ -185,7 +185,7 @@ void Checker::run_const_calls(E& e, const std::string& what, bool always) {
         *e, [&](const Expr& call) { return const_callee(call, false); }, &hooks);
     if (!outcome.error.empty()) {
         fail_nonthrowing(s, "E0835", what + ": " + outcome.error,
-                         outcome.at.end > outcome.at.m_Start ? outcome.at : e->span);
+                         outcome.at.m_End > outcome.at.m_Start ? outcome.at : e->span);
         return;
     }
     if (outcome.value && e->type.form == Type::Named &&
@@ -1045,7 +1045,7 @@ void Checker::static_image(E& init, const Type& type, uint64_t offset, GlobalDec
                 *init, [&](const Expr& call) { return const_callee(call, false); }, &hooks);
             if (!outcome.error.empty()) {
                 fail_nonthrowing(s, "E0835", "static initializer: " + outcome.error,
-                                 outcome.at.end > outcome.at.m_Start ? outcome.at : init->span);
+                                 outcome.at.m_End > outcome.at.m_Start ? outcome.at : init->span);
                 return;
             }
             if (outcome.full) {
@@ -1117,7 +1117,7 @@ void Checker::constant(Constant& c) {
     annotations::DeprecationInfo dep_info;
     const bool self_dep =
         unit.source && annotations::ParseLeadingDeprecation(unit.source->m_Text, c.span.m_Start,
-                                                              c.span.end, dep_info);
+                                                              c.span.m_End, dep_info);
     const DeprecatedSuppressGuard dep_guard(self_dep);
     if (functions.contains(c.name)) {
         fail_nonthrowing(s, "E0101", "constant conflicts with function '" + c.name + "'", c.span);
@@ -1210,7 +1210,7 @@ void Checker::constant(Constant& c) {
             *c.expr, [&](const Expr& call) { return const_callee(call, false); }, &hooks);
         if (!outcome.error.empty()) {
             fail_nonthrowing(s, "E0835", "constant '" + c.name + "': " + outcome.error,
-                             outcome.at.end > outcome.at.m_Start ? outcome.at : c.expr->span);
+                             outcome.at.m_End > outcome.at.m_Start ? outcome.at : c.expr->span);
             return;
         }
         if (!outcome.full) {

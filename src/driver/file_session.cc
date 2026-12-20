@@ -146,13 +146,13 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
                ? std::move(*input_probe.entry_read)
                : ReadBounded(file_request.input, SourceSizeLimit());
   });
-  if (entry.m_Status == BoundedRead::TooLarge) {
+  if (entry.m_Status == BoundedRead::Status::TooLarge) {
     return fail("E0002", "source exceeds " + SourceSizeLimitText());
   }
-  if (entry.m_Status == BoundedRead::NotRegular) {
+  if (entry.m_Status == BoundedRead::Status::NotRegular) {
     return fail("E0005", "source input must be a regular file");
   }
-  if (entry.m_Status != BoundedRead::Ok) {
+  if (entry.m_Status != BoundedRead::Status::Ok) {
     return fail("E9000", "cannot read " + file_request.input.string());
   }
   source.m_Text = std::move(entry.m_Text);
@@ -545,7 +545,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   if (!file_request.header_path.empty()) {
     const auto current =
         ReadBounded(file_request.header_path, library_header.text.size() + 1);
-    if (current.m_Status != BoundedRead::Ok ||
+    if (current.m_Status != BoundedRead::Status::Ok ||
         current.m_Text != library_header.text) {
       std::error_code hdr_ec;
       fs::create_directories(file_request.header_path.parent_path(), hdr_ec);

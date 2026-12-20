@@ -31,8 +31,8 @@ void collect_preceding_comments(const Source& source, const SourceIndex& index,
   const std::string_view text = source.m_Text;
   const size_t ls = line_start_of(text, target.m_Start);
   collect_comments_overlapping(index, {ls, target.m_Start}, out);
-  if (trailing_window.m_Start < trailing_window.end &&
-      trailing_window.end <= text.size()) {
+  if (trailing_window.m_Start < trailing_window.m_End &&
+      trailing_window.m_End <= text.size()) {
     collect_comments_overlapping(index, trailing_window, out);
   }
   size_t cursor = ls;
@@ -68,11 +68,11 @@ void collect_preceding_comments(const Source& source, const SourceIndex& index,
 
 SafetyVerdict inspect_safety_comment(std::string_view text, Span cspan) {
   SafetyVerdict verdict;
-  if (cspan.m_Start >= cspan.end || cspan.end > text.size()) {
+  if (cspan.m_Start >= cspan.m_End || cspan.m_End > text.size()) {
     return verdict;
   }
   const std::string_view raw =
-      text.substr(cspan.m_Start, cspan.end - cspan.m_Start);
+      text.substr(cspan.m_Start, cspan.m_End - cspan.m_Start);
   size_t pos = 0;
   while (pos < raw.size()) {
     const size_t nl = raw.find('\n', pos);
@@ -133,7 +133,7 @@ void check_safety_target(const Source& source, const SourceIndex& index,
                          std::string op, std::string missing_msg,
                          std::vector<Diagnostic>& out) {
   std::vector<Span> comments;
-  if (extra_doc.m_Start < extra_doc.end && extra_doc.end <= source.m_Text.size()) {
+  if (extra_doc.m_Start < extra_doc.m_End && extra_doc.m_End <= source.m_Text.size()) {
     comments.push_back(extra_doc);
   }
   collect_preceding_comments(source, index, target, trailing_window, comments);

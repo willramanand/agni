@@ -121,7 +121,7 @@ class ValueRequirements {
         const auto visit = [&](const Type& t, Span at) {
             if ((t.element || t.params || (t.traits && t.traits->parametric)) &&
                 seen.insert(&t).second) {
-                pending.emplace_back(&t, at.m_Start < at.end ? at : fn.span);
+                pending.emplace_back(&t, at.m_Start < at.m_End ? at : fn.span);
             }
         };
         const auto require_value = [&](const Type& part, Span at, ValueRequirement::Kind kind) {

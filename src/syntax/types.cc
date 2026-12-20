@@ -177,7 +177,7 @@ std::shared_ptr<const TypeArguments> Parser::ParseTypeArguments() {
     if (stopped_) {
       return nullptr;
     }
-    argument.span.end = tokens_[position_ - 1].span.end;
+    argument.span.m_End = tokens_[position_ - 1].span.m_End;
     arguments.push_back(std::move(argument));
   } while (Eat(",") && !At(">"));
   CloseAngle();
@@ -702,7 +702,7 @@ Type Parser::ParseTypeAtom(FailsOwner owner) {
   }
   if (layout_) {
     layout_->type_paths.push_back(
-        {path_start, tokens_[position_ - 1].span.end});
+        {path_start, tokens_[position_ - 1].span.m_End});
   }
   // R4c c2 (spec 11): `Self.Name` (or `T.Name` for a type parameter) names an
   // associated type. Stop before `.{` so `self: &mut T.{...}` leaves `.{` for
@@ -1055,7 +1055,7 @@ void Parser::ParseSignature(Function& f) {
         }
         Mark(open, SyntaxLayout::kList);
         f.receiver_view_written = true;
-        f.receiver_view_span = {rv_start, open.span.end};
+        f.receiver_view_span = {rv_start, open.span.m_End};
         if (!At("}")) {
           do {
             bool explicit_shared = false;
@@ -1094,7 +1094,7 @@ void Parser::ParseSignature(Function& f) {
         if (stopped_) {
           return;
         }
-        f.receiver_view_span.end = close.span.end;
+        f.receiver_view_span.m_End = close.span.m_End;
       }
       if (variadic && !(ty.slice() && ty.form == Type::SharedReference)) {
         Fail("E0124",
@@ -1232,7 +1232,7 @@ AssociatedType Parser::ParseAssociatedType(bool defined) {
       return a;
     }
   }
-  a.span.end = Need(";").span.end;
+  a.span.m_End = Need(";").span.m_End;
   return a;
 }
 
@@ -1255,12 +1255,12 @@ void Parser::ParseConformanceList(
       Fail("E0003",
            "'impl unsafe not' is invalid; remove 'unsafe' (opting out is "
            "always safe)",
-           {c.span.m_Start, tokens_[position_ - 1].span.end});
+           {c.span.m_Start, tokens_[position_ - 1].span.m_End});
       return;
     }
     if (saw_not && Eat("unsafe")) {
       Fail("E0003", "'impl not unsafe' is invalid; write `impl not <Marker>`",
-           {c.span.m_Start, tokens_[position_ - 1].span.end});
+           {c.span.m_Start, tokens_[position_ - 1].span.m_End});
       return;
     }
     c.unsafe_marker = saw_unsafe;
@@ -1270,8 +1270,8 @@ void Parser::ParseConformanceList(
     if (stopped_) {
       return;
     }
-    c.interface_span.end = tokens_[position_ - 1].span.end;
-    c.span.end = c.interface_span.end;
+    c.interface_span.m_End = tokens_[position_ - 1].span.m_End;
+    c.span.m_End = c.interface_span.m_End;
     m.conformances.push_back(std::move(c));
   } while (Eat(","));
 }
@@ -1363,7 +1363,7 @@ std::optional<Span> Parser::SkipOwnerArgs() {
       if (i + 1 >= tokens_.size() || tokens_[i + 1].text != ".") {
         return std::nullopt;
       }
-      const Span span{tokens_[position_].span.m_Start, tokens_[i].span.end};
+      const Span span{tokens_[position_].span.m_Start, tokens_[i].span.m_End};
       position_ = i + 1;
       return span;
     }
@@ -1374,7 +1374,7 @@ std::optional<Span> Parser::SkipOwnerArgs() {
 std::string Parser::WrittenTokens(size_t from) const {
   std::string text;
   for (size_t i = from; i < position_; ++i) {
-    if (i > from && (tokens_[i].span.m_Start > tokens_[i - 1].span.end ||
+    if (i > from && (tokens_[i].span.m_Start > tokens_[i - 1].span.m_End ||
                      tokens_[i - 1].text == ",")) {
       text += ' ';
     }

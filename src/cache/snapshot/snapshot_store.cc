@@ -367,7 +367,7 @@ bool VerifyStdSnapshotFileFresh(const Digest& expected_blake3,
     return false;
   }
   const auto read = ReadBounded(full_path, SourceSizeLimit());
-  if (read.m_Status != BoundedRead::Ok || read.m_Text.size() != expected_size) {
+  if (read.m_Status != BoundedRead::Status::Ok || read.m_Text.size() != expected_size) {
     return false;
   }
   Hasher h;

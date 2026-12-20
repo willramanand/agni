@@ -64,7 +64,7 @@ void Run(const Case& test, bool dense) {
   if (stopped) {
     const auto& error = source.m_Diagnostics.front();
     Require(error.m_Code == test.error && error.m_Span.m_Start == test.start &&
-                error.m_Span.end == test.end,
+                error.m_Span.m_End == test.end,
             "first diagnostic or span");
   }
   Require(facts.loans.size() == test.loans, "loan count");

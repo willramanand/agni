@@ -14,15 +14,15 @@
 namespace Agni {
 
 CapFormulaGraph::CapFormulaGraph() {
-    m_Nodes.push_back({CapFormulaNode::ConstFalse, 0, 0, 0, 0});
-    m_Nodes.push_back({CapFormulaNode::ConstTrue, 0, 0, 0, 0});
+    m_Nodes.push_back({CapFormulaNode::Op::ConstFalse, 0, 0, 0, 0});
+    m_Nodes.push_back({CapFormulaNode::Op::ConstTrue, 0, 0, 0, 0});
 }
 
 uint32_t CapFormulaGraph::InternNode(const CapFormulaNode& node) {
-    if (node.m_Op == CapFormulaNode::ConstFalse) {
+    if (node.m_Op == CapFormulaNode::Op::ConstFalse) {
         return k_False;
     }
-    if (node.m_Op == CapFormulaNode::ConstTrue) {
+    if (node.m_Op == CapFormulaNode::Op::ConstTrue) {
         return k_True;
     }
     const NodeKey key{static_cast<uint8_t>(node.m_Op), node.m_Prop, node.m_ParamIndex, node.m_Lhs,
@@ -35,16 +35,16 @@ uint32_t CapFormulaGraph::InternNode(const CapFormulaNode& node) {
 }
 
 uint32_t CapFormulaGraph::MakeParam(uint16_t param_index, CapProp prop) {
-    return InternNode({CapFormulaNode::Param, static_cast<uint8_t>(prop), param_index, 0, 0});
+    return InternNode({CapFormulaNode::Op::Param, static_cast<uint8_t>(prop), param_index, 0, 0});
 }
 
 uint32_t CapFormulaGraph::MakeParamOpt(uint16_t param_index, bool is_opt) {
-    return InternNode({is_opt ? CapFormulaNode::ParamIsOptional : CapFormulaNode::ParamNotOptional,
+    return InternNode({is_opt ? CapFormulaNode::Op::ParamIsOptional : CapFormulaNode::Op::ParamNotOptional,
                         0, param_index, 0, 0});
 }
 
 uint32_t CapFormulaGraph::MakeParamNotLinear(uint16_t param_index) {
-    return InternNode({CapFormulaNode::ParamNotLinear, 0, param_index, 0, 0});
+    return InternNode({CapFormulaNode::Op::ParamNotLinear, 0, param_index, 0, 0});
 }
 
 uint32_t CapFormulaGraph::MakeAnd(uint32_t a, uint32_t b) {
@@ -60,7 +60,7 @@ uint32_t CapFormulaGraph::MakeAnd(uint32_t a, uint32_t b) {
     if (a > b) {
         std::swap(a, b);
     }
-    return InternNode({CapFormulaNode::And, 0, 0, a, b});
+    return InternNode({CapFormulaNode::Op::And, 0, 0, a, b});
 }
 
 uint32_t CapFormulaGraph::MakeOr(uint32_t a, uint32_t b) {
@@ -76,7 +76,7 @@ uint32_t CapFormulaGraph::MakeOr(uint32_t a, uint32_t b) {
     if (a > b) {
         std::swap(a, b);
     }
-    return InternNode({CapFormulaNode::Or, 0, 0, a, b});
+    return InternNode({CapFormulaNode::Op::Or, 0, 0, a, b});
 }
 
 uint32_t invert_formula(CapFormulaGraph& graph, uint32_t root_id,
@@ -114,7 +114,7 @@ uint32_t invert_formula(CapFormulaGraph& graph, uint32_t root_id,
             continue;
         }
         const CapFormulaNode node = graph.m_Nodes[id];
-        if (!post && (node.m_Op == CapFormulaNode::And || node.m_Op == CapFormulaNode::Or)) {
+        if (!post && (node.m_Op == CapFormulaNode::Op::And || node.m_Op == CapFormulaNode::Op::Or)) {
             stack.push_back({id, true});
             if (!memo.contains(node.m_Rhs)) {
                 stack.push_back({node.m_Rhs, false});
@@ -126,27 +126,27 @@ uint32_t invert_formula(CapFormulaGraph& graph, uint32_t root_id,
         }
         uint32_t result = CapFormulaGraph::k_True;
         switch (node.m_Op) {
-        case CapFormulaNode::ConstFalse:
+        case CapFormulaNode::Op::ConstFalse:
             result = CapFormulaGraph::k_True;
             break;
-        case CapFormulaNode::ConstTrue:
+        case CapFormulaNode::Op::ConstTrue:
             result = CapFormulaGraph::k_False;
             break;
-        case CapFormulaNode::Param:
+        case CapFormulaNode::Op::Param:
             if (node.m_Prop == static_cast<uint8_t>(CapProp::Linear)) {
                 result = graph.MakeParamNotLinear(node.m_ParamIndex);
             }
             break;
-        case CapFormulaNode::ParamIsOptional:
+        case CapFormulaNode::Op::ParamIsOptional:
             result = graph.MakeParamOpt(node.m_ParamIndex, false);
             break;
-        case CapFormulaNode::ParamNotOptional:
+        case CapFormulaNode::Op::ParamNotOptional:
             result = graph.MakeParamOpt(node.m_ParamIndex, true);
             break;
-        case CapFormulaNode::ParamNotLinear:
+        case CapFormulaNode::Op::ParamNotLinear:
             result = graph.MakeParam(node.m_ParamIndex, CapProp::Linear);
             break;
-        case CapFormulaNode::And: {
+        case CapFormulaNode::Op::And: {
             const auto lit = memo.find(node.m_Lhs);
             const auto rit = memo.find(node.m_Rhs);
             const uint32_t l = lit != memo.end() ? lit->second : CapFormulaGraph::k_True;
@@ -154,7 +154,7 @@ uint32_t invert_formula(CapFormulaGraph& graph, uint32_t root_id,
             result = graph.MakeOr(l, r);
             break;
         }
-        case CapFormulaNode::Or: {
+        case CapFormulaNode::Op::Or: {
             const auto lit = memo.find(node.m_Lhs);
             const auto rit = memo.find(node.m_Rhs);
             const uint32_t l = lit != memo.end() ? lit->second : CapFormulaGraph::k_True;
@@ -202,7 +202,7 @@ CapFormulaGraph::Substitute(const CapFormulaGraph& src, uint32_t root_id,
             continue;
         }
         const CapFormulaNode node = src.m_Nodes[id];
-        if (!post && (node.m_Op == CapFormulaNode::And || node.m_Op == CapFormulaNode::Or)) {
+        if (!post && (node.m_Op == CapFormulaNode::Op::And || node.m_Op == CapFormulaNode::Op::Or)) {
             stack.push_back({id, true});
             if (!memo.contains(node.m_Rhs)) {
                 stack.push_back({node.m_Rhs, false});
@@ -214,24 +214,24 @@ CapFormulaGraph::Substitute(const CapFormulaGraph& src, uint32_t root_id,
         }
         uint32_t result = k_False;
         switch (node.m_Op) {
-        case CapFormulaNode::ConstFalse:
+        case CapFormulaNode::Op::ConstFalse:
             result = k_False;
             break;
-        case CapFormulaNode::ConstTrue:
+        case CapFormulaNode::Op::ConstTrue:
             result = k_True;
             break;
-        case CapFormulaNode::Param:
+        case CapFormulaNode::Op::Param:
             result = node.m_ParamIndex < arg_formulas.size()
                          ? arg_formulas[node.m_ParamIndex][node.m_Prop]
                          : k_False;
             break;
-        case CapFormulaNode::ParamIsOptional:
+        case CapFormulaNode::Op::ParamIsOptional:
             result = node.m_ParamIndex < arg_is_opt.size() ? arg_is_opt[node.m_ParamIndex] : k_False;
             break;
-        case CapFormulaNode::ParamNotOptional:
+        case CapFormulaNode::Op::ParamNotOptional:
             result = node.m_ParamIndex < arg_not_opt.size() ? arg_not_opt[node.m_ParamIndex] : k_True;
             break;
-        case CapFormulaNode::ParamNotLinear: {
+        case CapFormulaNode::Op::ParamNotLinear: {
             if (node.m_ParamIndex < arg_formulas.size()) {
                 result = invert_formula(
                     *this, arg_formulas[node.m_ParamIndex][static_cast<size_t>(CapProp::Linear)],
@@ -241,7 +241,7 @@ CapFormulaGraph::Substitute(const CapFormulaGraph& src, uint32_t root_id,
             }
             break;
         }
-        case CapFormulaNode::And: {
+        case CapFormulaNode::Op::And: {
             const auto lit = memo.find(node.m_Lhs);
             const auto rit = memo.find(node.m_Rhs);
             const uint32_t l = lit != memo.end() ? lit->second : k_False;
@@ -249,7 +249,7 @@ CapFormulaGraph::Substitute(const CapFormulaGraph& src, uint32_t root_id,
             result = MakeAnd(l, r);
             break;
         }
-        case CapFormulaNode::Or: {
+        case CapFormulaNode::Op::Or: {
             const auto lit = memo.find(node.m_Lhs);
             const auto rit = memo.find(node.m_Rhs);
             const uint32_t l = lit != memo.end() ? lit->second : k_False;
@@ -292,7 +292,7 @@ bool CapFormulaGraph::Eval(uint32_t id, const std::vector<Caps>& arg_caps,
             continue;
         }
         const auto& n = m_Nodes[cur];
-        if (!post && (n.m_Op == CapFormulaNode::And || n.m_Op == CapFormulaNode::Or)) {
+        if (!post && (n.m_Op == CapFormulaNode::Op::And || n.m_Op == CapFormulaNode::Op::Or)) {
             stack.push_back({cur, true});
             if (n.m_Rhs >= 2 && memo[n.m_Rhs] == 0) {
                 stack.push_back({n.m_Rhs, false});
@@ -304,32 +304,32 @@ bool CapFormulaGraph::Eval(uint32_t id, const std::vector<Caps>& arg_caps,
         }
         bool val = false;
         switch (n.m_Op) {
-        case CapFormulaNode::ConstFalse:
+        case CapFormulaNode::Op::ConstFalse:
             val = false;
             break;
-        case CapFormulaNode::ConstTrue:
+        case CapFormulaNode::Op::ConstTrue:
             val = true;
             break;
-        case CapFormulaNode::Param:
+        case CapFormulaNode::Op::Param:
             val = n.m_ParamIndex < arg_caps.size() &&
                   arg_caps[n.m_ParamIndex].Get(static_cast<CapProp>(n.m_Prop));
             break;
-        case CapFormulaNode::ParamIsOptional:
+        case CapFormulaNode::Op::ParamIsOptional:
             val = n.m_ParamIndex < arg_is_opt.size() && arg_is_opt[n.m_ParamIndex] != 0;
             break;
-        case CapFormulaNode::ParamNotOptional:
+        case CapFormulaNode::Op::ParamNotOptional:
             val = n.m_ParamIndex >= arg_is_opt.size() || arg_is_opt[n.m_ParamIndex] == 0;
             break;
-        case CapFormulaNode::ParamNotLinear:
+        case CapFormulaNode::Op::ParamNotLinear:
             val = n.m_ParamIndex >= arg_caps.size() || !arg_caps[n.m_ParamIndex].m_Linear;
             break;
-        case CapFormulaNode::And: {
+        case CapFormulaNode::Op::And: {
             const bool lv = n.m_Lhs == k_True || (n.m_Lhs >= 2 && memo[n.m_Lhs] == 2);
             const bool rv = n.m_Rhs == k_True || (n.m_Rhs >= 2 && memo[n.m_Rhs] == 2);
             val = lv && rv;
             break;
         }
-        case CapFormulaNode::Or: {
+        case CapFormulaNode::Op::Or: {
             const bool lv = n.m_Lhs == k_True || (n.m_Lhs >= 2 && memo[n.m_Lhs] == 2);
             const bool rv = n.m_Rhs == k_True || (n.m_Rhs >= 2 && memo[n.m_Rhs] == 2);
             val = lv || rv;
@@ -347,7 +347,7 @@ bool CapFormulaGraph::Eval(uint32_t id, const std::vector<Caps>& arg_caps,
 size_t CapFormulaGraph::UniqueEdges() const noexcept {
     size_t count = 0;
     for (const auto& n : m_Nodes) {
-        if (n.m_Op == CapFormulaNode::And || n.m_Op == CapFormulaNode::Or) {
+        if (n.m_Op == CapFormulaNode::Op::And || n.m_Op == CapFormulaNode::Op::Or) {
             count += 2;
         }
     }
@@ -409,7 +409,7 @@ std::string CapFormulas::CanonicalText() const {
             visited[id] = 1;
             stack.push_back({id, true});
             const auto& n = nodes[id];
-            if (n.m_Op == CapFormulaNode::And || n.m_Op == CapFormulaNode::Or) {
+            if (n.m_Op == CapFormulaNode::Op::And || n.m_Op == CapFormulaNode::Op::Or) {
                 if (n.m_Lhs < nodes.size()) {
                     ++ref_counts[n.m_Lhs];
                 }
@@ -430,17 +430,17 @@ std::string CapFormulas::CanonicalText() const {
     uint32_t next_local = 0;
     const auto leaf_str = [](const CapFormulaNode& n) -> std::string {
         switch (n.m_Op) {
-        case CapFormulaNode::ConstFalse:
+        case CapFormulaNode::Op::ConstFalse:
             return "F";
-        case CapFormulaNode::ConstTrue:
+        case CapFormulaNode::Op::ConstTrue:
             return "T";
-        case CapFormulaNode::Param:
+        case CapFormulaNode::Op::Param:
             return "p" + std::to_string(n.m_ParamIndex) + "." + std::to_string(n.m_Prop);
-        case CapFormulaNode::ParamIsOptional:
+        case CapFormulaNode::Op::ParamIsOptional:
             return "p" + std::to_string(n.m_ParamIndex) + "?";
-        case CapFormulaNode::ParamNotOptional:
+        case CapFormulaNode::Op::ParamNotOptional:
             return "!p" + std::to_string(n.m_ParamIndex) + "?";
-        case CapFormulaNode::ParamNotLinear:
+        case CapFormulaNode::Op::ParamNotLinear:
             return "!p" + std::to_string(n.m_ParamIndex) + ".L";
         default:
             return "?";
@@ -460,11 +460,11 @@ std::string CapFormulas::CanonicalText() const {
     };
     for (const uint32_t id : order) {
         const auto& n = nodes[id];
-        if (n.m_Op != CapFormulaNode::And && n.m_Op != CapFormulaNode::Or) {
+        if (n.m_Op != CapFormulaNode::Op::And && n.m_Op != CapFormulaNode::Op::Or) {
             exprs.emplace(id, leaf_str(n));
             continue;
         }
-        std::string rhs = std::string(n.m_Op == CapFormulaNode::And ? "&(" : "|(") + ref_str(n.m_Lhs) +
+        std::string rhs = std::string(n.m_Op == CapFormulaNode::Op::And ? "&(" : "|(") + ref_str(n.m_Lhs) +
                           "," + ref_str(n.m_Rhs) + ")";
         if (ref_counts[id] > 1) {
             std::string label = "n" + std::to_string(next_local++);

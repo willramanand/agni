@@ -75,7 +75,7 @@ std::optional<ReviewedFix> FacadeImport(Program& program, const Unit& unit,
         (item.path.starts_with("std.") && item.path.ends_with("." + name))) {
       return std::nullopt;
     }
-    last = std::max(last, item.span.end);
+    last = std::max(last, item.span.m_End);
   }
   const auto where = import_position(source.m_Text, last);
   if (where.top || where.at > span.m_Start) {
@@ -102,7 +102,7 @@ Diagnostic MissingName(const Source& source, diagnostic_rules::Rule rule,
   facts.m_Place = name;
   if (const auto path = ModuleDeclarationPath(source.m_Text); !path.empty()) {
     facts.m_Origin.push_back(
-        {"scope", source.Locate({path.front().m_Start, path.back().end}),
+        {"scope", source.Locate({path.front().m_Start, path.back().m_End}),
          "this module sets the scope for imports"});
   }
   return diagnostic;
@@ -117,12 +117,12 @@ Span GenericNameSpan(const Source& source, const std::string& path,
   const auto before = args.front().span.m_Start;
   const auto name = path.substr(path.rfind('.') + 1);
   auto at = IdentifierBefore(source.m_Text, before, '<');
-  if (!at.end || source.m_Text.compare(at.m_Start, at.end - at.m_Start, name) != 0) {
+  if (!at.m_End || source.m_Text.compare(at.m_Start, at.m_End - at.m_Start, name) != 0) {
     // Comments between the name and the argument can interrupt the backwards
     // scan.
     at = IdentifierSpan(source.m_Text, {fallback.m_Start, before}, name);
   }
-  return at.end ? at : fallback;
+  return at.m_End ? at : fallback;
 }
 std::string GenericPath(const Expr& e) {
   return e.type_args_on_type ? e.text.substr(0, e.text.rfind('.')) : e.text;

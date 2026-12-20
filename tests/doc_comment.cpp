@@ -43,7 +43,7 @@ template <class T> const T& named(const std::vector<T>& items, const std::string
 }
 
 std::string slice(const Agni::Source& source, Agni::Span span) {
-    return source.m_Text.substr(span.m_Start, span.end - span.m_Start);
+    return source.m_Text.substr(span.m_Start, span.m_End - span.m_Start);
 }
 
 void fixture(const std::string& path) {
@@ -69,7 +69,7 @@ void fixture(const std::string& path) {
     require(Agni::doc::ParseDocComment(source.m_Text, named(point.fields, "x").doc).body ==
                 "Horizontal position.",
             "pub field doc");
-    require(named(point.fields, "y").doc.end == 0, "undocumented field has no doc");
+    require(named(point.fields, "y").doc.m_End == 0, "undocumented field has no doc");
     const auto& error = named(module.enumerations, "LoadError");
     require(Agni::doc::ParseDocComment(source.m_Text, error.doc).summary ==
                 "Why a point fails to load.",
@@ -77,7 +77,7 @@ void fixture(const std::string& path) {
     require(Agni::doc::ParseDocComment(source.m_Text, named(error.variants, "missing").doc).body ==
                 "The file is missing.",
             "variant doc");
-    require(named(error.variants, "invalid").doc.end == 0, "undocumented variant");
+    require(named(error.variants, "invalid").doc.m_End == 0, "undocumented variant");
 
     // fn with params / returns / fails / example; a fenced `@` line stays body.
     auto scale = Agni::doc::ParseDocComment(source.m_Text, named(module.functions, "scale").doc);
@@ -98,7 +98,7 @@ void fixture(const std::string& path) {
                 scale.tags[4].text == "```agni\nmodule m;\n```",
             "example attrs + fence");
     require(slice(source, scale.tags[2].span) == "@returns the scaled value", "tag span");
-    require(named(module.functions, "tail").doc.end == 0, "blank line breaks attachment");
+    require(named(module.functions, "tail").doc.m_End == 0, "blank line breaks attachment");
 
     // W0701: inside a body, and above a blank line.
     require(warnings.size() == 2, "two orphan blocks, got " + std::to_string(warnings.size()));
@@ -121,8 +121,8 @@ void edge_cases() {
     auto module = Agni::Parse(source, tokens);
     require(source.m_Diagnostics.empty(), "edge parses");
     auto warnings = Agni::doc::AttachDocComments(source, tokens, trivia, module);
-    require(named(module.functions, "a").doc.end == 0, "//// is not doc");
-    require(named(module.functions, "b").doc.end == 0, "plain comment breaks attachment");
+    require(named(module.functions, "a").doc.m_End == 0, "//// is not doc");
+    require(named(module.functions, "b").doc.m_End == 0, "plain comment breaks attachment");
     require(slice(source, named(module.functions, "c").doc) == "/// targeted", "@target item doc");
     require(warnings.size() == 2, "broken + end orphans");
 }
@@ -140,7 +140,7 @@ void trailing_and_import() {
     auto module = Agni::Parse(source, tokens);
     require(source.m_Diagnostics.empty(), "trail parses");
     auto warnings = Agni::doc::AttachDocComments(source, tokens, trivia, module);
-    require(named(module.constants, "B").doc.end == 0, "trailing /// does not document B");
+    require(named(module.constants, "B").doc.m_End == 0, "trailing /// does not document B");
     require(warnings.size() == 2,
             "import + trailing orphans, got " + std::to_string(warnings.size()));
     require(slice(source, warnings[0].m_Span) == "/// on import", "import orphan");

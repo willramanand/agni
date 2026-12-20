@@ -61,7 +61,7 @@ Json Server::LocationJson(const Analysis& analysis, const Location& where,
     };
     range = Json::Object()
                 .Set("start", point(where.m_Start))
-                .Set("end", point(where.end));
+                .Set("end", point(where.m_End));
   }
   auto key = PathKey(where.m_File);
   auto uri = PathUri(fs::path(where.m_File));
@@ -327,14 +327,14 @@ std::optional<std::pair<Span, std::string>> Server::DiagnosticHover(
           diagnostic.m_Location ? diagnostic.m_Location->m_File : source.m_Path;
       if ((file == source.m_Path || PathKey(file) == PathKey(source.m_Path)) &&
           explain_diagnostic(diagnostic.m_Code)) {
-        entries.push_back({diagnostic.m_Span.m_Start, diagnostic.m_Span.end, i});
+        entries.push_back({diagnostic.m_Span.m_Start, diagnostic.m_Span.m_End, i});
       }
     }
     // D348: the open file's doc warnings explain too (ids after the errors').
     for (size_t i = 0; i < source.m_Warnings.size(); ++i) {
       const auto& warning = source.m_Warnings[i];
       if (explain_diagnostic(warning.m_Code)) {
-        entries.push_back({warning.m_Span.m_Start, warning.m_Span.end,
+        entries.push_back({warning.m_Span.m_Start, warning.m_Span.m_End,
                            source.m_Diagnostics.size() + i});
       }
     }

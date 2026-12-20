@@ -27,7 +27,7 @@ void record_rule_failure(Checker& checker, Source& source, diagnostic_rules::Rul
     auto& facts = *diagnostic.m_Facts;
     facts.m_Place = std::move(place);
     for (const auto& item : origins) {
-        if (item.span.m_Start < item.span.end && item.span.end <= source.m_Text.size()) {
+        if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size()) {
             facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
         }
     }
@@ -419,7 +419,7 @@ void Checker::for_in_form(Stmt& st, size_t at, const std::optional<Type>& told) 
     const bool wrap_body = enumerating || element->destructure || !tail_parts.empty();
     const std::string iter_item = wrap_body ? (view_name + "$it") : element->name.Str();
     step->name = iter_item;
-    step->span = {element->span.m_Start, user->span.end};
+    step->span = {element->span.m_Start, user->span.m_End};
     auto name = make_expr();
     name->kind = Expr::Name;
     name->text = view_name;
@@ -505,14 +505,14 @@ void Checker::reject_ignored_result(const Stmt& st,
     // Only written statements accept prefixes. Do not discard a Linear payload
     // or turn a synthetic match, yield or expression body into a statement.
     if (current_function && !current_function->expression_body && !st.if_let_pattern &&
-        span.m_Start < span.end && span.end <= s.m_Text.size() &&
-        (match || s.m_Text[span.end - 1] == ';')) {
+        span.m_Start < span.m_End && span.m_End <= s.m_Text.size() &&
+        (match || s.m_Text[span.m_End - 1] == ';')) {
         const auto hash =
             program.check_index ? program.check_index->EditHash(s) : sha256_hex(s.m_Text);
         const auto offer = [&](std::string title, std::string prefix,
                                std::optional<size_t> close = {}) {
             if (close) {
-                if (*close <= span.m_Start || *close >= span.end) {
+                if (*close <= span.m_Start || *close >= span.m_End) {
                     return;
                 }
                 prefix += '(';
@@ -521,8 +521,8 @@ void Checker::reject_ignored_result(const Stmt& st,
             fix.m_Edits.push_back({{span.m_Start, span.m_Start}, prefix});
             if (close) {
                 fix.m_Edits.push_back({{*close, *close}, ")"});
-            } else if (match && s.m_Text[span.end - 1] != ';') {
-                fix.m_Edits.push_back({{span.end, span.end}, ";"});
+            } else if (match && s.m_Text[span.m_End - 1] != ';') {
+                fix.m_Edits.push_back({{span.m_End, span.m_End}, ";"});
             }
         };
         // Consult the same direct wraps as try, without emitting a second
@@ -936,7 +936,7 @@ bool Checker::statement(Stmt& st, bool own_scope) {
         std::optional<size_t> try_group_end;
         if (!st.expr->parenthesized &&
             (st.expr->kind == Expr::Binary || st.expr->kind == Expr::Cast)) {
-            try_group_end = st.expr->span.end;
+            try_group_end = st.expr->span.m_End;
         }
         assert_statement = st.expr.get();
         expression(st.expr);

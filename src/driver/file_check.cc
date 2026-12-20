@@ -52,7 +52,7 @@ namespace fs = std::filesystem;
 void WriteBorrowFacts(const std::string& path, const BorrowFacts& facts,
                       Source& source) {
   const auto span = [](Span s) {
-    return "[" + std::to_string(s.m_Start) + "," + std::to_string(s.end) + "]";
+    return "[" + std::to_string(s.m_Start) + "," + std::to_string(s.m_End) + "]";
   };
   std::string text;
   for (const auto& move : facts.moves) {

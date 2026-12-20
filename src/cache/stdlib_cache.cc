@@ -388,7 +388,7 @@ std::optional<SummaryFile> StdlibCache::LoadSummaries(
     return std::nullopt;
   }
   const auto read = ReadBounded(file, kStdCacheMaxSummaryBytes);
-  if (read.m_Status != BoundedRead::Ok) {
+  if (read.m_Status != BoundedRead::Status::Ok) {
     return std::nullopt;
   }
   auto parsed = ParseSummaries(secret_, read.m_Text, kStdCacheMaxSummaryBytes);
@@ -416,7 +416,7 @@ std::optional<SummaryReachMap> StdlibCache::LoadReach(
     return std::nullopt;
   }
   const auto read = ReadBounded(file, kStdCacheMaxSummaryBytes);
-  if (read.m_Status != BoundedRead::Ok) {
+  if (read.m_Status != BoundedRead::Status::Ok) {
     return std::nullopt;
   }
   auto parsed =
@@ -504,7 +504,7 @@ void StdlibCache::PublishSummaries(
     bool reach_same = false;
     if (fs::is_regular_file(fs::symlink_status(rpath, ec)) && !ec) {
       const auto cur_reach = ReadBounded(rpath, reach_text.size() + 1);
-      reach_same = cur_reach.m_Status == BoundedRead::Ok &&
+      reach_same = cur_reach.m_Status == BoundedRead::Status::Ok &&
                    cur_reach.m_Text == reach_text;
     }
     if (!reach_same) {
@@ -515,7 +515,7 @@ void StdlibCache::PublishSummaries(
     if (fs::is_regular_file(fs::symlink_status(spath, ec)) && !ec) {
       const auto cur_sum = ReadBounded(spath, sum_text.size() + 1);
       sum_same =
-          cur_sum.m_Status == BoundedRead::Ok && cur_sum.m_Text == sum_text;
+          cur_sum.m_Status == BoundedRead::Status::Ok && cur_sum.m_Text == sum_text;
     }
     if (!sum_same) {
       updated = WriteAndPublishBestEffort(spath, sum_text) || updated;

@@ -85,14 +85,14 @@ void collect_linked_modules_stmt(const Stmt* st, std::unordered_set<std::string_
 std::vector<Span> grouped_import_removals(std::string_view text, const std::vector<Import>& imports,
                                           const std::unordered_set<std::string_view>& named) {
     const auto leaf = [&](Span s) {
-        return s.m_Start < s.end && s.end <= text.size() && text[s.end - 1] != ';' &&
-               text.substr(s.m_Start, s.end - s.m_Start).find('/') == std::string_view::npos;
+        return s.m_Start < s.m_End && s.m_End <= text.size() && text[s.m_End - 1] != ';' &&
+               text.substr(s.m_Start, s.m_End - s.m_Start).find('/') == std::string_view::npos;
     };
     const auto adjacent = [&](Span a, Span b) {
-        if (a.end >= b.m_Start || !leaf(b)) {
+        if (a.m_End >= b.m_Start || !leaf(b)) {
             return false;
         }
-        const auto gap = text.substr(a.end, b.m_Start - a.end);
+        const auto gap = text.substr(a.m_End, b.m_Start - a.m_End);
         return gap.find_first_not_of(", \t\r\n") == std::string_view::npos &&
                std::ranges::count(gap, ',') == 1;
     };
@@ -115,7 +115,7 @@ std::vector<Span> grouped_import_removals(std::string_view text, const std::vect
                     edits[i] = {imports[i].span.m_Start, imports[i + 1].span.m_Start};
                 }
                 for (size_t i = anchor + 1; i < end; ++i) {
-                    edits[i] = {imports[i - 1].span.end, imports[i].span.end};
+                    edits[i] = {imports[i - 1].span.m_End, imports[i].span.m_End};
                 }
             }
         }
@@ -153,7 +153,7 @@ void dead_items(const Unit& unit, UnitRules& rules,
             return false;
         }
         for (const auto& ref_span : it->second) {
-            if (ref_span.end <= item_span.m_Start || ref_span.m_Start >= item_span.end) {
+            if (ref_span.m_End <= item_span.m_Start || ref_span.m_Start >= item_span.m_End) {
                 return true;
             }
         }
@@ -218,13 +218,13 @@ void unused_imports(const Program& program, const Unit& unit, UnitRules& rules) 
     // imports carry no or borrowed spans.
     const auto written = [&](const Import& import) {
         return !import.alias.empty() && import.alias.front() != '$' &&
-               !import.alias.starts_with("__crux") && import.span.m_Start < import.span.end &&
-               import.span.end <= text.size();
+               !import.alias.starts_with("__crux") && import.span.m_Start < import.span.m_End &&
+               import.span.m_End <= text.size();
     };
     size_t header = 0;
     for (const auto& import : imports) {
         if (written(import)) {
-            header = std::max(header, import.span.end);
+            header = std::max(header, import.span.m_End);
         }
     }
     if (header == 0) {
@@ -298,16 +298,16 @@ void unused_imports(const Program& program, const Unit& unit, UnitRules& rules) 
             d.m_Message += " (as `" + import.alias + "`)";
         }
         d.m_Span = import.span;
-        if (all[import.span.end - 1] == ';') {
+        if (all[import.span.m_End - 1] == ';') {
             d.m_Fix = std::string{};
-        } else if (i < removals.size() && removals[i].end != 0) {
+        } else if (i < removals.size() && removals[i].m_End != 0) {
             d.m_FixRange = removals[i];
             d.m_Fix = std::string{};
         }
         // Grouped imports have leaf spans. Permit a directive on the import
         // declaration as well as one immediately above an individual leaf.
         Span declaration;
-        if (!rules.exceptions.empty() && all[import.span.end - 1] != ';') {
+        if (!rules.exceptions.empty() && all[import.span.m_End - 1] != ';') {
             const auto& words = rules.index.code_words;
             if (auto found = words.find("import"); found != words.end()) {
                 const auto& starts = found->second;
@@ -341,7 +341,7 @@ void std_facade_imports(const Unit& unit, const std::unordered_set<std::string_v
         return;
     }
     for (const auto& imp : unit.module.imports) {
-        if (imp.alias.starts_with('$') || imp.span.m_Start >= imp.span.end) {
+        if (imp.alias.starts_with('$') || imp.span.m_Start >= imp.span.m_End) {
             continue;
         }
         const std::string_view path(imp.path);

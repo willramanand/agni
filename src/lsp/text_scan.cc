@@ -30,7 +30,7 @@ const ScanToken* TextScan::TokenAt(size_t offset) const {
   }
   const auto& token = *--at;
   const bool extends = token.kind == ScanToken::kLineComment || !token.closed;
-  return offset < token.span.end || (extends && offset == token.span.end)
+  return offset < token.span.m_End || (extends && offset == token.span.m_End)
              ? &token
              : nullptr;
 }
@@ -54,7 +54,7 @@ size_t TextScan::CodeEndBefore(const std::string& text, size_t at,
       break;
     }
     const auto& token = *--after;
-    if (token.kind == ScanToken::kString || token.span.end != at ||
+    if (token.kind == ScanToken::kString || token.span.m_End != at ||
         token.span.m_Start < floor) {
       break;
     }

@@ -80,10 +80,10 @@ bool SameTokensOutsideBodies(const Source& old_src,
   auto check_intervals = [](const std::vector<Span>& spans, size_t limit) {
     size_t prev_end = 0;
     for (const auto& sp : spans) {
-      if (sp.m_Start >= sp.end || sp.end > limit || sp.m_Start < prev_end) {
+      if (sp.m_Start >= sp.m_End || sp.m_End > limit || sp.m_Start < prev_end) {
         return false;
       }
-      prev_end = sp.end;
+      prev_end = sp.m_End;
     }
     return true;
   };
@@ -112,7 +112,7 @@ bool SameTokensOutsideBodies(const Source& old_src,
         continue;
       }
       if (bi < bodies.size() && t.span.m_Start >= bodies[bi].m_Start &&
-          t.span.end <= bodies[bi].end) {
+          t.span.m_End <= bodies[bi].m_End) {
         if (!in_body) {
           if (t.span.m_Start != bodies[bi].m_Start || t.kind != Token::kSymbol ||
               t.text != "{") {
@@ -123,7 +123,7 @@ bool SameTokensOutsideBodies(const Source& old_src,
           saw_close = false;
           seq.push_back(-1 - static_cast<int64_t>(bi));
         }
-        if (t.span.end == bodies[bi].end) {
+        if (t.span.m_End == bodies[bi].m_End) {
           if (t.kind != Token::kSymbol || t.text != "}") {
             return false;
           }
@@ -165,14 +165,14 @@ bool SameTokensOutsideBodies(const Source& old_src,
       return false;
     }
     if (ot.kind == Token::kText || ot.kind == Token::kChar) {
-      if (ot.span.end > old_src.m_Text.size() ||
-          nt.span.end > new_src.m_Text.size()) {
+      if (ot.span.m_End > old_src.m_Text.size() ||
+          nt.span.m_End > new_src.m_Text.size()) {
         return false;
       }
       const std::string_view os(old_src.m_Text.data() + ot.span.m_Start,
-                                ot.span.end - ot.span.m_Start);
+                                ot.span.m_End - ot.span.m_Start);
       const std::string_view ns(new_src.m_Text.data() + nt.span.m_Start,
-                                nt.span.end - nt.span.m_Start);
+                                nt.span.m_End - nt.span.m_Start);
       if (os != ns) {
         return false;
       }
@@ -231,18 +231,18 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
     return false;
   }
   const auto same_span_and_line = [&](Span a, Span b) {
-    if (a.m_Start != b.m_Start || a.end != b.end ||
-        a.end > old_unit.source->m_Text.size() ||
-        b.end > new_source.m_Text.size()) {
+    if (a.m_Start != b.m_Start || a.m_End != b.m_End ||
+        a.m_End > old_unit.source->m_Text.size() ||
+        b.m_End > new_source.m_Text.size()) {
       return false;
     }
     if (old_unit.source->Locate(a).m_Start != new_source.Locate(b).m_Start) {
       return false;
     }
     const std::string_view os(old_unit.source->m_Text.data() + a.m_Start,
-                              a.end - a.m_Start);
+                              a.m_End - a.m_Start);
     const std::string_view ns(new_source.m_Text.data() + b.m_Start,
-                              b.end - b.m_Start);
+                              b.m_End - b.m_Start);
     return os == ns;
   };
   // Constants, static globals, and static_asserts keep their checked ASTs from
@@ -306,9 +306,9 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
         !of.default_body_template && !of.has_default_body &&
         !StmtHasConstFor(*nf.body);
     if (replaceable) {
-      const Span old_sp = of.lazy_body.end != 0 ? of.lazy_body : of.body->span;
+      const Span old_sp = of.lazy_body.m_End != 0 ? of.lazy_body : of.body->span;
       const Span new_sp = nf.body->span;
-      if (old_sp.m_Start >= old_sp.end || new_sp.m_Start >= new_sp.end) {
+      if (old_sp.m_Start >= old_sp.m_End || new_sp.m_Start >= new_sp.m_End) {
         return false;
       }
       replaceable_fn_indices.push_back(i);
@@ -318,7 +318,7 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
       // body): keeps checked AST from old_unit, so it must NOT have been
       // summary-skipped and its span, line, and exact source substring must
       // stay identical.
-      if (of.summary_skipped || of.lazy_body.end != 0 ||
+      if (of.summary_skipped || of.lazy_body.m_End != 0 ||
           !same_span_and_line(of.span, nf.span)) {
         return false;
       }

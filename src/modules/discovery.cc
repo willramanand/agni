@@ -72,7 +72,7 @@ bool ModuleLoader::Init(Module module, std::string_view label_override) {
                 {0, 0});
     return false;
   }
-  RecordProbe(program_.inputs_log, InputProbe::Canonical, root_raw_,
+  RecordProbe(program_.inputs_log, InputProbe::Kind::Canonical, root_raw_,
               ProbePathBytes(root_));
   auto unit = std::make_unique<Unit>();
   unit->source = &entry_;

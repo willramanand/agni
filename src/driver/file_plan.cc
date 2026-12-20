@@ -181,7 +181,7 @@ bool FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) {
       return fail("E0005", "--test-modules needs --test or --bench");
     }
     auto listed = ReadBounded(request.test_modules_path, MetadataSizeLimit());
-    if (listed.m_Status != BoundedRead::Ok ||
+    if (listed.m_Status != BoundedRead::Status::Ok ||
         listed.m_Text.size() > MetadataSizeLimit()) {
       return fail("E0005", "cannot read the --test-modules list");
     }

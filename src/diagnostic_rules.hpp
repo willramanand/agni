@@ -169,9 +169,9 @@ inline constexpr Rule deferred_result{"E0902", "conservative", "borrow.deferred-
 
 inline Span signature(const Function& f) {
     return {f.span.m_Start,
-            f.body && f.span.m_Start < f.body->span.m_Start && f.body->span.m_Start <= f.span.end
+            f.body && f.span.m_Start < f.body->span.m_Start && f.body->span.m_Start <= f.span.m_End
                 ? f.body->span.m_Start
-                : f.span.end};
+                : f.span.m_End};
 }
 
 // Keep the legacy wording for short text and 1.1. Structured views describe the
@@ -257,7 +257,7 @@ inline Diagnostic make_diagnostic(const Source& source, Rule rule, Span span, st
     auto& facts = *diagnostic.m_Facts;
     facts.m_Place = std::move(place);
     for (const auto& item : origins) {
-        if (item.span.m_Start < item.span.end && item.span.end <= source.m_Text.size()) {
+        if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size()) {
             facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
         }
     }

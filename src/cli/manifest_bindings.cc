@@ -153,9 +153,9 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
     const auto bytes =
         Agni::ReadBounded(file, static_cast<size_t>(std::min<uint64_t>(
                                     Agni::bind_c::kHeaderMaxBytes, budget)));
-    if (bytes.m_Status == Agni::BoundedRead::Ok) {
+    if (bytes.m_Status == Agni::BoundedRead::Status::Ok) {
       budget -= bytes.m_Text.size();
-    } else if (bytes.m_Status == Agni::BoundedRead::TooLarge &&
+    } else if (bytes.m_Status == Agni::BoundedRead::Status::TooLarge &&
                budget < Agni::bind_c::kHeaderMaxBytes) {
       return std::unexpected(cp::Error(
           "PKG0001",
@@ -163,12 +163,12 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
               std::to_string(kImportLockReadBudget >> 20) + " MiB in all"));
     }
     append(live, spelled,
-           bytes.m_Status == Agni::BoundedRead::Ok
+           bytes.m_Status == Agni::BoundedRead::Status::Ok
                ? Agni::bind_c::TextDigest(bytes.m_Text)
                : std::string("unreadable"));
   }
   const auto bytes = Agni::ReadBounded(output, Agni::bind_c::kManifestMaxBytes);
-  if (bytes.m_Status != Agni::BoundedRead::Ok) {
+  if (bytes.m_Status != Agni::BoundedRead::Status::Ok) {
     return std::unexpected(cp::Error(
         "PKG0001", "[c-import." + name + "] output is unreadable or too large"));
   }

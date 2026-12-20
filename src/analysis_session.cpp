@@ -21,7 +21,7 @@ const std::string* loader_overlay(const Program& program, const std::string& pat
     }
     const auto unit_bytes = ProbePathBytes(fs::path(path));
     for (const auto& probe : program.inputs_log) {
-        if (probe.m_Kind == InputProbe::Canonical && probe.m_Result == unit_bytes &&
+        if (probe.m_Kind == InputProbe::Kind::Canonical && probe.m_Result == unit_bytes &&
             probe.m_Path != probe.m_Result) {
             if (const auto* text = sources.Text(probe_path(probe.m_Path))) {
                 return text;
@@ -37,20 +37,20 @@ std::string loader_answer(const InputProbe& probe, const SourceProvider& sources
     const auto flag = [](bool value) { return std::string(value ? "1" : "0"); };
     std::error_code error;
     switch (probe.m_Kind) {
-    case InputProbe::Exists: {
+    case InputProbe::Kind::Exists: {
         if (sources.Text(path)) {
             return "1";
         }
         return EvaluateProbe(probe);
     }
-    case InputProbe::Regular: {
+    case InputProbe::Kind::Regular: {
         if (sources.Text(path)) {
             return "1";
         }
         const bool value = fs::is_regular_file(path, error);
         return error ? "!" : flag(value);
     }
-    case InputProbe::Canonical: {
+    case InputProbe::Kind::Canonical: {
         const bool exists = fs::exists(path, error);
         if (error) {
             return "!";
@@ -59,7 +59,7 @@ std::string loader_answer(const InputProbe& probe, const SourceProvider& sources
                                                          : fs::canonical(path, error);
         return error ? "!" : ProbePathBytes(value);
     }
-    case InputProbe::Equivalent: {
+    case InputProbe::Kind::Equivalent: {
         const auto other = probe_path(probe.m_Other);
         const bool exists_a = fs::exists(path, error);
         if (error) {
@@ -80,9 +80,9 @@ std::string loader_answer(const InputProbe& probe, const SourceProvider& sources
         const auto canon_b = fs::weakly_canonical(other, error);
         return error ? "#" : flag(canon_a == canon_b);
     }
-    case InputProbe::WeaklyCanonical:
-    case InputProbe::Directory:
-    case InputProbe::DirListing:
+    case InputProbe::Kind::WeaklyCanonical:
+    case InputProbe::Kind::Directory:
+    case InputProbe::Kind::DirListing:
         return EvaluateProbe(probe);
     }
     return "#";

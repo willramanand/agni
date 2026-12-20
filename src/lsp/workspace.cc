@@ -37,7 +37,7 @@ namespace Agni::lsp {
 std::string DeclarationIdentity(const std::string& target_key,
                                 Span declaration) {
   return target_key + '#' + std::to_string(declaration.m_Start) + '-' +
-         std::to_string(declaration.end);
+         std::to_string(declaration.m_End);
 }
 namespace {
 bool Under(const fs::path& child, const fs::path& parent) {
@@ -62,7 +62,7 @@ ModulePath ResolveModulePath(const std::string& text, const fs::path& file) {
     if (i + 1 != out.names.size()) {
       out.root = out.root.parent_path();
     }
-    if (text.compare(name.m_Start, name.end - name.m_Start, expected.string()) !=
+    if (text.compare(name.m_Start, name.m_End - name.m_Start, expected.string()) !=
         0) {
       out.mismatch = name;
       break;
@@ -276,7 +276,7 @@ class Builder {
       text = *open;
     } else {
       auto read = ReadBounded(file, SourceSizeLimit());
-      if (read.m_Status != BoundedRead::Ok) {
+      if (read.m_Status != BoundedRead::Status::Ok) {
         index_->notes.push_back(file.string() + ": not read");
         return;
       }
@@ -297,7 +297,7 @@ class Builder {
       if (!module.empty()) {
         module += '.';
       }
-      module.append(text, name.m_Start, name.end - name.m_Start);
+      module.append(text, name.m_Start, name.m_End - name.m_Start);
     }
     for (auto& existing : standalone) {
       if (existing.path == root) {
@@ -336,7 +336,7 @@ class Builder {
       if (const auto* open = job_.overlays->Text(path)) {
         file.text = std::make_shared<const std::string>(*open);
       } else if (auto read = ReadBounded(path, SourceSizeLimit());
-                 read.m_Status == BoundedRead::Ok) {
+                 read.m_Status == BoundedRead::Status::Ok) {
         file.text = std::make_shared<const std::string>(std::move(read.m_Text));
       }
       index_->degraded.push_back(std::move(file));
@@ -419,7 +419,7 @@ class Builder {
     for (const auto& reference : resolution.references) {
       const auto unit = units.find(reference.file);
       if (unit == units.end() || reference.target.empty() ||
-          reference.declaration.end <= reference.declaration.m_Start) {
+          reference.declaration.m_End <= reference.declaration.m_Start) {
         continue;  // the synthetic entry's imports, or no declaration
       }
       const auto& target_key = Key(reference.target);
@@ -428,7 +428,7 @@ class Builder {
       site.span = reference.span;
       site.declaration = index_->files[site.file].key == target_key &&
                          reference.span.m_Start == reference.declaration.m_Start &&
-                         reference.span.end == reference.declaration.end;
+                         reference.span.m_End == reference.declaration.m_End;
       index_->references[DeclarationIdentity(target_key, reference.declaration)]
           .push_back(site);
     }
@@ -460,7 +460,7 @@ class Builder {
     const auto add =
         [&](std::string name, std::string owner, int kind, Span span,
             std::optional<bool> top_level = std::nullopt, Span extent = {}) {
-          if (span.end > span.m_Start) {
+          if (span.m_End > span.m_Start) {
             index_->symbols.push_back(
                 {std::move(name), std::move(owner), kind, file, span,
                  top_level ? unit.module.name : std::string{},

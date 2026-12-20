@@ -138,7 +138,7 @@ std::optional<CalleeTarget> FunctionAt(const Program& program,
     }
     for (const auto& item : unit->module.functions) {
       if (item.span.m_Start <= reference.declaration.m_Start &&
-          reference.declaration.end <= item.span.end &&
+          reference.declaration.m_End <= item.span.m_End &&
           item.destructor_target.empty() && !item.placeholder) {
         return CalleeTarget{unit.get(), &item, reference.declaration};
       }

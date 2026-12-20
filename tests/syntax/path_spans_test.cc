@@ -11,7 +11,7 @@ void CheckPathSpans() {
       "caf\xc3\xa9::api.io;";
   const auto path = Agni::ModuleDeclarationPath(text);
   const auto word = [&](Agni::Span span) {
-    return text.substr(span.m_Start, span.end - span.m_Start);
+    return text.substr(span.m_Start, span.m_End - span.m_Start);
   };
   if (path.size() != 3 || path[0].m_Start != text.find("caf") ||
       word(path[0]) != "caf\xc3\xa9" || word(path[1]) != "api" ||
@@ -27,16 +27,16 @@ void CheckPathSpans() {
   const auto selected =
       Agni::KeywordPath(imports, {0, imports.size()}, "import");
   if (selected.size() != 2 || selected[0].m_Start != imports.find("local") ||
-      selected[1].end != imports.find(';') ||
-      Agni::IdentifierSpan(imports, {0, imports.size()}, "hidden").end != 0) {
+      selected[1].m_End != imports.find(';') ||
+      Agni::IdentifierSpan(imports, {0, imports.size()}, "hidden").m_End != 0) {
     throw std::runtime_error("keyword path included trivia or a literal");
   }
   const std::string member = "receiver /* c */ .\tfield : ";
   const auto after = Agni::MemberAfter(member, member.find(' '));
   const auto before = Agni::IdentifierBefore(member, member.size(), ':');
   if (after.m_Start != member.find("field") || before.m_Start != after.m_Start ||
-      before.end != after.end || after.end != after.m_Start + 5 ||
-      Agni::IdentifierBefore(member, member.size(), '<').end != 0) {
+      before.m_End != after.m_End || after.m_End != after.m_Start + 5 ||
+      Agni::IdentifierBefore(member, member.size(), '<').m_End != 0) {
     throw std::runtime_error("member boundaries changed");
   }
 }

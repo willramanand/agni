@@ -79,7 +79,7 @@ bool try_check_body(Source& source, Function& function, Program& program,
       }
     }
   } const mark;
-  if (policy.UseDenseForSmallBody(function.span.end - function.span.m_Start)) {
+  if (policy.UseDenseForSmallBody(function.span.m_End - function.span.m_Start)) {
     borrow_abort() = BorrowAbort::none;
     BorrowChecker(source, function, program, policy,
                   Agni::Borrow::Engine::Dense, 0,

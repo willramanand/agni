@@ -101,7 +101,7 @@ class Collector {
     if (candidate.group == kLocals) {
       local_labels_.insert(candidate.label);
     }
-    if (owner && declaration.end > declaration.m_Start) {
+    if (owner && declaration.m_End > declaration.m_Start) {
       candidate.documentation = docs_(owner->source->m_Text, declaration);
     }
     items_.push_back(std::move(candidate));

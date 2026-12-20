@@ -272,11 +272,11 @@ std::optional<Manifest> ParseManifest(std::string_view text,
 
 std::optional<Manifest> ReadManifest(const fs::path& path, std::string& error) {
   const BoundedRead input = ReadBounded(path, kManifestMaxBytes);
-  if (input.m_Status == BoundedRead::TooLarge) {
+  if (input.m_Status == BoundedRead::Status::TooLarge) {
     error = "manifest exceeds 16 MiB";
     return std::nullopt;
   }
-  if (input.m_Status != BoundedRead::Ok) {
+  if (input.m_Status != BoundedRead::Status::Ok) {
     error = "cannot read manifest";
     return std::nullopt;
   }
@@ -781,13 +781,13 @@ std::optional<CImportCacheHit> ProbeCImportCache(
       return std::nullopt;
     }
     const BoundedRead header_bytes = ReadBounded(file, kHeaderMaxBytes);
-    if (header_bytes.m_Status != BoundedRead::Ok ||
+    if (header_bytes.m_Status != BoundedRead::Status::Ok ||
         TextDigest(header_bytes.m_Text) != entry.digest) {
       return std::nullopt;
     }
   }
   const BoundedRead cx_bytes = ReadBounded(paths.cx_path, kHeaderMaxBytes);
-  if (cx_bytes.m_Status != BoundedRead::Ok ||
+  if (cx_bytes.m_Status != BoundedRead::Status::Ok ||
       TextDigest(cx_bytes.m_Text) != manifest->output) {
     return std::nullopt;
   }

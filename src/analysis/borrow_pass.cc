@@ -95,13 +95,13 @@ class BorrowLog {
     if (errors) {
       const auto& d = source.m_Diagnostics[first];
       line += ",\"code\":" + Agni::Support::JsonString(d.m_Code) + ",\"span\":[" +
-              std::to_string(d.m_Span.m_Start) + "," + std::to_string(d.m_Span.end) +
+              std::to_string(d.m_Span.m_Start) + "," + std::to_string(d.m_Span.m_End) +
               "],\"message\":" + Agni::Support::JsonString(d.m_Message) + ",\"related\":[";
       for (size_t i = 0; i < d.m_Related.size(); ++i) {
         const auto& [at, message] = d.m_Related[i];
         line += (i ? "," : "") + std::string("{\"span\":[") +
                 std::to_string(at.m_Bytes.m_Start) + "," +
-                std::to_string(at.m_Bytes.end) +
+                std::to_string(at.m_Bytes.m_End) +
                 "],\"message\":" + Agni::Support::JsonString(message) + "}";
       }
       line += ']';
@@ -109,7 +109,7 @@ class BorrowLog {
     if (replay.sparse_first) {
       const auto& d = *replay.sparse_first;
       line += ",\"replay\":{\"code\":" + Agni::Support::JsonString(d.m_Code) + ",\"span\":[" +
-              std::to_string(d.m_Span.m_Start) + "," + std::to_string(d.m_Span.end) +
+              std::to_string(d.m_Span.m_Start) + "," + std::to_string(d.m_Span.m_End) +
               "],\"units\":" + std::to_string(units - replay.sparse_units) +
               ",\"us\":" + std::to_string(replay.micros) +
               (replay.out_of_budget ? ",\"out\":true}" : "}");
@@ -245,7 +245,7 @@ bool check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     const bool skipped = summaries && summaries->Skips(index);
     auto check_fn = [&](Function& function) {
       if (function.c_abi == Function::CAbi::Extern || function.builtin ||
-          (unit.shipped_std && function.lazy_body.end != 0)) {
+          (unit.shipped_std && function.lazy_body.m_End != 0)) {
         // R6a.1 / L5.3: no body; declaration-only std bodies leave lazy_body
         // unparsed.
         function.replaces_parameters.assign(function.parameters.size(), false);

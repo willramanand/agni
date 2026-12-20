@@ -184,7 +184,7 @@ auto CheckImports() -> bool
 
     // Tiny copies consume neither pool. Required private definitions must
     // still be copied even when both budgets are exhausted.
-    outer.span.end = budget.tiny_callee_max_bytes;
+    outer.span.m_End = budget.tiny_callee_max_bytes;
     inner.public_symbol = false;
     if (!k_Check({"inner", "outer"}, "define internal void @inner()"))
     {
@@ -197,7 +197,7 @@ auto CheckImports() -> bool
     loop->body = std::move(root.body);
     root.body = std::move(loop);
     outer.inline_hint.clear();
-    outer.span.end = budget.root_callee_max_bytes + 1;
+    outer.span.m_End = budget.root_callee_max_bytes + 1;
     if (!k_Check({"*outer"}, "declare hidden void @outer()"))
     {
         return false;

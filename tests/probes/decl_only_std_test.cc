@@ -98,9 +98,9 @@ fn plain_skippable(x: i32): i32 {
         skip_fn = &f;
       }
     }
-    check_or_die(loop_fn && loop_fn->lazy_body.end == 0,
+    check_or_die(loop_fn && loop_fn->lazy_body.m_End == 0,
                  "loop_only with ../..= must fall back cleanly");
-    check_or_die(skip_fn && skip_fn->lazy_body.end != 0,
+    check_or_die(skip_fn && skip_fn->lazy_body.m_End != 0,
                  "plain_skippable must skip");
     AstArenaScope scope(m_decl.arena.get());
     check_or_die(ParseLazyBody(s_decl, *skip_fn),
@@ -155,19 +155,19 @@ drop fn Foo(self: &mut Foo) {}
     Function* c_fn = find_fn("cadd");
     Function* f_drop = find_fn("$drop.Foo");
     Function* f_inc = find_fn("Foo.inc");
-    check_or_die(w_cl && w_cl->lazy_body.end == 0,
+    check_or_die(w_cl && w_cl->lazy_body.m_End == 0,
                  "with_closure must fall back cleanly");
-    check_or_die(w_cap && w_cap->lazy_body.end == 0,
+    check_or_die(w_cap && w_cap->lazy_body.m_End == 0,
                  "with_capture_closure must fall back cleanly");
-    check_or_die(w_int && w_int->lazy_body.end == 0,
+    check_or_die(w_int && w_int->lazy_body.m_End == 0,
                  "with_interp must fall back cleanly");
-    check_or_die(gen_m && gen_m->lazy_body.end == 0,
+    check_or_die(gen_m && gen_m->lazy_body.m_End == 0,
                  "GenBox.get must NOT skip");
-    check_or_die(c_fn && c_fn->lazy_body.end == 0,
+    check_or_die(c_fn && c_fn->lazy_body.m_End == 0,
                  "const fn cadd must NOT skip");
-    check_or_die(f_drop && f_drop->lazy_body.end == 0,
+    check_or_die(f_drop && f_drop->lazy_body.m_End == 0,
                  "drop Foo must NOT skip");
-    check_or_die(f_inc && f_inc->lazy_body.end != 0, "Foo.inc must skip");
+    check_or_die(f_inc && f_inc->lazy_body.m_End != 0, "Foo.inc must skip");
 
     AstArenaScope scope(m.arena.get());
     check_or_die(ParseLazyBody(s, *f_inc), "Foo.inc lazy reparse must succeed");
@@ -215,7 +215,7 @@ drop fn Foo(self: &mut Foo) {}
       }
       if (i == 0) {
         for (const auto& f : du.module.functions) {
-          check_or_die(f.lazy_body.end == 0, "entry unit must not skip bodies");
+          check_or_die(f.lazy_body.m_End == 0, "entry unit must not skip bodies");
         }
       } else if (du.shipped_std) {
         check_or_die(du.module.functions.size() == fu.module.functions.size(),
@@ -223,7 +223,7 @@ drop fn Foo(self: &mut Foo) {}
         AstArenaScope scope(du.module.arena.get());
         for (auto& f : du.module.functions) {
           ++std_total;
-          if (f.lazy_body.end != 0) {
+          if (f.lazy_body.m_End != 0) {
             ++std_skipped;
             check_or_die(
                 ParseLazyBody(*du.source, f),

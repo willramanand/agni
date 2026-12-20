@@ -211,8 +211,8 @@ class Parser {
     auto& facts = *diagnostic.m_Facts;
     facts.m_Place = std::move(place);
     for (const auto& item : origins) {
-      if (item.span.m_Start < item.span.end &&
-          item.span.end <= source_.m_Text.size()) {
+      if (item.span.m_Start < item.span.m_End &&
+          item.span.m_End <= source_.m_Text.size()) {
         facts.m_Origin.push_back(
             {item.role, source_.Locate(item.span), item.message});
       }
@@ -513,7 +513,7 @@ class Parser {
     if (layout_) {
       auto first = remainder;
       first.text = remainder.text.substr(0, 1);
-      first.span.end = first.span.m_Start + 1;
+      first.span.m_End = first.span.m_Start + 1;
       layout_->tokens.push_back(first);
       Mark(first, role);
     }

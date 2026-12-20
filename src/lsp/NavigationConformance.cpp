@@ -89,7 +89,7 @@ const Unit* UnitDeclaring(const Program& program, const Interface* interface) {
 // first `=`).
 Span AssociatedNameSpan(const std::string& text,
                         const AssociatedDefinition& definition) {
-  const auto end = std::min(definition.span.end, text.size());
+  const auto end = std::min(definition.span.m_End, text.size());
   const auto equals = text.find('=', definition.span.m_Start);
   if (equals == std::string::npos || equals >= end) {
     return {};
@@ -242,7 +242,7 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
   const auto& unit = *program.units[0];
   const auto& text = analysis.source->m_Text;
   const auto contains = [&](Span span) {
-    return span.m_Start <= offset && offset < span.end;
+    return span.m_Start <= offset && offset < span.m_End;
   };
   const auto interface_location = [&](const Interface& interface,
                                       const Unit& home) {
@@ -250,7 +250,7 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
     where.m_File = home.source->m_Path;
     where.m_Bytes = WordAfter(home.source->m_Text, interface.span.m_Start,
                             "interface", interface.name);
-    if (where.m_Bytes.end == 0) {
+    if (where.m_Bytes.m_End == 0) {
       where.m_Bytes = interface.span;
     }
     return where;
@@ -261,8 +261,8 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
     // interface's.
     Span path = c.interface_span;
     if (const auto open = text.find('<', path.m_Start);
-        open != std::string::npos && open < path.end) {
-      path.end = open;
+        open != std::string::npos && open < path.m_End) {
+      path.m_End = open;
     }
     if (!contains(path)) {
       continue;
@@ -297,7 +297,7 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
              std::isspace(static_cast<unsigned char>(text[from]))) {
         ++from;
       }
-      head = text.substr(from, name.end - from);
+      head = text.substr(from, name.m_End - from);
     }
     ConformanceSite site{
         name,
@@ -367,7 +367,7 @@ std::vector<Location> InterfaceImplMethods(
       for (const auto& r : interface.requirements) {
         const auto at = describe(*unit, r).declaration;
         if (at.m_Start == found.declaration.m_Start &&
-            at.end == found.declaration.end) {
+            at.m_End == found.declaration.m_End) {
           owner = &interface;
           requirement = &r;
         }

@@ -67,7 +67,7 @@ void StatementEnds(const Stmt& statement, std::vector<size_t>& ends)
 {
     if (statement.kind == Stmt::Match && !statement.if_let_pattern)
     {
-        ends.push_back(statement.expr->span.end);
+        ends.push_back(statement.expr->span.m_End);
     }
     for (const auto& child : statement.statements)
     {
@@ -124,28 +124,28 @@ auto ParseSyntax(Source& source) -> std::optional<Syntax>
             {
                 for (const auto& condition : declaration.target_conditions)
                 {
-                    result.m_StatementEnds.push_back(condition.span.end);
+                    result.m_StatementEnds.push_back(condition.span.m_End);
                 }
             }
             if constexpr (requires { declaration.annotations; })
             {
                 for (const auto& annotation : declaration.annotations)
                 {
-                    result.m_StatementEnds.push_back(annotation.span.end);
+                    result.m_StatementEnds.push_back(annotation.span.m_End);
                 }
             }
             if constexpr (requires { declaration.user_annotations; })
             {
                 for (const auto& annotation : declaration.user_annotations)
                 {
-                    result.m_StatementEnds.push_back(annotation.span.end);
+                    result.m_StatementEnds.push_back(annotation.span.m_End);
                 }
             }
         }
     };
     for (const auto& condition : module.target_conditions)
     {
-        result.m_StatementEnds.push_back(condition.span.end); // RF1.b: before `module`
+        result.m_StatementEnds.push_back(condition.span.m_End); // RF1.b: before `module`
     }
     annotationEnds(module.imports);
     annotationEnds(module.functions);
@@ -163,7 +163,7 @@ auto ParseSyntax(Source& source) -> std::optional<Syntax>
             // end).
             for (const auto& annotation : variant.user_annotations)
             {
-                result.m_StatementEnds.push_back(annotation.span.end);
+                result.m_StatementEnds.push_back(annotation.span.m_End);
             }
             if (variant.discriminant)
             {
@@ -173,7 +173,7 @@ auto ParseSyntax(Source& source) -> std::optional<Syntax>
             {
                 for (const auto& annotation : field.user_annotations)
                 {
-                    result.m_StatementEnds.push_back(annotation.span.end);
+                    result.m_StatementEnds.push_back(annotation.span.m_End);
                 }
             }
         }
@@ -193,7 +193,7 @@ auto ParseSyntax(Source& source) -> std::optional<Syntax>
         {
             for (const auto& condition : conformance.target_conditions)
             {
-                result.m_StatementEnds.push_back(condition.span.end);
+                result.m_StatementEnds.push_back(condition.span.m_End);
             }
         }
     }
@@ -225,7 +225,7 @@ auto Columns(const std::string& text) -> size_t
 // rewrite); block comments are kept byte-for-byte, embedded line ends included.
 auto CommentText(const Source& source, const Trivia& trivia) -> std::string
 {
-    auto text = source.m_Text.substr(trivia.span.m_Start, trivia.span.end - trivia.span.m_Start);
+    auto text = source.m_Text.substr(trivia.span.m_Start, trivia.span.m_End - trivia.span.m_Start);
     if (trivia.kind == Trivia::kLineComment)
     {
         while (!text.empty() && text.back() == '\r')
@@ -245,21 +245,21 @@ auto DetectNewline(const Source& source, const Syntax& syntax) -> FormatOptions:
         if (trivia.kind == Trivia::kWhitespace)
         {
             end = source.m_Text.find('\n', trivia.span.m_Start);
-            if (end >= trivia.span.end)
+            if (end >= trivia.span.m_End)
             {
                 end = std::string::npos;
             }
         }
-        else if (trivia.kind == Trivia::kLineComment && trivia.span.end < source.m_Text.size())
+        else if (trivia.kind == Trivia::kLineComment && trivia.span.m_End < source.m_Text.size())
         {
-            end = trivia.span.end; // the lexer stops a line comment at the '\n'
+            end = trivia.span.m_End; // the lexer stops a line comment at the '\n'
         }
         if (end != std::string::npos)
         {
-            return end > 0 && source.m_Text[end - 1] == '\r' ? FormatOptions::Crlf : FormatOptions::Lf;
+            return end > 0 && source.m_Text[end - 1] == '\r' ? FormatOptions::Newline::Crlf : FormatOptions::Newline::Lf;
         }
     }
-    return FormatOptions::Lf;
+    return FormatOptions::Newline::Lf;
 }
 class Writer
 {
@@ -290,7 +290,7 @@ class Writer
         }
         if (m_PendingLines && !m_Output.empty())
         {
-            const std::string_view k_Ending = m_Options.m_Newline == FormatOptions::Crlf ? "\r\n" : "\n";
+            const std::string_view k_Ending = m_Options.m_Newline == FormatOptions::Newline::Crlf ? "\r\n" : "\n";
             if (m_LineEnds < m_PendingLines)
             {
                 if (!Budget((m_PendingLines - m_LineEnds) * k_Ending.size()))
@@ -522,8 +522,8 @@ class Formatter
         {
             const auto& item = m_Items[i];
             if (item.m_LineComment || item.m_StatementEnd || item.m_Text.find('\n') != std::string::npos ||
-                (item.m_Comment && (NewlineBetween(m_Items[i - 1].m_Span.end, item.m_Span.m_Start) ||
-                                    NewlineBetween(item.m_Span.end, m_Items[i + 1].m_Span.m_Start))) ||
+                (item.m_Comment && (NewlineBetween(m_Items[i - 1].m_Span.m_End, item.m_Span.m_Start) ||
+                                    NewlineBetween(item.m_Span.m_End, m_Items[i + 1].m_Span.m_Start))) ||
                 (Opening(item) && Hard(item.m_Role) && m_Closing[i] > i + 1))
             {
                 return {};
@@ -607,7 +607,7 @@ class Formatter
             }
             if (Opening(item) && Hard(item.m_Role))
             {
-                if (m_Options.m_Braces == FormatOptions::Attached)
+                if (m_Options.m_Braces == FormatOptions::Braces::Attached)
                 {
                     if (SpaceBetween(prev, item))
                     {
@@ -625,7 +625,7 @@ class Formatter
             tail += Columns(item.m_Text);
             prev = &item;
             if (item.m_Text == ";" || item.m_StatementEnd ||
-                (m_Options.m_Wrapping == FormatOptions::Width && LogicalContext(parentContext) &&
+                (m_Options.m_Wrapping == FormatOptions::Wrapping::Width && LogicalContext(parentContext) &&
                  (item.m_Text == "&&" || item.m_Text == "||")))
             {
                 sawCommaOrStop = true;
@@ -652,7 +652,7 @@ class Formatter
                 k = k_NestedEnd;
             }
         }
-        if (!sawCommaOrStop && parentMulti && m_Options.m_Commas == FormatOptions::Multiline &&
+        if (!sawCommaOrStop && parentMulti && m_Options.m_Commas == FormatOptions::Commas::Multiline &&
             (parentContext == SyntaxLayout::kList || parentContext == SyntaxLayout::kEnum))
         {
             ++tail;
@@ -683,7 +683,7 @@ class Formatter
             }
             if (Opening(item) && Hard(item.m_Role))
             {
-                if (m_Options.m_Braces == FormatOptions::Attached)
+                if (m_Options.m_Braces == FormatOptions::Braces::Attached)
                 {
                     if (prev && SpaceBetween(prev, item))
                     {
@@ -749,7 +749,7 @@ class Formatter
             values = m_Items[k].m_Comment || m_Items[k].m_Text != ";";
         }
         const auto k_Width = values ? FlatWidth(first, last) : std::nullopt;
-        const size_t k_Tail = m_Options.m_Wrapping == FormatOptions::Width
+        const size_t k_Tail = m_Options.m_Wrapping == FormatOptions::Wrapping::Width
                                   ? InlineTailWidth(last, limitEnd, parentMulti, parentContext)
                                   : 0;
         const char k_Layout = k_Width && m_Out.Fits(*k_Width + k_Tail) ? 1 : 2;
@@ -779,21 +779,21 @@ class Formatter
             return true;
         }
         const bool k_AngleWrappable = m_Items[begin].m_Role == SyntaxLayout::kAngleOpen &&
-                                      m_Options.m_Wrapping == FormatOptions::Width && HasTopLevelComma(begin, end);
+                                      m_Options.m_Wrapping == FormatOptions::Wrapping::Width && HasTopLevelComma(begin, end);
         const bool k_ControlWrappable = m_Items[begin].m_Role == SyntaxLayout::kControl &&
-                                        m_Options.m_Wrapping == FormatOptions::Width && !ForControlHeader(begin, end) &&
+                                        m_Options.m_Wrapping == FormatOptions::Wrapping::Width && !ForControlHeader(begin, end) &&
                                         HasTopLevelLogicalOp(begin, end);
         if (m_Items[begin].m_Role != SyntaxLayout::kList && !k_AngleWrappable && !k_ControlWrappable)
         {
             return false;
         }
-        if (m_Options.m_Wrapping == FormatOptions::Always)
+        if (m_Options.m_Wrapping == FormatOptions::Wrapping::Always)
         {
             return true;
         }
-        if (m_Options.m_Wrapping == FormatOptions::Preserve)
+        if (m_Options.m_Wrapping == FormatOptions::Wrapping::Preserve)
         {
-            return NewlineBetween(m_Items[begin].m_Span.end, m_Items[end].m_Span.m_Start);
+            return NewlineBetween(m_Items[begin].m_Span.m_End, m_Items[end].m_Span.m_Start);
         }
         return !m_Out.Fits(*width + InlineTailWidth(end, limitEnd, parentMulti, parentContext));
     }
@@ -864,13 +864,13 @@ class Formatter
                 conformanceHead = false;
             }
             if (multi && i > 0 && m_Out.StartsLine() &&
-                NewlineBetween(m_Items[i - 1].m_Span.end, item.m_Span.m_Start, 2))
+                NewlineBetween(m_Items[i - 1].m_Span.m_End, item.m_Span.m_Start, 2))
             {
                 m_Out.Line(2);
             }
             if (item.m_Comment)
             {
-                if (i > 0 && !NewlineBetween(m_Items[i - 1].m_Span.end, item.m_Span.m_Start))
+                if (i > 0 && !NewlineBetween(m_Items[i - 1].m_Span.m_End, item.m_Span.m_Start))
                 {
                     m_Out.AttachComment();
                 }
@@ -880,7 +880,7 @@ class Formatter
                 }
                 m_Out.Write(item.m_Text);
                 if (item.m_LineComment || item.m_Text.find('\n') != std::string::npos ||
-                    (i + 1 < m_Items.size() && NewlineBetween(item.m_Span.end, m_Items[i + 1].m_Span.m_Start)))
+                    (i + 1 < m_Items.size() && NewlineBetween(item.m_Span.m_End, m_Items[i + 1].m_Span.m_Start)))
                 {
                     m_Out.Line();
                 }
@@ -903,7 +903,7 @@ class Formatter
                 }
                 const bool k_Wrapped = Multiline(i, k_Last, end, multi, context);
                 if ((Hard(item.m_Role) || (item.m_Role == SyntaxLayout::kIfArm && k_Wrapped)) &&
-                    m_Options.m_Braces == FormatOptions::NextLine)
+                    m_Options.m_Braces == FormatOptions::Braces::NextLine)
                 {
                     m_Out.Line();
                 }
@@ -916,7 +916,7 @@ class Formatter
                 {
                     m_Out.Line();
                     m_Out.Indent();
-                    if (m_Options.m_Commas == FormatOptions::Multiline &&
+                    if (m_Options.m_Commas == FormatOptions::Commas::Multiline &&
                         (item.m_Role == SyntaxLayout::kList || item.m_Role == SyntaxLayout::kEnum))
                     {
                         size_t tail = k_Last - 1;
@@ -966,7 +966,7 @@ class Formatter
             }
             m_Out.Write(item.m_Text);
             Suffix(i, multi);
-            if (m_Options.m_Wrapping == FormatOptions::Width && LogicalContext(context) &&
+            if (m_Options.m_Wrapping == FormatOptions::Wrapping::Width && LogicalContext(context) &&
                 (item.m_Text == "&&" || item.m_Text == "||") && !m_Out.Fits(1 + LogicalClauseWidth(i, end, multi)))
             {
                 if (!exprCont)
@@ -1059,7 +1059,7 @@ public:
         {
             m_Items.push_back({token.text, token.span, syntax.m_Layout.RoleAt(token.span.m_Start), token.kind});
             m_Items.back().m_StatementEnd =
-                std::binary_search(syntax.m_StatementEnds.begin(), syntax.m_StatementEnds.end(), token.span.end);
+                std::binary_search(syntax.m_StatementEnds.begin(), syntax.m_StatementEnds.end(), token.span.m_End);
         }
         for (const auto& trivia : syntax.m_Trivia)
         {
@@ -1157,12 +1157,12 @@ auto FormatSource(Source& source, const FormatOptions& options) -> std::expected
 {
     if (options.m_IndentWidth < 1 || options.m_IndentWidth > 16 || options.m_LineWidth < 40 ||
         options.m_LineWidth > 240 ||
-        (options.m_Braces != FormatOptions::Attached && options.m_Braces != FormatOptions::NextLine) ||
-        (options.m_Wrapping != FormatOptions::Width && options.m_Wrapping != FormatOptions::Preserve &&
-         options.m_Wrapping != FormatOptions::Always) ||
-        (options.m_Commas != FormatOptions::Keep && options.m_Commas != FormatOptions::Multiline) ||
-        (options.m_Newline != FormatOptions::Auto && options.m_Newline != FormatOptions::Lf &&
-         options.m_Newline != FormatOptions::Crlf))
+        (options.m_Braces != FormatOptions::Braces::Attached && options.m_Braces != FormatOptions::Braces::NextLine) ||
+        (options.m_Wrapping != FormatOptions::Wrapping::Width && options.m_Wrapping != FormatOptions::Wrapping::Preserve &&
+         options.m_Wrapping != FormatOptions::Wrapping::Always) ||
+        (options.m_Commas != FormatOptions::Commas::Keep && options.m_Commas != FormatOptions::Commas::Multiline) ||
+        (options.m_Newline != FormatOptions::Newline::Auto && options.m_Newline != FormatOptions::Newline::Lf &&
+         options.m_Newline != FormatOptions::Newline::Crlf))
     {
         return std::unexpected(RecordStop(source, "E0005", "invalid formatter configuration", {0, 0}));
     }
@@ -1177,7 +1177,7 @@ auto FormatSource(Source& source, const FormatOptions& options) -> std::expected
     auto resolve = [&](const Source& text, const Syntax& tree)
     {
         FormatOptions resolved = options;
-        if (resolved.m_Newline == FormatOptions::Auto)
+        if (resolved.m_Newline == FormatOptions::Newline::Auto)
         {
             resolved.m_Newline = DetectNewline(text, tree);
         }

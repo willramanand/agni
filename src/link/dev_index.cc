@@ -93,7 +93,7 @@ std::optional<DevDepsResult> TryDevDepsFastHitWindows(
     return std::nullopt;
   }
   const auto read = ReadBounded(idx_path, kDevDepsIdxTotalBytes + 1U);
-  if (read.m_Status != BoundedRead::Ok ||
+  if (read.m_Status != BoundedRead::Status::Ok ||
       read.m_Text.size() != kDevDepsIdxTotalBytes) {
     return std::nullopt;
   }
@@ -158,7 +158,7 @@ std::optional<DevDepsResult> TryDevDepsFastHitWindows(
     return std::nullopt;
   }
   const auto meta_read = ReadBounded(meta_path, kDevDepsMaxMetaBytes);
-  if (meta_read.m_Status != BoundedRead::Ok) {
+  if (meta_read.m_Status != BoundedRead::Status::Ok) {
     return std::nullopt;
   }
   const auto expected = ParseDevDepsMeta(secret, meta_read.m_Text);

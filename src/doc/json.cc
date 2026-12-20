@@ -98,7 +98,7 @@ struct Writer {
     DocComment comment;
     std::vector<DocLink> links;
     std::vector<DocExample> examples;
-    if (doc.end != 0) {
+    if (doc.m_End != 0) {
       comment = ParseDocComment(unit.source->m_Text, doc);
       links = DocLinks(unit.source->m_Text, doc);
       examples = DocExamples(unit.source->m_Text, doc);

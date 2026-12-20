@@ -82,14 +82,14 @@ void RejectBorrowedArgument(
       "stores borrowed "
       "fields must be a ref struct, and a returned borrow needs a source.");
   auto& origins = diagnostic.m_Facts->m_Origin;
-  if (owner && parameter.span.m_Start < parameter.span.end &&
-      parameter.span.end <= owner->source->m_Text.size()) {
+  if (owner && parameter.span.m_Start < parameter.span.m_End &&
+      parameter.span.m_End <= owner->source->m_Text.size()) {
     origins.push_back({"contract", owner->source->Locate(parameter.span),
                        "'" + parameter.name +
                            "' excludes borrowed types here. Check result "
                            "storage before admitting borrows."});
   }
-  if (input && input->m_Start < input->end && input->end <= source.m_Text.size()) {
+  if (input && input->m_Start < input->m_End && input->m_End <= source.m_Text.size()) {
     origins.push_back(
         {"argument", source.Locate(*input),
          "this argument corresponds to '" + parameter.name + "'"});

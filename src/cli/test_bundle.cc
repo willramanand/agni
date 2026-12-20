@@ -59,7 +59,7 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
     const std::string& import_alias, bool valid_import_alias,
     const std::map<std::string, std::string>& dependencies) {
   const auto read = Agni::ReadBounded(file, size_t{16} * 1024 * 1024);
-  if (read.m_Status != Agni::BoundedRead::Ok) {
+  if (read.m_Status != Agni::BoundedRead::Status::Ok) {
     return std::nullopt;
   }
   const std::string& text = read.m_Text;
@@ -169,7 +169,7 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
 
   auto in_inactive = [&](size_t offset) {
     for (const auto& sp : inactive) {
-      if (offset >= sp.m_Start && offset < sp.end) {
+      if (offset >= sp.m_Start && offset < sp.m_End) {
         return true;
       }
     }
@@ -200,7 +200,7 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
         tok.text == "module") {
       for (size_t j = i + 1; j < tokens.size(); ++j) {
         if (tokens[j].kind == Agni::Token::kSymbol && tokens[j].text == ";") {
-          module_decl_span = Agni::Span{tok.span.m_Start, tokens[j].span.end};
+          module_decl_span = Agni::Span{tok.span.m_Start, tokens[j].span.m_End};
           if (j == i + 2 && tokens[i + 1].kind == Agni::Token::kWord) {
             orig_module_name = tokens[i + 1].text;
           }
@@ -221,8 +221,8 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
   }
   if (main_token_hits != 1 || !main_name_span ||
       main_name_span->m_Start > text.size() ||
-      main_name_span->end > text.size() ||
-      main_name_span->m_Start >= main_name_span->end) {
+      main_name_span->m_End > text.size() ||
+      main_name_span->m_Start >= main_name_span->m_End) {
     return std::nullopt;
   }
 
@@ -241,11 +241,11 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
   std::vector<ByteEdit> edits;
   if (module_decl_span) {
     edits.push_back(
-        {module_decl_span->m_Start, module_decl_span->end, mod_header});
+        {module_decl_span->m_Start, module_decl_span->m_End, mod_header});
   } else {
     edits.push_back({0, 0, mod_header + "\n"});
   }
-  edits.push_back({main_name_span->m_Start, main_name_span->end,
+  edits.push_back({main_name_span->m_Start, main_name_span->m_End,
                    "__agni_orig_main_" + slot_str});
 
   // If the file declared `module <orig>;` (single identifier != "main") and
@@ -269,7 +269,7 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
         continue;
       }
       if (module_decl_span && tok.span.m_Start >= module_decl_span->m_Start &&
-          tok.span.end <= module_decl_span->end) {
+          tok.span.m_End <= module_decl_span->m_End) {
         continue;
       }
       if (tokens[i + 1].kind == Agni::Token::kSymbol &&
@@ -278,7 +278,7 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
             i > 0 && tokens[i - 1].kind == Agni::Token::kSymbol &&
             (tokens[i - 1].text == "::" || tokens[i - 1].text == ".");
         if (!preceded_by_sep) {
-          edits.push_back({tok.span.m_Start, tok.span.end, staged_mod_name});
+          edits.push_back({tok.span.m_Start, tok.span.m_End, staged_mod_name});
         }
       }
     }

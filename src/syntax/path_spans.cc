@@ -72,10 +72,10 @@ std::vector<Span> PathSpans(const std::string& text, size_t start, size_t end) {
 std::vector<Span> KeywordPath(const std::string& text, Span within,
                               const std::string& keyword) {
   const auto keyword_at = IdentifierSpan(text, within, keyword);
-  if (keyword_at.end == 0) {
+  if (keyword_at.m_End == 0) {
     return {};
   }
-  return PathSpans(text, keyword_at.end, within.end);
+  return PathSpans(text, keyword_at.m_End, within.m_End);
 }
 std::vector<Span> ModuleDeclarationPath(const std::string& text) {
   // Match Lex() at the start of a UTF-8 file, including the original byte
@@ -83,14 +83,14 @@ std::vector<Span> ModuleDeclarationPath(const std::string& text) {
   const auto first = SkipPathTrivia(
       text, text.starts_with("\xef\xbb\xbf") ? 3 : 0, text.size());
   const auto keyword_at = IdentifierSpan(text, {first, text.size()}, "module");
-  if (keyword_at.end == 0 || keyword_at.m_Start != first) {
+  if (keyword_at.m_End == 0 || keyword_at.m_Start != first) {
     return {};
   }
-  return PathSpans(text, keyword_at.end, text.size());
+  return PathSpans(text, keyword_at.m_End, text.size());
 }
 Span IdentifierSpan(const std::string& text, Span within,
                     const std::string& name) {
-  const auto end = std::min(within.end, text.size());
+  const auto end = std::min(within.m_End, text.size());
   auto at = within.m_Start;
   while (at < end) {
     at = SkipPathTrivia(text, at, end);

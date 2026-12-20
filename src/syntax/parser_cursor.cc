@@ -89,7 +89,7 @@ E Parser::ParseEmbedding(const Token& at_sign) {
          "unknown built-in '@build::" + name.text +
              "' in an expression (only @build::embed / @build::embed_text / "
              "@build::embed_dir)",
-         {at_sign.span.m_Start, name.span.end});
+         {at_sign.span.m_Start, name.span.m_End});
     return {};
   }
   const std::string spelled = "@build::" + name.text;
@@ -286,7 +286,7 @@ bool Parser::TrySkipDeclOnlyBody(Function& f) {
   }
   auto empty = make_stmt();
   empty->kind = Stmt::Block;
-  empty->span = {lbrace.span.m_Start, rbrace.span.end};
+  empty->span = {lbrace.span.m_Start, rbrace.span.m_End};
   f.body = std::move(empty);
   f.lazy_body = f.body->span;
   f.body_portable = false;
@@ -349,7 +349,7 @@ bool Parser::ParseVisibility(std::optional<Span>* std_only, bool* package) {
     }
     Mark(Take(), SyntaxLayout::kTight);
     Take();
-    const auto end = Take().span.end;
+    const auto end = Take().span.m_End;
     if (package) {
       *package = true;
     }
@@ -362,7 +362,7 @@ bool Parser::ParseVisibility(std::optional<Span>* std_only, bool* package) {
   if (At("(") && position_ + 2 < tokens_.size() &&
       tokens_[position_ + 1].text == "std" &&
       tokens_[position_ + 2].text == ")") {
-    const auto end = tokens_[position_ + 2].span.end;
+    const auto end = tokens_[position_ + 2].span.m_End;
     auto d = diagnostic_rules::error(
         source_, diagnostic_rules::visibility_pub_std, {start.m_Start, end},
         "`pub(std)` has been consolidated into `pub(pkg)`",

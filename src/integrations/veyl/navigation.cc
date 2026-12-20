@@ -71,7 +71,7 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
     return std::nullopt;
   };
   const auto index_read = ReadBounded(index, 16 * size_t{1024} * 1024);
-  if (index_read.m_Status != BoundedRead::Ok) {
+  if (index_read.m_Status != BoundedRead::Status::Ok) {
     return reject("index unavailable, run agni check");
   }
   auto parsed = TryParseJson(index_read.m_Text);
@@ -86,7 +86,7 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
     return std::nullopt;
   }
   const auto saved_read = ReadBounded(query.path, 16 * size_t{1024} * 1024);
-  if (saved_read.m_Status != BoundedRead::Ok) {
+  if (saved_read.m_Status != BoundedRead::Status::Ok) {
     return reject("index unavailable, run agni check");
   }
   const auto& saved = saved_read.m_Text;
@@ -104,7 +104,7 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
     const auto test = [&](const Json& site) {
       auto span = VeylSpan(site);
       auto file = site.StringAt("file");
-      if (file && span && *cursor >= span->m_Start && *cursor <= span->end &&
+      if (file && span && *cursor >= span->m_Start && *cursor <= span->m_End &&
           PathKey(*file) == query.key) {
         match = &symbol;
         hit = *span;
@@ -179,7 +179,7 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
     auto& entry = it->second;
     if (fresh) {
       auto file_read = ReadBounded(file, 16 * size_t{1024} * 1024);
-      if (file_read.m_Status != BoundedRead::Ok) {
+      if (file_read.m_Status != BoundedRead::Status::Ok) {
         return false;
       }
       if (auto open = query.open(key)) {
@@ -198,8 +198,8 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
         return false;
       }
     }
-    if (span->end > entry.text.size() ||
-        entry.text.compare(span->m_Start, span->end - span->m_Start, *name) != 0) {
+    if (span->m_End > entry.text.size() ||
+        entry.text.compare(span->m_Start, span->m_End - span->m_Start, *name) != 0) {
       return false;
     }
     if (declaration) {
@@ -209,7 +209,7 @@ std::optional<Json> Query(const fs::path& index, const NavigationQuery& query) {
               .Set("range", LineIndex(entry.text).Range(*span, utf8));
     }
     if (!declaration || include || rename) {
-      entry.spans.emplace(span->m_Start, span->end);
+      entry.spans.emplace(span->m_Start, span->m_End);
     }
     return true;
   };

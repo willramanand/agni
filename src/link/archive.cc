@@ -191,7 +191,7 @@ std::optional<FileDigest> WriteStdBundleArchive(
                                         ? (kStdBundleMaxBytes - total_payload)
                                         : 0;
     auto read = ReadBounded(m.path, static_cast<std::size_t>(remaining));
-    if (read.m_Status != BoundedRead::Ok) {
+    if (read.m_Status != BoundedRead::Status::Ok) {
       return std::nullopt;
     }
     if (!DigestEqual(ProductDigest(secret, read.m_Text), m.product_digest)) {

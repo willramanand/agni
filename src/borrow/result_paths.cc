@@ -182,8 +182,8 @@ void BorrowChecker::binding_origin(DiagnosticFacts& facts, int id,
     return;
   }
   const auto bind = [&](std::string_view name, Span at) {
-    if (ValidIdentifier(name) && at.m_Start < at.end &&
-        at.end <= source.m_Text.size()) {
+    if (ValidIdentifier(name) && at.m_Start < at.m_End &&
+        at.m_End <= source.m_Text.size()) {
       facts.m_Place = name;
       facts.m_Origin.push_back({"declaration", source.Locate(at),
                               subject + facts.m_Place + "' declared here"});

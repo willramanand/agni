@@ -34,7 +34,7 @@ void Reject(std::string_view body, std::string_view code,
   const auto& unit = *program.units[0];
   const auto& error = unit.source->m_Diagnostics.at(0);
   Require(error.m_Code == code && error.m_Message == message &&
-              error.m_Span.m_Start == start && error.m_Span.end == end,
+              error.m_Span.m_Start == start && error.m_Span.m_End == end,
           "annotation diagnostic changed");
   const auto& tag = unit.module.structures.at(0);
   Require(tag.poisoned && tag.meta_annotation_targets == targets,

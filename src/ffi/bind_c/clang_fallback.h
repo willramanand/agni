@@ -905,7 +905,7 @@ class FallbackTranslator {
     for (const auto& [root_idx, rel] : manifest_inside) {
       const BoundedRead br = ReadBounded(
           opts_.all_roots[root_idx] / fs::path(rel), kHeaderMaxBytes);
-      if (br.m_Status != BoundedRead::Ok || !SafeRelativePath(rel)) {
+      if (br.m_Status != BoundedRead::Status::Ok || !SafeRelativePath(rel)) {
         cacheable = false;
         continue;
       }
@@ -1681,7 +1681,7 @@ class FallbackTranslator {
         continue;
       }
       const BoundedRead br = ReadBounded(hdr, kHeaderMaxBytes);
-      if (br.m_Status != BoundedRead::Ok) {
+      if (br.m_Status != BoundedRead::Status::Ok) {
         continue;
       }
       std::istringstream iss(br.m_Text);

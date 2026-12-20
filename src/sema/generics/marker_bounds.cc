@@ -41,12 +41,12 @@ struct MarkerWalk {
   std::vector<DiagnosticOrigin>* origins = nullptr;
   void Origin(const Program& program, const std::string& module, Span span,
               std::string role, std::string message) const {
-    if (!origins || span.m_Start >= span.end) {
+    if (!origins || span.m_Start >= span.m_End) {
       return;
     }
     for (const auto& unit : program.units) {
       if (unit->module.name == module &&
-          span.end <= unit->source->m_Text.size()) {
+          span.m_End <= unit->source->m_Text.size()) {
         origins->push_back(
             {std::move(role), unit->source->Locate(span), std::move(message)});
         return;
@@ -445,8 +445,8 @@ void RejectMarkerBound(const Program& program, Source& source,
     diagnostic.m_Message += ": " + why;
   }
   diagnostic.m_Message += hint;
-  if (owner && parameter.span.m_Start < parameter.span.end &&
-      parameter.span.end <= owner->source->m_Text.size()) {
+  if (owner && parameter.span.m_Start < parameter.span.m_End &&
+      parameter.span.m_End <= owner->source->m_Text.size()) {
     origins.push_back({"contract", owner->source->Locate(parameter.span),
                        "'" + parameter.name + "' requires " + bound + " here"});
   }

@@ -150,7 +150,7 @@ S Parser::ParseRangeFor(S loop) {
   wrapper->kind = Stmt::Block;
   wrapper->range_for = range;
   wrapper->for_enumerate = is_enumerate;
-  wrapper->span = {loop->span.m_Start, user->span.end};
+  wrapper->span = {loop->span.m_Start, user->span.m_End};
   const auto index = "$i" + tag;
   E elem_init;
   if (range) {
@@ -259,7 +259,7 @@ S Parser::ParseRangeFor(S loop) {
   }
   body->statements.push_back(std::move(user));
   loop->body = std::move(body);
-  loop->span.end = wrapper->span.end;
+  loop->span.m_End = wrapper->span.m_End;
   wrapper->statements.push_back(std::move(loop));
   return wrapper;
 }
@@ -299,15 +299,15 @@ S Parser::ParseWhileLet(S loop) {
     if (stopped_) {
       return {};
     }
-    inner->span.end = tokens_[position_ - 1].span.end;
-    inner->otherwise = stop({inner->span.end, inner->span.end});
+    inner->span.m_End = tokens_[position_ - 1].span.m_End;
+    inner->otherwise = stop({inner->span.m_End, inner->span.m_End});
   } else {
     inner = ParseIfLetPattern(std::move(inner));
     if (stopped_) {
       return {};
     }
     auto& rest = *inner->expr->arms[1];
-    if (rest.span.m_Start != rest.span.end) {
+    if (rest.span.m_Start != rest.span.m_End) {
       Fail("E0003", "a `while let` has no `else`", rest.span);
       return {};
     }
@@ -322,7 +322,7 @@ S Parser::ParseWhileLet(S loop) {
   body->span = inner->span;
   body->statements.push_back(std::move(inner));
   loop->body = std::move(body);
-  loop->span.end = tokens_[position_ - 1].span.end;
+  loop->span.m_End = tokens_[position_ - 1].span.m_End;
   return loop;
 }
 
@@ -347,10 +347,10 @@ S Parser::ParseIfLetPattern(S st) {
   if (stopped_) {
     return {};
   }
-  arm->span.end = tokens_[position_ - 1].span.end;
+  arm->span.m_End = tokens_[position_ - 1].span.m_End;
   auto rest = make_match_arm();
   rest->wildcard = true;
-  rest->span.m_Start = tokens_[position_ - 1].span.end;
+  rest->span.m_Start = tokens_[position_ - 1].span.m_End;
   if (Eat("else")) {
     rest->span.m_Start = tokens_[position_ - 1].span.m_Start;
     rest->body = At("if") ? ParseStatement() : ParseBlock();
@@ -362,14 +362,14 @@ S Parser::ParseIfLetPattern(S st) {
     rest->body->kind = Stmt::Block;
     rest->body->span = {rest->span.m_Start, rest->span.m_Start};
   }
-  rest->span.end = tokens_[position_ - 1].span.end;
+  rest->span.m_End = tokens_[position_ - 1].span.m_End;
   match->arms.push_back(std::move(arm));
   match->arms.push_back(std::move(rest));
-  match->span.end = tokens_[position_ - 1].span.end;
+  match->span.m_End = tokens_[position_ - 1].span.m_End;
   st->kind = Stmt::Match;
   st->if_let_pattern = true;
   st->expr = std::move(match);
-  st->span.end = tokens_[position_ - 1].span.end;
+  st->span.m_End = tokens_[position_ - 1].span.m_End;
   return st;
 }
 
@@ -431,8 +431,8 @@ void Parser::ParseIfArm(MatchArm& arm) {
   if (stopped_) {
     return;
   }
-  b->span.end = closing.span.end;
-  arm.span.end = b->span.end;
+  b->span.m_End = closing.span.m_End;
+  arm.span.m_End = b->span.m_End;
   if (tail) {
     arm.expr = std::move(b->statements.back()->expr);
     b->statements.pop_back();
@@ -485,7 +485,7 @@ S Parser::ParseBlock() {
   if (stopped_) {
     return {};
   }
-  b->span.end = closing.span.end;
+  b->span.m_End = closing.span.m_End;
   return b;
 }
 
@@ -506,7 +506,7 @@ E Parser::ValueExpr() {
   }
   auto range = Synthetic(Expr::Initializer,
                          inclusive ? k_InclusiveRangeAlias : k_RangeAlias,
-                         {first->span.m_Start, last->span.end});
+                         {first->span.m_Start, last->span.m_End});
   range->field_names = {"start", "end"};
   range->args.push_back(std::move(first));
   range->args.push_back(std::move(last));
@@ -548,7 +548,7 @@ Parser::BindingPattern Parser::ParseBindingPattern(bool default_mut) {
     Mark(opening, SyntaxLayout::kList);
     if (At(")")) {
       Fail("E0003", "a tuple pattern needs at least 2 elements",
-           Span{opening.span.m_Start, Peek().span.end});
+           Span{opening.span.m_Start, Peek().span.m_End});
       return result;
     }
     while (!At(")")) {
@@ -578,7 +578,7 @@ Parser::BindingPattern Parser::ParseBindingPattern(bool default_mut) {
     if (stopped_) {
       return result;
     }
-    result.span = {opening.span.m_Start, closing.span.end};
+    result.span = {opening.span.m_Start, closing.span.m_End};
     if (result.arity == 0) {
       FailNote("E0003", "use `discard expr;` instead of an empty tuple pattern",
                result.span,
@@ -652,7 +652,7 @@ Parser::BindingPattern Parser::ParseBindingPattern(bool default_mut) {
   if (stopped_) {
     return result;
   }
-  result.span = {start.m_Start, closing.span.end};
+  result.span = {start.m_Start, closing.span.m_End};
   return result;
 }
 
@@ -689,7 +689,7 @@ Parser::BindingPattern Parser::ParseBindingElement(bool default_mut) {
     return el;
   }
   el.kind = BindingPattern::Kind::kName;
-  el.span = {start.m_Start, id.span.end};
+  el.span = {start.m_Start, id.span.m_End};
   el.name = id.text;
   el.mut = mut;
   return el;
@@ -805,7 +805,7 @@ S Parser::ParseDestructure(bool semicolon) {
   if (stopped_) {
     return {};
   }
-  const Span span{keyword.span.m_Start, tokens_[position_ - 1].span.end};
+  const Span span{keyword.span.m_Start, tokens_[position_ - 1].span.m_End};
   const auto hidden = "$d" + std::to_string(++hidden_destructures_);
   auto head = HiddenBinding(hidden, false, std::move(value), span);
   head->annotation = std::move(annotation);
@@ -920,7 +920,7 @@ S Parser::ParseSimpleStatement(bool semicolon) {
       return {};
     }
   }
-  st->span.end = tokens_[position_ - 1].span.end;
+  st->span.m_End = tokens_[position_ - 1].span.m_End;
   return st;
 }
 
@@ -1268,7 +1268,7 @@ S Parser::ParseStatement() {
   if (stopped_) {
     return {};
   }
-  st->span.end = tokens_[position_ - 1].span.end;
+  st->span.m_End = tokens_[position_ - 1].span.m_End;
   return st;
 }
 

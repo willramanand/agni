@@ -20,7 +20,7 @@ void BorrowChecker::run(bool check_cancellation, uint64_t* run_counter) {
   site_units()[static_cast<size_t>(Site::other)] =
       spent;  // split sums to `units`
   revive_count() = 0;
-  const uint64_t bytes = function.span.end - function.span.m_Start;
+  const uint64_t bytes = function.span.m_End - function.span.m_Start;
   const uint64_t budget = work_budget(bytes, BorrowWorkScale());
   struct Budget {
     explicit Budget(uint64_t units) { borrow_budget() = units; }

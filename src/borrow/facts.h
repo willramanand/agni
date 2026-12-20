@@ -79,7 +79,7 @@ inline void record_loan_use(const Source& source, Span taken, bool mut,
 inline void dedupe_borrow_facts(BorrowFacts& facts) {
   const auto key = [](const auto& fact, Span span) {
     return std::tuple(std::string_view(fact.source->m_Path), span.m_Start,
-                      span.end);
+                      span.m_End);
   };
   std::ranges::sort(facts.moves, {},
                     [&](const MoveFact& f) { return key(f, f.site); });
@@ -108,10 +108,10 @@ inline void dedupe_borrow_facts(BorrowFacts& facts) {
   facts.uses.clear();
   for (auto& fact : facts.loans) {
     std::ranges::sort(fact.live, {},
-                      [](Span s) { return std::tuple(s.m_Start, s.end); });
+                      [](Span s) { return std::tuple(s.m_Start, s.m_End); });
     fact.live.erase(
         std::ranges::unique(fact.live, {},
-                            [](Span s) { return std::tuple(s.m_Start, s.end); })
+                            [](Span s) { return std::tuple(s.m_Start, s.m_End); })
             .begin(),
         fact.live.end());
   }

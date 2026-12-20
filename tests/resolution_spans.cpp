@@ -15,7 +15,7 @@ int failures = 0;
 std::string joined(const std::string& text, const std::vector<Agni::Span>& spans) {
     std::string out;
     for (const auto& span : spans) {
-        out += (out.empty() ? "" : "::") + text.substr(span.m_Start, span.end - span.m_Start);
+        out += (out.empty() ? "" : "::") + text.substr(span.m_Start, span.m_End - span.m_Start);
     }
     return out;
 }

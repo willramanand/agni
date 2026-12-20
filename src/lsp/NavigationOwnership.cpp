@@ -45,15 +45,15 @@ struct LocalBindingInfo {
 std::optional<LocalBindingInfo> FindLocalBinding(const Module& module,
                                                  const std::string& text,
                                                  Span decl) {
-  if (decl.end <= decl.m_Start || decl.end > text.size()) {
+  if (decl.m_End <= decl.m_Start || decl.m_End > text.size()) {
     return std::nullopt;
   }
-  const std::string name = text.substr(decl.m_Start, decl.end - decl.m_Start);
+  const std::string name = text.substr(decl.m_Start, decl.m_End - decl.m_Start);
   const Function* enclosing = nullptr;
   for (const auto& f : module.functions) {
-    if (f.span.m_Start <= decl.m_Start && decl.end <= f.span.end) {
-      if (!enclosing || (f.span.end - f.span.m_Start) <
-                            (enclosing->span.end - enclosing->span.m_Start)) {
+    if (f.span.m_Start <= decl.m_Start && decl.m_End <= f.span.m_End) {
+      if (!enclosing || (f.span.m_End - f.span.m_Start) <
+                            (enclosing->span.m_End - enclosing->span.m_Start)) {
         enclosing = &f;
       }
     }
@@ -62,7 +62,7 @@ std::optional<LocalBindingInfo> FindLocalBinding(const Module& module,
     return std::nullopt;
   }
   const auto same_span = [](Span a, Span b) {
-    return a.m_Start == b.m_Start && a.end == b.end;
+    return a.m_Start == b.m_Start && a.m_End == b.m_End;
   };
   for (const auto& p : enclosing->parameters) {
     if (p.name == name &&
@@ -89,7 +89,7 @@ std::optional<LocalBindingInfo> FindLocalBinding(const Module& module,
         if (!arm || found) {
           continue;
         }
-        if (arm->span.m_Start <= decl.m_Start && decl.end <= arm->span.end) {
+        if (arm->span.m_Start <= decl.m_Start && decl.m_End <= arm->span.m_End) {
           if (arm->guard) {
             VisitExpr(*arm->guard);
           }
@@ -108,8 +108,8 @@ std::optional<LocalBindingInfo> FindLocalBinding(const Module& module,
             if (arm->symbols[i] >= 0 && arm->bindings[i] == name &&
                 IdentifierSpan(text, arm->span, arm->bindings[i]).m_Start ==
                     decl.m_Start &&
-                IdentifierSpan(text, arm->span, arm->bindings[i]).end ==
-                    decl.end) {
+                IdentifierSpan(text, arm->span, arm->bindings[i]).m_End ==
+                    decl.m_End) {
               found =
                   LocalBindingInfo{enclosing, &arm->types[i], arm->symbols[i],
                                    nullptr, arm->bindings[i]};
@@ -126,9 +126,9 @@ std::optional<LocalBindingInfo> FindLocalBinding(const Module& module,
       if ((st.kind == Stmt::Binding || st.kind == Stmt::IfLet ||
            st.kind == Stmt::For) &&
           st.symbol >= 0 && st.name == name && st.span.m_Start <= decl.m_Start &&
-          decl.end <= st.span.end) {
+          decl.m_End <= st.span.m_End) {
         const Span id = IdentifierSpan(text, st.span, st.name);
-        if (id.m_Start == decl.m_Start && id.end == decl.end) {
+        if (id.m_Start == decl.m_Start && id.m_End == decl.m_End) {
           found = LocalBindingInfo{
               enclosing, &st.type, st.symbol,
               st.kind == Stmt::Binding ? st.expr.get() : nullptr, st.name};
@@ -418,7 +418,7 @@ AsyncAwaitSummary CollectAsyncLiveVars(const Function& fn) {
   std::vector<size_t> await_positions;
   bindings.reserve(fn.parameters.size());
   for (const auto& p : fn.parameters) {
-    bindings.push_back({p.name, p.symbol, &p.type, p.span.m_Start, p.span.end});
+    bindings.push_back({p.name, p.symbol, &p.type, p.span.m_Start, p.span.m_End});
   }
   struct AsyncCollector {
     std::vector<BindingSpan>& bindings;
@@ -436,7 +436,7 @@ AsyncAwaitSummary CollectAsyncLiveVars(const Function& fn) {
         await_positions.push_back(e.span.m_Start);
       }
       if (e.kind == Expr::Name && !e.text.empty()) {
-        RecordUse(e.text, e.symbol, e.span.end);
+        RecordUse(e.text, e.symbol, e.span.m_End);
       }
       for (const auto& a : e.args) {
         if (a) {
@@ -473,7 +473,7 @@ AsyncAwaitSummary CollectAsyncLiveVars(const Function& fn) {
            st.kind == Stmt::For) &&
           !st.name.Empty() && !st.name.StartsWith('$')) {
         const size_t init_use =
-            st.kind == Stmt::Binding ? st.span.end : st.span.m_Start;
+            st.kind == Stmt::Binding ? st.span.m_End : st.span.m_Start;
         bindings.push_back(
             {st.name, st.symbol, &st.type, st.span.m_Start, init_use});
       }
@@ -574,14 +574,14 @@ std::string OwnershipHoverNotes(const Analysis& analysis,
   std::vector<std::string> lines;
   const auto matches_span = [&](Span outer) {
     return outer.m_Start <= found.declaration.m_Start &&
-           found.declaration.end <= outer.end;
+           found.declaration.m_End <= outer.m_End;
   };
   switch (found.kind) {
     case SymbolReference::Function:
     case SymbolReference::Method: {
       for (const auto& fn : unit->module.functions) {
         if (describe(*unit, fn).declaration.m_Start != found.declaration.m_Start ||
-            describe(*unit, fn).declaration.end != found.declaration.end) {
+            describe(*unit, fn).declaration.m_End != found.declaration.m_End) {
           continue;
         }
         if (!fn.inferred_receiver_view.active &&
@@ -682,7 +682,7 @@ std::string OwnershipHoverNotes(const Analysis& analysis,
         }
         for (const auto& field : st.fields) {
           if (field.span.m_Start <= found.declaration.m_Start &&
-              found.declaration.end <= field.span.end) {
+              found.declaration.m_End <= field.span.m_End) {
             AppendCapabilityLines(lines, program, field.type);
             if (field.type.form == Type::Owner && field.type.element) {
               lines.push_back("Allocation: owns heap `own " +

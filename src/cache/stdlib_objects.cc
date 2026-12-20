@@ -46,7 +46,7 @@ std::optional<FileDigest> StdlibCache::MaterializeObject(
     return std::nullopt;
   }
   const auto meta_read = ReadBounded(meta_file, kStdCacheMaxMetaBytes);
-  if (meta_read.m_Status != BoundedRead::Ok) {
+  if (meta_read.m_Status != BoundedRead::Status::Ok) {
     return std::nullopt;
   }
   const auto meta = ParseStdObjectMeta(secret_, meta_read.m_Text);
@@ -111,7 +111,7 @@ void StdlibCache::PublishObject(const Digest& cgu_key,
       fs::is_regular_file(fs::symlink_status(obj_file, ec)) && !ec &&
       fs::file_size(obj_file, ec) == expected_size && !ec) {
     const auto meta_read = ReadBounded(meta_file, kStdCacheMaxMetaBytes);
-    if (meta_read.m_Status == BoundedRead::Ok) {
+    if (meta_read.m_Status == BoundedRead::Status::Ok) {
       if (const auto meta = ParseStdObjectMeta(secret_, meta_read.m_Text);
           meta && meta->size == expected_size) {
         const auto existing =
@@ -173,7 +173,7 @@ std::optional<std::vector<std::string>> StdlibCache::GetCallees(
     return std::nullopt;
   }
   const auto read = ReadBounded(file, kStdCacheMaxCalleesBytes);
-  if (read.m_Status != BoundedRead::Ok) {
+  if (read.m_Status != BoundedRead::Status::Ok) {
     return std::nullopt;
   }
   auto parsed = ParseStdCallees(secret_, read.m_Text, kStdCacheMaxCalleesBytes);
@@ -207,7 +207,7 @@ void StdlibCache::PublishCallees(
   std::error_code ec;
   if (fs::is_regular_file(fs::symlink_status(file, ec)) && !ec) {
     const auto existing = ReadBounded(file, text.size() + 1);
-    if (existing.m_Status == BoundedRead::Ok && existing.m_Text == text) {
+    if (existing.m_Status == BoundedRead::Status::Ok && existing.m_Text == text) {
       return;
     }
   }

@@ -25,7 +25,7 @@ bool IsDocLine(const std::string& text, const Trivia& trivia) {
     return false;
   }
   std::string_view line(text.data() + trivia.span.m_Start,
-                        trivia.span.end - trivia.span.m_Start);
+                        trivia.span.m_End - trivia.span.m_Start);
   return line.starts_with("///") && !line.starts_with("////");
 }
 
@@ -44,7 +44,7 @@ bool StartsLine(const std::string& text, size_t at) {
 size_t Newlines(const std::string& text, Span span) {
   return static_cast<size_t>(
       std::count(text.begin() + static_cast<std::ptrdiff_t>(span.m_Start),
-                 text.begin() + static_cast<std::ptrdiff_t>(span.end), '\n'));
+                 text.begin() + static_cast<std::ptrdiff_t>(span.m_End), '\n'));
 }
 
 std::string_view TrimRight(std::string_view text) {
@@ -106,17 +106,17 @@ std::vector<DocBlock> DocBlocks(const std::string& text,
     while (next + 1 < trivia.size() &&
            trivia[next].kind == Trivia::kWhitespace &&
            Newlines(text, trivia[next].span) == 1 &&
-           trivia[next + 1].span.m_Start == trivia[next].span.end &&
+           trivia[next + 1].span.m_Start == trivia[next].span.m_End &&
            IsDocLine(text, trivia[next + 1])) {
-      block.span.end = trivia[next + 1].span.end;
+      block.span.m_End = trivia[next + 1].span.m_End;
       next += 2;
     }
     // Directly above a token: at most one newline of whitespace, then no
     // further trivia.
     if (next < trivia.size() && trivia[next].kind == Trivia::kWhitespace &&
-        trivia[next].span.m_Start == block.span.end &&
+        trivia[next].span.m_Start == block.span.m_End &&
         Newlines(text, trivia[next].span) <= 1) {
-      auto end = trivia[next].span.end;
+      auto end = trivia[next].span.m_End;
       bool trivia_follows =
           next + 1 < trivia.size() && trivia[next + 1].span.m_Start == end;
       if (!trivia_follows && end < text.size()) {
@@ -219,12 +219,12 @@ std::vector<Diagnostic> AttachDocComments(const Source& source,
   for (const auto& block : DocBlocks(source.m_Text, trivia)) {
     auto item = block.target == std::string::npos ? items.end()
                                                   : items.find(block.target);
-    if (item == items.end() || item->second->end != 0) {
+    if (item == items.end() || item->second->m_End != 0) {
       // A SAFETY tag directly above an unsafe block documents the block itself.
       // It has no item doc slot. W0932 still validates the tag and its class.
       auto comment = std::string_view(source.m_Text)
                          .substr(block.span.m_Start + 3,
-                                 block.span.end - block.span.m_Start - 3);
+                                 block.span.m_End - block.span.m_Start - 3);
       if (block.target != std::string::npos &&
           TrimLeft(comment).starts_with("SAFETY(")) {
         auto it = std::lower_bound(
@@ -261,8 +261,8 @@ DocComment ParseDocComment(std::string_view text, Span span) {
     tag_lines.clear();
   };
   size_t pos = span.m_Start;
-  while (pos < span.end) {
-    auto end = std::min(text.find('\n', pos), static_cast<size_t>(span.end));
+  while (pos < span.m_End) {
+    auto end = std::min(text.find('\n', pos), static_cast<size_t>(span.m_End));
     auto full = text.substr(pos, end - pos);
     auto raw = TrimLeft(full);
     size_t line_start = pos + (full.size() - raw.size());
@@ -343,8 +343,8 @@ std::vector<DocExample> DocExamples(std::string_view text, Span span) {
     stage = -1;
   };
   size_t pos = span.m_Start;
-  while (pos < span.end) {
-    auto end = std::min(text.find('\n', pos), static_cast<size_t>(span.end));
+  while (pos < span.m_End) {
+    auto end = std::min(text.find('\n', pos), static_cast<size_t>(span.m_End));
     auto full = text.substr(pos, end - pos);
     auto raw = TrimLeft(full);
     size_t line_start = pos + (full.size() - raw.size());

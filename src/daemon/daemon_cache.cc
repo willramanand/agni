@@ -421,7 +421,7 @@ bool DaemonLookupModuleAst(const fs::path& canonical_path, size_t source_limit,
   // bytes.
   auto read = ReadBounded(canonical_path, source_limit);
   const auto st_after_read = QueryFileStat(canonical_path);
-  if (read.m_Status != BoundedRead::Ok) {
+  if (read.m_Status != BoundedRead::Status::Ok) {
     return false;
   }
   if (read.m_Text == snapshot.source_text) {

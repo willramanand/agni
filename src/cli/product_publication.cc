@@ -176,7 +176,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
       return std::unexpected(project::Error("PKG0002", ok.error()));
     }
     const auto sc = Agni::ReadBounded(slot_dir / "dev-deps-sidecar", 512);
-    if (sc.m_Status != Agni::BoundedRead::Ok) {
+    if (sc.m_Status != Agni::BoundedRead::Status::Ok) {
       return std::unexpected(project::Error(
           "PKG0002",
           "cannot copy dev-shared-deps runtime: missing or unreadable "

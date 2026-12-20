@@ -533,7 +533,7 @@ std::expected<int, std::string> Generate(Options options,
     for (const auto& [root, relative] : inclusions.inside) {
       const BoundedRead bytes =
           ReadBounded(roots[root] / relative, kHeaderMaxBytes);
-      if (bytes.m_Status == BoundedRead::Ok) {
+      if (bytes.m_Status == BoundedRead::Status::Ok) {
         generator.ScanMidlText(bytes.m_Text);
       }
     }
@@ -567,7 +567,7 @@ std::expected<int, std::string> Generate(Options options,
   for (const auto& [root, relative] : inclusions.inside) {
     const BoundedRead bytes =
         ReadBounded(roots[root] / relative, kHeaderMaxBytes);
-    if (bytes.m_Status != BoundedRead::Ok || !SafeRelativePath(relative)) {
+    if (bytes.m_Status != BoundedRead::Status::Ok || !SafeRelativePath(relative)) {
       cacheable = false;
       continue;
     }
@@ -635,7 +635,7 @@ std::optional<std::string> OptionsDigest(
   }
   if (options->overlay) {
     const BoundedRead bytes = ReadBounded(*options->overlay, kOverlayMaxBytes);
-    if (bytes.m_Status != BoundedRead::Ok) {
+    if (bytes.m_Status != BoundedRead::Status::Ok) {
       error = "--overlay is unreadable or too large";
       return std::nullopt;
     }
@@ -659,7 +659,7 @@ std::optional<CImportResolvedRequest> ResolveCImportRequest(
   }
   if (options->overlay) {
     const BoundedRead bytes = ReadBounded(*options->overlay, kOverlayMaxBytes);
-    if (bytes.m_Status != BoundedRead::Ok) {
+    if (bytes.m_Status != BoundedRead::Status::Ok) {
       error = "--overlay is unreadable or too large";
       return std::nullopt;
     }

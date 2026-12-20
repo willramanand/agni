@@ -68,7 +68,7 @@ ImportInsertion FindImportInsertion(
   size_t last = 0;
   for (const auto& [path, where] : imports) {
     (void)path;
-    last = std::max(last, where.end);
+    last = std::max(last, where.m_End);
   }
   return import_position(text, last);
 }
@@ -177,7 +177,7 @@ Json Server::CodeActions(Document& document, const Json& params) {
       continue;  // another module's error: its own document offers the fix
     }
     const auto span = diagnostic.m_Span;
-    if (span.end < *from || span.m_Start > *to || span.end > text.size()) {
+    if (span.m_End < *from || span.m_Start > *to || span.m_End > text.size()) {
       continue;
     }
     const ReviewedFix* facade = nullptr;

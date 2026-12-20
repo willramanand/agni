@@ -164,7 +164,7 @@ void FunctionPinChecker::emit(const diagnostic_rules::Rule& rule, Span span, std
           std::string op, std::string note, std::string place,
           Span origin_span, std::string origin_msg) {
   const uint64_t key = (static_cast<uint64_t>(span.m_Start) << 32) ^
-                       static_cast<uint64_t>(span.end) ^
+                       static_cast<uint64_t>(span.m_End) ^
                        std::hash<std::string_view>{}(rule.name);
   if (!emitted_keys.insert(key).second) {
     return;
@@ -173,8 +173,8 @@ void FunctionPinChecker::emit(const diagnostic_rules::Rule& rule, Span span, std
                                    std::move(op), std::move(note));
   if (d.m_Facts) {
     d.m_Facts->m_Place = std::move(place);
-    if (origin_span.m_Start < origin_span.end &&
-        origin_span.end <= source.m_Text.size()) {
+    if (origin_span.m_Start < origin_span.m_End &&
+        origin_span.m_End <= source.m_Text.size()) {
       d.m_Facts->m_Origin.push_back(
           {"pin", source.Locate(origin_span), std::move(origin_msg)});
     }
@@ -357,7 +357,7 @@ void FunctionPinChecker::check_tracked_place_move(const Expr& target, const Trac
            "cannot move pinned value through reference", "pin.move",
            "Values behind a pinned '&mut' cannot be moved or swapped out.",
            target.text, orig_span,
-           orig_span.end > orig_span.m_Start ? "pinned here" : "");
+           orig_span.m_End > orig_span.m_Start ? "pinned here" : "");
     }
     return;
   }

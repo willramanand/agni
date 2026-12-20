@@ -25,7 +25,7 @@ const Unit* FindUnitByModule(const Program& program,
 
 std::optional<size_t> IndexLink(Program& program, const Source& s, Span use,
                                 SymbolReference target) {
-  if (!program.resolutions || use.end <= use.m_Start) {
+  if (!program.resolutions || use.m_End <= use.m_Start) {
     return std::nullopt;
   }
   target.file = s.m_Path;

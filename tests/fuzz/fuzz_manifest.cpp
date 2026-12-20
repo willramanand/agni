@@ -137,8 +137,8 @@ template <class Put> void write_input_seeds(const Put& put) {
     valid.executable = make_key(62);
     valid.files.push_back({"main.agni", 42, make_key(63)});
     valid.files.push_back({"dep 1:\n.agni", Agni::kObjectSizeLimit, make_key(64)});
-    valid.probes.push_back({Agni::InputProbe::Exists, "dep.crn", "", "0"});
-    valid.probes.push_back({Agni::InputProbe::Equivalent, "a", "b", "1"});
+    valid.probes.push_back({Agni::InputProbe::Kind::Exists, "dep.crn", "", "0"});
+    valid.probes.push_back({Agni::InputProbe::Kind::Equivalent, "a", "b", "1"});
     const auto text = Agni::FormatInputManifest(secret, valid, small_input_bound).value();
     const auto head = "context " + Agni::ToHex(make_key(60)) + "\noutput 0:\ncgus " +
                       Agni::ToHex(make_key(61)) + " 0\nexe " + Agni::ToHex(make_key(62)) + '\n';

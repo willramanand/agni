@@ -33,12 +33,12 @@ namespace Agni {
 
 std::string LocateDeclSpan(const Program& program, const std::string& module,
                            Span span) {
-  if (span.m_Start >= span.end) {
+  if (span.m_Start >= span.m_End) {
     return {};
   }
   for (const auto& unit : program.units) {
     if (unit && unit->module.name == module &&
-        span.end <= unit->source->m_Text.size()) {
+        span.m_End <= unit->source->m_Text.size()) {
       const Location loc = unit->source->Locate(span);
       return loc.m_File + ":" + std::to_string(loc.m_Start.first) + ":" +
              std::to_string(loc.m_Start.second);

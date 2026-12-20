@@ -160,7 +160,7 @@ bool Parser::ParseImportTree(const std::string& prefix,
       if (At("}")) {
         const auto close = Take();  // resync then resumes at the `;`
         Fail("E0003", "an import group lists at least one name",
-             {open.span.m_Start, close.span.end});
+             {open.span.m_Start, close.span.m_End});
         return false;
       }
       do {
@@ -197,7 +197,7 @@ bool Parser::ParseImportTree(const std::string& prefix,
   }
   out.push_back({std::move(name),
                  std::move(alias),
-                 {start, tokens_[position_ - 1].span.end}});
+                 {start, tokens_[position_ - 1].span.m_End}});
   return false;
 }
 
@@ -332,7 +332,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarations_started) {
       if (stopped_) {
         return;
       }
-      auto end = Need(";").span.end;
+      auto end = Need(";").span.m_End;
       if (stopped_) {
         return;
       }
@@ -345,7 +345,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarations_started) {
     if (stopped_) {
       return;
     }
-    auto end = Need(";").span.end;
+    auto end = Need(";").span.m_End;
     if (stopped_) {
       return;
     }
@@ -388,7 +388,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarations_started) {
     if (stopped_) {
       return;
     }
-    auto end = Need(";").span.end;
+    auto end = Need(";").span.m_End;
     if (stopped_) {
       return;
     }
@@ -413,7 +413,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarations_started) {
     Token header_tok;
     std::string header_spec = ParseCHeaderSpec(header_tok);
     Need(")");
-    auto end = Need(";").span.end;
+    auto end = Need(";").span.m_End;
     if (stopped_) {
       return;
     }
@@ -429,7 +429,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarations_started) {
     if (stopped_) {
       return;
     }
-    const auto end = Need(";").span.end;
+    const auto end = Need(";").span.m_End;
     if (stopped_) {
       return;
     }
@@ -507,7 +507,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarations_started) {
       prefix.pop_back();
     }
     const Span fix_span =
-        prefix.empty() ? kw.span : Span{modifiers_start, kw.span.end};
+        prefix.empty() ? kw.span : Span{modifiers_start, kw.span.m_End};
     auto d = diagnostic_rules::error(
         source_, diagnostic_rules::codegen_inline_keyword, fix_span,
         "`" + kw.text + "` modifier has moved to `@codegen::" + kw.text + "`",
@@ -658,7 +658,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarations_started) {
         tokens_[position_ + 2].text == "fn"))) {
     Span async_gen_span = Take().span;
     if (Eat("gen")) {
-      async_gen_span.end = tokens_[position_ - 1].span.end;
+      async_gen_span.m_End = tokens_[position_ - 1].span.m_End;
       FailAsyncGenerator(async_gen_span, "`async gen fn` has been removed");
       return;
     }
@@ -699,18 +699,18 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarations_started) {
 
 void Parser::KeepFailed(Module& m) {
   const Span span{pending_.start, position_ > 0
-                                      ? tokens_[position_ - 1].span.end
+                                      ? tokens_[position_ - 1].span.m_End
                                       : pending_.start};
   auto empty_body = [&] {
     auto body = make_stmt();
     body->kind = Stmt::Block;
-    body->span = {span.end, span.end};
+    body->span = {span.m_End, span.m_End};
     return body;
   };
   if (partial_) {
     partial_->partial_body = true;
     partial_->body = empty_body();
-    partial_->span.end = span.end;
+    partial_->span.m_End = span.m_End;
     m.functions.push_back(std::move(*partial_));
     partial_.reset();
     return;

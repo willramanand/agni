@@ -972,7 +972,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     }
     if (!entry_matched) {
         entry_read = ReadBounded(request.source_path, SourceSizeLimit());
-        if (entry_read->m_Status != BoundedRead::Ok || first.path != request.source_path ||
+        if (entry_read->m_Status != BoundedRead::Status::Ok || first.path != request.source_path ||
             first.size != entry_read->m_Text.size() ||
             !DigestEqual(first.digest, ProductDigest(secret, entry_read->m_Text))) {
             note("source/vendor file changed or exceeded limit: " + request.source_path);

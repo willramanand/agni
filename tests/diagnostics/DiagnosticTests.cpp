@@ -19,7 +19,7 @@ auto CheckDiagnosticRecords() -> bool
     }
     error.m_FixRange = {1, 6};
     const auto k_Edit = error.EditRange(k_Site.m_Bytes);
-    if (k_Edit.m_Start != 1 || k_Edit.end != 6)
+    if (k_Edit.m_Start != 1 || k_Edit.m_End != 6)
     {
         return false;
     }

@@ -63,7 +63,7 @@ const Unit* UnitAt(const Program& program, const std::string& path) {
   return nullptr;
 }
 bool Holds(Span outer, Span inner) {
-  return outer.m_Start <= inner.m_Start && inner.end <= outer.end;
+  return outer.m_Start <= inner.m_Start && inner.m_End <= outer.m_End;
 }
 std::string Plural(uint64_t bytes) {
   return std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes");

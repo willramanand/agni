@@ -45,7 +45,7 @@ void ExpressionEnds(const Agni::Expr& expression, std::vector<size_t>& ends) {
 }
 void StatementEnds(const Agni::Stmt& statement, std::vector<size_t>& ends) {
   if (statement.kind == Agni::Stmt::Match && !statement.if_let_pattern) {
-    ends.push_back(statement.expr->span.end);
+    ends.push_back(statement.expr->span.m_End);
   }
   for (const auto& child : statement.statements) {
     StatementEnds(*child, ends);
@@ -82,23 +82,23 @@ std::vector<size_t> ModuleEnds(const Agni::Module& module) {
     for (const auto& declaration : declarations) {
       if constexpr (requires { declaration.target_conditions; }) {
         for (const auto& condition : declaration.target_conditions) {
-          ends.push_back(condition.span.end);
+          ends.push_back(condition.span.m_End);
         }
       }
       if constexpr (requires { declaration.annotations; }) {
         for (const auto& annotation : declaration.annotations) {
-          ends.push_back(annotation.span.end);
+          ends.push_back(annotation.span.m_End);
         }
       }
       if constexpr (requires { declaration.user_annotations; }) {
         for (const auto& annotation : declaration.user_annotations) {
-          ends.push_back(annotation.span.end);
+          ends.push_back(annotation.span.m_End);
         }
       }
     }
   };
   for (const auto& condition : module.target_conditions) {
-    ends.push_back(condition.span.end);
+    ends.push_back(condition.span.m_End);
   }
   annotation_ends(module.imports);
   annotation_ends(module.functions);
@@ -110,11 +110,11 @@ std::vector<size_t> ModuleEnds(const Agni::Module& module) {
   for (const auto& enumeration : module.enumerations) {
     for (const auto& variant : enumeration.variants) {
       for (const auto& annotation : variant.user_annotations) {
-        ends.push_back(annotation.span.end);
+        ends.push_back(annotation.span.m_End);
       }
       for (const auto& field : variant.fields) {
         for (const auto& annotation : field.user_annotations) {
-          ends.push_back(annotation.span.end);
+          ends.push_back(annotation.span.m_End);
         }
       }
     }
@@ -128,7 +128,7 @@ std::vector<size_t> ModuleEnds(const Agni::Module& module) {
   for (const auto& conformance : module.conformances) {
     if (conformance.statement) {
       for (const auto& condition : conformance.target_conditions) {
-        ends.push_back(condition.span.end);
+        ends.push_back(condition.span.m_End);
       }
     }
   }
@@ -162,7 +162,7 @@ int DumpRoles(Agni::Source& source) {
     std::printf(
         "error %d %zu %zu\n",
         static_cast<int>(std::strtol(error.m_Code.c_str() + 1, nullptr, 10)),
-        error.m_Span.m_Start, error.m_Span.end);
+        error.m_Span.m_Start, error.m_Span.m_End);
     return 1;
   }
   // `e <byte>` (S1 slice 5): statement ends, sorted, duplicates dropped (impl
@@ -221,7 +221,7 @@ int main(int argc, char** argv) try {
     std::printf(
         "error %d %zu %zu\n",
         static_cast<int>(std::strtol(error.m_Code.c_str() + 1, nullptr, 10)),
-        error.m_Span.m_Start, error.m_Span.end);
+        error.m_Span.m_Start, error.m_Span.m_End);
     std::fprintf(stderr, "lex error %s\n", error.m_Code.c_str());
     return 1;
   }
@@ -231,10 +231,10 @@ int main(int argc, char** argv) try {
            trivia[next_trivia].span.m_Start < token.span.m_Start + 1) {
       const auto& piece = trivia[next_trivia++];
       std::printf("%d %zu %zu\n", 8 + static_cast<int>(piece.kind),
-                  piece.span.m_Start, piece.span.end);
+                  piece.span.m_Start, piece.span.m_End);
     }
     std::printf("%d %zu %zu\n", static_cast<int>(token.kind), token.span.m_Start,
-                token.span.end);
+                token.span.m_End);
   }
   return 0;
 } catch (const std::exception& error) {

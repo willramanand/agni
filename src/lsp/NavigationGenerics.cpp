@@ -44,10 +44,10 @@ size_t DeclarationEnd(const std::vector<Token>& tokens, size_t from,
       ++depth;
     } else if (s == "}" || s == ")" || s == "]") {
       if (--depth <= 0 && braced && s == "}") {
-        return at->span.end;
+        return at->span.m_End;
       }
     } else if (!braced && s == ";" && depth == 0) {
-      return at->span.end;
+      return at->span.m_End;
     }
   }
   return 0;
@@ -153,11 +153,11 @@ std::vector<GenericSite> GenericSites(const Module& module,
                           bool braced) {
     return params.empty()
                ? 0
-               : DeclarationEnd(tokens, params.back().span.end, braced);
+               : DeclarationEnd(tokens, params.back().span.m_End, braced);
   };
   for (const auto& function : module.functions) {
     add(function.generics, function.name,
-        function.body ? function.body->span.end : 0, true);
+        function.body ? function.body->span.m_End : 0, true);
   }
   for (const auto& structure : module.structures) {
     if (!structure.instance_of) {
@@ -192,9 +192,9 @@ std::vector<Span> GenericUses(const std::vector<Token>& tokens,
     return uses;
   }
   auto at = std::lower_bound(
-      tokens.begin(), tokens.end(), param.span.end,
+      tokens.begin(), tokens.end(), param.span.m_End,
       [](const Token& t, size_t offset) { return t.span.m_Start < offset; });
-  for (; at != tokens.end() && at->span.end <= site.scope_end; ++at) {
+  for (; at != tokens.end() && at->span.m_End <= site.scope_end; ++at) {
     if (at->kind == Token::kWord && at->text == param.name &&
         (at == tokens.begin() || std::prev(at)->text != ".")) {
       uses.push_back(at->span);
@@ -220,7 +220,7 @@ std::optional<InstanceHover> DescribeInstance(const Analysis& analysis,
   const auto& tokens = analysis.layout.tokens;
   auto at = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const Token& t) { return t.span.end <= offset; });
+      [&](const Token& t) { return t.span.m_End <= offset; });
   if (at == tokens.end() || at->kind != Token::kWord ||
       at + 1 == tokens.end() || at[1].text != "<") {
     return std::nullopt;
@@ -318,7 +318,7 @@ std::optional<InstanceHover> DescribeInstance(const Analysis& analysis,
   const auto matches = [&](const std::string& key, Span template_span) {
     const auto open = key.find('<');
     return template_span.m_Start <= found.declaration.m_Start &&
-           found.declaration.end <= template_span.end &&
+           found.declaration.m_End <= template_span.m_End &&
            open != std::string::npos && open > 0 &&
            std::string_view(key).substr(open) == suffix;
   };
@@ -364,7 +364,7 @@ std::optional<GenericHit> GenericAt(const Analysis& analysis, size_t offset) {
   }
   const auto& tokens = analysis.layout.tokens;
   const auto inside = [&](Span span) {
-    return span.m_Start <= offset && offset < span.end;
+    return span.m_Start <= offset && offset < span.m_End;
   };
   const auto& unit = *analysis.program->units[0];
   for (const auto& site : GenericSites(unit.module, tokens)) {
@@ -372,7 +372,7 @@ std::optional<GenericHit> GenericAt(const Analysis& analysis, size_t offset) {
     if (inside(param.span)) {
       return GenericHit{site, &unit, param.span, std::nullopt};
     }
-    if (offset < param.span.end || offset >= site.scope_end) {
+    if (offset < param.span.m_End || offset >= site.scope_end) {
       continue;
     }
     for (const auto& use : GenericUses(tokens, site)) {
@@ -381,7 +381,7 @@ std::optional<GenericHit> GenericAt(const Analysis& analysis, size_t offset) {
       }
       auto next = std::partition_point(
           tokens.begin(), tokens.end(),
-          [&](const Token& t) { return t.span.m_Start < use.end; });
+          [&](const Token& t) { return t.span.m_Start < use.m_End; });
       if (next != tokens.end() && next->text == "." &&
           next + 1 != tokens.end() && next[1].kind == Token::kWord &&
           inside(next[1].span)) {
@@ -429,7 +429,7 @@ std::optional<std::pair<Span, std::string>> Server::GenericSite(
   if (hit->projection) {
     const auto& source = analysis.source->m_Text;
     const auto name = source.substr(
-        hit->projection->m_Start, hit->projection->end - hit->projection->m_Start);
+        hit->projection->m_Start, hit->projection->m_End - hit->projection->m_Start);
     return std::make_pair(*hit->projection,
                           ProjectionHover(*analysis.program, *hit->unit, param,
                                           site.owner, std::string(name)));
@@ -483,7 +483,7 @@ std::optional<std::string> MethodInstanceNote(
     for (const auto& function : unit->module.functions) {
       if (function.owner_generics > 0 && function.name == name &&
           function.span.m_Start <= found.declaration.m_Start &&
-          found.declaration.end <= function.span.end) {
+          found.declaration.m_End <= function.span.m_End) {
         method = &function;
       }
     }
@@ -494,7 +494,7 @@ std::optional<std::string> MethodInstanceNote(
   const auto& tokens = analysis.layout.tokens;
   auto at = std::partition_point(
       tokens.begin(), tokens.end(),
-      [&](const Token& t) { return t.span.end <= found.span.m_Start; });
+      [&](const Token& t) { return t.span.m_End <= found.span.m_Start; });
   if (at == tokens.end() || at - tokens.begin() < 2 || at[-1].text != ".") {
     return std::nullopt;
   }

@@ -686,10 +686,10 @@ void Checker::validate_qualification(const E& e) {
                 if (path.size() < e->text.size() && !e->type_args->empty()) {
                     const auto member = e->text.substr(path.size() + 1);
                     const auto where = IdentifierSpan(
-                        s.m_Text, {e->type_args->back().span.end, e->span.end}, member);
+                        s.m_Text, {e->type_args->back().span.m_End, e->span.m_End}, member);
                     fail_nonthrowing(s, "E0100",
                                      "unknown member '" + member + "' on type '" + path + "'",
-                                     where.end ? where : at);
+                                     where.m_End ? where : at);
                     return;
                 }
             }
@@ -939,7 +939,7 @@ std::pair<Module*, std::string> Checker::qualified(const std::string& name, Span
             record_stop(s, diagnostic_rules::with_subject(
                                s, "E0110",
                                "unknown module alias 'memory': add `import std::memory;`",
-                               at.end ? at : span, MissingModule{alias}));
+                               at.m_End ? at : span, MissingModule{alias}));
             return {nullptr, {}};
         }
         record_stop(s, diagnostic_rules::with_subject(

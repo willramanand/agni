@@ -583,7 +583,7 @@ void Checker::reject_try(diagnostic_rules::Rule rule, const Expr& attempt,
     }
     if (current_function && current_function->body) {
         Span signature{current_function->span.m_Start, current_function->body->span.m_Start};
-        if (signature.m_Start < signature.end && signature.end <= s.m_Text.size()) {
+        if (signature.m_Start < signature.m_End && signature.m_End <= s.m_Text.size()) {
             origins.push_back({"contract", s.Locate(signature),
                                result.form == Type::Result
                                    ? "the enclosing function returns " +

@@ -203,8 +203,8 @@ std::vector<uint8_t> MarkerNeeds(Unit& unit, const ConformanceDecl& decl,
                 "Review the declaration and restrict its conditions to marker "
                 "bounds.");
             d.m_Facts->m_Place = p.name;
-            if (decl.interface_span.m_Start < decl.interface_span.end &&
-                decl.interface_span.end <= source.m_Text.size()) {
+            if (decl.interface_span.m_Start < decl.interface_span.m_End &&
+                decl.interface_span.m_End <= source.m_Text.size()) {
               d.m_Facts->m_Origin.push_back(
                   {"contract", source.Locate(decl.interface_span),
                    "this marker depends on the condition"});
@@ -233,8 +233,8 @@ std::vector<uint8_t> MarkerNeeds(Unit& unit, const ConformanceDecl& decl,
             "Review the declaration for every instance before naming the "
             "declared "
             "parameters.");
-        if (argument.span.m_Start < argument.span.end &&
-            argument.span.end <= source.m_Text.size()) {
+        if (argument.span.m_Start < argument.span.m_End &&
+            argument.span.m_End <= source.m_Text.size()) {
           d.m_Facts->m_Origin.push_back(
               {"expression", source.Locate(argument.span),
                "this argument is not a parameter name"});
@@ -271,8 +271,8 @@ std::vector<uint8_t> MarkerNeeds(Unit& unit, const ConformanceDecl& decl,
           std::move(message), "declare-marker",
           "Use the declared parameter names in order after reviewing the "
           "declaration.");
-      if (generics[i].span.m_Start < generics[i].span.end &&
-          generics[i].span.end <= source.m_Text.size()) {
+      if (generics[i].span.m_Start < generics[i].span.m_End &&
+          generics[i].span.m_End <= source.m_Text.size()) {
         d.m_Facts->m_Origin.push_back(
             {"declaration", source.Locate(generics[i].span),
              "parameter '" + generics[i].name + "' is declared here"});
@@ -369,8 +369,8 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
             std::move(message), "declare-marker",
             "Remove the explicit marker and let the "
             "compiler check the type's fields.");
-        if (decl.interface_span.m_Start < decl.interface_span.end &&
-            decl.interface_span.end <= source.m_Text.size()) {
+        if (decl.interface_span.m_Start < decl.interface_span.m_End &&
+            decl.interface_span.m_End <= source.m_Text.size()) {
           d.m_Facts->m_Origin.push_back(
               {"declaration", source.Locate(decl.interface_span),
                path + " is inferred structurally"});
@@ -485,8 +485,8 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
             "above "
             "it.");
         d.m_Facts->m_Place = target;
-        if (owner_span.m_Start < owner_span.end &&
-            owner_span.end <= source.m_Text.size()) {
+        if (owner_span.m_Start < owner_span.m_End &&
+            owner_span.m_End <= source.m_Text.size()) {
           d.m_Facts->m_Origin.push_back(
               {"declaration", source.Locate(owner_span),
                "the " + path + " assertion requires an invariant here"});

@@ -101,7 +101,7 @@ struct Diagnostic
     [[nodiscard]]
     auto EditRange(Span primary) const -> Span
     {
-        return m_FixRange.m_Start < m_FixRange.end ? m_FixRange : primary;
+        return m_FixRange.m_Start < m_FixRange.m_End ? m_FixRange : primary;
     }
 };
 

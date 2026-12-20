@@ -421,7 +421,7 @@ std::optional<std::pair<std::string, size_t>> SlotProbeText(
   const auto scan = ScanText(text);
   size_t insert = 0;
   if (!scan.imports.empty()) {
-    insert = scan.imports.back().end;
+    insert = scan.imports.back().m_End;
   } else {
     for (const auto& cut : scan.Cuts(-1)) {
       if (!cut.comma && cut.end < text.size() && text[cut.end] == ';') {
