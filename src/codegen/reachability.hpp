@@ -11,7 +11,6 @@
 #pragma once
 
 #include "base/digest.h"
-#include "hash.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -19,10 +18,8 @@
 #include "model/type.h"
 #include "source/span.h"
 
-#include <filesystem>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -32,7 +29,6 @@
 
 namespace crux {
 struct Partition;
-struct BodySummaries;
 
 struct ReachabilityOptions {
     bool is_exec = true;
@@ -74,19 +70,6 @@ struct ReachabilityReplay {
     const SummaryFunctionReach* Outgoing(size_t unit, const Function& fn) const;
     std::span<const Call> FunctionCalls(const Function& fn) const;
 };
-
-// Verifies MAC/size bounds and parses a `summaries.reach` payload; returns nullopt if malformed.
-std::optional<SummaryReachMap> parse_summary_reach(const Digest& secret, std::string_view bytes,
-                                                   size_t max_bytes);
-
-// Reads and MAC-verifies `<cache>/summaries.reach`; returns nullopt if missing, unreadable, or
-// malformed/unauthenticated.
-std::optional<SummaryReachMap>
-read_summary_reach(const Digest& secret, const std::filesystem::path& file, size_t max_bytes);
-
-// Formats and MAC-signs `summaries.reach` for every non-tainted unit of `program`.
-std::string format_summary_reach(const Digest& secret, const Program& program,
-                                 const BodySummaries& summaries, const SummaryReachMap* previous);
 
 // NOLINTNEXTLINE(bugprone-exception-escape): unordered_set move allocates on MSVC
 struct Reachability {

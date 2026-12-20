@@ -33,7 +33,7 @@
 #include "base/concurrency/jobserver.h"
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
-#include "codegen/reachability.hpp"
+#include "cache/summary_reach.h"
 #include "compiler_identity.hpp"
 #include "config.hpp"
 #include "daemon.hpp"
@@ -1459,24 +1459,24 @@ void summary_reach_format(const Digest& secret, const fs::path& directory) {
     };
     const auto p = to_hex(test_key(5));
     const std::string valid = signed_reach("unit " + p + " 1\nfn 3:foo 1 1\nc 3:bar\nt 3:Baz\n");
-    const auto parsed = parse_summary_reach(secret, valid, valid.size());
+    const auto parsed = ParseSummaryReach(secret, valid, valid.size());
     const std::string pbytes(reinterpret_cast<const char*>(test_key(5).data()), test_key(5).size());
     require(parsed && parsed->units.size() == 1 &&
                 parsed->units.at(pbytes).at("foo").callees == std::vector<std::string>{"bar"} &&
                 parsed->units.at(pbytes).at("foo").nominal_types == std::vector<std::string>{"Baz"},
             "summary_reach round trip");
     // 1. Tampered MAC / wrong secret / single flipped byte.
-    require(!parse_summary_reach(test_key(77), valid, valid.size()),
+    require(!ParseSummaryReach(test_key(77), valid, valid.size()),
             "foreign secret summary_reach refused");
     for (size_t at = 0; at < valid.size(); ++at) {
         auto damaged = valid;
         damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
-        require(!parse_summary_reach(secret, damaged, valid.size()),
+        require(!ParseSummaryReach(secret, damaged, valid.size()),
                 "forged summary_reach byte " + std::to_string(at));
     }
     // 2. Truncated file / payload.
     for (size_t keep = 0; keep < valid.size(); ++keep) {
-        require(!parse_summary_reach(secret, valid.substr(0, keep), valid.size()),
+        require(!ParseSummaryReach(secret, valid.substr(0, keep), valid.size()),
                 "truncated summary_reach to " + std::to_string(keep));
     }
     // 3. Corrupted / oversized counts under a valid MAC (must clamp/reject without huge reserve).
@@ -1487,20 +1487,20 @@ void summary_reach_format(const Digest& secret, const fs::path& directory) {
         {"c_count + t_count exceeds remaining bytes", "unit " + p + " 1\nfn 1:a 2 2\nc 1:x\n"},
     };
     for (const auto& [name, body] : bad_counts) {
-        require(!parse_summary_reach(secret, signed_reach(body), 1 << 20),
+        require(!ParseSummaryReach(secret, signed_reach(body), 1 << 20),
                 "summary_reach bounds: " + name);
     }
     // 4. Oversize payload & file on disk exceeding max_bytes.
-    require(!parse_summary_reach(secret, valid, valid.size() - 1),
+    require(!ParseSummaryReach(secret, valid, valid.size() - 1),
             "summary_reach over memory bound");
     const auto reach_path = directory / "summaries.reach";
     {
         std::ofstream out(reach_path, std::ios::binary);
         out << valid;
     }
-    require(read_summary_reach(secret, reach_path, valid.size()).has_value(),
+    require(ReadSummaryReach(secret, reach_path, valid.size()).has_value(),
             "read_summary_reach valid");
-    require(!read_summary_reach(secret, reach_path, valid.size() - 1),
+    require(!ReadSummaryReach(secret, reach_path, valid.size() - 1),
             "read_summary_reach oversize file refused");
     fs::remove_all(directory);
     std::printf("ok summary_reach format\n");

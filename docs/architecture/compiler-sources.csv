@@ -886,3 +886,5 @@ src/stdlib_cache.cpp,src/cache/stdlib_files.cc,cache,src/cache/stdlib_files.cc,7
 src/stdlib_cache.cpp,src/cache/stdlib_objects.cc,cache,src/cache/stdlib_objects.cc,7,all,crux_codegen,split by responsibility
 src/stdlib_cache.cpp,src/cache/stdlib_cache.cc,cache,src/cache/stdlib_cache.cc,7,all,crux_codegen,split by responsibility
 src/stdlib_cache.hpp,src/cache/stdlib_cache.h,cache,src/cache/stdlib_cache.h,7,all,,split by responsibility
+src/codegen/reachability.cpp,src/cache/summary_reach.cc,cache,src/cache/summary_reach.cc,7,all,crux_codegen,read and write reachability records
+src/codegen/reachability.hpp,src/cache/summary_reach.h,cache,src/cache/summary_reach.h,7,all,,read and write reachability records

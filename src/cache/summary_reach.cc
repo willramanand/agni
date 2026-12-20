@@ -1,0 +1,297 @@
+#include "cache/summary_reach.h"
+
+#include <charconv>
+#include <cstddef>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include "base/digest.h"
+#include "cache/digest_bytes.h"
+#include "cache/summary.h"
+#include "cache/summary_records.h"
+#include "codegen/reachability.hpp"
+#include "hash.hpp"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/unit.h"
+#include "platform/files.h"
+
+namespace crux {
+
+using cache_internal::digest_bytes;
+
+namespace {
+constexpr std::string_view kReachHeader = "crux-summary-reach-1\n";
+constexpr std::string_view kReachMacDomain = "crux-summary-reach-mac-1\n";
+constexpr size_t kHexDigits = 2 * hash_size;
+
+Digest ReachMac(const Digest& secret, std::string_view body) {
+  Hasher hasher(secret);
+  hasher.update(kReachMacDomain).update(body);
+  return hasher.digest();
+}
+
+std::optional<Digest> ParseDigestHex(std::string_view text) {
+  if (text.size() != kHexDigits) {
+    return std::nullopt;
+  }
+  Digest digest{};
+  for (size_t i = 0; i < hash_size; ++i) {
+    unsigned value = 0;
+    for (size_t j = 0; j < 2; ++j) {
+      const char c = text[2 * i + j];
+      unsigned nibble = 0;
+      if (c >= '0' && c <= '9') {
+        nibble = static_cast<unsigned>(c - '0');
+      } else if (c >= 'a' && c <= 'f') {
+        nibble = static_cast<unsigned>(c - 'a' + 10);
+      } else {
+        return std::nullopt;
+      }
+      value = value * 16 + nibble;
+    }
+    digest[i] = static_cast<unsigned char>(value);
+  }
+  return digest;
+}
+
+std::optional<size_t> ParseUint(std::string_view text, size_t limit) {
+  if (text.empty() || text.size() > 20 || (text.size() > 1 && text[0] == '0')) {
+    return std::nullopt;
+  }
+  size_t value = 0;
+  const auto [end, error] =
+      std::from_chars(text.data(), text.data() + text.size(), value);
+  if (error != std::errc{} || end != text.data() + text.size() ||
+      value > limit) {
+    return std::nullopt;
+  }
+  return value;
+}
+
+std::optional<std::string_view> NextLine(std::string_view& bytes) {
+  const auto end = bytes.find('\n');
+  if (end == std::string_view::npos) {
+    return std::nullopt;
+  }
+  const auto line = bytes.substr(0, end);
+  bytes.remove_prefix(end + 1);
+  return line;
+}
+
+std::optional<std::string_view> NextWord(std::string_view& line) {
+  const auto end = line.find(' ');
+  if (end == std::string_view::npos) {
+    return std::nullopt;
+  }
+  const auto token = line.substr(0, end);
+  line.remove_prefix(end + 1);
+  return token;
+}
+
+std::optional<std::string_view> ParseLenStr(std::string_view& bytes,
+                                            size_t limit) {
+  const auto colon = bytes.find(':');
+  if (colon == std::string_view::npos) {
+    return std::nullopt;
+  }
+  const auto len = ParseUint(bytes.substr(0, colon), limit);
+  if (!len) {
+    return std::nullopt;
+  }
+  bytes.remove_prefix(colon + 1);
+  if (bytes.size() < *len) {
+    return std::nullopt;
+  }
+  const auto str = bytes.substr(0, *len);
+  bytes.remove_prefix(*len);
+  return str;
+}
+}  // namespace
+
+std::optional<SummaryReachMap> ParseSummaryReach(const Digest& secret,
+                                                 std::string_view bytes,
+                                                 size_t max_bytes) {
+  if (bytes.size() > max_bytes || !bytes.starts_with(kReachHeader)) {
+    return std::nullopt;
+  }
+  bytes.remove_prefix(kReachHeader.size());
+  constexpr std::string_view kMacTag = "mac ";
+  if (bytes.size() < kMacTag.size() + kHexDigits + 1 ||
+      !bytes.starts_with(kMacTag) ||
+      bytes[kMacTag.size() + kHexDigits] != '\n') {
+    return std::nullopt;
+  }
+  const auto recorded =
+      ParseDigestHex(bytes.substr(kMacTag.size(), kHexDigits));
+  if (!recorded) {
+    return std::nullopt;
+  }
+  bytes.remove_prefix(kMacTag.size() + kHexDigits + 1);
+  if (!DigestEqual(*recorded, ReachMac(secret, bytes))) {
+    return std::nullopt;
+  }
+  constexpr size_t kMinFnBytes = 9;    // "fn 0: 0 0\n"
+  constexpr size_t kMinEdgeBytes = 5;  // "c 0:\n" or "t 0:\n"
+  SummaryReachMap map;
+  while (!bytes.empty()) {
+    auto line = NextLine(bytes);
+    if (!line || !line->starts_with("unit ") ||
+        map.units.size() >= summary_unit_limit) {
+      return std::nullopt;
+    }
+    line->remove_prefix(5);
+    const auto predict_text = NextWord(*line);
+    if (!predict_text) {
+      return std::nullopt;
+    }
+    const auto predict = ParseDigestHex(*predict_text);
+    const auto fn_count = ParseUint(*line, summary_function_limit);
+    if (!predict || !fn_count || *fn_count > bytes.size() / kMinFnBytes) {
+      return std::nullopt;
+    }
+    auto& unit_map = map.units[digest_bytes(*predict)];
+    for (size_t i = 0; i < *fn_count; ++i) {
+      auto fn_line = NextLine(bytes);
+      if (!fn_line || !fn_line->starts_with("fn ")) {
+        return std::nullopt;
+      }
+      fn_line->remove_prefix(3);
+      const auto name = ParseLenStr(*fn_line, summary_name_limit);
+      if (!name || fn_line->empty() || (*fn_line)[0] != ' ') {
+        return std::nullopt;
+      }
+      fn_line->remove_prefix(1);
+      const auto n_callees = NextWord(*fn_line);
+      if (!n_callees) {
+        return std::nullopt;
+      }
+      const auto c_count = ParseUint(*n_callees, summary_function_limit);
+      const auto t_count = ParseUint(*fn_line, summary_function_limit);
+      if (!c_count || !t_count) {
+        return std::nullopt;
+      }
+      const size_t max_edges = bytes.size() / kMinEdgeBytes;
+      if (*c_count > max_edges || *t_count > max_edges ||
+          *c_count + *t_count > max_edges) {
+        return std::nullopt;
+      }
+      SummaryFunctionReach fn_reach;
+      fn_reach.link_name = std::string(*name);
+      fn_reach.callees.reserve(*c_count);
+      fn_reach.nominal_types.reserve(*t_count);
+      for (size_t j = 0; j < *c_count; ++j) {
+        auto c_line = NextLine(bytes);
+        if (!c_line || !c_line->starts_with("c ")) {
+          return std::nullopt;
+        }
+        c_line->remove_prefix(2);
+        const auto c_name = ParseLenStr(*c_line, summary_name_limit);
+        if (!c_name || !c_line->empty()) {
+          return std::nullopt;
+        }
+        fn_reach.callees.emplace_back(*c_name);
+      }
+      for (size_t j = 0; j < *t_count; ++j) {
+        auto t_line = NextLine(bytes);
+        if (!t_line || !t_line->starts_with("t ")) {
+          return std::nullopt;
+        }
+        t_line->remove_prefix(2);
+        const auto t_name = ParseLenStr(*t_line, summary_name_limit);
+        if (!t_name || !t_line->empty()) {
+          return std::nullopt;
+        }
+        fn_reach.nominal_types.emplace_back(*t_name);
+      }
+      unit_map.emplace(fn_reach.link_name, std::move(fn_reach));
+    }
+  }
+  return map;
+}
+
+std::optional<SummaryReachMap> ReadSummaryReach(
+    const Digest& secret, const std::filesystem::path& file, size_t max_bytes) {
+  const auto read = ReadBounded(file, max_bytes);
+  if (read.status != BoundedRead::kOk) {
+    return std::nullopt;
+  }
+  return ParseSummaryReach(secret, read.text, max_bytes);
+}
+
+std::string FormatSummaryReach(const Digest& secret, const Program& program,
+                               const BodySummaries& summaries,
+                               const SummaryReachMap* previous) {
+  std::string body;
+  std::unordered_set<std::string> seen_predict;
+  for (size_t index = 0; index < program.units.size(); ++index) {
+    if (summaries.tainted[index] || index >= summaries.predict.size()) {
+      continue;
+    }
+    const std::string pbytes = digest_bytes(summaries.predict[index]);
+    if (!seen_predict.insert(pbytes).second) {
+      continue;
+    }
+    const auto& functions = program.units[index]->module.functions;
+    std::vector<SummaryFunctionReach> entries;
+    const std::unordered_map<std::string, SummaryFunctionReach>* prev_unit =
+        nullptr;
+    if (previous) {
+      if (const auto found = previous->units.find(pbytes);
+          found != previous->units.end()) {
+        prev_unit = &found->second;
+      }
+    }
+    bool ok = true;
+    for (const auto& f : functions) {
+      if (!summary_plain_function(f)) {
+        continue;
+      }
+      if (f.link_name.size() > summary_name_limit) {
+        ok = false;
+        break;
+      }
+      if (f.summary_skipped) {
+        if (!prev_unit) {
+          ok = false;
+          break;
+        }
+        const auto found = prev_unit->find(f.link_name);
+        if (found == prev_unit->end()) {
+          ok = false;
+          break;
+        }
+        entries.push_back(found->second);
+      } else {
+        entries.push_back(extract_function_reach(program, f));
+      }
+    }
+    if (!ok) {
+      continue;
+    }
+    body += "unit " + to_hex(summaries.predict[index]) + ' ' +
+            std::to_string(entries.size()) + '\n';
+    for (const auto& e : entries) {
+      body += "fn " + std::to_string(e.link_name.size()) + ':' + e.link_name +
+              ' ' + std::to_string(e.callees.size()) + ' ' +
+              std::to_string(e.nominal_types.size()) + '\n';
+      for (const auto& c : e.callees) {
+        body += "c " + std::to_string(c.size()) + ':' + c + '\n';
+      }
+      for (const auto& t : e.nominal_types) {
+        body += "t " + std::to_string(t.size()) + ':' + t + '\n';
+      }
+    }
+  }
+  return std::string(kReachHeader) + "mac " + to_hex(ReachMac(secret, body)) +
+         '\n' + body;
+}
+
+}  // namespace crux

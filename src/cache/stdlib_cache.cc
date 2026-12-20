@@ -25,6 +25,7 @@
 #include "cache/stdlib_files.h"
 #include "cache/stdlib_summaries.h"
 #include "cache/summary_format.h"
+#include "cache/summary_reach.h"
 #include "cache/summary_records.h"
 #include "codegen/reachability.hpp"
 #include "daemon/metadata_cache.h"
@@ -427,7 +428,7 @@ std::optional<SummaryReachMap> StdlibCache::load_reach(
       return std::nullopt;
     }
     auto parsed =
-        parse_summary_reach(secret_, read.text, std_cache_max_summary_bytes);
+        ParseSummaryReach(secret_, read.text, std_cache_max_summary_bytes);
     if (parsed) {
       touch_mtime_best_effort(file);
       daemon_store_summary_reach(file, secret_, *parsed);

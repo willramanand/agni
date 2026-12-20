@@ -57,7 +57,6 @@ driver = "cache/products driver/exports driver/link analysis backend backend/llv
 "checker.cpp" = { "platform/environment.h" = "Move diagnostic switches into the check request", "progress.hpp" = "Supply reporting observer", "stage_timer.hpp" = "Pass timing observer", "cache/summary.h" = "Separate surface facts from storage", "work_counts.hpp" = "Inject counters", "platform/file_stat.h" = "Move disk reuse facts into the analysis session", "borrow/check.h" = "Move borrow scheduling into the pass coordinator", "transform/async_transform.h" = "Move async scheduling into the pass coordinator" }
 "codegen/cgu.cpp" = { "cache/partition_memo.h" = "Move cache lookup to the driver", "cache/summary.h" = "Pass partition facts" }
 "codegen/instances.cpp" = { "cache/instance_verdict.h" = "Move specialization reuse to the session", "cache/partition_memo.h" = "Move specialization reuse to the session", "cache/summary.h" = "Pass partition facts", "work_counts.hpp" = "Inject counters", "borrow/check.h" = "Move borrow scheduling into the pass coordinator" }
-"codegen/reachability.cpp" = { "cache/summary.h" = "Pass reachability facts" }
 "capability_graph.cpp" = { "platform/environment.h" = "Pass capability options from the checking session" }
 "model/unit.h" = { "platform/file_stat.h" = "Move disk reuse facts into the analysis session" }
 "analysis/recheck.h" = { "platform/file_stat.h" = "Move disk reuse facts into the analysis session" }

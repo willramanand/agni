@@ -16,6 +16,7 @@
 #include "base/digest.h"
 #include "cache/cgu_keys.h"
 #include "cache/stdlib_cache.h"
+#include "cache/summary_reach.h"
 #include "cache/summary_records.h"
 #include "codegen/cgu.hpp"
 #include "codegen/reachability.hpp"
@@ -134,9 +135,8 @@ void LoadReachability(PartitionInputs& inputs, const FileRequest& file_request,
                                                         summaries->secret)) {
       summary_reach = std::move(*cached_reach);
     } else {
-      summary_reach =
-          read_summary_reach(summaries->secret, summary_reach_file,
-                             summary_size_bound(total_source_bytes));
+      summary_reach = ReadSummaryReach(summaries->secret, summary_reach_file,
+                                       summary_size_bound(total_source_bytes));
       if (summary_reach) {
         daemon_store_summary_reach(summary_reach_file, summaries->secret,
                                    *summary_reach);

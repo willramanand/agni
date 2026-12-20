@@ -12,8 +12,8 @@
 #include "cache/summary.h"
 #include "cache/summary_files.h"
 #include "cache/summary_format.h"
+#include "cache/summary_reach.h"
 #include "codegen/cgu.hpp"
-#include "codegen/reachability.hpp"
 #include "daemon/metadata_cache.h"
 #include "driver/build_identity.h"
 #include "driver/file_plan.h"
@@ -166,15 +166,15 @@ void SummaryPlan::Publish(const FileRequest& file_request,
       ReplaceFileContents(summary_size_file, size_text);
     }
     const auto reach_text =
-        format_summary_reach(summaries->secret, products.program, *summaries,
-                             products.summary_reach);
+        FormatSummaryReach(summaries->secret, products.program, *summaries,
+                           products.summary_reach);
     const auto reached =
         ReadBounded(products.summary_reach_file, reach_text.size() + 1);
     if (reached.status != BoundedRead::kOk || reached.text != reach_text) {
       ReplaceFileContents(products.summary_reach_file, reach_text);
     }
-    if (auto parsed_reach = parse_summary_reach(summaries->secret, reach_text,
-                                                reach_text.size() + 1)) {
+    if (auto parsed_reach = ParseSummaryReach(summaries->secret, reach_text,
+                                              reach_text.size() + 1)) {
       daemon_store_summary_reach(products.summary_reach_file, summaries->secret,
                                  *parsed_reach);
     }
