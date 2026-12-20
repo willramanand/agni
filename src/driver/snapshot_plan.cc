@@ -27,7 +27,10 @@
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/stdlib_cache.h"
 #include "cache/surface_dependencies.h"
+#include "diagnostics/recovery.h"
+#if defined(__cpp_exceptions)
 #include "diagnostics/stop.h"
+#endif
 #include "driver/build_identity.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
@@ -425,20 +428,32 @@ std::expected<void, std::string> SnapshotPlan::Load(
         dep_plan.packages = file_plan.source_plan->packages;
 
         Source dep_source{dep_entry_canon.string(), dep_read.text, {}};
-        // Wave R6e: remove once Stop is eliminated globally.
+        ClearThreadBail();
+#if defined(__cpp_exceptions)
+        // Wave R6g-final: auto-eliminated under -fno-exceptions.
         try {
+#endif
           if (!dep_source.try_validate()) {
             continue;
           }
           auto dep_tokens = Lex(dep_source);
+          if (HasThreadBail() || !dep_source.diagnostics.empty()) {
+            ClearThreadBail();
+            continue;
+          }
           auto dep_mod = Parse(dep_source, dep_tokens);
-          if (!dep_source.diagnostics.empty()) {
+          if (HasThreadBail() || !dep_source.diagnostics.empty()) {
+            ClearThreadBail();
             continue;
           }
           Program dep_program = LoadProgramWithPkgSnapshots(
               dep_source, std::move(dep_mod), dep_pkg.source_root, &dep_plan,
               file_plan.build, nullptr, std_snapshot ? &*std_snapshot : nullptr,
               &active_pkg_snapshots, &pkg_roots, false, dep_pkg.label);
+          if (HasThreadBail() || !dep_source.diagnostics.empty()) {
+            ClearThreadBail();
+            continue;
+          }
           bool dep_hydrate_ok = true;
           if (std_snapshot) {
             const bool any_std =
@@ -479,19 +494,43 @@ std::expected<void, std::string> SnapshotPlan::Load(
             dep_source.diagnostics.clear();
             dep_source.warnings.clear();
             auto fresh_tokens = Lex(dep_source);
+            if (HasThreadBail() || !dep_source.diagnostics.empty()) {
+              ClearThreadBail();
+              continue;
+            }
             auto fresh_mod = Parse(dep_source, fresh_tokens);
+            if (HasThreadBail() || !dep_source.diagnostics.empty()) {
+              ClearThreadBail();
+              continue;
+            }
             dep_program = LoadProgramWithPkgSnapshots(
                 dep_source, std::move(fresh_mod), dep_pkg.source_root,
                 &dep_plan, file_plan.build, nullptr, nullptr, nullptr, nullptr,
                 false, dep_pkg.label);
+            if (HasThreadBail() || !dep_source.diagnostics.empty()) {
+              ClearThreadBail();
+              continue;
+            }
           }
           dep_program.library_build = true;
           const auto report = progress::CurrentPassReport();
           check_package_for_snapshot(dep_program, &report);
+          if (HasThreadBail()) {
+            ClearThreadBail();
+            continue;
+          }
           check_borrows(dep_program, timings.counters.borrow_work, false,
                         nullptr, &report);
+          if (HasThreadBail()) {
+            ClearThreadBail();
+            continue;
+          }
           ReportPinning(dep_program, dep_source, PinningFailure::kCollect);
           async_transform(dep_program, false, report.m_Work);
+          if (HasThreadBail()) {
+            ClearThreadBail();
+            continue;
+          }
           bool dep_units_clean =
               dep_program.phases_complete && dep_program.borrows_checked &&
               dep_source.diagnostics.empty() && dep_source.warnings.empty();
@@ -537,11 +576,15 @@ std::expected<void, std::string> SnapshotPlan::Load(
               active_pkg_snapshots[dep_id] = &it->second;
             }
           }
+#if defined(__cpp_exceptions)
         } catch (const Stop&) {
+          ClearThreadBail();
           continue;
         }
+#endif
       }
     });
+    ClearThreadBail();
     if (secret_error) {
       return std::unexpected(*secret_error);
     }

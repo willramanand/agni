@@ -24,7 +24,10 @@
 #include "daemon/daemon_cache.h"
 #include "daemon/warm_program.h"
 #include "diagnostics/diagnostic.h"
+#include "diagnostics/recovery.h"
+#if defined(__cpp_exceptions)
 #include "diagnostics/stop.h"
+#endif
 #include "driver/build_identity.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
@@ -378,28 +381,41 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
         bool root_installed = false;
         bool needs_full = false;
         bool stopped = false;
-        // Wave R6e: remove once Stop is eliminated globally.
+        ClearThreadBail();
+#if defined(__cpp_exceptions)
+        // Wave R6g-final: auto-eliminated under -fno-exceptions.
         try {
+#endif
           // Run prepare_root BEFORE forget_root_checking so an invalid
           // `@target::...` error in root leaves `candidate->program`
           // completely untouched!
           prepare_root(source, module, file_plan.source_plan.get(),
                        file_plan.build, inactive);
-          forget_root_checking(*candidate->program);
-          install_root(*candidate->program, source, std::move(module),
-                       std::move(inactive));
-          root_installed = true;
-          if (!RefuseStdOnly(*candidate->program->units[0])) {
+          if (HasThreadBail()) {
             stopped = true;
           } else {
-            const auto report = progress::CurrentPassReport();
-            timings.measure("resolve_and_typecheck", [&] {
-              recheck_root(*candidate->program, options.executable, needs_full,
-                           &report);
-            });
+            forget_root_checking(*candidate->program);
+            install_root(*candidate->program, source, std::move(module),
+                         std::move(inactive));
+            root_installed = true;
+            if (!RefuseStdOnly(*candidate->program->units[0])) {
+              stopped = true;
+            } else {
+              const auto report = progress::CurrentPassReport();
+              timings.measure("resolve_and_typecheck", [&] {
+                recheck_root(*candidate->program, options.executable,
+                             needs_full, &report);
+              });
+            }
           }
+#if defined(__cpp_exceptions)
         } catch (const Stop&) {
           stopped = true;
+        }
+#endif
+        if (HasThreadBail()) {
+          stopped = true;
+          ClearThreadBail();
         }
         bool non_root_diag = false;
         for (std::size_t i = 1; i < candidate->program->units.size(); ++i) {
@@ -423,25 +439,44 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
         if (!stopped && !needs_full && !non_root_diag && !hit_budget) {
           checks["types"] = "passed";
           active = "ownership";
-          // Wave R6e: remove once Stop is eliminated globally.
+          bool ownership_failed = false;
+          ClearThreadBail();
+#if defined(__cpp_exceptions)
+          // Wave R6g-final: auto-eliminated under -fno-exceptions.
           try {
+#endif
             const auto report = progress::CurrentPassReport();
             timings.measure("reference_loans", [&] {
               check_borrows(*candidate->program, timings.counters.borrow_work,
                             true, nullptr, &report);
             });
-            if (!ReportPinning(*candidate->program, source)) {
+            if (HasThreadBail() || !source.diagnostics.empty()) {
+              ownership_failed = true;
+            } else if (!ReportPinning(*candidate->program, source)) {
               if (stamps_ok) {
                 ReturnWarmCandidate(candidate, true);
               }
               return warm;
+            } else {
+              async_transform(*candidate->program, true, report.m_Work);
+              if (HasThreadBail() || !source.diagnostics.empty()) {
+                ownership_failed = true;
+              }
             }
-            async_transform(*candidate->program, true, report.m_Work);
+#if defined(__cpp_exceptions)
           } catch (const Stop&) {
             if (stamps_ok) {
               ReturnWarmCandidate(candidate, true);
             }
             throw;
+          }
+#endif
+          if (ownership_failed) {
+            if (stamps_ok) {
+              ReturnWarmCandidate(candidate, true);
+            }
+            SetThreadBail(ThreadBailKind::kStop);
+            return warm;
           }
           checks["ownership"] = "passed";
           active.clear();

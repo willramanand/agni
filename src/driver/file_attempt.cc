@@ -1,13 +1,18 @@
 #include "driver/file_attempt.h"
 
+#if defined(__cpp_exceptions)
 #include <exception>
+#endif
 #include <filesystem>
 #include <iostream>
 #include <optional>
 #include <system_error>
 
 #include "diagnostic_render.hpp"
+#include "diagnostics/recovery.h"
+#if defined(__cpp_exceptions)
 #include "diagnostics/stop.h"
+#endif
 #include "driver/file_export.h"
 #include "driver/file_request.h"
 #include "driver/file_session.h"
@@ -112,10 +117,14 @@ int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
   FileSession session(argc, argv, exporter);
   const ActiveStages stages(session.timings.stages);
   const progress::Session progress_session;
-  // Wave R6e: remove once Stop is eliminated globally.
+  ClearThreadBail();
+#if defined(__cpp_exceptions)
+  // Wave R6g-final: auto-eliminated under -fno-exceptions.
   try {
+#endif
     if (!session.Prepare(argc, argv)) {
-      if (!session.source.diagnostics.empty()) {
+      if (HasThreadBail() || !session.source.diagnostics.empty()) {
+        ClearThreadBail();
         session.RecordFailure();
         return session.ReportFailure();
       }
@@ -123,6 +132,7 @@ int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
     }
     auto result = session.Execute(attempt);
     if (!result) {
+      ClearThreadBail();
       if (summary_stale) {
         *summary_stale = true;
         return 0;
@@ -134,14 +144,18 @@ int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
       }
       return session.ReportFailure();
     }
-    if (!session.source.diagnostics.empty()) {
+    if (HasThreadBail() || !session.source.diagnostics.empty()) {
+      ClearThreadBail();
       session.RecordFailure();
       return session.ReportFailure();
     }
     return *result;
+#if defined(__cpp_exceptions)
   } catch (const Stop&) {
+    ClearThreadBail();
     session.RecordFailure();
   } catch (const std::exception& error) {
+    ClearThreadBail();
     session.source.diagnostics.push_back(
         {"E9000", error.what(), {0, 0}, std::nullopt});
     if (!session.active.empty()) {
@@ -149,5 +163,6 @@ int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
     }
   }
   return session.ReportFailure();
+#endif
 }
 }  // namespace crux

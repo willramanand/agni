@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#if defined(__cpp_exceptions)
 #include <exception>
+#endif
 #include <filesystem>
 #include <iostream>
 #include <mutex>
@@ -17,6 +19,7 @@
 #include "daemon.hpp"
 #include "daemon/daemon_cache.h"
 #include "diagnostic_render.hpp"
+#include "diagnostics/recovery.h"
 #include "driver/file_attempt.h"
 #include "driver/file_export.h"
 #include "driver/identity_record.h"
@@ -191,8 +194,11 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
           cargv.push_back(a.data());
         }
         cargv.push_back(nullptr);
-        // Wave R6e: boundary catch for exceptions from out-of-scope layers.
+        ClearThreadBail();
+#if defined(__cpp_exceptions)
+        // Wave R6g-final: auto-eliminated under -fno-exceptions.
         try {
+#endif
           resp.exit_code = crux::run_on_frontend_stack([&] {
             const auto outcome = RunWithSummaryRetry(
                 [&](FileAttempt attempt) -> FileAttemptOutcome {
@@ -205,6 +211,7 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
                 [&] {
                   scope.DiscardOutput();
                   ResetCompilerGlobals();
+                  ClearThreadBail();
                   SetStderrIsTerminalOverride(req.stderr_tty);
                 });
             if (outcome.summary_stale) {
@@ -214,6 +221,7 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
             }
             return outcome.exit_code;
           });
+#if defined(__cpp_exceptions)
         } catch (const std::exception& error) {
           std::cerr << tool_name << ": fatal error: " << error.what() << '\n';
           resp.exit_code = 1;
@@ -221,6 +229,8 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
           std::cerr << tool_name << ": unknown fatal error\n";
           resp.exit_code = 1;
         }
+#endif
+        ClearThreadBail();
       }
       resp.daemon_hit = DaemonConsumeCacheHit();
     }

@@ -19,7 +19,9 @@
 #include "cache/summary.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
+#if defined(__cpp_exceptions)
 #include "diagnostics/stop.h"
+#endif
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/file_session.h"
@@ -149,15 +151,33 @@ void RecordBodyWork(Timings& timings, const BodyCheckRunStats& bstats) {
   auto& timings = session.timings;
   BodyCheckRunStats body_stats;
   const auto report = progress::CurrentPassReport();
-  // Wave R6e: remove once Stop is eliminated globally.
+  bool stopped = false;
+  ClearThreadBail();
+#if defined(__cpp_exceptions)
+  // Wave R6g-final: auto-eliminated under -fno-exceptions.
   try {
     timings.measure("resolve_and_typecheck",
                     [&] { check(program, is_exec, &body_stats, &report); });
   } catch (const Stop&) {
+    stopped = true;
+  }
+#else
+  timings.measure("resolve_and_typecheck",
+                  [&] { check(program, is_exec, &body_stats, &report); });
+#endif
+  if (HasThreadBail()) {
+    stopped = true;
+    ClearThreadBail();
+  }
+  if (stopped) {
     RecordBodyWork(timings, body_stats);
     if (!((modules.std_hydrated_units > 0 || modules.pkg_hydrated_units > 0) &&
           program.snapshot_reclaim_failed)) {
-      throw;
+      if (summaries && summaries->stale) {
+        return std::unexpected(SummaryStale{});
+      }
+      SetThreadBail(ThreadBailKind::kStop);
+      return {};
     }
   }
   if (summaries && summaries->stale) {
@@ -166,10 +186,16 @@ void RecordBodyWork(Timings& timings, const BodyCheckRunStats& bstats) {
   if ((modules.std_hydrated_units > 0 || modules.pkg_hydrated_units > 0) &&
       program.snapshot_reclaim_failed) {
     modules.ReloadFromSource(session, file_plan, snapshots, summaries, program);
+    ClearThreadBail();
     timings.measure("resolve_and_typecheck",
                     [&] { check(program, is_exec, &body_stats, &report); });
     if (summaries && summaries->stale) {
+      ClearThreadBail();
       return std::unexpected(SummaryStale{});
+    }
+    if (HasThreadBail()) {
+      RecordBodyWork(timings, body_stats);
+      return {};
     }
   }
   RecordBodyWork(timings, body_stats);
@@ -219,24 +245,18 @@ CHeader LibraryHeader(const FileRequest& file_request,
     const auto facts_env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
     const auto facts_file =
         facts_env ? *facts_env : std::optional<std::string>{};
+    ClearThreadBail();
     if (!facts_file) {
       check_borrows(program, timings.counters.borrow_work, false, nullptr,
                     &report);
       return;
     }
     BorrowFacts facts;
-    const auto write = [&] { WriteBorrowFacts(*facts_file, facts, source); };
-    // Wave R6e: remove once Stop is eliminated globally.
-    try {
-      check_borrows(program, timings.counters.borrow_work, false, &facts,
-                    &report);
-    } catch (const Stop&) {
-      write();
-      throw;
-    }
-    write();
+    check_borrows(program, timings.counters.borrow_work, false, &facts,
+                  &report);
+    WriteBorrowFacts(*facts_file, facts, source);
   });
-  if (!source.diagnostics.empty()) {
+  if (HasThreadBail() || !source.diagnostics.empty()) {
     return {};
   }
   if (const auto collected = collect_consumed_surfaces(program); !collected) {
@@ -292,6 +312,9 @@ std::expected<CHeader, SummaryStale> CheckFileProgram(
     FileSession& session, const FilePlan& file_plan, ModuleLoad& modules,
     SnapshotPlan& snapshots, Program& program, BodySummaries* summaries,
     FileCheckOptions options) {
+  if (HasThreadBail() || program.units.empty()) {
+    return {};
+  }
   auto& active = session.active;
   auto& checks = session.checks;
   active = "types";
@@ -302,6 +325,9 @@ std::expected<CHeader, SummaryStale> CheckFileProgram(
                                        program, summaries, options.executable);
       !types_ok) {
     return std::unexpected(types_ok.error());
+  }
+  if (HasThreadBail()) {
+    return {};
   }
   auto header = LibraryHeader(session.file_request, file_plan, session.source,
                               program, options.syntax_failed);
@@ -324,7 +350,7 @@ std::expected<CHeader, SummaryStale> CheckFileProgram(
       !ownership_ok) {
     return std::unexpected(ownership_ok.error());
   }
-  if (!session.source.diagnostics.empty()) {
+  if (HasThreadBail() || !session.source.diagnostics.empty()) {
     return {};
   }
   PublishCheckedStd(modules, snapshots, program, session.timings);
