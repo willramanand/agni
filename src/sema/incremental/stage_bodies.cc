@@ -66,8 +66,8 @@ std::optional<StagedBodies> StageBodyChanges(
       refuse_std_only(tmp_unit);
       std::optional<BuildConfig> pkg_build;
       SelectTarget(*tmp_unit.source, tmp_unit.module,
-                    program.build.for_package(old_unit.package_id, pkg_build),
-                    item.inactive);
+                   program.build.for_package(old_unit.package_id, pkg_build),
+                   item.inactive);
       if (!old_unit.package_id.empty()) {
         tmp_unit.module.name = old_unit.package_id + '.' + tmp_unit.module.name;
       }

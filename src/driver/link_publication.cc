@@ -169,7 +169,7 @@ void LinkPublication::PublishSharedDependencies(
           cache_state.stat_index.product_digest_of(dst_rt, kDevDepsMaxBytes);
       if (existing && existing->size == dev_deps_result->runtime_digest.size &&
           DigestEqual(existing->digest,
-                       dev_deps_result->runtime_digest.digest)) {
+                      dev_deps_result->runtime_digest.digest)) {
         need_place = false;
       }
     }
@@ -188,7 +188,7 @@ void LinkPublication::PublishSharedDependencies(
         if (!existing ||
             existing->size != dev_deps_result->runtime_digest.size ||
             !DigestEqual(existing->digest,
-                          dev_deps_result->runtime_digest.digest)) {
+                         dev_deps_result->runtime_digest.digest)) {
           throw;
         }
       }
