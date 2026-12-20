@@ -1084,3 +1084,4 @@ src/modules.cpp,src/modules/discovery.cc,modules,src/modules/discovery.cc,5,all,
 src/modules.cpp,src/modules/loader.h,modules,src/modules/loader.h,5,all,,split by responsibility
 src/target.hpp,src/abi/CallingConvention.hpp,abi,src/abi/CallingConvention.hpp,3,all,,stable calling convention values
 src/checker.cpp,src/sema/InstanceTypes.cpp,sema,src/sema/InstanceTypes.cpp,6,all,crux_frontend,materialize substituted type instances and check concrete atomic and cast operands
+src/checker.cpp,src/sema/AssociatedTypes.cpp,sema,src/sema/AssociatedTypes.cpp,6,all,crux_frontend,resolve associated projections and refresh early instance fields after conformance registration

@@ -40,6 +40,12 @@ std::string associated_bound_miss(Program& program,
                                   const Type& argument, const std::string& name,
                                   const Type& projected);
 
+// Revisit instances created before their declarations' conformances were known.
+void ReprojectInstanceFields(Program& program);
+// The first marker the concrete associated type fails, or nullptr.
+const char* AssociatedMarkerMiss(const Program& program,
+                                 const GenericParam& bound, const Type& type);
+
 }  // namespace crux
 
 #endif  // AGNI_SRC_SEMA_ASSOCIATED_TYPES_H_
