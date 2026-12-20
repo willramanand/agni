@@ -136,7 +136,6 @@ src/interner.cpp,src/base/interner.cc,base,src/base/interner.cc,2,all,crux-type-
 src/interner.hpp,src/base/interner.h,base,src/base/interner.h,2,all,,relocate or retain
 src/ir_failure.cpp,src/ir_failure.cpp,backend,src/backend/ir_failure.cc,7,all,crux_frontend,relocate or retain
 src/lang_items.hpp,src/language/lang_items.h,language,src/language/lang_items.h,3,all,,relocate or retain
-src/layout.cpp,src/ir/record_layout.cc,ir,src/ir/record_layout.cc,3,all,crux_frontend,relocate or retain
 src/layout.hpp,src/ir/record_layout.h,ir,src/ir/record_layout.h,3,all,,relocate or retain
 src/lint.cpp,src/lint.cpp,lint,src/lint/lint.cc,6,all,crux_frontend,split by responsibility
 src/lint_idioms.def,src/lint_idioms.def,lint,src/lint/lint_idioms.def,6,all,,relocate or retain
@@ -1024,3 +1023,4 @@ src/checker.cpp,src/sema/generics/self_types.h,sema,src/sema/generics/self_types
 src/checker.cpp,src/sema/generics/self_types.cc,sema,src/sema/generics/self_types.cc,6,all,crux_frontend,resolve Self and determine borrows for async requirement projections
 src/checker.cpp,src/sema/generics/bounds.h,sema,src/sema/generics/bounds.h,6,all,,resolve declaration and local generic bounds with explicit source and closure policies
 src/checker.cpp,src/sema/generics/bounds.cc,sema,src/sema/generics/bounds.cc,6,all,crux_frontend,resolve declaration and local generic bounds with explicit source and closure policies
+src/layout.cpp,src/ir/record_layout.cc,ir,src/ir/record_layout.cc,3,all,agni_ir,shared record layout policy
