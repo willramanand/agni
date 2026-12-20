@@ -1118,3 +1118,6 @@ src/checker.cpp,src/sema/conformance/DefaultMethods.hpp,sema,src/sema/conformanc
 src/checker.cpp,src/sema/conformance/DefaultMethods.cpp,sema,src/sema/conformance/DefaultMethods.cpp,6,all,crux_frontend,synthesize specialized default methods in the implementing module arena
 src/checker.cpp,src/sema/conformance/AssociatedChecks.hpp,sema,src/sema/conformance/AssociatedChecks.hpp,6,all,,defer associated interface obligations until registration and marker checks until traits settle
 src/checker.cpp,src/sema/conformance/AssociatedChecks.cpp,sema,src/sema/conformance/AssociatedChecks.cpp,6,all,crux_frontend,defer associated interface obligations until registration and marker checks until traits settle
+src/lowering/module.cpp,src/lowering/TextEmission.cpp,lowering,src/lowering/TextEmission.cpp,7,all,agni_lowering,text sink adapter for typed emission
+src/lowering/module.cpp,src/lowering/SourcePaths.hpp,lowering,src/lowering/SourcePaths.hpp,7,all,,source remapping query for panic and debug paths
+src/lowering/module.cpp,src/lowering/SourcePaths.cpp,lowering,src/lowering/SourcePaths.cpp,7,all,agni_lowering,component-aware platform source path remapping
