@@ -50,6 +50,7 @@
 #include "driver/object_build.h"
 #include "driver/output_guard.h"
 #include "driver/output_plan.h"
+#include "driver/partition_inputs.h"
 #include "driver/snapshot_plan.h"
 #include "driver/summary_plan.h"
 #include "driver/summary_retry.h"
@@ -292,159 +293,9 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         fs::create_directories(cache);
         const auto object_directory = fs::absolute(file_request.cache_root / "objects");
         fs::create_directories(object_directory);
-        // P2 b4: each unit's CGU input after the borrow check (memos dropped: the summary
-        // predictions filled them before the bodies' bits existed); a skipped unit's must equal
-        // the one its summary recorded, else the build reruns without summaries.
-        std::vector<std::string> unit_inputs;
-        const auto summary_reach_file = fs::absolute(file_request.cache_root / request_slot / "summaries.reach");
-        std::optional<SummaryReachMap> summary_reach;
-        std::optional<SummaryReachMap> std_reach;
-        const Digest build_secret = input_probe.secret_value ? *input_probe.secret_value : cache_secret();
-        if (warm.reused && warm.cached && warm.cached->secret == build_secret &&
-            warm.cached->unit_inputs.size() == program.units.size()) {
-            // Phase 4A + 7A: clean units and interface-unchanged dirty non-root units keep their
-            // invariant interface surface hashes & unit_inputs; recompute ONLY dirty units fresh!
-            if (warm.cached->interface_surface_hashes.size() == program.units.size()) {
-                auto restored = std::make_unique<Program::InterfaceSurfaces>();
-                restored->hashes = warm.cached->interface_surface_hashes;
-                restored->interface_fingerprints = warm.cached->interface_fingerprints;
-                if (warm.root_dirty) {
-                    restored->hashes[0].clear();
-                    if (!restored->interface_fingerprints.empty()) {
-                        restored->interface_fingerprints[0] = {};
-                    }
-                }
-                restored->units_by_module = warm.cached->units_by_module;
-                program.interface_surfaces = std::move(restored);
-            }
-            unit_inputs = warm.cached->unit_inputs;
-            for (const size_t u : warm.dirty_units) {
-                if (u < unit_inputs.size()) {
-                    unit_inputs[u] = unit_input_digest(program, u, &timings.counters.bytes_hashed);
-                }
-            }
-            summary_reach = warm.cached->cached_summary_reach;
-            program.body_summaries = warm.cached->cached_body_summaries.get();
-        } else if (summaries) {
-            timings.measure("summary_verify", [&] {
-                program.interface_surfaces.reset();
-                program.deep_interface_hashes.reset();
-                // P2 b1: on the pool (-j), one task per unit.
-                const size_t units = program.units.size();
-                unit_inputs = unit_input_digests(
-                    program, file_request.jobs ? std::min(file_request.jobs, units) : default_workers(units),
-                    &timings.counters.bytes_hashed);
-                for (size_t u = 0; u < units; ++u) {
-                    if (summaries->skips(u) &&
-                        std::string_view(unit_inputs[u]) !=
-                            std::string_view(
-                                reinterpret_cast<const char*>(summaries->used[u]->input.data()),
-                                hash_size)) {
-                        throw SummaryStale{};
-                    }
-                }
-            });
-        }
-        if (summaries && summaries->skipped_units > 0) {
-            check_cache_links(file_request.cache_root, request_slot);
-            uint64_t total_source_bytes = 0;
-            for (const auto& u : program.units) {
-                total_source_bytes += u->source->text.size();
-            }
-            if (auto cached_reach =
-                    daemon_lookup_summary_reach(summary_reach_file, summaries->secret)) {
-                summary_reach = std::move(*cached_reach);
-            } else {
-                summary_reach = read_summary_reach(summaries->secret, summary_reach_file,
-                                                   summary_size_bound(total_source_bytes));
-                if (summary_reach) {
-                    daemon_store_summary_reach(summary_reach_file, summaries->secret,
-                                               *summary_reach);
-                }
-            }
-            if (summaries->std_skipped_units > 0 && snapshots.std_cache && snapshots.std_cache->enabled()) {
-                std_reach = snapshots.std_cache->load_reach(snapshots.std_ctx_key);
-                if (std_reach) {
-                    if (!summary_reach) {
-                        summary_reach.emplace();
-                    }
-                    size_t hydrated_reach = 0;
-                    for (size_t u = 0; u < program.units.size(); ++u) {
-                        if (!summaries->used_std[u] || u >= summaries->predict.size() ||
-                            u >= summaries->std_predict.size()) {
-                            continue;
-                        }
-                        const std::string local_key(
-                            reinterpret_cast<const char*>(summaries->predict[u].data()), hash_size);
-                        const std::string std_key(
-                            reinterpret_cast<const char*>(summaries->std_predict[u].data()),
-                            hash_size);
-                        if (!summary_reach->units.contains(local_key)) {
-                            if (const auto found = std_reach->units.find(std_key);
-                                found != std_reach->units.end()) {
-                                summary_reach->units.emplace(local_key, found->second);
-                                ++hydrated_reach;
-                            }
-                        }
-                    }
-                    if (file_request.explain_cache && hydrated_reach > 0) {
-                        const progress::Hold quiet;
-                        std::cerr << "[cache] stdlib cache hydrated " << hydrated_reach
-                                  << " stdlib module summaries\n";
-                    }
-                }
-            }
-            if (summary_reach) {
-                for (size_t u = 0; u < program.units.size(); ++u) {
-                    if (!summaries->skips(u) || u >= summaries->predict.size() ||
-                        !summaries->used[u]) {
-                        continue;
-                    }
-                    const std::string cur_key(
-                        reinterpret_cast<const char*>(summaries->predict[u].data()), hash_size);
-                    if (summary_reach->units.contains(cur_key)) {
-                        continue;
-                    }
-                    const std::string used_key(
-                        reinterpret_cast<const char*>(summaries->used[u]->predict.data()),
-                        hash_size);
-                    if (const auto found = summary_reach->units.find(used_key);
-                        found != summary_reach->units.end()) {
-                        summary_reach->units.emplace(cur_key, found->second);
-                    }
-                }
-            }
-        }
-        const auto make_reach_options = [&]() {
-            ReachabilityOptions opts;
-            opts.disabled = false;
-            opts.is_exec = !file_plan.library;
-            opts.library = file_plan.library;
-            opts.test_build = file_request.test_build;
-            opts.bench_build = file_request.bench_build;
-            opts.whole_program = file_plan.optimize && o2_cgus() == O2Cgus::whole;
-            if (file_plan.fuzzer) {
-                opts.fuzz_target = FuzzTargetFunction(program, file_request.fuzz_target)->link_name;
-            }
-            return opts;
-        };
-        // D33: one object per CGU, and under --emit-llvm one `ir/<i>.ll` each (D35).
-        const auto cgus = timings.measure("partition", [&] {
-            return partition(program, file_request.opt_level, make_reach_options(),
-                             summary_reach ? &*summary_reach : nullptr,
-                             &timings.counters.borrow_work);
-        });
-        timings.counters.instances = cgus.instances.size();        // R4c c4 (D117)
-        timings.counters.instances_placed = cgus.instances_placed; // P2 b7
-        {
-            const auto vstats = last_instance_verdict_stats();
-            timings.counters.instance_verdict_hits = vstats.reused_count;
-            timings.counters.instance_verdict_misses = vstats.new_count + vstats.invalidated_count;
-        }
-        timings.counters.split_surface_cutoffs = summaries ? summaries->split_surface_cutoffs : 0;
-        timings.counters.split_surface_invalidations =
-            summaries ? summaries->split_surface_invalidations : 0;
-        timings.counters.summary_view_edges = program.summary_view_edges;
+        PartitionInputs inputs;
+        const auto cgus = inputs.Prepare(file_request, file_plan, program, input_probe, warm,
+                                         snapshots, summary_plan, timings);
         const size_t cgu_count = cgus.cgus.size();
         const auto object_name = [](size_t i) { return "cgu-" + std::to_string(i) + ".o"; };
         const auto ir_name = [](size_t i) { return std::to_string(i) + ".ll"; };
@@ -516,7 +367,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             }
         }
         UnitInputs unit_input(program, &timings.counters.bytes_hashed,
-                              !unit_inputs.empty() ? &unit_inputs : nullptr);
+                              !inputs.unit_inputs.empty() ? &inputs.unit_inputs : nullptr);
         // P2 a4 (D-P2.31): O2 per-module CGUs copy bodies of the units they call, so each is
         // keyed by copy_key of its cgu_keys key (`base_keys`) and the callees its last build
         // referenced (`<slot>/copies`); a CGU without a record always rebuilds.
@@ -2379,9 +2230,9 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         }
         if (!warm.reused) {
             summary_plan.Publish(file_request, snapshots, timings,
-                                 {program, cgus, callees, unit_inputs, summary_reach_file,
-                                  summary_reach ? &*summary_reach : nullptr,
-                                  std_reach ? &*std_reach : nullptr, use_store});
+                                 {program, cgus, callees, inputs.unit_inputs, inputs.summary_reach_file,
+                                  inputs.summary_reach ? &*inputs.summary_reach : nullptr,
+                                  inputs.std_reach ? &*inputs.std_reach : nullptr, use_store});
         }
         std::vector<Digest> saved_source_digests;
         // P1c 15 (D42): the input manifest, written last: it vouches for the CGU manifest and
@@ -2508,8 +2359,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         if (!file_request.json) {
             std::cout << "Built " << file_request.output.string() << (hit ? " (cache hit)" : "") << '\n';
         }
-        WarmBuildData warm_data{secret, unit_inputs, source_fingerprints, saved_source_digests,
-                                summary_reach, summaries ? &*summaries : nullptr};
+        WarmBuildData warm_data{secret, inputs.unit_inputs, source_fingerprints, saved_source_digests,
+                                inputs.summary_reach, summaries ? &*summaries : nullptr};
         StoreWarmProgram(warm, source, program, &warm_data);
         // In daemon mode, NEVER call std::_Exit(0): return cleanly to the server loop!
         if (daemon_is_server_process()) {

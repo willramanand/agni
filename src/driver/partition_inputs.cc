@@ -1,0 +1,237 @@
+#include "driver/partition_inputs.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "base/digest.h"
+#include "build_cache.hpp"
+#include "codegen/cgu.hpp"
+#include "codegen/instances.hpp"
+#include "codegen/pool.hpp"
+#include "codegen/reachability.hpp"
+#include "daemon_cache.hpp"
+#include "driver/file_plan.h"
+#include "driver/file_request.h"
+#include "driver/noop_probe.h"
+#include "driver/output_plan.h"
+#include "driver/snapshot_plan.h"
+#include "driver/summary_plan.h"
+#include "driver/warm_recheck.h"
+#include "hash.hpp"
+#include "model/function.h"
+#include "model/interface.h"
+#include "model/program.h"
+#include "model/summary_stale.h"
+#include "model/unit.h"
+#include "noop.hpp"
+#include "progress.hpp"
+#include "source/source_file.h"
+#include "stdlib_cache.hpp"
+#include "summary.hpp"
+
+namespace crux {
+namespace fs = std::filesystem;
+namespace {
+ReachabilityOptions ReachOptions(const FileRequest& file_request,
+                                 const FilePlan& file_plan,
+                                 const Program& program) {
+  ReachabilityOptions opts;
+  opts.disabled = false;
+  opts.is_exec = !file_plan.library;
+  opts.library = file_plan.library;
+  opts.test_build = file_request.test_build;
+  opts.bench_build = file_request.bench_build;
+  opts.whole_program = file_plan.optimize && o2_cgus() == O2Cgus::whole;
+  if (file_plan.fuzzer) {
+    opts.fuzz_target =
+        FuzzTargetFunction(program, file_request.fuzz_target)->link_name;
+  }
+  return opts;
+}
+
+void VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& file_request,
+                      Program& program, const NoopProbe& input_probe,
+                      const WarmRecheck& warm, SummaryPlan& summary_plan,
+                      Timings& timings) {
+  auto& unit_inputs = inputs.unit_inputs;
+  auto& summaries = summary_plan.bodies;
+  const Digest build_secret =
+      input_probe.secret_value ? *input_probe.secret_value : cache_secret();
+  if (warm.reused && warm.cached && warm.cached->secret == build_secret &&
+      warm.cached->unit_inputs.size() == program.units.size()) {
+    // Phase 4A + 7A: clean units and interface-unchanged dirty non-root units
+    // keep their invariant interface surface hashes & unit_inputs; recompute
+    // ONLY dirty units fresh!
+    if (warm.cached->interface_surface_hashes.size() == program.units.size()) {
+      auto restored = std::make_unique<Program::InterfaceSurfaces>();
+      restored->hashes = warm.cached->interface_surface_hashes;
+      restored->interface_fingerprints = warm.cached->interface_fingerprints;
+      if (warm.root_dirty) {
+        restored->hashes[0].clear();
+        if (!restored->interface_fingerprints.empty()) {
+          restored->interface_fingerprints[0] = {};
+        }
+      }
+      restored->units_by_module = warm.cached->units_by_module;
+      program.interface_surfaces = std::move(restored);
+    }
+    unit_inputs = warm.cached->unit_inputs;
+    for (const std::size_t u : warm.dirty_units) {
+      if (u < unit_inputs.size()) {
+        unit_inputs[u] =
+            unit_input_digest(program, u, &timings.counters.bytes_hashed);
+      }
+    }
+    inputs.summary_reach = warm.cached->cached_summary_reach;
+    program.body_summaries = warm.cached->cached_body_summaries.get();
+  } else if (summaries) {
+    timings.measure("summary_verify", [&] {
+      program.interface_surfaces.reset();
+      program.deep_interface_hashes.reset();
+      // P2 b1: on the pool (-j), one task per unit.
+      const std::size_t units = program.units.size();
+      unit_inputs = unit_input_digests(program,
+                                       file_request.jobs
+                                           ? std::min(file_request.jobs, units)
+                                           : default_workers(units),
+                                       &timings.counters.bytes_hashed);
+      for (std::size_t u = 0; u < units; ++u) {
+        if (summaries->skips(u) &&
+            std::string_view(unit_inputs[u]) !=
+                std::string_view(reinterpret_cast<const char*>(
+                                     summaries->used[u]->input.data()),
+                                 hash_size)) {
+          throw SummaryStale{};
+        }
+      }
+    });
+  }
+}
+void LoadReachability(PartitionInputs& inputs, const FileRequest& file_request,
+                      const Program& program, SnapshotPlan& snapshots,
+                      SummaryPlan& summary_plan) {
+  auto& summaries = summary_plan.bodies;
+  const auto& request_slot = summary_plan.request_slot;
+  const auto& summary_reach_file = inputs.summary_reach_file;
+  auto& summary_reach = inputs.summary_reach;
+  auto& std_reach = inputs.std_reach;
+  if (summaries && summaries->skipped_units > 0) {
+    check_cache_links(file_request.cache_root, request_slot);
+    std::uint64_t total_source_bytes = 0;
+    for (const auto& u : program.units) {
+      total_source_bytes += u->source->text.size();
+    }
+    if (auto cached_reach = daemon_lookup_summary_reach(summary_reach_file,
+                                                        summaries->secret)) {
+      summary_reach = std::move(*cached_reach);
+    } else {
+      summary_reach =
+          read_summary_reach(summaries->secret, summary_reach_file,
+                             summary_size_bound(total_source_bytes));
+      if (summary_reach) {
+        daemon_store_summary_reach(summary_reach_file, summaries->secret,
+                                   *summary_reach);
+      }
+    }
+    if (summaries->std_skipped_units > 0 && snapshots.std_cache &&
+        snapshots.std_cache->enabled()) {
+      std_reach = snapshots.std_cache->load_reach(snapshots.std_ctx_key);
+      if (std_reach) {
+        if (!summary_reach) {
+          summary_reach.emplace();
+        }
+        std::size_t hydrated_reach = 0;
+        for (std::size_t u = 0; u < program.units.size(); ++u) {
+          if (!summaries->used_std[u] || u >= summaries->predict.size() ||
+              u >= summaries->std_predict.size()) {
+            continue;
+          }
+          const std::string local_key(
+              reinterpret_cast<const char*>(summaries->predict[u].data()),
+              hash_size);
+          const std::string std_key(
+              reinterpret_cast<const char*>(summaries->std_predict[u].data()),
+              hash_size);
+          if (!summary_reach->units.contains(local_key)) {
+            if (const auto found = std_reach->units.find(std_key);
+                found != std_reach->units.end()) {
+              summary_reach->units.emplace(local_key, found->second);
+              ++hydrated_reach;
+            }
+          }
+        }
+        if (file_request.explain_cache && hydrated_reach > 0) {
+          const progress::Hold quiet;
+          std::cerr << "[cache] stdlib cache hydrated " << hydrated_reach
+                    << " stdlib module summaries\n";
+        }
+      }
+    }
+    if (summary_reach) {
+      for (std::size_t u = 0; u < program.units.size(); ++u) {
+        if (!summaries->skips(u) || u >= summaries->predict.size() ||
+            !summaries->used[u]) {
+          continue;
+        }
+        const std::string cur_key(
+            reinterpret_cast<const char*>(summaries->predict[u].data()),
+            hash_size);
+        if (summary_reach->units.contains(cur_key)) {
+          continue;
+        }
+        const std::string used_key(
+            reinterpret_cast<const char*>(summaries->used[u]->predict.data()),
+            hash_size);
+        if (const auto found = summary_reach->units.find(used_key);
+            found != summary_reach->units.end()) {
+          summary_reach->units.emplace(cur_key, found->second);
+        }
+      }
+    }
+  }
+}
+}  // namespace
+
+Partition PartitionInputs::Prepare(
+    const FileRequest& file_request, const FilePlan& file_plan,
+    Program& program, const NoopProbe& input_probe, const WarmRecheck& warm,
+    SnapshotPlan& snapshots, SummaryPlan& summary_plan, Timings& timings) {
+  auto& summaries = summary_plan.bodies;
+  summary_reach_file = fs::absolute(
+      file_request.cache_root / summary_plan.request_slot / "summaries.reach");
+  VerifyUnitInputs(*this, file_request, program, input_probe, warm,
+                   summary_plan, timings);
+  LoadReachability(*this, file_request, program, snapshots, summary_plan);
+  // D33: one object per CGU, and under --emit-llvm one `ir/<i>.ll` each (D35).
+  auto cgus = timings.measure("partition", [&] {
+    return partition(program, file_request.opt_level,
+                     ReachOptions(file_request, file_plan, program),
+                     summary_reach ? &*summary_reach : nullptr,
+                     &timings.counters.borrow_work);
+  });
+  timings.counters.instances = cgus.instances.size();         // R4c c4 (D117)
+  timings.counters.instances_placed = cgus.instances_placed;  // P2 b7
+  {
+    const auto vstats = last_instance_verdict_stats();
+    timings.counters.instance_verdict_hits = vstats.reused_count;
+    timings.counters.instance_verdict_misses =
+        vstats.new_count + vstats.invalidated_count;
+  }
+  timings.counters.split_surface_cutoffs =
+      summaries ? summaries->split_surface_cutoffs : 0;
+  timings.counters.split_surface_invalidations =
+      summaries ? summaries->split_surface_invalidations : 0;
+  timings.counters.summary_view_edges = program.summary_view_edges;
+
+  return cgus;
+}
+}  // namespace crux

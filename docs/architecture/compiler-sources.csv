@@ -626,3 +626,5 @@ src/main.cpp,src/driver/file_check.cc,driver,src/driver/file_check.cc,5,all,,che
 src/main.cpp,src/driver/file_check.h,driver,src/driver/file_check.h,5,all,,check and replay types before ownership and dependent surfaces
 src/main.cpp,src/driver/checked_actions.cc,driver,src/driver/checked_actions.cc,5,all,,run optional checks and publish check and documentation outputs
 src/main.cpp,src/driver/checked_actions.h,driver,src/driver/checked_actions.h,5,all,,run optional checks and publish check and documentation outputs
+src/main.cpp,src/driver/partition_inputs.cc,driver,src/driver/partition_inputs.cc,5,all,,validate skipped units before reachability and partition
+src/main.cpp,src/driver/partition_inputs.h,driver,src/driver/partition_inputs.h,5,all,,validate skipped units before reachability and partition
