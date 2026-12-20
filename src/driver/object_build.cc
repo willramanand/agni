@@ -10,10 +10,10 @@
 
 #include "backend/llvm/llvm_api.h"
 #include "backend/llvm/ownership.h"
+#include "backend/x64/emit_x64.h"
 #include "build_cache.hpp"
 #include "codegen/cgu.hpp"
 #include "codegen/emit.hpp"
-#include "codegen/fast_x64.hpp"
 #include "codegen/llvm_sink.hpp"
 #include "driver/dependencies.h"
 #include "driver/file_plan.h"

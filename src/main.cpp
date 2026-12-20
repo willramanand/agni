@@ -10,7 +10,7 @@
 #include "c_header.hpp"
 #include "codegen/cgu.hpp"
 #include "codegen/emit.hpp"
-#include "codegen/fast_x64.hpp"
+#include "backend/x64/emit_x64.h"
 #include "codegen/instances.hpp"
 #include "codegen/link.hpp"
 #include "backend/llvm/llvm_api.h"

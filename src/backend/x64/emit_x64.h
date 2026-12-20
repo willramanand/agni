@@ -1,4 +1,5 @@
-#pragma once
+#ifndef AGNI_SRC_BACKEND_X64_EMIT_X64_H_
+#define AGNI_SRC_BACKEND_X64_EMIT_X64_H_
 
 // Phase 5A: Fast non-LLVM O0 x86_64 codegen backend + deterministic COFF/ELF64 object emitter.
 // Consumes the typed SSA stream from `crux::lowering::lower(...)` directly through a Sink without
@@ -54,3 +55,5 @@ struct FastObjTestResult {
 FastObjTestResult fast_x64_selftest_objects();
 
 } // namespace crux
+
+#endif  // AGNI_SRC_BACKEND_X64_EMIT_X64_H_

@@ -4,7 +4,7 @@
 #include <string_view>
 
 #include "codegen/cgu.hpp"
-#include "codegen/fast_x64.hpp"
+#include "backend/x64/emit_x64.h"
 #include "hash.hpp"
 #include "lowering/api/options.h"
 #include "lowering/ir.hpp"

@@ -48,8 +48,6 @@ src/codegen/cgu.cpp,src/codegen/cgu.cpp,partition,src/partition/partition.cc,7,a
 src/codegen/cgu.hpp,src/codegen/cgu.hpp,partition,src/partition/partition.h,7,all,,relocate or retain
 src/codegen/emit.cpp,src/codegen/emit.cpp,backend,src/backend/emit_object.cc,7,all,crux_codegen,relocate or retain
 src/codegen/emit.hpp,src/codegen/emit.hpp,backend,src/backend/emit_object.h,7,all,,relocate or retain
-src/codegen/fast_x64.cpp,src/codegen/fast_x64.cpp,backend/x64,src/backend/x64/emit_x64.cc,7,all,crux_codegen,split by responsibility
-src/codegen/fast_x64.hpp,src/codegen/fast_x64.hpp,backend/x64,src/backend/x64/emit_x64.h,7,all,,split by responsibility
 src/codegen/instances.cpp,src/codegen/instances.cpp,partition,src/partition/instance_plan.cc,7,all,crux_codegen,split by responsibility
 src/codegen/instances.hpp,src/codegen/instances.hpp,partition,src/partition/instance_plan.h,7,all,,split by responsibility
 src/codegen/link.cpp,src/codegen/link.cpp,link,src/link/link_plan.cc,7,all,crux_codegen,split by responsibility
@@ -545,3 +543,5 @@ src/checker.cpp,src/sema/passes/declaration_recovery.h,sema,src/sema/passes/decl
 src/checker.cpp,src/sema/passes/declaration_recovery.cc,sema,src/sema/passes/declaration_recovery.cc,6,all,crux_frontend,propagate failed declarations across passes
 src/checker.cpp,src/sema/passes/error_wraps.cc,sema,src/sema/passes/error_wraps.cc,6,all,crux_frontend,validate nominal error wrappers
 src/checker.cpp,src/sema/passes/error_wraps.h,sema,src/sema/passes/error_wraps.h,6,all,,validate nominal error wrappers
+src/codegen/fast_x64.cpp,src/backend/x64/emit_x64.cc,backend/x64,src/backend/x64/emit_x64.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.hpp,src/backend/x64/emit_x64.h,backend/x64,src/backend/x64/emit_x64.h,7,all,,split by responsibility

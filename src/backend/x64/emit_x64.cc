@@ -1,4 +1,4 @@
-#include "codegen/fast_x64.hpp"
+#include "backend/x64/emit_x64.h"
 
 #include "lowering/api/options.h"
 #include "lowering/ir.hpp"
