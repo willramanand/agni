@@ -310,9 +310,6 @@ void BuildPlan::ResolveLinks() {
           "PKG0001", "more than " + std::to_string(crux::max_link_archives) +
                          " [c-source] archives and project libraries to link");
     }
-    if (build.cs_build.used_cpp) {
-      sanitize_key += (sanitize_key.empty() ? "" : " ") + std::string("cpp=1");
-    }
   }
   // H5.2 (D-H5.3): the root package's `[target.<selected>] cpu` / `features`
   // only.
@@ -381,6 +378,8 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
     request.library = library_kind;
     request.header = header;
     request.link_archives = link_archives;
+    // C++ linkage has its own manifest field. The compiler omits it from
+    // the sanitizer key used to locate the manifest and runtime sidecar.
     request.link_cpp = build.cs_build.used_cpp;
     request.lto = effective_lto;
     request.backend = backend_key;

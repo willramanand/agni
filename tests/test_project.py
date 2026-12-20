@@ -5510,6 +5510,58 @@ fn main(): i32 {
         rep = self.invoke('build', '--manifest-path', app / 'agni.toml', '--offline', expected=1)
         self.assertEqual(rep['diagnostics'][0]['code'], 'PKG0007', rep)
 
+    def test_cpp_source_noop_and_copy_to(self):
+        app = self.new('cpp-noop')
+        manifest = app / 'agni.toml'
+        with manifest.open('a') as stream:
+            stream.write(
+                '\n[c-source.bridge]\nlang = "c++"\nstd = "c++17"\n'
+                'path = "native"\nfiles = ["bridge.cpp"]\n'
+                'headers = ["bridge.h"]\nmodule = "bridge"\n'
+            )
+        (app / 'native').mkdir()
+        (app / 'native/bridge.h').write_text('int native_value(void);\n')
+        cpp = app / 'native/bridge.cpp'
+        cpp.write_text('extern "C" int native_value() { return 37; }\n')
+        (app / 'src/main.agni').write_text(
+            'module main;\nimport bridge;\n'
+            'fn main(): i32 { unsafe { return bridge::native_value(); } }\n'
+        )
+        timings = self.root / 'timings.json'
+        args = ('build', '--manifest-path', manifest, '--offline', '--dev-shared-deps',
+                '--timings', timings)
+        dest = self.root / 'copied'
+        executable = dest / (app.name + ('.exe' if os.name == 'nt' else ''))
+
+        def phases(report):
+            return [phase['name'] for phase in report['phases']]
+
+        self.assertIn('compiler_build_and_link', phases(self.invoke(*args)))
+        second = self.invoke(*args)
+        with self.subTest('unchanged input'):
+            self.assertIn('input_manifest', phases(second))
+            self.assertNotIn('compiler_build_and_link', phases(second))
+            timing = json.loads(timings.read_text())
+            self.assertTrue(timing['cache_hit'])
+            self.assertEqual(set(timing['milliseconds']), {'input_manifest'})
+            self.assertEqual(timing['counters']['processes_spawned'], 0)
+        with self.subTest('compiler parity'):
+            spawned = self.invoke(*args, env={**os.environ, 'AGNI_INTERNAL_NOOP': 'spawn'})
+            self.assertIn('compiler_build_and_link', phases(spawned))
+            self.assertEqual(set(json.loads(timings.read_text())['milliseconds']),
+                             {'input_manifest', 'driver'})
+            self.assertEqual(second['compiler_report_json'], spawned['compiler_report_json'])
+        with self.subTest('copy on hit'):
+            cached = self.invoke(*args, '--copy-to', dest)
+            self.assertIn('input_manifest', phases(cached))
+            self.assertIn(str(executable), cached['copied_artifacts'])
+            self.assertEqual(subprocess.run([executable], cwd=dest, timeout=15 * SLOW).returncode, 37)
+        with self.subTest('archive change'):
+            cpp.write_text('extern "C" int native_value() { return 41; }\n')
+            changed = self.invoke(*args, '--copy-to', dest)
+            self.assertIn('compiler_build_and_link', phases(changed))
+            self.assertEqual(subprocess.run([executable], cwd=dest, timeout=15 * SLOW).returncode, 41)
+
     def test_vg_g3b_c_source_cpp_tier(self):
         app = self.new('csource-cpp')
         (app / 'cpp_lib/include').mkdir(parents=True)
