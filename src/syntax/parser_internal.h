@@ -30,6 +30,7 @@
 #include "syntax/lexer_internal.h"
 #include "syntax/parser.h"
 #include "syntax/token.h"
+#include "target.hpp"
 
 namespace crux::syntax_internal {
 

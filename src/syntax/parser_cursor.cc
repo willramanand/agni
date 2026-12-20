@@ -11,9 +11,9 @@
 
 #include "diagnostic_rules.hpp"
 #include "diagnostics/stop.h"
+#include "model/arena.h"
 #include "model/ast.h"
 #include "model/function.h"
-#include "model/module.h"
 #include "model/type.h"
 #include "source/source_limits.h"
 #include "source/span.h"

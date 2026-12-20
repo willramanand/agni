@@ -1,8 +1,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
-#include <functional>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -13,9 +11,9 @@
 
 #include "annotations.hpp"
 #include "model/annotation.h"
+#include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
-#include "model/function.h"
 #include "source/span.h"
 #include "syntax/layout.h"
 #include "syntax/lexer_internal.h"

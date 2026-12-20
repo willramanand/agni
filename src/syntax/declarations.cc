@@ -2,8 +2,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <functional>
-#include <iterator>
 #include <set>
 #include <string>
 #include <string_view>
@@ -15,6 +13,7 @@
 #include "diagnostics/stop.h"
 #include "language/lang_items.h"
 #include "model/annotation.h"
+#include "model/arena.h"
 #include "model/ast.h"
 #include "model/function.h"
 #include "model/generic_param.h"
@@ -27,6 +26,7 @@
 #include "syntax/literals.h"
 #include "syntax/parser_internal.h"
 #include "syntax/token.h"
+#include "target.hpp"
 
 namespace crux::syntax_internal {
 

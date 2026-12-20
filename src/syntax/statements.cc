@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <functional>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <set>
@@ -11,7 +10,9 @@
 #include <vector>
 
 #include "diagnostics/stop.h"
+#include "language/lang_items.h"
 #include "model/annotation.h"
+#include "model/arena.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/type.h"
