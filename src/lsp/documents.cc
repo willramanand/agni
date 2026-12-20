@@ -1,6 +1,7 @@
 // Documents and analysis: the store, overlays, project context and
 // the document-sync notifications.
 #include "lsp/documents.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -500,10 +501,10 @@ std::shared_ptr<Analysis> Analyze(const fs::path& path, const std::string& text,
   StallForTests(path, probing);
   std::string rerun;
   auto result = AnalyzeOnce(path, text, version, overlays, target, probing,
-                             base.get(), focus, trust_disk, test_build, rerun);
+                            base.get(), focus, trust_disk, test_build, rerun);
   if (!result) {
     result = AnalyzeOnce(path, text, version, overlays, target, probing,
-                          nullptr, focus, false, test_build, rerun);
+                         nullptr, focus, false, test_build, rerun);
     result->fallback = rerun;
   }
   result->interned_type_name_bytes = interned_type_name_bytes();
@@ -560,7 +561,8 @@ void Server::Invalidate(Document& document, bool own_change) {
   if (in_flight_->key == document.key) {
     in_flight_->cancel->store(true);
   } else if (own_change && in_flight_->background) {
-    if (auto found = documents_.find(in_flight_->key); found != documents_.end()) {
+    if (auto found = documents_.find(in_flight_->key);
+        found != documents_.end()) {
       found->second.stale = true;
     }
     in_flight_->cancel->store(true);
@@ -570,7 +572,7 @@ void Server::MarkDependentsStale(const std::string& key, bool disk) {
   if (disk) {
     disk_event_ticket_ = tickets_;
     WorkspaceChanged();  // the file may be indexed without any document
-                          // reading it
+                         // reading it
   }
   for (auto& [other, document] : documents_) {
     if (other == key) {
@@ -632,8 +634,8 @@ const std::string* Server::Refusal(const std::string& file) const {
              : &found->second.refused;
 }
 std::optional<Json> Server::ProjectRequest(Document& document,
-                                            const Json& params,
-                                            NavigationKind kind) {
+                                           const Json& params,
+                                           NavigationKind kind) {
   auto* analysis = Current(document);
   if (!analysis || !analysis->navigation) {
     return std::nullopt;
@@ -693,8 +695,8 @@ Analysis* Server::Current(Document& document) {
   return document.analysis.get();
 }
 AnalysisJob Server::JobFor(const Document& document,
-                            std::shared_ptr<const std::string> text,
-                            bool probing) {
+                           std::shared_ptr<const std::string> text,
+                           bool probing) {
   AnalysisJob job;
   job.ticket = ++tickets_;
   job.path = document.path;
@@ -733,12 +735,13 @@ void Server::Submit(Document& document) {
   }
   auto job = JobFor(document, document.SharedText(), false);
   in_flight_ = InFlight{job.ticket, document.key, document.generation,
-                       false,      background,   job.cancel};
+                        false,      background,   job.cancel};
   ++stats_.analyses_started;
   worker_.Submit(std::move(job));
 }
 bool Server::RunningFor(const Document& document) const {
-  return in_flight_ && !in_flight_->probing && in_flight_->key == document.key &&
+  return in_flight_ && !in_flight_->probing &&
+         in_flight_->key == document.key &&
          in_flight_->generation == document.generation;
 }
 // Takes the worker's finished job, if any. A document analysis whose document
@@ -894,7 +897,8 @@ void Server::MakeRoom(const Document& document) {
       workspace_backoff_ =
           std::min(kMaxPrewarmBackoff,
                    std::max(kMinPrewarmBackoff, workspace_backoff_ * 2));
-      workspace_ready_at_ = std::chrono::steady_clock::now() + workspace_backoff_;
+      workspace_ready_at_ =
+          std::chrono::steady_clock::now() + workspace_backoff_;
     }
     if (!in_flight_->probing) {
       if (auto found = documents_.find(in_flight_->key);
@@ -909,15 +913,15 @@ void Server::MakeRoom(const Document& document) {
 std::shared_ptr<Analysis> Server::Probe(const Document& document,
                                         std::string text, size_t focus) {
   MakeRoom(document);
-  auto job = JobFor(
-      document, std::make_shared<const std::string>(std::move(text)), true);
+  auto job = JobFor(document,
+                    std::make_shared<const std::string>(std::move(text)), true);
   job.focus = focus;
   const auto ticket = job.ticket;
   const bool trusted = job.trust_disk;
   const uint64_t base_checked = job.base ? job.base->disk_checked : 0;
   auto keys = OverlayKeys(*job.overlays);
   in_flight_ = InFlight{ticket, document.key, document.generation,
-                       true,   false,        job.cancel};
+                        true,   false,        job.cancel};
   ++stats_.probe_analyses;
   worker_.Submit(std::move(job));
   auto result = Await(ticket);
@@ -971,7 +975,7 @@ bool Server::SubmitPrewarm(
     return false;
   }
   if (now < prewarm_after_) {  // D342: backed off after a request cancelled the
-                              // last one
+                               // last one
     if (!deadline || prewarm_after_ < *deadline) {
       deadline = prewarm_after_;
     }
@@ -992,7 +996,7 @@ bool Server::SubmitPrewarm(
   auto job = JobFor(document, document.SharedText(), true);
   prewarm_keys_ = OverlayKeys(*job.overlays);
   in_flight_ = InFlight{job.ticket, document.key, document.generation,
-                       true,       true,         job.cancel};
+                        true,       true,         job.cancel};
   in_flight_->prewarm = true;
   ++stats_.prewarms;
   worker_.Submit(std::move(job));
@@ -1038,8 +1042,8 @@ void Server::DidOpen(const Json& params) {
   auto key = PathKey(*path);
   if (!documents_.contains(key) && documents_.size() >= kMaxOpenDocuments) {
     ShowMessage(1, "Agni language server: open-document limit of " +
-                        std::to_string(kMaxOpenDocuments) + " reached; " +
-                        *uri + " is not analyzed");
+                       std::to_string(kMaxOpenDocuments) + " reached; " + *uri +
+                       " is not analyzed");
     return;
   }
   auto& stored = documents_[key];
@@ -1172,7 +1176,7 @@ void Server::DidChangeConfiguration(const Json& params) {
   const auto* selected = name->empty() ? &host_target() : find_target(*name);
   if (!selected) {
     ShowMessage(1, "unknown Agni target profile '" + *name + "'; keeping '" +
-                        target_->name + "'");
+                       target_->name + "'");
     return;
   }
   if (selected != target_) {
@@ -1288,7 +1292,7 @@ Json Server::DumpAnalysis(Document& document, const Json& params) {
                        // (InFlight::probing)
     const auto ticket = job.ticket;
     in_flight_ = InFlight{ticket, document.key, expected_generation,
-                         true,   false,        job.cancel};
+                          true,   false,        job.cancel};
     worker_.Submit(std::move(job));
     analysis = Await(ticket);
     if (analysis) {

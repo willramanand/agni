@@ -2,10 +2,6 @@
 // (history.md#editor-tooling-r3 R3b.7, D236): syntax only, from the tolerant
 // text scan, so they answer on text that does not parse and never wait for an
 // analysis.
-#include "lsp/bounds.h"
-#include "lsp/documents.h"
-#include "lsp/positions.h"
-#include "lsp/protocol.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +9,11 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "lsp/bounds.h"
+#include "lsp/documents.h"
+#include "lsp/positions.h"
+#include "lsp/protocol.h"
 #include "lsp/server.h"
 #include "lsp/text_scan.h"
 #include "protocol/json.h"
@@ -196,8 +197,8 @@ Json Server::FoldingRanges(Document& document) {
   if (total > kMaxFoldingRanges) {
     ++stats_.truncated_responses;
     ShowMessage(2, "textDocument/foldingRange: " + std::to_string(total) +
-                        " results, showing the first " +
-                        std::to_string(kMaxFoldingRanges));
+                       " results, showing the first " +
+                       std::to_string(kMaxFoldingRanges));
   }
   return result;
 }

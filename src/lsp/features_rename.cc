@@ -152,8 +152,8 @@ bool Server::Editable(const std::string& key) const {
 }
 // The declaration (or alias binding) under the cursor, or `failure` set with
 // why not.
-std::optional<Server::RenameTarget> Server::FindRenameTarget(Document& document,
-                                                          const Json& params) {
+std::optional<Server::RenameTarget> Server::FindRenameTarget(
+    Document& document, const Json& params) {
   const auto refuse = [&](std::string why) -> std::optional<RenameTarget> {
     failure_.emplace(kRequestFailed, "cannot rename: " + std::move(why));
     return std::nullopt;
@@ -319,7 +319,8 @@ Json Server::Rename(Document& document, const Json& params) {
     }
   }
   if (found.kind == SymbolReference::Local) {
-    static const Module kNone;  // unit not found: the whole document is the item
+    static const Module
+        kNone;  // unit not found: the whole document is the item
     const auto& module = own_unit ? own_unit->module : kNone;
     std::vector<size_t> starts;
     starts.reserve(module.functions.size());

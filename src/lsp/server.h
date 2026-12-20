@@ -38,7 +38,7 @@ class Server {
   std::unordered_set<std::string> cancelled_;
   std::deque<std::string> cancelled_order_;
   std::map<std::string, Document> documents_;  // by normalized path key
-  mutable std::mutex manual_lock_;             // manual_uris (D264 links, hover)
+  mutable std::mutex manual_lock_;  // manual_uris (D264 links, hover)
   // By parent directory: the link and when it was looked up (D366 lifetime
   // without watchers).
   mutable std::map<
@@ -54,7 +54,8 @@ class Server {
   // `agni/stats` (D216): deterministic work counters, answered only when the
   // client set initializationOptions `agni.testing: true`.
   bool testing_ = false;
-  bool snippets_ = false;  // client completionItem.snippetSupport: call snippets
+  bool snippets_ =
+      false;  // client completionItem.snippetSupport: call snippets
   bool watch_files_ =
       false;  // client can register workspace/didChangeWatchedFiles watchers
   struct Stats {
@@ -129,7 +130,7 @@ class Server {
   const std::string* Refusal(const std::string& file) const;
   Analysis* Current(Document& document);
   std::optional<Json> ProjectRequest(Document& document, const Json& params,
-                                      NavigationKind kind);
+                                     NavigationKind kind);
   // ----- analysis worker (D212) -----
   // The one job the worker holds, as the main thread submitted it.
   struct InFlight {
@@ -157,7 +158,7 @@ class Server {
     }
   };
   AnalysisJob JobFor(const Document& document,
-                      std::shared_ptr<const std::string> text, bool probing);
+                     std::shared_ptr<const std::string> text, bool probing);
   void Submit(Document& document);
   bool RunningFor(const Document& document) const;
   std::optional<AnalysisDone> Collect();
@@ -235,17 +236,17 @@ class Server {
     const std::string* text = nullptr;
   };
   std::vector<Site> DeclarationSites(const Analysis& analysis,
-                                      const SymbolReference& found,
-                                      bool include_declaration,
-                                      const WorkspaceIndex* index) const;
+                                     const SymbolReference& found,
+                                     bool include_declaration,
+                                     const WorkspaceIndex* index) const;
   Json References(Document& document, const Json& params);
   // IS1 C3: a requirement (`found` = a bound call / its declaration, or the
   // requirement name under `offset` when nothing resolved) -> the requirement
   // first, then every `fn T.m` meeting it; empty when the cursor names no
   // requirement.
   std::vector<Location> RequirementSites(const Analysis& analysis,
-                                          size_t offset,
-                                          const SymbolReference* found) const;
+                                         size_t offset,
+                                         const SymbolReference* found) const;
   // ----- rename (R3c.4, D214, D250) -----
   // Set by a handler that refuses: request() answers this error instead of the
   // result.
@@ -260,25 +261,25 @@ class Server {
     bool alias = false;
   };
   std::optional<RenameTarget> FindRenameTarget(Document& document,
-                                            const Json& params);
+                                               const Json& params);
   bool Editable(const std::string& path_key_text) const;
   Json PrepareRename(Document& document, const Json& params);
   Json Rename(Document& document, const Json& params);
   Json DocumentHighlight(Document& document, const Json& params);
   std::optional<Json> LoanRegion(const Analysis& analysis, size_t offset,
-                                  const LineIndex& lines);
+                                 const LineIndex& lines);
   Json WorkspaceSymbols(const Json& params);
   // ----- diagnostics -----
   const std::string* UnitText(const Analysis& analysis,
-                               const std::string& file) const;
+                              const std::string& file) const;
   using LocationLines = std::map<std::string, LineIndex>;
   Json LocationJson(const Analysis& analysis, const Location& where,
-                LocationLines* indices = nullptr) const;
+                    LocationLines* indices = nullptr) const;
   Span ForeignAnchor(const Analysis& analysis, const std::string& file) const;
   Json Diagnostics(const Analysis& analysis) const;
   std::string ManualUri(const std::string& file) const;
   void ForgetManualUris();  // a watched-file event: docs/manual may have come
-                              // or gone (D357)
+                            // or gone (D357)
   std::optional<std::pair<Span, std::string>> DiagnosticHover(
       Analysis& analysis, size_t offset) const;
   void Publish(Document& document);
@@ -299,18 +300,18 @@ class Server {
   void IndexPositions(Analysis& analysis);
   std::optional<SymbolReference> ResolveAt(Analysis& analysis, size_t offset);
   std::optional<std::pair<Span, std::string>> NewSite(Analysis& analysis,
-                                                       size_t offset);
+                                                      size_t offset);
   std::optional<std::pair<Span, std::string>> LiteralSite(Analysis& analysis,
-                                                           size_t offset);
-  std::optional<std::pair<Span, std::string>> GenericSite(Analysis& analysis,
-                                                           size_t offset);
-  std::optional<std::pair<Span, std::string>> LayoutSite(Analysis& analysis,
                                                           size_t offset);
+  std::optional<std::pair<Span, std::string>> GenericSite(Analysis& analysis,
+                                                          size_t offset);
+  std::optional<std::pair<Span, std::string>> LayoutSite(Analysis& analysis,
+                                                         size_t offset);
   // Builtin type (`i32`, `char`, `never`, the `*` of `T*`) or keyword
   // (`unsafe`, `&raw`) under the cursor: one short doc from
   // features_builtins.cpp's table + a manual link.
   std::optional<std::pair<Span, std::string>> BuiltinSite(Analysis& analysis,
-                                                           size_t offset);
+                                                          size_t offset);
   Json Hover(Document& document, const Json& params);
   Json Definition(Document& document, const Json& params);
   Json TypeDefinition(Document& document, const Json& params);
@@ -329,7 +330,7 @@ class Server {
   uint64_t token_results_ = 0;  // resultIds handed out
   static Json SemanticTokensLegend();
   std::optional<std::vector<uint32_t>> SemanticData(Document& document,
-                                                     size_t from, size_t to);
+                                                    size_t from, size_t to);
   Json SemanticTokensFull(Document& document);
   Json SemanticTokensDelta(Document& document, const Json& params);
   Json SemanticTokensRange(Document& document, const Json& params);
@@ -383,7 +384,7 @@ struct CalleeTarget {
 };
 // The function a resolved reference declares (signature help, inlay hints).
 std::optional<CalleeTarget> FunctionAt(const Program& program,
-                                        const SymbolReference& reference);
+                                       const SymbolReference& reference);
 // R4c c1 (D559): the generic parameters a module declares (fn / struct / enum /
 // alias), each with its owner's name. A fn's parameters are checked (c3, D468):
 // `scope_end` = its body's end, and `generic_uses` finds the parameter's uses
@@ -399,9 +400,9 @@ struct GenericSite {
   bool const_checked = false;
 };
 std::vector<GenericSite> GenericSites(const Module& module,
-                                       const std::vector<Token>& tokens);
+                                      const std::vector<Token>& tokens);
 std::vector<Span> GenericUses(const std::vector<Token>& tokens,
-                               const GenericSite& site);
+                              const GenericSite& site);
 // Where an added `import` line goes (code actions, auto-import completion;
 // D253): after the last import line, else after the `module` line, else at the
 // very top.
@@ -412,7 +413,7 @@ ImportInsertion FindImportInsertion(
 // entry module by the package name alone), or nullopt when only an internal
 // label spells it.
 std::optional<std::string> ImportModulePath(const std::string& module,
-                                              bool package_entry);
+                                            bool package_entry);
 }  // namespace crux::lsp
 
 #endif  // AGNI_SRC_LSP_SERVER_H_

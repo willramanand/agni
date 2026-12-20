@@ -36,8 +36,8 @@ class LineIndex {
   }
   size_t LineOf(size_t byte) const {
     return static_cast<size_t>(
-        std::upper_bound(starts_.begin(), starts_.end(), byte) - starts_.begin() -
-        1);
+        std::upper_bound(starts_.begin(), starts_.end(), byte) -
+        starts_.begin() - 1);
   }
   size_t LineStart(size_t line) const { return starts_[line]; }
   size_t ContentEnd(size_t line) const {
@@ -53,8 +53,8 @@ class LineIndex {
   Json Position(size_t byte, bool utf8) const {
     byte = std::min(byte, text_.size());
     const auto line = static_cast<size_t>(
-        std::upper_bound(starts_.begin(), starts_.end(), byte) - starts_.begin() -
-        1);
+        std::upper_bound(starts_.begin(), starts_.end(), byte) -
+        starts_.begin() - 1);
     const auto end = std::min(byte, ContentEnd(line));
     size_t units = 0;
     for (size_t at = starts_[line]; at < end;) {

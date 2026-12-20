@@ -38,7 +38,7 @@ std::string Lowered(std::string text) {
 // D248 ranks: 0 exact, 1 prefix, 2 substring, 3 subsequence (ASCII case
 // folded); none: no match.
 std::optional<int> MatchRank(const std::string& name,
-                              const std::string& query) {
+                             const std::string& query) {
   if (query.empty()) {
     return 0;
   }
@@ -147,7 +147,7 @@ std::shared_ptr<const WorkspaceIndex> Server::CurrentWorkspace() {
       return nullptr;
     }
     if (in_flight_ && !(in_flight_->workspace &&
-                       in_flight_->generation == workspace_generation_)) {
+                        in_flight_->generation == workspace_generation_)) {
       // Another job: a document analysis reruns later, an outdated build is
       // dropped.
       if (!in_flight_->probing && !in_flight_->workspace) {
@@ -229,9 +229,9 @@ void Server::SetFolders(const Json& params) {
   }
   if (dropped) {
     ShowMessage(2, "Agni language server: indexing the first " +
-                        std::to_string(kMaxWorkspaceFolders) +
-                        " workspace folders; " + std::to_string(dropped) +
-                        " more are not indexed");
+                       std::to_string(kMaxWorkspaceFolders) +
+                       " workspace folders; " + std::to_string(dropped) +
+                       " more are not indexed");
   }
 }
 void Server::DidChangeWorkspaceFolders(const Json& params) {
@@ -251,7 +251,8 @@ void Server::DidChangeWorkspaceFolders(const Json& params) {
       }
     }
   };
-  each("removed", [&](const fs::path& folder) { std::erase(folders_, folder); });
+  each("removed",
+       [&](const fs::path& folder) { std::erase(folders_, folder); });
   size_t dropped = 0;
   each("added", [&](const fs::path& folder) {
     if (std::find(folders_.begin(), folders_.end(), folder) != folders_.end()) {
@@ -265,9 +266,9 @@ void Server::DidChangeWorkspaceFolders(const Json& params) {
   });
   if (dropped) {
     ShowMessage(2, "Agni language server: indexing the first " +
-                        std::to_string(kMaxWorkspaceFolders) +
-                        " workspace folders; " + std::to_string(dropped) +
-                        " more are not indexed");
+                       std::to_string(kMaxWorkspaceFolders) +
+                       " workspace folders; " + std::to_string(dropped) +
+                       " more are not indexed");
   }
   WorkspaceChanged();
   if (folders_.empty()) {
@@ -333,8 +334,7 @@ std::vector<Server::Site> Server::DeclarationSites(
   return hits;
 }
 Json Server::References(Document& document, const Json& params) {
-  if (auto ui =
-          ProjectRequest(document, params, NavigationKind::kReferences)) {
+  if (auto ui = ProjectRequest(document, params, NavigationKind::kReferences)) {
     return std::move(*ui);
   }
   if (!Current(document)) {
@@ -385,8 +385,8 @@ Json Server::References(Document& document, const Json& params) {
   if (hits.size() > kMaxReferences) {
     ++stats_.truncated_responses;
     ShowMessage(2, "textDocument/references: " + std::to_string(hits.size()) +
-                        " results, showing the first " +
-                        std::to_string(kMaxReferences));
+                       " results, showing the first " +
+                       std::to_string(kMaxReferences));
     hits.resize(kMaxReferences);
   }
   Lines lines;
@@ -408,7 +408,7 @@ Json Server::References(Document& document, const Json& params) {
 // for a shared loan, Write for an exclusive one). Facts come from the last full
 // borrow check; none -> the symbol highlight.
 std::optional<Json> Server::LoanRegion(const Analysis& analysis, size_t offset,
-                                        const LineIndex& lines) {
+                                       const LineIndex& lines) {
   const auto& text = analysis.source->text;
   const auto& tokens = analysis.layout.tokens;
   // The end of the borrow operator at `start`: `&`, or through the `mut` token
@@ -546,8 +546,8 @@ Json Server::WorkspaceSymbols(const Json& params) {
   if (matches.size() > kMaxWorkspaceSymbols) {
     ++stats_.truncated_responses;
     ShowMessage(2, "workspace/symbol: " + std::to_string(matches.size()) +
-                        " results, showing the first " +
-                        std::to_string(kMaxWorkspaceSymbols));
+                       " results, showing the first " +
+                       std::to_string(kMaxWorkspaceSymbols));
     matches.resize(kMaxWorkspaceSymbols);
   }
   Lines lines;
@@ -563,11 +563,10 @@ Json Server::WorkspaceSymbols(const Json& params) {
         Json::Object()
             .Set("name", Json::String(symbol.name))
             .Set("kind", Json::Number(symbol.kind))
-            .Set("location",
-                 Json::Object()
-                     .Set("uri", Json::String(std::move(uri)))
-                     .Set("range",
-                          lines(file.key, *file.text).Range(symbol.span, utf8_)))
+            .Set("location", Json::Object()
+                                 .Set("uri", Json::String(std::move(uri)))
+                                 .Set("range", lines(file.key, *file.text)
+                                                   .Range(symbol.span, utf8_)))
             .Set("containerName", Json::String(symbol.container)));
   }
   return result;

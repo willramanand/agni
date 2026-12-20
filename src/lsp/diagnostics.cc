@@ -10,6 +10,7 @@
 #include <system_error>
 #include <utility>
 #include <vector>
+
 #include "diagnostic_index.hpp"
 #include "diagnostic_related.hpp"
 #include "diagnostic_rules.hpp"
@@ -29,7 +30,7 @@
 
 namespace crux::lsp {
 const std::string* Server::UnitText(const Analysis& analysis,
-                                     const std::string& file) const {
+                                    const std::string& file) const {
   if (analysis.program) {
     for (const auto& unit : analysis.program->units) {
       if (unit->source->path == file) {
@@ -43,7 +44,7 @@ const std::string* Server::UnitText(const Analysis& analysis,
   return nullptr;
 }
 Json Server::LocationJson(const Analysis& analysis, const Location& where,
-                      LocationLines* indices) const {
+                          LocationLines* indices) const {
   Json range;
   if (const auto* text = UnitText(analysis, where.file)) {
     range = indices ? indices->try_emplace(where.file, *text)
@@ -72,7 +73,7 @@ Json Server::LocationJson(const Analysis& analysis, const Location& where,
 }
 // An error inside another module is shown on the import that reaches it.
 Span Server::ForeignAnchor(const Analysis& analysis,
-                            const std::string& file) const {
+                           const std::string& file) const {
   auto stem = FromU8(fs::path(file).replace_extension().generic_u8string());
   for (const auto& [path, span] : analysis.imports) {
     auto candidate = path;
@@ -192,9 +193,10 @@ Json Server::Diagnostics(const Analysis& analysis) const {
     for_each_related(
         diagnostic, origin_locations_,
         [&](const Location& at, const std::string& note) {
-          related.Push(Json::Object()
-                           .Set("location", LocationJson(analysis, at, &indices))
-                           .Set("message", Json::String(user_text(note))));
+          related.Push(
+              Json::Object()
+                  .Set("location", LocationJson(analysis, at, &indices))
+                  .Set("message", Json::String(user_text(note))));
         });
     item.Set("severity", Json::Number(1))
         .Set("code", Json::String(diagnostic.code))

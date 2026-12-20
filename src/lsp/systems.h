@@ -15,13 +15,12 @@ namespace crux::lsp {
 // `@target` conditions an active item carries. Empty when there is nothing to
 // add.
 std::string SystemsBlock(const Analysis& analysis,
-                          const SymbolReference& found);
+                         const SymbolReference& found);
 // `new T`: the heap bytes the allocation owns, for the structure / enumeration
 // `type` names, shown as `spelled` (the path as written, `mod::T`; empty -> the
 // declared name).
-std::string NewAllocation(const Analysis& analysis,
-                           const SymbolReference& type,
-                           std::string_view spelled = {});
+std::string NewAllocation(const Analysis& analysis, const SymbolReference& type,
+                          std::string_view spelled = {});
 }  // namespace crux::lsp
 
 #endif  // AGNI_SRC_LSP_SYSTEMS_H_

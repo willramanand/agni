@@ -102,8 +102,8 @@ std::optional<fs::path> UriPath(const std::string& uri) {
 }
 std::string PathUri(const fs::path& path) {
   static constexpr std::array<char, 16> kHex = {'0', '1', '2', '3', '4', '5',
-                                               '6', '7', '8', '9', 'A', 'B',
-                                               'C', 'D', 'E', 'F'};
+                                                '6', '7', '8', '9', 'A', 'B',
+                                                'C', 'D', 'E', 'F'};
   const auto generic = FromU8(path.generic_u8string());
   std::string encoded;
   for (char raw : generic) {

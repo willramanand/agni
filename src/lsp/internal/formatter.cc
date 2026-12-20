@@ -1,9 +1,10 @@
+#include "formatter.hpp"
+
 #include <exception>
 #include <optional>
 #include <string>
 
 #include "diagnostics/stop.h"
-#include "formatter.hpp"
 #include "lsp/documents.h"
 #include "lsp/positions.h"
 #include "lsp/protocol.h"

@@ -1,10 +1,12 @@
 // Protocol helpers.
 #include "lsp/protocol.h"
-#include "lsp/transport.h"
-#include "protocol/json.h"
+
 #include <optional>
 #include <string>
 #include <utility>
+
+#include "lsp/transport.h"
+#include "protocol/json.h"
 
 namespace crux::lsp {
 Json ErrorResponse(const Json& id, int code, const std::string& message) {
@@ -62,7 +64,7 @@ bool TestingSetting(const Json* settings) {
   return false;
 }
 std::optional<bool> InlayHintSetting(const Json* settings,
-                                       const std::string& key) {
+                                     const std::string& key) {
   if (!settings || !settings->IsObject()) {
     return {};
   }

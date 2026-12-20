@@ -170,10 +170,10 @@ Json Server::CallHierarchy(const Json& params, bool incoming) {
   if (calls.size() > kMaxCallHierarchyCalls) {
     ++stats_.truncated_responses;
     ShowMessage(2, std::string(incoming ? "callHierarchy/incomingCalls"
-                                         : "callHierarchy/outgoingCalls") +
-                        ": " + std::to_string(calls.size()) +
-                        " results, showing the first " +
-                        std::to_string(kMaxCallHierarchyCalls));
+                                        : "callHierarchy/outgoingCalls") +
+                       ": " + std::to_string(calls.size()) +
+                       " results, showing the first " +
+                       std::to_string(kMaxCallHierarchyCalls));
   }
   std::map<uint32_t, std::unique_ptr<LineIndex>> lines;
   const auto lines_of = [&](uint32_t file) -> const LineIndex& {

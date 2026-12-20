@@ -88,7 +88,7 @@ struct WorkspaceIndex {
 // What every reference to one declaration shares (D247): the defining file's
 // path key and the declaration name's bytes.
 std::string DeclarationIdentity(const std::string& target_key,
-                                 Span declaration);
+                                Span declaration);
 // A standalone file's `module a::b` against its path (<root>/a/b.agni): the
 // name parts, the module root they imply, and the first part that disagrees
 // with the path (the index skips that file; D361 publishes it as a warning).

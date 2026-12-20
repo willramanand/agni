@@ -3,7 +3,6 @@
 
 // Transport: a reader thread frames stdin messages; the main thread owns all
 // output.
-#include "lsp/bounds.h"
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -14,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "lsp/bounds.h"
 #include "protocol/json.h"
 
 namespace crux::lsp {
@@ -60,7 +60,7 @@ class Inbox {
         ready_.wait(lock, arrived);
       }
       woken_ = false;  // only a waiting take consumes it: a wake is never lost
-                      // before a wait
+                       // before a wait
     }
     while (!frames_.empty()) {
       out.push_back(std::move(frames_.front()));

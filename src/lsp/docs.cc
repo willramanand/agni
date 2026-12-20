@@ -17,7 +17,8 @@ namespace {
 // never a wrong block).
 constexpr size_t kMaxAnnotationLines = 64;
 }  // namespace
-const Docs::Entry& Docs::LookupEntry(const std::string& text, Span declaration) {
+const Docs::Entry& Docs::LookupEntry(const std::string& text,
+                                     Span declaration) {
   auto [lines, fresh] = starts_.try_emplace(&text);
   auto& begin = lines->second;
   if (fresh) {
@@ -54,8 +55,7 @@ const Docs::Entry& Docs::LookupEntry(const std::string& text, Span declaration) 
   // budget.
   size_t top = anchor;
   size_t bytes = 0;
-  for (size_t above = anchor;
-       above-- > 0 && bytes <= kMaxCompletionDocBytes;) {
+  for (size_t above = anchor; above-- > 0 && bytes <= kMaxCompletionDocBytes;) {
     std::string_view content(text.data() + begin[above],
                              begin[above + 1] - begin[above]);
     auto first = content.find_first_not_of(" \t");

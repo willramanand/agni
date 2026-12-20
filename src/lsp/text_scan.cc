@@ -4,9 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include "lsp/bounds.h"
 #include <string>
 #include <vector>
+
+#include "lsp/bounds.h"
 
 namespace crux::lsp {
 namespace {
@@ -14,9 +15,7 @@ bool WordStart(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }
 bool WordChar(char c) { return WordStart(c) || (c >= '0' && c <= '9'); }
-char CloserOf(char open) {
-  return open == '(' ? ')' : open == '[' ? ']' : '}';
-}
+char CloserOf(char open) { return open == '(' ? ')' : open == '[' ? ']' : '}'; }
 // A stray or mismatched closer looks this far down the open frames for its
 // opener; deeper means it is ignored (bounds the work on `{{{{...)))))` text).
 constexpr size_t kCloserSearchDepth = 16;
@@ -37,7 +36,7 @@ const ScanToken* TextScan::TokenAt(size_t offset) const {
 }
 
 size_t TextScan::CodeEndBefore(const std::string& text, size_t at,
-                                 size_t floor) const {
+                               size_t floor) const {
   at = std::min(at, text.size());
   while (at > floor) {
     const char c = text[at - 1];

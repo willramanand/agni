@@ -36,7 +36,7 @@
 
 namespace crux::lsp {
 std::string DeclarationIdentity(const std::string& target_key,
-                                 Span declaration) {
+                                Span declaration) {
   return target_key + '#' + std::to_string(declaration.start) + '-' +
          std::to_string(declaration.end);
 }
@@ -275,7 +275,7 @@ class Builder {
     }
     if (mismatch) {
       index_->notes.push_back(file.string() +
-                             ": module name does not match its path");
+                              ": module name does not match its path");
       return;
     }
     std::string module;

@@ -56,7 +56,7 @@ bool Word(char c) {
 // the dot at `callee` is the method's type (a type alias spelling is not
 // recognized).
 bool TypeQualified(const std::string& text, size_t callee,
-                    const std::string& name) {
+                   const std::string& name) {
   const auto dot = name.rfind('.');
   if (dot == std::string::npos || callee == 0 || text[callee - 1] != '.') {
     return false;
@@ -217,7 +217,8 @@ Json Server::InlayHints(Document& document, const Json& params) {
         }
         continue;
       }
-      if (declaration || !hint_settings_.parameter_names || !analysis->program ||
+      if (declaration || !hint_settings_.parameter_names ||
+          !analysis->program ||
           (reference.kind != SymbolReference::Function &&
            reference.kind != SymbolReference::Method)) {
         continue;
@@ -245,7 +246,7 @@ Json Server::InlayHints(Document& document, const Json& params) {
       const size_t start_parameter =
           callee->function->receiver &&
                   !TypeQualified(text, reference.span.start,
-                                  callee->function->name)
+                                 callee->function->name)
               ? 1
               : 0;
       size_t parameter = start_parameter;
@@ -329,7 +330,7 @@ Json Server::InlayHints(Document& document, const Json& params) {
         // Comments between the result type and the body are skipped
         // (c-debt-batch1).
         auto at = index.scan.CodeEndBefore(text, function.body->span.start,
-                                             function.span.start);
+                                           function.span.start);
         if (at >= 2 && text.compare(at - 2, 2, "=>") == 0) {
           at = index.scan.CodeEndBefore(text, at - 2, function.span.start);
         }
@@ -390,8 +391,8 @@ Json Server::InlayHints(Document& document, const Json& params) {
         if (st.kind == Stmt::ConstFor && st.const_for && st.body) {
           const auto& info = *st.const_for;
           if (!TypeHasParam(info.target_type)) {
-            const auto at = index.scan.CodeEndBefore(
-                text, st.body->span.start, st.span.start);
+            const auto at = index.scan.CodeEndBefore(text, st.body->span.start,
+                                                     st.span.start);
             if (at > st.span.start && inside(at)) {
               if (info.kind == Stmt::ConstForInfo::Kind::Fields &&
                   analysis->program->structures) {
@@ -560,9 +561,8 @@ Json Server::InlayHints(Document& document, const Json& params) {
   if (hints.size() > kMaxInlayHints) {
     hints.resize(kMaxInlayHints);
     ++stats_.truncated_responses;
-    ShowMessage(2, "Agni inlay hints cut at " +
-                        std::to_string(kMaxInlayHints) + " hints for " +
-                        document.uri);
+    ShowMessage(2, "Agni inlay hints cut at " + std::to_string(kMaxInlayHints) +
+                       " hints for " + document.uri);
   }
   auto result = Json::Array();
   for (auto& hint : hints) {

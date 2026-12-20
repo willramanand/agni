@@ -129,7 +129,7 @@ std::optional<std::pair<Span, std::string>> UserAnnotationSite(
   return std::nullopt;
 }
 std::optional<std::string> UserAnnotationValue(const Analysis& analysis,
-                                                 size_t offset) {
+                                               size_t offset) {
   if (auto hit = UserAnnotationSite(analysis, offset, false)) {
     return std::move(hit->second);
   }
@@ -139,7 +139,7 @@ std::optional<std::string> UserAnnotationValue(const Analysis& analysis,
 // The checker-recorded link under `offset` (the innermost; ties -> the first
 // recorded), else a type path resolved by the checker.
 std::optional<SymbolReference> Server::ResolveAt(Analysis& analysis,
-                                                  size_t offset) {
+                                                 size_t offset) {
   IndexPositions(analysis);
   const SymbolReference* best = nullptr;
   for (const auto i : analysis.reference_spans->Containing(offset)) {
@@ -198,7 +198,8 @@ namespace {
 // c-raw-mem-ed4: `Self` inside a method (D482) and the target of `drop fn
 // Holder(..)` (D480) name the owning struct / enum; the checker records no link
 // for either spelling.
-std::optional<OwnerWord> FindOwnerWord(const Analysis& analysis, size_t offset) {
+std::optional<OwnerWord> FindOwnerWord(const Analysis& analysis,
+                                       size_t offset) {
   if (!analysis.program || analysis.program->units.empty()) {
     return std::nullopt;
   }
@@ -250,7 +251,7 @@ std::string OwnerWordNote(const OwnerWord& word, const std::string& params) {
 // D262: `new T`: the cursor on the `new` keyword answers with what the
 // allocation owns.
 std::optional<std::pair<Span, std::string>> Server::NewSite(Analysis& analysis,
-                                                             size_t offset) {
+                                                            size_t offset) {
   // Parser tokens, not a text scan: `new` inside a comment or string is no
   // allocation.
   const auto& tokens = analysis.layout.tokens;
@@ -379,7 +380,7 @@ const Expr* FoldedText(const Module& module, Span span) {
 // Every checked expression of `module` (bodies, constants, globals, module
 // static_asserts), outer before inner. Iterative: bodies nest deeply.
 void EachExpr(const Module& module,
-               const std::function<void(const Expr&)>& visit) {
+              const std::function<void(const Expr&)>& visit) {
   std::vector<const Expr*> exprs;
   std::vector<const Stmt*> stmts;
   for (const auto& function : module.functions) {
@@ -463,8 +464,8 @@ struct LocalBindingInfo {
   std::string name;
 };
 std::optional<LocalBindingInfo> FindLocalBinding(const Module& module,
-                                                   const std::string& text,
-                                                   Span decl) {
+                                                 const std::string& text,
+                                                 Span decl) {
   if (decl.end <= decl.start || decl.end > text.size()) {
     return std::nullopt;
   }
@@ -581,7 +582,7 @@ std::optional<LocalBindingInfo> FindLocalBinding(const Module& module,
   return finder.found;
 }
 const Function* ClosureFromExpr(const Program& program, const Module& module,
-                                  const Expr* e, int depth = 0) {
+                                const Expr* e, int depth = 0) {
   if (!e || depth > 16) {
     return nullptr;
   }
@@ -608,8 +609,8 @@ const Function* ClosureFromExpr(const Program& program, const Module& module,
 }
 enum class CapQuery { kCopy, kTransfer, kShare };
 std::string CapFailingPath(const Program& program, const Type& t,
-                             CapQuery query, std::set<std::string>& seen,
-                             int depth = 0) {
+                           CapQuery query, std::set<std::string>& seen,
+                           int depth = 0) {
   if (depth > 24) {
     return {};
   }
@@ -637,7 +638,7 @@ std::string CapFailingPath(const Program& program, const Type& t,
                  : shown;
     case Type::SharedReference:
       return t.element ? CapFailingPath(program, *t.element, CapQuery::kShare,
-                                          seen, depth + 1)
+                                        seen, depth + 1)
                        : shown;
     case Type::Pointer:
     case Type::ConstPointer:
@@ -648,7 +649,7 @@ std::string CapFailingPath(const Program& program, const Type& t,
       return shown + " lacks `" +
              std::string(query == CapQuery::kCopy       ? "Copy"
                          : query == CapQuery::kTransfer ? "Transfer"
-                                                       : "Share") +
+                                                        : "Share") +
              "` bound";
     case Type::Array:
     case Type::Optional:
@@ -663,9 +664,8 @@ std::string CapFailingPath(const Program& program, const Type& t,
           return w;
         }
       }
-      return t.error
-                 ? CapFailingPath(program, *t.error, query, seen, depth + 1)
-                 : std::string();
+      return t.error ? CapFailingPath(program, *t.error, query, seen, depth + 1)
+                     : std::string();
     }
     case Type::Named: {
       if (!seen.insert(t.name.str()).second) {
@@ -694,7 +694,7 @@ std::string CapFailingPath(const Program& program, const Type& t,
                      (query == CapQuery::kShare && root->not_share)) {
             return shown + " opted out of `" +
                    std::string(query == CapQuery::kTransfer ? "Transfer"
-                                                           : "Share") +
+                                                            : "Share") +
                    "`";
           }
           for (const auto& f : st.fields) {
@@ -727,7 +727,7 @@ std::string CapFailingPath(const Program& program, const Type& t,
                      (query == CapQuery::kShare && root->not_share)) {
             return shown + " opted out of `" +
                    std::string(query == CapQuery::kTransfer ? "Transfer"
-                                                           : "Share") +
+                                                            : "Share") +
                    "`";
           }
           for (const auto& v : en.variants) {
@@ -754,8 +754,8 @@ bool InterestingOwnershipCaps(const Type& type) {
          c.cleanup;
 }
 void AppendCapabilityLines(std::vector<std::string>& lines,
-                             const Program& program, const Type& type,
-                             bool force = false) {
+                           const Program& program, const Type& type,
+                           bool force = false) {
   if (!force && !InterestingOwnershipCaps(type)) {
     return;
   }
@@ -970,8 +970,8 @@ std::string FormatAsyncFrameLine(const Function& fn) {
   return out;
 }
 std::string OwnershipHoverNotes(const Analysis& analysis,
-                                  const SymbolReference& found,
-                                  const std::string& systems) {
+                                const SymbolReference& found,
+                                const std::string& systems) {
   if (!analysis.program || found.target.empty()) {
     return {};
   }
@@ -1114,7 +1114,7 @@ std::string OwnershipHoverNotes(const Analysis& analysis,
       break;
     case SymbolReference::Local: {
       if (const auto info = FindLocalBinding(unit->module, unit->source->text,
-                                               found.declaration);
+                                             found.declaration);
           info && info->type) {
         const Type& local_type = *info->type;
         if (local_type.form == Type::Owner && local_type.element) {
@@ -1382,7 +1382,7 @@ namespace {
 // not found (recovered source): the parameters then stay unchecked for hover /
 // tokens.
 size_t DeclarationEnd(const std::vector<Token>& tokens, size_t from,
-                       bool braced) {
+                      bool braced) {
   auto at = std::lower_bound(
       tokens.begin(), tokens.end(), from,
       [](const Token& t, size_t offset) { return t.span.start < offset; });
@@ -1406,7 +1406,7 @@ size_t DeclarationEnd(const std::vector<Token>& tokens, size_t from,
 }
 }  // namespace
 std::vector<GenericSite> GenericSites(const Module& module,
-                                       const std::vector<Token>& tokens) {
+                                      const std::vector<Token>& tokens) {
   std::vector<GenericSite> sites;
   const auto add = [&](const std::vector<GenericParam>& params,
                        std::string_view owner, size_t scope_end,
@@ -1452,7 +1452,7 @@ std::vector<GenericSite> GenericSites(const Module& module,
 // names are lowercase by convention only, so a value named `T` would also match
 // (rare; accepted).
 std::vector<Span> GenericUses(const std::vector<Token>& tokens,
-                               const GenericSite& site) {
+                              const GenericSite& site) {
   std::vector<Span> uses;
   const auto& param = *site.param;
   if (site.scope_end == 0 || (param.const_type && !site.const_checked)) {
@@ -1480,8 +1480,8 @@ struct InstanceHover {
   std::string text, facts;
 };
 std::optional<InstanceHover> DescribeInstance(const Analysis& analysis,
-                                            size_t offset,
-                                            const SymbolReference& found) {
+                                              size_t offset,
+                                              const SymbolReference& found) {
   if ((found.kind != SymbolReference::Structure &&
        found.kind != SymbolReference::Enumeration) ||
       !analysis.program) {
@@ -1701,7 +1701,7 @@ std::pair<const Interface*, const Unit*> InterfaceNamed(
 // `declaring` = the unit whose source declares `param` (c-static-assert-ed2
 // nit: was units[0]).
 BoundHit BoundDeclaring(const Program& program, const Unit& declaring,
-                         const GenericParam& param, std::string_view name) {
+                        const GenericParam& param, std::string_view name) {
   for (const auto& bound : param.bounds) {
     const auto [interface, home] = InterfaceNamed(program, declaring, bound);
     if (!interface) {
@@ -1718,7 +1718,7 @@ BoundHit BoundDeclaring(const Program& program, const Unit& declaring,
 // IS1 C3: the bytes of the word `name` that follows `keyword` from `from` in
 // `text` (an interface's name after `interface`), or an empty span.
 Span WordAfter(const std::string& text, size_t from, std::string_view keyword,
-                std::string_view name) {
+               std::string_view name) {
   const auto word = [](char c) {
     return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
   };
@@ -1753,7 +1753,7 @@ const Unit* UnitDeclaring(const Program& program, const Interface* interface) {
 // IS1 C3: `type T.I<A>.Name = X;` -> the `Name` bytes (the word before the
 // first `=`).
 Span AssociatedNameSpan(const std::string& text,
-                          const AssociatedDefinition& definition) {
+                        const AssociatedDefinition& definition) {
   const auto end = std::min(definition.span.end, text.size());
   const auto equals = text.find('=', definition.span.start);
   if (equals == std::string::npos || equals >= end) {
@@ -1770,7 +1770,7 @@ Span AssociatedNameSpan(const std::string& text,
 // one conformance of its owner in `unit` whose interface declares the name (the
 // checker's short-form rule).
 const Interface* AssociatedInterface(const Program& program, const Unit& unit,
-                                      const AssociatedDefinition& definition) {
+                                     const AssociatedDefinition& definition) {
   if (definition.interface) {
     return InterfaceNamed(program, unit, definition.interface->name).first;
   }
@@ -1797,8 +1797,8 @@ const Interface* AssociatedInterface(const Program& program, const Unit& unit,
 // list conformances (`struct S impl I`) through Program::conformance_methods
 // (IS1 C3).
 std::vector<Location> RequirementMethods(const Program& program,
-                                          const Interface& owner,
-                                          const Function& requirement) {
+                                         const Interface& owner,
+                                         const Function& requirement) {
   std::vector<Location> out;
   std::set<std::pair<std::string, size_t>> seen;
   const auto add = [&](const Unit& unit, const Function& function) {
@@ -1846,8 +1846,8 @@ std::vector<Location> RequirementMethods(const Program& program,
 // IS1 C3: the requirement(s) `function` meets, as `Drawable.draw` texts: a list
 // conformance's method (Program::conformance_methods) or a statement method.
 std::vector<std::string> SatisfiedRequirements(const Program& program,
-                                                const Unit& unit,
-                                                const Function& function) {
+                                               const Unit& unit,
+                                               const Function& function) {
   std::vector<std::string> out;
   if (function.conformance_statement &&
       *function.conformance_statement < unit.module.statement_records.size()) {
@@ -1899,7 +1899,7 @@ std::string InterfaceSummary(const Interface& interface) {
   return needs.empty() ? text : text + "\n\nRequires " + needs + ".";
 }
 std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
-                                                size_t offset) {
+                                                   size_t offset) {
   if (!analysis.program || analysis.program->units.empty()) {
     return std::nullopt;
   }
@@ -1914,7 +1914,7 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
     Location where;
     where.file = home.source->path;
     where.bytes = WordAfter(home.source->text, interface.span.start,
-                             "interface", interface.name);
+                            "interface", interface.name);
     if (where.bytes.end == 0) {
       where.bytes = interface.span;
     }
@@ -2017,8 +2017,8 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
 // checker resolved `Name` to. A name no bound declares (a typo `T.Itme`, a
 // method) says so instead (c-generic-methods).
 std::string ProjectionHover(const Program& program, const Unit& declaring,
-                             const GenericParam& param, std::string_view owner,
-                             const std::string& name) {
+                            const GenericParam& param, std::string_view owner,
+                            const std::string& name) {
   const std::string code = "```agni\n" + param.name + "." + name + "\n```\n\n";
   const auto bound = BoundDeclaring(program, declaring, param, name).interface;
   if (!bound) {
@@ -2084,7 +2084,7 @@ std::optional<std::pair<Span, std::string>> Server::GenericSite(
         hit->projection->start, hit->projection->end - hit->projection->start);
     return std::make_pair(*hit->projection,
                           ProjectionHover(*analysis.program, *hit->unit, param,
-                                           site.owner, std::string(name)));
+                                          site.owner, std::string(name)));
   }
   {
     std::string code;
@@ -2140,8 +2140,8 @@ std::vector<std::string> SplitTypeArgs(std::string_view text, size_t open) {
 // before `.m` or from the receiver local's / field's type.
 template <typename Resolve>
 std::optional<std::string> MethodInstanceNote(const Analysis& analysis,
-                                                const SymbolReference& found,
-                                                Resolve&& resolve) {
+                                              const SymbolReference& found,
+                                              Resolve&& resolve) {
   if ((found.kind != SymbolReference::Function &&
        found.kind != SymbolReference::Method) ||
       !analysis.program) {
@@ -2696,8 +2696,7 @@ std::vector<Location> Server::RequirementSites(
   return {};
 }
 Json Server::Definition(Document& document, const Json& params) {
-  if (auto ui =
-          ProjectRequest(document, params, NavigationKind::kDefinition)) {
+  if (auto ui = ProjectRequest(document, params, NavigationKind::kDefinition)) {
     return std::move(*ui);
   }
   auto* analysis = Current(document);
@@ -2740,7 +2739,7 @@ Json Server::Definition(Document& document, const Json& params) {
             hit->projection->start,
             hit->projection->end - hit->projection->start);
         const auto bound = BoundDeclaring(*analysis->program, *hit->unit,
-                                           *hit->site.param, name);
+                                          *hit->site.param, name);
         if (!bound.type) {
           return {};
         }

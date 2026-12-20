@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+
 #include "diagnostics/stop.h"
 #include "lsp/documents.h"
 #include "lsp/positions.h"
@@ -61,9 +62,9 @@ Json Server::DocumentSymbols(Document& document) const {
                        names.empty() ? Span{} : names.front(), utf8_);
     auto children = Json::Array();
     for (const auto& field : structure.fields) {
-      children.Push(Symbol(field.name, 8, display_type(field.type), lines,
-                           field.span,
-                           IdentifierSpan(text, field.span, field.name), utf8_));
+      children.Push(
+          Symbol(field.name, 8, display_type(field.type), lines, field.span,
+                 IdentifierSpan(text, field.span, field.name), utf8_));
     }
     item.Set("children", std::move(children));
     structure_order.push_back(structure.name);

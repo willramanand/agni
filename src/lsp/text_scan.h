@@ -66,13 +66,12 @@ struct TextScan {
   // The end of the last code byte before `at`, stepping back over whitespace
   // and comments, never below `floor` (c-debt-batch1: ` from p` placement
   // before a body).
-  size_t CodeEndBefore(const std::string& text, size_t at,
-                         size_t floor) const;
+  size_t CodeEndBefore(const std::string& text, size_t at, size_t floor) const;
 };
 // `probes` ascending. Scanning stops after max_scan_items frames, cuts and
 // tokens (`truncated`).
 TextScan ScanText(const std::string& text,
-                   const std::vector<size_t>& probes = {});
+                  const std::vector<size_t>& probes = {});
 }  // namespace crux::lsp
 
 #endif  // AGNI_SRC_LSP_TEXT_SCAN_H_

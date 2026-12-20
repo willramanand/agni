@@ -13,6 +13,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
 #include "lsp/documents.h"
@@ -121,8 +122,8 @@ Json Server::SemanticTokensLegend() {
 // most semantic_token_cap tokens (max_semantic_tokens; more -> cut, counted,
 // announced).
 std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
-                                                           size_t from,
-                                                           size_t to) {
+                                                          size_t from,
+                                                          size_t to) {
   auto* analysis = Current(document);
   if (!analysis) {
     return {};
@@ -227,7 +228,7 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
   // `const N` reads as a readonly type parameter.
   if (analysis->program && !analysis->program->units.empty()) {
     for (const auto& site : GenericSites(analysis->program->units[0]->module,
-                                          analysis->layout.tokens)) {
+                                         analysis->layout.tokens)) {
       const auto& span = site.param->span;
       if (span.end <= span.start || span.end > text.size()) {
         continue;
@@ -363,8 +364,8 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
     if (std::exchange(document.tokens_cut_noted, document.version) !=
         document.version) {
       ShowMessage(2, "Agni semantic tokens cut at " +
-                          std::to_string(semantic_token_cap_) + " tokens for " +
-                          document.uri);
+                         std::to_string(semantic_token_cap_) + " tokens for " +
+                         document.uri);
     }
   }
   return data;

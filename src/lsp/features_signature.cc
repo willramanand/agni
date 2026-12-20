@@ -73,7 +73,7 @@ std::optional<Span> CalleeBefore(const std::string& text, size_t open) {
 // the rest of the cursor's line goes with the arguments. Empty when an
 // unterminated call has no enclosing body.
 std::string ClosedCall(const std::string& text, const TextScan& scan,
-                        int32_t frame, size_t offset) {
+                       int32_t frame, size_t offset) {
   const auto& call = scan.frames[static_cast<size_t>(frame)];
   auto head = text.substr(0, call.start + 1);
   if (call.end != TextScan::kUnclosed) {
@@ -126,7 +126,7 @@ struct Utf16Cursor {
 }  // namespace
 
 std::optional<CalleeTarget> FunctionAt(const Program& program,
-                                        const SymbolReference& reference) {
+                                       const SymbolReference& reference) {
   if (reference.kind != SymbolReference::Function &&
       reference.kind != SymbolReference::Method) {
     return {};

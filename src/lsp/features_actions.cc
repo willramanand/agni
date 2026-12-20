@@ -33,6 +33,7 @@
 #include <utility>
 #include <variant>
 #include <vector>
+
 #include "analysis/resolution_index.h"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/diagnostic.h"
@@ -89,7 +90,7 @@ bool PlainIdentifier(const std::string& name) {
 // another module does not make it the same type. Prefer an imported module so
 // that a generic parameter on the implementing type cannot shadow the name.
 std::string CallerName(const Program& program, const Unit& root,
-                        const Unit& home, const std::string& name) {
+                       const Unit& home, const std::string& name) {
   if (&home == &root) {
     return name;
   }
@@ -110,7 +111,7 @@ std::string CallerName(const Program& program, const Unit& root,
 }
 
 std::string RequirementName(const Program& program, const Unit& root,
-                             const Unit& home, const std::string& name) {
+                            const Unit& home, const std::string& name) {
   if (const auto found = home.imported_symbols.find(name);
       found != home.imported_symbols.end()) {
     const auto& symbol = found->second;
@@ -360,7 +361,7 @@ std::string Trimmed(std::string_view text) {
 // True when `keyword` ends at `before` (after skipping whitespace) as a whole
 // word.
 bool KeywordBefore(const std::string& text, size_t at,
-                    std::string_view keyword) {
+                   std::string_view keyword) {
   while (at > 0 && std::isspace(static_cast<unsigned char>(text[at - 1]))) {
     --at;
   }
@@ -375,10 +376,11 @@ struct EnclosingStmt {
   size_t scope_end = 0;
 };
 std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
-                                                 bool in_unsafe,
-                                                 const std::string& text);
-std::optional<EnclosingStmt> FindEnclosingStmtInExpr(
-    const Expr* e, Span target, bool in_unsafe, const std::string& text) {
+                                               bool in_unsafe,
+                                               const std::string& text);
+std::optional<EnclosingStmt> FindEnclosingStmtInExpr(const Expr* e, Span target,
+                                                     bool in_unsafe,
+                                                     const std::string& text) {
   if (!e) {
     return std::nullopt;
   }
@@ -390,11 +392,11 @@ std::optional<EnclosingStmt> FindEnclosingStmtInExpr(
   }
   for (const auto& arm : e->arms) {
     if (auto found = FindEnclosingStmtInExpr(arm->guard.get(), target,
-                                                 in_unsafe, text)) {
+                                             in_unsafe, text)) {
       return found;
     }
-    if (auto found = FindEnclosingStmtInExpr(arm->expr.get(), target,
-                                                 in_unsafe, text)) {
+    if (auto found =
+            FindEnclosingStmtInExpr(arm->expr.get(), target, in_unsafe, text)) {
       return found;
     }
     if (auto found =
@@ -407,8 +409,8 @@ std::optional<EnclosingStmt> FindEnclosingStmtInExpr(
 // Innermost wrappable statement enclosing `target`, skipping synthetic parser
 // wrappers.
 std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
-                                                 bool in_unsafe,
-                                                 const std::string& text) {
+                                               bool in_unsafe,
+                                               const std::string& text) {
   if (!s || target.start < s->span.start || target.end > s->span.end ||
       s->destructure_part || s->destructure_end ||
       (s->kind == Stmt::Binding && s->name.starts_with('$'))) {
@@ -448,8 +450,8 @@ std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
     return EnclosingStmt{nullptr, s, next_unsafe};
   }
   if (s->kind == Stmt::Match) {
-    if (auto found = FindEnclosingStmtInExpr(s->expr.get(), target,
-                                                 next_unsafe, text)) {
+    if (auto found =
+            FindEnclosingStmtInExpr(s->expr.get(), target, next_unsafe, text)) {
       return found;
     }
     const bool synthetic_while_if_let =
@@ -461,8 +463,7 @@ std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
     return EnclosingStmt{nullptr, s, next_unsafe};
   }
   for (const auto* e : {s->expr.get(), s->condition.get(), s->place.get()}) {
-    if (auto found =
-            FindEnclosingStmtInExpr(e, target, next_unsafe, text)) {
+    if (auto found = FindEnclosingStmtInExpr(e, target, next_unsafe, text)) {
       return found;
     }
   }
@@ -474,9 +475,8 @@ std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
   }
   return EnclosingStmt{nullptr, s, next_unsafe};
 }
-std::optional<EnclosingStmt> FindStmtInModule(const Module& module,
-                                                 Span target,
-                                                 const std::string& text) {
+std::optional<EnclosingStmt> FindStmtInModule(const Module& module, Span target,
+                                              const std::string& text) {
   for (const auto& function : module.functions) {
     if (auto found =
             FindEnclosingStmt(function.body.get(), target, false, text)) {
@@ -531,8 +531,8 @@ std::optional<std::string> OptionalConstant(const Type& type, size_t depth) {
 // Read a previously checked alias without resolving new types or spending
 // the caller's type expansion budget. Check visibility even for optionals.
 std::optional<std::string> AssocConstStub(const Program& program,
-                                            const Unit& root, const Unit& home,
-                                            const Type& type) {
+                                          const Unit& root, const Unit& home,
+                                          const Type& type) {
   const Type* element = &type;
   size_t depth = 0;
   while (element->form == Type::Optional) {
@@ -597,7 +597,7 @@ std::optional<std::string> AssocConstStub(const Program& program,
 // A failure in the initializer can stop checking before later references
 // resolve. Do not move a declaration into a block that hides it from a use.
 bool UnsafeWrapHidesBinding(const EnclosingStmt& found,
-                               const std::vector<Token>& tokens) {
+                            const std::vector<Token>& tokens) {
   const auto& stmt = *found.stmt;
   if (stmt.kind != Stmt::Binding) {
     return false;
@@ -646,7 +646,7 @@ std::vector<std::pair<Span, std::string>> UnsafeWrapEdits(
 }  // namespace
 
 std::optional<std::string> ImportModulePath(const std::string& module,
-                                              bool package_entry) {
+                                            bool package_entry) {
   auto path = display_name(module);
   // A package this plan can only spell by an internal label is not importable.
   if (path.find_first_of("#@") != std::string::npos) {
@@ -905,8 +905,7 @@ Json Server::CodeActions(Document& document, const Json& params) {
             !ImportCandidate(*diagnostic.facts, symbol.kind)) {
           continue;
         }
-        const auto path =
-            ImportModulePath(symbol.module, symbol.package_entry);
+        const auto path = ImportModulePath(symbol.module, symbol.package_entry);
         if (!path) {
           continue;
         }
@@ -979,7 +978,7 @@ Json Server::CodeActions(Document& document, const Json& params) {
           break;
         }
         const auto at = scan->CodeEndBefore(text, function.body->span.start,
-                                              function.span.start);
+                                            function.span.start);
         // A candidate alone gives no evidence of a return path.
         // Offer the complete set of direct inputs as one reviewed choice.
         std::set<size_t> direct;
@@ -1100,8 +1099,7 @@ Json Server::CodeActions(Document& document, const Json& params) {
         if (symbol.module.empty() || symbol.module == root->module.name) {
           continue;
         }
-        const auto path =
-            ImportModulePath(symbol.module, symbol.package_entry);
+        const auto path = ImportModulePath(symbol.module, symbol.package_entry);
         if (path && *path == written) {
           paths.insert(*path);
         }
@@ -1321,8 +1319,8 @@ Json Server::CodeActions(Document& document, const Json& params) {
         if (!assoc_const) {
           continue;
         }
-        const auto stub = AssocConstStub(*analysis->program, *root, *home,
-                                           assoc_const->type);
+        const auto stub =
+            AssocConstStub(*analysis->program, *root, *home, assoc_const->type);
         if (!stub) {
           continue;
         }
@@ -1344,7 +1342,7 @@ Json Server::CodeActions(Document& document, const Json& params) {
       }
       const auto signature =
           RequirementSignature(*analysis->program, *root, *home, *declared,
-                                *matched, *requirement, owner);
+                               *matched, *requirement, owner);
       if (!signature) {
         continue;
       }

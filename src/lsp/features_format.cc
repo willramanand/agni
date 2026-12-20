@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+
 #include "lsp/documents.h"
 #include "lsp/positions.h"
 #include "lsp/protocol.h"

@@ -163,7 +163,7 @@ Json Server::Initialize(const Json& params) {
       target_ = selected;
     } else {
       ShowMessage(1, "unknown Agni target profile '" + *name + "'; using '" +
-                          target_->name + "'");
+                         target_->name + "'");
     }
   }
   testing_ = TestingSetting(params.Get("initializationOptions"));
@@ -268,9 +268,10 @@ enum class ParamShape {
   kDocument,   // textDocument.uri: string
   kPosition,   // + position: {line, character}
   kRange,      // + range: {start, end} positions
-  kPositions,  // + positions: [position], at most max_selection_positions (D236)
+  kPositions,  // + positions: [position], at most max_selection_positions
+               // (D236)
   kQuery,      // query: string of at most max_workspace_query_bytes (no
-              // textDocument)
+               // textDocument)
   kRename,     // Position + newName: string of at most max_rename_name_bytes
   kItem,  // item: {uri: string, selectionRange: {start, end}} (no textDocument)
 };
@@ -577,8 +578,8 @@ Json Server::Capped(const RequestSpec& spec, Json result) {
   size_t budget = spec.max_symbols;
   ++stats_.truncated_responses;
   ShowMessage(2, std::string(spec.method) + ": " + std::to_string(total) +
-                      " results, showing the first " +
-                      std::to_string(spec.max_symbols));
+                     " results, showing the first " +
+                     std::to_string(spec.max_symbols));
   return FirstSymbols(result, budget);
 }
 Json Server::StatsResult(const Json&) {
@@ -762,7 +763,7 @@ void Server::Notify(const std::string& method, const Json& params) {
     // again.
     ForgetProjectContexts();
     ForgetBases();  // D241: the saved file's importers' stamps may predate the
-                     // write
+                    // write
     MarkAllStale();
   } else if (method == "workspace/didChangeConfiguration") {
     DidChangeConfiguration(params);
@@ -794,13 +795,13 @@ void Server::Dispatch(Pending& item) {
   const auto* id = message.IsObject() ? message.Get("id") : nullptr;
   if (id && !id->IsString() && !id->Integer()) {
     Send(ErrorResponse(Json{}, kInvalidRequest,
-                        "request id must be an integer or string"));
+                       "request id must be an integer or string"));
     return;
   }
   if (!method || !method->IsString()) {
     if (!id || !message.IsObject()) {
       Send(ErrorResponse(Json{}, kInvalidRequest,
-                          "message is not a JSON-RPC request"));
+                         "message is not a JSON-RPC request"));
     }
     return;  // responses to server requests are not expected; ignore them
   }
@@ -866,7 +867,7 @@ int Server::Run() {
           item.message.IsObject() ? item.message.Get("id") : nullptr;
       if (id && item.message.Get("method")) {
         Send(ErrorResponse(*id, -32603,
-                            std::string("internal error: ") + error.what()));
+                           std::string("internal error: ") + error.what()));
       }
     }
     inbox_.Release(item.cost);

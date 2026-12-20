@@ -1,5 +1,6 @@
 // The analysis worker thread (D212).
 #include "lsp/worker.h"
+
 #include <cstddef>
 #include <cstdio>
 #include <exception>

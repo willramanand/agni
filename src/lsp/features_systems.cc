@@ -97,7 +97,7 @@ std::string Conditions(const std::vector<TargetPredicate>& list,
   return text + ": active for target '" + target + "'";
 }
 std::string StructureLayout(const Program& program, const Structure& structure,
-                             StorageLayout total, const std::string& target) {
+                            StorageLayout total, const std::string& target) {
   std::string out = "size " + std::to_string(total.size) + ", align " +
                     std::to_string(total.align) + " (" + target + ")";
   uint64_t end = 0;
@@ -126,7 +126,7 @@ std::string StructureLayout(const Program& program, const Structure& structure,
 }
 }  // namespace
 std::string SystemsBlock(const Analysis& analysis,
-                          const SymbolReference& found) {
+                         const SymbolReference& found) {
   if (!analysis.program || found.target.empty()) {
     return {};
   }
@@ -240,9 +240,8 @@ std::string SystemsBlock(const Analysis& analysis,
   }
   return active.empty() ? facts : facts + "\n\n" + active;
 }
-std::string NewAllocation(const Analysis& analysis,
-                           const SymbolReference& type,
-                           std::string_view spelled) {
+std::string NewAllocation(const Analysis& analysis, const SymbolReference& type,
+                          std::string_view spelled) {
   if (!analysis.program || type.target.empty() ||
       (type.kind != SymbolReference::Structure &&
        type.kind != SymbolReference::Enumeration)) {

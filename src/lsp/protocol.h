@@ -28,7 +28,7 @@ bool TestingSetting(const Json* settings);
 // `agni`, or a bare `inlayHints` object. Empty when the settings do not name it
 // (the current value stays).
 std::optional<bool> InlayHintSetting(const Json* settings,
-                                       const std::string& key);
+                                     const std::string& key);
 }  // namespace crux::lsp
 
 #endif  // AGNI_SRC_LSP_PROTOCOL_H_
