@@ -15,7 +15,7 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
-#include "sema/body/numeric_literals.h"
+#include "model/wide_decimal.h"
 #include "sema/types/facts.h"
 
 namespace crux {

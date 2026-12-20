@@ -1,4 +1,3 @@
-#include "ir/operand_text.h"
 #include "lowering/api/error_traces.h"
 #include "lowering/api/options.h"
 #include "lowering/backend.hpp"
@@ -10,6 +9,7 @@
 #include "model/link_name.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
+#include "model/wide_decimal.h"
 #include "sema/reflection.h"
 #include "source/span.h"
 #include "target.hpp"
@@ -325,9 +325,9 @@ Value Backend::cast(const Value& v, const Type& from, const Type& to, Span span,
                 to.name == "f16" ? Wide{65520} : (Wide{1} << 128) - (Wide{1} << 119);
             if (maximum(from) >= overflow) {
                 auto high = fn.icmp(from.signed_int() ? Pred::Sge : Pred::Uge, v,
-                                    fn.integer(v.type, IntegerText(overflow)));
+                                    fn.integer(v.type, WideDecimal(overflow)));
                 if (from.signed_int() && minimum(from) <= -overflow) {
-                    auto low = fn.icmp(Pred::Sle, v, fn.integer(v.type, IntegerText(-overflow)));
+                    auto low = fn.icmp(Pred::Sle, v, fn.integer(v.type, WideDecimal(-overflow)));
                     high = fn.binary(BinOp::Or, high, low);
                 }
                 guard(high, "P0004", span);
@@ -343,7 +343,7 @@ Value Backend::cast(const Value& v, const Type& from, const Type& to, Span span,
         // D51: values that round to +inf as f32 (only u128 reaches 2^128 - 2^103) trap.
         if (to.name == "f32" && maximum(from) >= f32_overflow_integer()) {
             auto inf = fn.icmp(from.signed_int() ? Pred::Sge : Pred::Uge, v,
-                               fn.integer(v.type, IntegerText(f32_overflow_integer())));
+                               fn.integer(v.type, WideDecimal(f32_overflow_integer())));
             guard(inf, "P0004", span);
         }
         return fn.cast(from.signed_int() ? CastOp::SIToFP : CastOp::UIToFP, v, target);
@@ -389,11 +389,11 @@ Value Backend::cast(const Value& v, const Type& from, const Type& to, Span span,
         const bool sign = from.signed_int();
         std::optional<Value> invalid;
         if (check_low) {
-            invalid = fn.icmp(Pred::Slt, v, fn.integer(source_type, IntegerText(minimum(to))));
+            invalid = fn.icmp(Pred::Slt, v, fn.integer(source_type, WideDecimal(minimum(to))));
         }
         if (check_high) {
             auto high = fn.icmp(sign ? Pred::Sgt : Pred::Ugt, v,
-                                fn.integer(source_type, IntegerText(maximum(to))));
+                                fn.integer(source_type, WideDecimal(maximum(to))));
             invalid = invalid ? fn.binary(BinOp::Or, *invalid, high) : high;
         }
         guard(*invalid, "P0004", span);
@@ -467,7 +467,7 @@ Value Backend::arithmetic(const Expr& e, const Value& x, const Value& y) {
         auto zero = fn.icmp(Pred::Eq, y, fn.integer(x.type, "0"));
         guard(zero, "P0002", e.span);
         if (is_signed) {
-            auto low = fn.icmp(Pred::Eq, x, fn.integer(x.type, IntegerText(minimum(t))));
+            auto low = fn.icmp(Pred::Eq, x, fn.integer(x.type, WideDecimal(minimum(t))));
             auto neg = fn.icmp(Pred::Eq, y, fn.integer(x.type, "-1"));
             auto invalid = fn.binary(BinOp::And, low, neg);
             guard(invalid, "P0001", e.span);
@@ -598,7 +598,7 @@ static bool zero_bits(const Init& init) {
 // The global initializer of a literal built only from compile-time scalars.
 std::optional<Init> Backend::constant_init(const Expr& e) {
     if (e.constant) {
-        return Init::integer(IntegerText(*e.constant));
+        return Init::integer(WideDecimal(*e.constant));
     }
     if (e.floating_constant) {
         return Init::floating(floating_bits(*e.floating_constant));
@@ -643,7 +643,7 @@ std::optional<Init> Backend::const_annotation_init(const Expr& e) {
                                             Init::integer(std::to_string(e.text.size()))})});
     }
     if (e.constant) {
-        return Init::integer(IntegerText(*e.constant));
+        return Init::integer(WideDecimal(*e.constant));
     }
     if (e.floating_constant) {
         return Init::floating(floating_bits(*e.floating_constant));
@@ -656,7 +656,7 @@ std::optional<Init> Backend::const_annotation_init(const Expr& e) {
             if (const auto en = program.enumerations->find(e.type.name);
                 en != program.enumerations->end() && en->second->has_backing_int()) {
                 const auto& var = en->second->variants.at(static_cast<size_t>(e.symbol));
-                return Init::integer(IntegerText(var.discriminant_value));
+                return Init::integer(WideDecimal(var.discriminant_value));
             }
         }
         const auto enum_ir = ir(e.type);
@@ -869,8 +869,8 @@ void Backend::construct(const Expr& e, const Addr& dest) {
                 } else {
                     const Value off =
                         lo == 0 ? raw
-                                : fn.binary(BinOp::Sub, raw, fn.integer(raw.type, IntegerText(lo)));
-                    valid = fn.icmp(Pred::Ule, off, fn.integer(raw.type, IntegerText(span)));
+                                : fn.binary(BinOp::Sub, raw, fn.integer(raw.type, WideDecimal(lo)));
+                    valid = fn.icmp(Pred::Ule, off, fn.integer(raw.type, WideDecimal(span)));
                 }
                 fn.store(valid, fn.field(dest, 0));
                 fn.store(raw, fn.field(dest, 1));
@@ -880,7 +880,7 @@ void Backend::construct(const Expr& e, const Addr& dest) {
             std::vector<std::pair<Value, std::string>> cases;
             cases.reserve(vals.size());
             for (const Wide& val : vals) {
-                cases.emplace_back(fn.integer(raw.type, IntegerText(val)), hit);
+                cases.emplace_back(fn.integer(raw.type, WideDecimal(val)), hit);
             }
             fn.switch_(raw, miss, cases);
             begin(hit);
@@ -1202,7 +1202,7 @@ Value Backend::expression(const Expr& e) {
 Value Backend::expression_value(const Expr& e) {
     if (e.constant) {
         // Fault injection (ir-width): the constant at the wrong width.
-        return fn.integer(options.width_fault ? types.i64() : ir(e.type), IntegerText(*e.constant));
+        return fn.integer(options.width_fault ? types.i64() : ir(e.type), WideDecimal(*e.constant));
     }
     if (e.floating_constant) {
         return fn.floating_constant(ir(e.type), floating_bits(*e.floating_constant));
@@ -1331,7 +1331,7 @@ Value Backend::expression_value(const Expr& e) {
                                            "' has no resolved tag");
                 }
                 const auto& var = en->second->variants.at(static_cast<size_t>(e.symbol));
-                return fn.integer(ir(e.type), IntegerText(var.discriminant_value));
+                return fn.integer(ir(e.type), WideDecimal(var.discriminant_value));
             }
         }
         throw std::logic_error("internal error: memory aggregate lowered as an SSA value");
@@ -2108,7 +2108,7 @@ Value Backend::pointer_method(const Expr& e, Value* present) {
                 en != program.enumerations->end() && en->second->has_backing_int()) {
                 const auto tag = fn.load(target);
                 const auto& var = en->second->variants.at(static_cast<size_t>(e.symbol));
-                return fn.icmp(Pred::Eq, tag, fn.integer(tag.type, IntegerText(var.discriminant_value)));
+                return fn.icmp(Pred::Eq, tag, fn.integer(tag.type, WideDecimal(var.discriminant_value)));
             }
         }
         const auto tag = fn.load(fn.field(target, 0));
@@ -2504,10 +2504,10 @@ Value Backend::matching_values(const Expr& e, const Addr& dest) {
     auto inside = [&](const MatchArm::ValuePattern& pattern) {
         const Wide low = *pattern.low->constant;
         if (pattern.last() == low) {
-            return fn.icmp(Pred::Eq, value, fn.integer(width, IntegerText(low)));
+            return fn.icmp(Pred::Eq, value, fn.integer(width, WideDecimal(low)));
         }
-        auto offset = fn.binary(BinOp::Sub, value, fn.integer(width, IntegerText(low)));
-        return fn.icmp(Pred::Ule, offset, fn.integer(width, IntegerText(pattern.last() - low)));
+        auto offset = fn.binary(BinOp::Sub, value, fn.integer(width, WideDecimal(low)));
+        return fn.icmp(Pred::Ule, offset, fn.integer(width, WideDecimal(pattern.last() - low)));
     };
     // L8 (D649): with a guard, arms test in source order from `from` (a false guard of arm i
     // re-dispatches from i + 1); guard-free matches keep the one switch + range tests.
@@ -2535,7 +2535,7 @@ Value Backend::matching_values(const Expr& e, const Addr& dest) {
                 if (pattern.last() != *pattern.low->constant) {
                     ranges.emplace_back(&pattern, i);
                 } else {
-                    cases.emplace_back(fn.integer(width, IntegerText(*pattern.low->constant)), arms[i]);
+                    cases.emplace_back(fn.integer(width, WideDecimal(*pattern.low->constant)), arms[i]);
                 }
             }
         }
@@ -2656,7 +2656,7 @@ void Backend::test_match_fields(const MatchArm& arm, const Addr& base, bool vari
         const std::string next_test = t + 1 < arm.field_tests.size() ? label() : pass_label;
         if (ft.is_tag) {
             const std::string tag_str =
-                tag_enum ? IntegerText(tag_enum->variants.at(ft.tag).discriminant_value)
+                tag_enum ? WideDecimal(tag_enum->variants.at(ft.tag).discriminant_value)
                          : std::to_string(ft.tag);
             const Value eq = fn.icmp(Pred::Eq, val, fn.integer(val.type, tag_str));
             fn.br(eq, next_test, fail_label);
@@ -2669,10 +2669,10 @@ void Backend::test_match_fields(const MatchArm& arm, const Addr& base, bool vari
                 const auto& r = ft.ranges[v];
                 Value cond;
                 if (r.high == r.low) {
-                    cond = fn.icmp(Pred::Eq, val, fn.integer(width, IntegerText(r.low)));
+                    cond = fn.icmp(Pred::Eq, val, fn.integer(width, WideDecimal(r.low)));
                 } else {
-                    const Value off = fn.binary(BinOp::Sub, val, fn.integer(width, IntegerText(r.low)));
-                    cond = fn.icmp(Pred::Ule, off, fn.integer(width, IntegerText(r.high - r.low)));
+                    const Value off = fn.binary(BinOp::Sub, val, fn.integer(width, WideDecimal(r.low)));
+                    cond = fn.icmp(Pred::Ule, off, fn.integer(width, WideDecimal(r.high - r.low)));
                 }
                 const std::string alt_fail = v + 1 < ft.ranges.size() ? label() : fail_label;
                 fn.br(cond, next_test, alt_fail);
@@ -2900,7 +2900,7 @@ Value Backend::matching(const Expr& e, const Addr& dest) {
             if (seen.insert(e.arms[j]->variant_index).second) {
                 auto variant =
                     backed
-                        ? IntegerText(
+                        ? WideDecimal(
                               enumeration.variants.at(e.arms[j]->variant_index).discriminant_value)
                         : std::to_string(e.arms[j]->variant_index);
                 cases.emplace_back(fn.integer(tag_ir, variant), arms[j]);

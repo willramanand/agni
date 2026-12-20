@@ -1,4 +1,3 @@
-#include "ir/operand_text.h"
 #include "ir/record_layout.h"
 #include "lowering/backend.hpp"
 #include "ir/type_shape.h"
@@ -9,6 +8,7 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "model/wide_constant.h"
+#include "model/wide_decimal.h"
 #include "utf8.h"
 
 #include <algorithm>
@@ -265,7 +265,7 @@ void Backend::define_named(IrType named) {
 namespace {
 Init constant_value(const Constant& c) {
     return c.expr->floating_constant ? Init::floating(floating_bits(*c.expr->floating_constant))
-                                     : Init::integer(IntegerText(*c.expr->constant));
+                                     : Init::integer(WideDecimal(*c.expr->constant));
 }
 } // namespace
 void Backend::declare_constants(const Unit& unit) {

@@ -10,7 +10,7 @@
 #include "model/declarations.h"
 #include "model/type.h"
 #include "model/wide_constant.h"
-#include "sema/body/numeric_literals.h"
+#include "model/wide_decimal.h"
 #include "source/source_file.h"
 #include "syntax/selection.h"
 

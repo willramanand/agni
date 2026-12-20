@@ -1013,8 +1013,6 @@ src/hash.cpp,src/cache/key_file.cc,cache,src/cache/key_file.cc,7,all,agni_cache_
 src/hash.hpp,src/cache/key_file.h,cache,src/cache/key_file.h,7,all,,cache key storage contract
 src/lowering/module.cpp,src/lowering/api/error_traces.cc,lowering,src/lowering/api/error_traces.cc,7,all,crux_frontend,share the emission trace setting with codegen workers
 src/lowering/ir.hpp,src/lowering/api/error_traces.h,lowering,src/lowering/api/error_traces.h,7,all,,scope the emission trace setting to a batch
-src/lowering/ir.cpp,src/ir/operand_text.cc,ir,src/ir/operand_text.cc,7,all,agni_ir,canonical slot and integer spellings
-src/lowering/ir.hpp,src/ir/operand_text.h,ir,src/ir/operand_text.h,7,all,,canonical slot and integer spellings
 src/lowering/ir.cpp,src/lowering/function_state.cpp,lowering,src/lowering/function_state.cc,7,all,crux_frontend,function checks and scratch slot lifetimes
 src/lsp/features_format.cpp,src/lsp/internal/formatter.cc,lsp/internal,src/lsp/internal/formatter.cc,6,all,crux_tool,extract formatter invocation and refusal handling
 src/hash.hpp,src/base/hash.h,base,src/base/hash.h,3,all,,hashing interface
@@ -1024,3 +1022,6 @@ src/checker.cpp,src/sema/generics/self_types.cc,sema,src/sema/generics/self_type
 src/checker.cpp,src/sema/generics/bounds.h,sema,src/sema/generics/bounds.h,6,all,,resolve declaration and local generic bounds with explicit source and closure policies
 src/checker.cpp,src/sema/generics/bounds.cc,sema,src/sema/generics/bounds.cc,6,all,crux_frontend,resolve declaration and local generic bounds with explicit source and closure policies
 src/layout.cpp,src/ir/record_layout.cc,ir,src/ir/record_layout.cc,3,all,agni_ir,shared record layout policy
+src/checker.cpp,src/model/wide_decimal.h,model,src/model/wide_decimal.h,7,all,,decimal spelling of wide constants
+src/lowering/ir.cpp,src/ir/operand_text.cc,ir,src/ir/operand_text.cc,7,all,agni_ir,SSA slot names
+src/lowering/ir.hpp,src/ir/operand_text.h,ir,src/ir/operand_text.h,7,all,,SSA slot names

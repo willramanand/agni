@@ -1,6 +1,7 @@
 #include "analysis/recheck.h"
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
+#include "model/wide_decimal.h"
 #include "syntax/annotations.h"
 #include "arch_intrinsics.hpp"
 #include "async_checks.hpp"

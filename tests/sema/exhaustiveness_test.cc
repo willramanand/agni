@@ -14,7 +14,7 @@
 #include "model/type.h"
 #include "model/unit.h"
 #include "model/wide_constant.h"
-#include "sema/body/numeric_literals.h"
+#include "model/wide_decimal.h"
 namespace crux {
 namespace {
 using exhaustive::Pat;
