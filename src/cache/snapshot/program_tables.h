@@ -47,13 +47,13 @@ struct ProgramTablesBlob {
   std::vector<RawProgramEntry> static_assert_reqs;
 };
 
-std::string encode_program_tables(const ProgramTablesBlob& pt);
-bool decode_program_tables(std::string_view bytes, ProgramTablesBlob& pt);
-void merge_raw_entries(std::vector<RawProgramEntry>& dst,
-                       const std::vector<RawProgramEntry>& extra,
-                       const std::unordered_set<std::string>& valid_modules);
-bool all_reqs_live(const std::vector<std::string>& reqs,
-                   const StringUnorderedMap<size_t>& live_by_mod);
+std::string EncodeProgramTables(const ProgramTablesBlob& pt);
+bool DecodeProgramTables(std::string_view bytes, ProgramTablesBlob& pt);
+void MergeRawEntries(std::vector<RawProgramEntry>& dst,
+                     const std::vector<RawProgramEntry>& extra,
+                     const std::unordered_set<std::string>& valid_modules);
+bool AllReqsLive(const std::vector<std::string>& reqs,
+                 const StringUnorderedMap<size_t>& live_by_mod);
 
 }  // namespace crux::snapshot_internal
 

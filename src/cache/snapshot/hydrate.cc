@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/file_metadata.h"
 #include "base/string_hash.h"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/model_reader.h"
@@ -39,7 +40,6 @@
 #include "model/type_name.h"
 #include "model/unit.h"
 #include "platform/environment.h"
-#include "platform/file_stat.h"
 #include "source/shipped_std.h"
 #include "source/source_file.h"
 
@@ -47,15 +47,15 @@ namespace crux {
 
 namespace fs = std::filesystem;
 
-using snapshot_internal::all_reqs_live;
+using snapshot_internal::AllReqsLive;
 using snapshot_internal::AstReader;
 using snapshot_internal::BinReader;
-using snapshot_internal::decode_program_tables;
-using snapshot_internal::max_vec_items;
+using snapshot_internal::DecodeProgramTables;
+using snapshot_internal::kMaxVecItems;
 using snapshot_internal::ProgramTablesBlob;
 using snapshot_internal::RawProgramEntry;
-using snapshot_internal::resolve_unit_fn;
-using snapshot_internal::valid_export_rel_path;
+using snapshot_internal::ResolveUnitFn;
+using snapshot_internal::ValidExportRelPath;
 
 bool attach_std_async_poll(Program& program,
                            StdSnapshotUnitFixups::AsyncFnFixup& fixup) {
@@ -71,9 +71,9 @@ bool attach_std_async_poll(Program& program,
 
 namespace {
 
-size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
-                             std::string_view pkg_id_filter,
-                             bool strict_completeness) {
+size_t HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot,
+                           std::string_view pkg_id_filter,
+                           bool strict_completeness) {
   auto hydration = std::move(program.snapshot_hydration);
   program.snapshot_hydration.reset();
 
@@ -268,7 +268,7 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
       return nullptr;
     }
     Unit* u = program.units[it->second].get();
-    return resolve_unit_fn(*u, ref);
+    return ResolveUnitFn(*u, ref);
   };
   auto resolve_const = [&](const SnapConstRef& ref) -> const Constant* {
     if (ref.module_name.empty()) {
@@ -529,7 +529,7 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
     }
     const std::string_view prog_bytes(raw.data() + snapshot.prog_offset,
                                       snapshot.prog_size);
-    if (!decode_program_tables(prog_bytes, pt_storage)) {
+    if (!DecodeProgramTables(prog_bytes, pt_storage)) {
       return abort_all();
     }
     pt_ptr = &pt_storage;
@@ -564,18 +564,18 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
                                 bool count_name_bytes,
                                 bool is_tuple_list = false) -> bool {
     for (const auto& entry : src) {
-      if (!all_reqs_live(entry.req_modules, live_by_mod)) {
+      if (!AllReqsLive(entry.req_modules, live_by_mod)) {
         continue;
       }
       BinReader br(entry.payload.data(), entry.payload.size());
-      if (!br.read_string_table()) {
+      if (!br.ReadStringTable()) {
         return false;
       }
       auto made = std::make_unique<Structure>();
       AstReader ar{br, nullptr, &live_by_mod, &program};
-      ar.read_structure(*made, true, 0,
-                        is_tuple_list ? fallback_std_unit : nullptr);
-      if (br.failed || br.remaining() != 0) {
+      ar.ReadStructure(*made, true, 0,
+                       is_tuple_list ? fallback_std_unit : nullptr);
+      if (br.failed_ || br.Remaining() != 0) {
         return false;
       }
       if (program.structures->contains(made->type.name)) {
@@ -593,17 +593,17 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
                               std::vector<std::unique_ptr<Enumeration>>& dst,
                               bool count_name_bytes, bool key_by_name) -> bool {
     for (const auto& entry : src) {
-      if (!all_reqs_live(entry.req_modules, live_by_mod)) {
+      if (!AllReqsLive(entry.req_modules, live_by_mod)) {
         continue;
       }
       BinReader br(entry.payload.data(), entry.payload.size());
-      if (!br.read_string_table()) {
+      if (!br.ReadStringTable()) {
         return false;
       }
       auto made = std::make_unique<Enumeration>();
       AstReader ar{br, nullptr, &live_by_mod, &program};
-      ar.read_enumeration(*made, true, 0);
-      if (br.failed || br.remaining() != 0) {
+      ar.ReadEnumeration(*made, true, 0);
+      if (br.failed_ || br.Remaining() != 0) {
         return false;
       }
       if (key_by_name && fallback_std_unit &&
@@ -677,52 +677,52 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
 
   // Conformances
   for (const auto& entry : pt.conformances) {
-    if (!all_reqs_live(entry.req_modules, live_by_mod)) {
+    if (!AllReqsLive(entry.req_modules, live_by_mod)) {
       continue;
     }
     BinReader br(entry.payload.data(), entry.payload.size());
-    if (!br.read_string_table()) {
+    if (!br.ReadStringTable()) {
       return abort_all();
     }
     AstReader ar{br, nullptr, &live_by_mod, &program};
-    const auto iface = resolve_iface(ar.read_iface_ref()).second;
-    const std::string target = br.str();
-    const size_t head_count = br.count(max_vec_items, 2);
-    if (br.failed || !iface) {
+    const auto iface = resolve_iface(ar.ReadIfaceRef()).second;
+    const std::string target = br.ReadString();
+    const size_t head_count = br.Count(kMaxVecItems, 2);
+    if (br.failed_ || !iface) {
       return abort_all();
     }
     Program::ConformanceHeads heads;
     for (size_t h = 0; h < head_count; ++h) {
-      const auto specialization = br.str();
-      const size_t pn = br.count(max_vec_items, 1);
-      if (br.failed || !pn || heads.contains(specialization)) {
+      const auto specialization = br.ReadString();
+      const size_t pn = br.Count(kMaxVecItems, 1);
+      if (br.failed_ || !pn || heads.contains(specialization)) {
         return abort_all();
       }
       auto& conditions = heads[specialization];
       conditions.resize(pn);
       for (auto& bounds : conditions) {
-        const size_t bn = br.count(max_vec_items, 2);
-        if (br.failed) {
+        const size_t bn = br.Count(kMaxVecItems, 2);
+        if (br.failed_) {
           return abort_all();
         }
         bounds.resize(bn);
         for (auto& [bound, arguments] : bounds) {
-          bound = resolve_iface(ar.read_iface_ref()).second;
-          const size_t n = br.count(max_vec_items, 4);
-          if (br.failed || !bound || n > bound->generics.size()) {
+          bound = resolve_iface(ar.ReadIfaceRef()).second;
+          const size_t n = br.Count(kMaxVecItems, 4);
+          if (br.failed_ || !bound || n > bound->generics.size()) {
             return abort_all();
           }
           arguments.resize(n);
           for (auto& argument : arguments) {
-            ar.read_type(argument, false);
-            if (br.failed) {
+            ar.ReadType(argument, false);
+            if (br.failed_) {
               return abort_all();
             }
           }
         }
       }
     }
-    if (br.remaining() != 0) {
+    if (br.Remaining() != 0) {
       return abort_all();
     }
     if (program.conformances.emplace(iface, target).second) {
@@ -751,18 +751,18 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
     }
   }
   for (const auto& entry : pt.associated_types) {
-    if (!all_reqs_live(entry.req_modules, live_by_mod)) {
+    if (!AllReqsLive(entry.req_modules, live_by_mod)) {
       continue;
     }
     BinReader br(entry.payload.data(), entry.payload.size());
-    if (!br.read_string_table()) {
+    if (!br.ReadStringTable()) {
       return abort_all();
     }
     AstReader ar{br, nullptr, &live_by_mod, &program};
-    const auto iface = resolve_iface(ar.read_iface_ref()).second;
-    const std::string target = br.str();
-    const size_t n = br.count(max_vec_items, 4);
-    if (br.failed || !iface) {
+    const auto iface = resolve_iface(ar.ReadIfaceRef()).second;
+    const std::string target = br.ReadString();
+    const size_t n = br.Count(kMaxVecItems, 4);
+    if (br.failed_ || !iface) {
       return abort_all();
     }
     auto akey = std::pair{iface, target};
@@ -780,28 +780,28 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
     }
     auto& mp = program.associated_types[akey];
     for (size_t i = 0; i < n; ++i) {
-      std::string aname = br.str();
+      std::string aname = br.ReadString();
       Type t;
-      ar.read_type(t, false);
-      if (br.failed) {
+      ar.ReadType(t, false);
+      if (br.failed_) {
         return abort_all();
       }
       mp.emplace(std::move(aname), std::move(t));
     }
   }
   for (const auto& entry : pt.associated_consts) {
-    if (!all_reqs_live(entry.req_modules, live_by_mod)) {
+    if (!AllReqsLive(entry.req_modules, live_by_mod)) {
       continue;
     }
     BinReader br(entry.payload.data(), entry.payload.size());
-    if (!br.read_string_table()) {
+    if (!br.ReadStringTable()) {
       return abort_all();
     }
     AstReader ar{br, nullptr, &live_by_mod, &program};
-    const auto iface = resolve_iface(ar.read_iface_ref()).second;
-    const std::string target = br.str();
-    const size_t n = br.count(max_vec_items, 2);
-    if (br.failed || !iface) {
+    const auto iface = resolve_iface(ar.ReadIfaceRef()).second;
+    const std::string target = br.ReadString();
+    const size_t n = br.Count(kMaxVecItems, 2);
+    if (br.failed_ || !iface) {
       return abort_all();
     }
     auto ackey = std::pair{iface, target};
@@ -819,30 +819,30 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
     }
     auto& mp = program.associated_consts[ackey];
     for (size_t i = 0; i < n; ++i) {
-      std::string cname = br.str();
-      const Constant* c = resolve_const(ar.read_const_ref());
-      if (br.failed || !c) {
+      std::string cname = br.ReadString();
+      const Constant* c = resolve_const(ar.ReadConstRef());
+      if (br.failed_ || !c) {
         return abort_all();
       }
       mp.emplace(std::move(cname), c);
     }
   }
   for (const auto& entry : pt.conformance_methods) {
-    if (!all_reqs_live(entry.req_modules, live_by_mod)) {
+    if (!AllReqsLive(entry.req_modules, live_by_mod)) {
       continue;
     }
     BinReader br(entry.payload.data(), entry.payload.size());
-    if (!br.read_string_table()) {
+    if (!br.ReadStringTable()) {
       return abort_all();
     }
     AstReader ar{br, nullptr, &live_by_mod, &program};
-    const auto iface = resolve_iface(ar.read_iface_ref()).second;
-    const std::string target = br.str();
-    const std::string args_text = br.str();
-    const std::string req = br.str();
-    Function* fn = resolve_fn(ar.read_fn_ref());
-    Unit* home = resolve_unit(ar.read_unit_ref());
-    if (br.failed || !iface || !fn || !home) {
+    const auto iface = resolve_iface(ar.ReadIfaceRef()).second;
+    const std::string target = br.ReadString();
+    const std::string args_text = br.ReadString();
+    const std::string req = br.ReadString();
+    Function* fn = resolve_fn(ar.ReadFnRef());
+    Unit* home = resolve_unit(ar.ReadUnitRef());
+    if (br.failed_ || !iface || !fn || !home) {
       return abort_all();
     }
     auto mkey = std::tuple{iface, target, args_text, req};
@@ -854,19 +854,19 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
     }
   }
   for (const auto& entry : pt.conformance_homes) {
-    if (!all_reqs_live(entry.req_modules, live_by_mod)) {
+    if (!AllReqsLive(entry.req_modules, live_by_mod)) {
       continue;
     }
     BinReader br(entry.payload.data(), entry.payload.size());
-    if (!br.read_string_table()) {
+    if (!br.ReadStringTable()) {
       return abort_all();
     }
     AstReader ar{br, nullptr, &live_by_mod, &program};
-    const auto iface = resolve_iface(ar.read_iface_ref()).second;
-    const std::string target = br.str();
-    const std::string args_text = br.str();
-    Unit* home = resolve_unit(ar.read_unit_ref());
-    if (br.failed || !iface || !home) {
+    const auto iface = resolve_iface(ar.ReadIfaceRef()).second;
+    const std::string target = br.ReadString();
+    const std::string args_text = br.ReadString();
+    Unit* home = resolve_unit(ar.ReadUnitRef());
+    if (br.failed_ || !iface || !home) {
       return abort_all();
     }
     auto hkey = std::tuple{iface, target, args_text};
@@ -881,19 +881,19 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
   // -> `StringView impl PathLike` hydrate cleanly whenever both the struct and
   // home module are live).
   for (const auto& entry : pt.struct_interface_methods) {
-    if (!all_reqs_live(entry.req_modules, live_by_mod)) {
+    if (!AllReqsLive(entry.req_modules, live_by_mod)) {
       continue;
     }
     BinReader br(entry.payload.data(), entry.payload.size());
-    if (!br.read_string_table()) {
+    if (!br.ReadStringTable()) {
       return abort_all();
     }
     AstReader ar{br, nullptr, &live_by_mod, &program};
-    const std::string struct_name = br.str();
-    std::string method_name = br.str();
-    Function* fn = resolve_fn(ar.read_fn_ref());
-    Unit* home = resolve_unit(ar.read_unit_ref());
-    if (br.failed || !fn || !home) {
+    const std::string struct_name = br.ReadString();
+    std::string method_name = br.ReadString();
+    Function* fn = resolve_fn(ar.ReadFnRef());
+    Unit* home = resolve_unit(ar.ReadUnitRef());
+    if (br.failed_ || !fn || !home) {
       return abort_all();
     }
     const auto sit = program.structures->find(struct_name);
@@ -934,66 +934,66 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
                     ? program.non_root_body_checks
                     : std::make_shared<ProgramBodyChecks>();
   for (const auto& entry : pt.const_for_reqs) {
-    if (!all_reqs_live(entry.req_modules, live_by_mod)) {
+    if (!AllReqsLive(entry.req_modules, live_by_mod)) {
       continue;
     }
     BinReader br(entry.payload.data(), entry.payload.size());
-    if (!br.read_string_table()) {
+    if (!br.ReadStringTable()) {
       return abort_all();
     }
     AstReader ar{br, nullptr, &live_by_mod, &program};
     ProgramConstForReq req;
-    req.fn = resolve_fn(ar.read_fn_ref());
-    ar.read_type(req.target, false);
-    ar.read_generic_param(req.bound);
-    req.loop_span = br.span();
-    req.site_module = br.str();
-    req.is_enum = br.b();
-    if (br.failed || !req.fn) {
+    req.fn = resolve_fn(ar.ReadFnRef());
+    ar.ReadType(req.target, false);
+    ar.ReadGenericParam(req.bound);
+    req.loop_span = br.ReadSpan();
+    req.site_module = br.ReadString();
+    req.is_enum = br.ReadBool();
+    if (br.failed_ || !req.fn) {
       return abort_all();
     }
     checks->const_for_reqs.push_back(std::move(req));
   }
   for (const auto& entry : pt.generic_edges) {
-    if (!all_reqs_live(entry.req_modules, live_by_mod)) {
+    if (!AllReqsLive(entry.req_modules, live_by_mod)) {
       continue;
     }
     BinReader br(entry.payload.data(), entry.payload.size());
-    if (!br.read_string_table()) {
+    if (!br.ReadStringTable()) {
       return abort_all();
     }
     AstReader ar{br, nullptr, &live_by_mod, &program};
     ProgramGenericCallEdge edge;
-    edge.caller = resolve_fn(ar.read_fn_ref());
-    edge.callee = resolve_fn(ar.read_fn_ref());
-    const size_t n = br.count(max_vec_items, 3);
-    if (br.failed || !edge.caller || !edge.callee) {
+    edge.caller = resolve_fn(ar.ReadFnRef());
+    edge.callee = resolve_fn(ar.ReadFnRef());
+    const size_t n = br.Count(kMaxVecItems, 3);
+    if (br.failed_ || !edge.caller || !edge.callee) {
       return abort_all();
     }
     edge.args.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      ar.read_type(edge.args[i], false);
+      ar.ReadType(edge.args[i], false);
     }
-    if (br.failed) {
+    if (br.failed_) {
       return abort_all();
     }
     checks->generic_edges.push_back(std::move(edge));
   }
   for (const auto& entry : pt.static_assert_reqs) {
-    if (!all_reqs_live(entry.req_modules, live_by_mod)) {
+    if (!AllReqsLive(entry.req_modules, live_by_mod)) {
       continue;
     }
     BinReader br(entry.payload.data(), entry.payload.size());
-    if (!br.read_string_table()) {
+    if (!br.ReadStringTable()) {
       return abort_all();
     }
     AstReader ar{br, nullptr, &live_by_mod, &program};
     ProgramStaticAssertReq req;
-    req.fn = resolve_fn(ar.read_fn_ref());
-    auto cond = ar.read_opt_expr();
-    req.message = br.str();
-    req.site_module = br.str();
-    if (br.failed || !req.fn || !cond) {
+    req.fn = resolve_fn(ar.ReadFnRef());
+    auto cond = ar.ReadOptExpr();
+    req.message = br.ReadString();
+    req.site_module = br.ReadString();
+    if (br.failed_ || !req.fn || !cond) {
       return abort_all();
     }
     req.owned_condition = to_shared_expr(std::move(cond));
@@ -1116,7 +1116,7 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
 
 size_t hydrate_std_snapshot_program(Program& program,
                                     const StdSnapshot& snapshot) {
-  return hydrate_snapshot_impl(program, snapshot, {}, false);
+  return HydrateSnapshotImpl(program, snapshot, {}, false);
 }
 
 size_t hydrate_package_snapshot_program(
@@ -1138,8 +1138,8 @@ size_t hydrate_package_snapshot_program(
       return 0;
     }
   }
-  return hydrate_snapshot_impl(program, snapshot.bundle, snapshot.package_id,
-                               true);
+  return HydrateSnapshotImpl(program, snapshot.bundle, snapshot.package_id,
+                             true);
 }
 
 bool hydrate_package_snapshot_units(
@@ -1198,7 +1198,7 @@ bool hydrate_package_snapshot_units(
 
   for (size_t si = 0; si < snapshot.bundle.units.size(); ++si) {
     const auto& u_idx = snapshot.bundle.units[si];
-    if (!valid_export_rel_path(u_idx.rel_path)) {
+    if (!ValidExportRelPath(u_idx.rel_path)) {
       return rollback();
     }
     const fs::path full_path = package_root.empty()

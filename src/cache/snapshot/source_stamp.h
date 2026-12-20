@@ -9,7 +9,7 @@
 
 namespace crux::snapshot_internal {
 
-inline bool valid_export_token(std::string_view s) {
+inline bool ValidExportToken(std::string_view s) {
   if (s.empty() || s.size() > 4096) {
     return false;
   }
@@ -17,8 +17,8 @@ inline bool valid_export_token(std::string_view s) {
          s.find('\x1f') == std::string_view::npos;
 }
 
-inline bool valid_export_rel_path(std::string_view p) {
-  if (!valid_export_token(p) || p.front() == '/' ||
+inline bool ValidExportRelPath(std::string_view p) {
+  if (!ValidExportToken(p) || p.front() == '/' ||
       p.find('\\') != std::string_view::npos ||
       p.find(':') != std::string_view::npos) {
     return false;
@@ -40,38 +40,38 @@ inline bool valid_export_rel_path(std::string_view p) {
   return true;
 }
 
-void write_source_stamp(BinWriter& w, const auto& file) {
-  w.raw_str(file.rel_path);
+void WriteSourceStamp(BinWriter& w, const auto& file) {
+  w.WriteRawString(file.rel_path);
   if constexpr (requires { file.runtime_path; }) {
-    w.raw_str(file.runtime_path);
+    w.WriteRawString(file.runtime_path);
   }
-  w.bytes(file.source_blake3.data(), hash_size);
-  w.u64(file.stat.dev);
-  w.u64(file.stat.file_id_lo);
-  w.u64(file.stat.file_id_hi);
-  w.u64(file.stat.size);
-  w.i64(file.stat.mtime_ns);
-  w.i64(file.stat.ctime_ns);
-  w.i64(file.stored_at_ns);
+  w.Bytes(file.source_blake3.data(), hash_size);
+  w.WriteU64(file.stat.dev);
+  w.WriteU64(file.stat.file_id_lo);
+  w.WriteU64(file.stat.file_id_hi);
+  w.WriteU64(file.stat.size);
+  w.WriteI64(file.stat.mtime_ns);
+  w.WriteI64(file.stat.ctime_ns);
+  w.WriteI64(file.stored_at_ns);
 }
 
-bool read_source_stamp(BinReader& r, auto& file) {
-  file.rel_path = r.raw_str();
+bool ReadSourceStamp(BinReader& r, auto& file) {
+  file.rel_path = r.ReadRawString();
   if constexpr (requires { file.runtime_path; }) {
-    file.runtime_path = r.raw_str();
+    file.runtime_path = r.ReadRawString();
   }
-  if (r.failed || !valid_export_rel_path(file.rel_path) ||
-      !r.read_bytes(file.source_blake3.data(), hash_size)) {
+  if (r.failed_ || !ValidExportRelPath(file.rel_path) ||
+      !r.ReadBytes(file.source_blake3.data(), hash_size)) {
     return false;
   }
-  file.stat.dev = r.u64();
-  file.stat.file_id_lo = r.u64();
-  file.stat.file_id_hi = r.u64();
-  file.stat.size = r.u64();
-  file.stat.mtime_ns = r.i64();
-  file.stat.ctime_ns = r.i64();
-  file.stored_at_ns = r.i64();
-  return !r.failed;
+  file.stat.dev = r.ReadU64();
+  file.stat.file_id_lo = r.ReadU64();
+  file.stat.file_id_hi = r.ReadU64();
+  file.stat.size = r.ReadU64();
+  file.stat.mtime_ns = r.ReadI64();
+  file.stat.ctime_ns = r.ReadI64();
+  file.stored_at_ns = r.ReadI64();
+  return !r.failed_;
 }
 
 }  // namespace crux::snapshot_internal

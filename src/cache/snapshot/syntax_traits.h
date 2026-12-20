@@ -8,7 +8,7 @@
 
 namespace crux::syntax_codec_internal {
 
-inline uint32_t pack_traits(const TypeTraits& t) noexcept {
+inline uint32_t PackTraits(const TypeTraits& t) noexcept {
   uint32_t bits = (static_cast<uint32_t>(t.literal) & 0xFu) << 20u;
   if (t.copyable) {
     bits |= (1u << 0);
@@ -76,7 +76,7 @@ inline uint32_t pack_traits(const TypeTraits& t) noexcept {
   return bits;
 }
 
-inline TypeTraits unpack_traits(uint32_t bits) noexcept {
+inline TypeTraits UnpackTraits(uint32_t bits) noexcept {
   TypeTraits t;
   t.literal = static_cast<LiteralRole>((bits >> 20u) & 0xFu);
   t.copyable = (bits & (1u << 0)) != 0;

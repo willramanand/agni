@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/file_metadata.h"
 #include "base/string_hash.h"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
@@ -43,18 +44,18 @@ namespace fs = std::filesystem;
 
 using snapshot_internal::AstReader;
 using snapshot_internal::BinReader;
-using snapshot_internal::compute_manifest_digest;
-using snapshot_internal::compute_snapshot_mac;
-using snapshot_internal::decode_program_tables;
+using snapshot_internal::ComputeManifestDigest;
+using snapshot_internal::ComputeSnapshotMac;
+using snapshot_internal::DecodeProgramTables;
 using snapshot_internal::ProgramTablesBlob;
-using snapshot_internal::read_source_stamp;
-using snapshot_internal::read_u32_le_raw;
-using snapshot_internal::valid_export_token;
+using snapshot_internal::ReadSourceStamp;
+using snapshot_internal::ReadU32LeRaw;
+using snapshot_internal::ValidExportToken;
 
 namespace {
 
-constexpr std::string_view snapshot_ctx_domain = "crux-std-cxmod-ctx-1\n";
-bool ascii_iequals(std::string_view a, std::string_view b) {
+constexpr std::string_view kSnapshotCtxDomain = "crux-std-cxmod-ctx-1\n";
+bool AsciiIequals(std::string_view a, std::string_view b) {
   if (a.size() != b.size()) {
     return false;
   }
@@ -74,8 +75,8 @@ bool ascii_iequals(std::string_view a, std::string_view b) {
   return true;
 }
 
-std::string make_export_key(std::string_view from_module,
-                            std::string_view symbol_name) {
+std::string MakeExportKey(std::string_view from_module,
+                          std::string_view symbol_name) {
   std::string key;
   key.reserve(from_module.size() + 1 + symbol_name.size());
   key.append(from_module);
@@ -88,8 +89,8 @@ std::string make_export_key(std::string_view from_module,
 
 bool std_snapshot_enabled() {
   if (const auto val = AgniEnv("STD_SNAPSHOT")) {
-    if (ascii_iequals(*val, "off") || *val == "0" ||
-        ascii_iequals(*val, "false")) {
+    if (AsciiIequals(*val, "off") || *val == "0" ||
+        AsciiIequals(*val, "false")) {
       return false;
     }
   }
@@ -102,7 +103,7 @@ int64_t std_snapshot_now_ns() {
 }
 
 namespace {
-bool snapshot_stat_is_clean(const FileStatMeta& st, int64_t now_ns) {
+bool SnapshotStatIsClean(const FileStatMeta& st, int64_t now_ns) {
   if (st.file_id_lo == 0 && st.file_id_hi == 0) {
     return false;
   }
@@ -117,7 +118,7 @@ bool snapshot_stat_is_clean(const FileStatMeta& st, int64_t now_ns) {
 Digest std_snapshot_context_digest(std::string_view std_summary_context,
                                    const fs::path& std_root) {
   Hasher h;
-  h.update(snapshot_ctx_domain);
+  h.update(kSnapshotCtxDomain);
   h.update(std::to_string(std_snapshot_version)).update("\n");
   h.update(std::to_string(std_summary_context.size()))
       .update(":")
@@ -152,7 +153,7 @@ bool StdSnapshot::decode_unit(size_t snap_idx, const fs::path& canonical_path,
   out_source.index_lines();
 
   BinReader reader(raw.data() + u.blob_offset, u.blob_size);
-  if (!reader.read_string_table()) {
+  if (!reader.ReadStringTable()) {
     return false;
   }
   out_fixups = {};
@@ -162,9 +163,9 @@ bool StdSnapshot::decode_unit(size_t snap_idx, const fs::path& canonical_path,
   {
     AstArenaScope scope(arena.get());
     AstReader ar{reader, &out_fixups, nullptr, nullptr};
-    ar.read_unit_blob(out_module, out_inactive_spans);
+    ar.ReadUnitBlob(out_module, out_inactive_spans);
   }
-  if (reader.failed || reader.remaining() != 0) {
+  if (reader.failed_ || reader.Remaining() != 0) {
     return false;
   }
   // Rebuild constant_index and alias_index for O(1) lookup by user units.
@@ -191,8 +192,8 @@ std::optional<StdSnapshot> parse_std_snapshot(
                   sizeof(std_snapshot_magic)) != 0) {
     return std::nullopt;
   }
-  const uint32_t version = read_u32_le_raw(bytes.data() + 8);
-  const uint32_t flags = read_u32_le_raw(bytes.data() + 12);
+  const uint32_t version = ReadU32LeRaw(bytes.data() + 8);
+  const uint32_t flags = ReadU32LeRaw(bytes.data() + 12);
   if (version != std_snapshot_version || flags != 0) {
     return std::nullopt;
   }
@@ -203,7 +204,7 @@ std::optional<StdSnapshot> parse_std_snapshot(
                                  bytes.size() - std_snapshot_header_bytes);
   // Authenticate entire header + payload in constant time BEFORE parsing any
   // payload byte!
-  const Digest computed_mac = compute_snapshot_mac(secret, header16, payload);
+  const Digest computed_mac = ComputeSnapshotMac(secret, header16, payload);
   if (!DigestEqual(recorded_mac, computed_mac)) {
     return std::nullopt;
   }
@@ -217,17 +218,17 @@ std::optional<StdSnapshot> parse_std_snapshot(
 
   BinReader r(payload.data(), payload.size());
   StdSnapshot snap;
-  if (!r.read_bytes(snap.context_digest.data(), hash_size) ||
-      !r.read_bytes(snap.manifest_digest.data(), hash_size)) {
+  if (!r.ReadBytes(snap.context_digest.data(), hash_size) ||
+      !r.ReadBytes(snap.manifest_digest.data(), hash_size)) {
     return std::nullopt;
   }
   if (!DigestEqual(snap.context_digest, expected_context_digest)) {
     return std::nullopt;
   }
-  snap.prog_offset = r.u32();
-  snap.prog_size = r.u32();
-  const size_t unit_count = r.count(std_snapshot_max_units, 32);
-  if (r.failed ||
+  snap.prog_offset = r.ReadU32();
+  snap.prog_size = r.ReadU32();
+  const size_t unit_count = r.Count(std_snapshot_max_units, 32);
+  if (r.failed_ ||
       static_cast<uint64_t>(snap.prog_offset) + snap.prog_size > bytes.size() ||
       snap.prog_offset < std_snapshot_header_bytes) {
     return std::nullopt;
@@ -237,23 +238,23 @@ std::optional<StdSnapshot> parse_std_snapshot(
   snap.by_module_name.reserve(unit_count);
   for (size_t i = 0; i < unit_count; ++i) {
     auto& u = snap.units[i];
-    u.module_name = r.raw_str();
-    if (!read_source_stamp(r, u)) {
+    u.module_name = r.ReadRawString();
+    if (!ReadSourceStamp(r, u)) {
       return std::nullopt;
     }
-    const size_t dep_n = r.count(std_snapshot_max_units, 1);
-    if (r.failed) {
+    const size_t dep_n = r.Count(std_snapshot_max_units, 1);
+    if (r.failed_) {
       return std::nullopt;
     }
     u.dep_modules.resize(dep_n);
     for (size_t j = 0; j < dep_n; ++j) {
-      u.dep_modules[j] = r.raw_str();
+      u.dep_modules[j] = r.ReadRawString();
     }
-    u.source_offset = r.u32();
-    u.source_size = r.u32();
-    u.blob_offset = r.u32();
-    u.blob_size = r.u32();
-    if (r.failed || u.module_name.empty() ||
+    u.source_offset = r.ReadU32();
+    u.source_size = r.ReadU32();
+    u.blob_offset = r.ReadU32();
+    u.blob_size = r.ReadU32();
+    if (r.failed_ || u.module_name.empty() ||
         u.source_offset < std_snapshot_header_bytes ||
         u.blob_offset < std_snapshot_header_bytes ||
         static_cast<uint64_t>(u.source_offset) + u.source_size > bytes.size() ||
@@ -268,38 +269,38 @@ std::optional<StdSnapshot> parse_std_snapshot(
       return std::nullopt;
     }
   }
-  const size_t route_count = r.count(std_snapshot_max_export_routes, 16);
-  if (r.failed) {
+  const size_t route_count = r.Count(std_snapshot_max_export_routes, 16);
+  if (r.failed_) {
     return std::nullopt;
   }
   snap.export_routes.resize(route_count);
   snap.by_export_key.reserve(route_count);
   for (size_t i = 0; i < route_count; ++i) {
     auto& route = snap.export_routes[i];
-    route.from_module = r.raw_str();
-    route.symbol_name = r.raw_str();
-    route.target_module = r.raw_str();
-    route.target_symbol = r.raw_str();
-    if (r.failed || !valid_export_token(route.from_module) ||
-        !valid_export_token(route.symbol_name) ||
-        !valid_export_token(route.target_module) ||
-        !valid_export_token(route.target_symbol) ||
+    route.from_module = r.ReadRawString();
+    route.symbol_name = r.ReadRawString();
+    route.target_module = r.ReadRawString();
+    route.target_symbol = r.ReadRawString();
+    if (r.failed_ || !ValidExportToken(route.from_module) ||
+        !ValidExportToken(route.symbol_name) ||
+        !ValidExportToken(route.target_module) ||
+        !ValidExportToken(route.target_symbol) ||
         !snap.by_module_name.contains(route.target_module)) {
       return std::nullopt;
     }
-    const size_t hop_n = r.count(std_snapshot_max_export_hops, 48);
-    if (r.failed || hop_n == 0) {
+    const size_t hop_n = r.Count(std_snapshot_max_export_hops, 48);
+    if (r.failed_ || hop_n == 0) {
       return std::nullopt;
     }
     route.hops.resize(hop_n);
     for (size_t j = 0; j < hop_n; ++j) {
       auto& hop = route.hops[j];
-      hop.module_name = r.raw_str();
-      if (!read_source_stamp(r, hop)) {
+      hop.module_name = r.ReadRawString();
+      if (!ReadSourceStamp(r, hop)) {
         return std::nullopt;
       }
-      hop.source_size = r.u32();
-      if (r.failed || !valid_export_token(hop.module_name)) {
+      hop.source_size = r.ReadU32();
+      if (r.failed_ || !ValidExportToken(hop.module_name)) {
         return std::nullopt;
       }
     }
@@ -311,23 +312,23 @@ std::optional<StdSnapshot> parse_std_snapshot(
       }
     }
     if (!snap.by_export_key
-             .emplace(make_export_key(route.from_module, route.symbol_name), i)
+             .emplace(MakeExportKey(route.from_module, route.symbol_name), i)
              .second) {
       return std::nullopt;
     }
   }
-  if (r.failed) {
+  if (r.failed_) {
     return std::nullopt;
   }
   if (!DigestEqual(snap.manifest_digest,
-                   compute_manifest_digest(snap.units, snap.export_routes))) {
+                   ComputeManifestDigest(snap.units, snap.export_routes))) {
     return std::nullopt;
   }
   if (daemon_is_server_process()) {
     auto pt_blob = std::make_shared<ProgramTablesBlob>();
     const std::string_view prog_bytes(bytes.data() + snap.prog_offset,
                                       snap.prog_size);
-    if (decode_program_tables(prog_bytes, *pt_blob)) {
+    if (DecodeProgramTables(prog_bytes, *pt_blob)) {
       snap.decoded_prog_tables = std::move(pt_blob);
     }
     const size_t raw_size = bytes.size();
@@ -352,7 +353,7 @@ bool verify_std_snapshot_file_fresh(const Digest& expected_blake3,
     return false;
   }
   out_stat = *st;
-  if (*st == expected_stat && snapshot_stat_is_clean(*st, now_ns) &&
+  if (*st == expected_stat && SnapshotStatIsClean(*st, now_ns) &&
       stored_at_ns > 0 &&
       (stored_at_ns - std::max(st->mtime_ns, st->ctime_ns)) >=
           stat_index_racily_clean_ns) {

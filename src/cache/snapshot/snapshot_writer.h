@@ -14,7 +14,7 @@
 
 namespace crux::snapshot_internal {
 
-std::optional<std::string> serialize_snapshot_impl(
+std::optional<std::string> SerializeSnapshotImpl(
     const Digest& secret, const Digest& context_digest, const Program& program,
     const std::filesystem::path& root_dir, const PtrLookup& ptrs,
     const std::vector<size_t>& owned_unit_indices,

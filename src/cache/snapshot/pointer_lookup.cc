@@ -18,7 +18,7 @@
 
 namespace crux::snapshot_internal {
 
-std::string normalize_display_dots(std::string_view tv) {
+std::string NormalizeDisplayDots(std::string_view tv) {
   std::string out;
   out.reserve(tv.size());
   for (size_t i = 0; i < tv.size(); ++i) {
@@ -32,7 +32,7 @@ std::string normalize_display_dots(std::string_view tv) {
   return out;
 }
 
-PtrLookup PtrLookup::build_filtered(
+PtrLookup PtrLookup::BuildFiltered(
     const Program& program, const std::unordered_set<size_t>& owned_indices,
     bool allow_external) {
   PtrLookup p;
@@ -66,7 +66,7 @@ PtrLookup PtrLookup::build_filtered(
     auto index_nominal_name = [&](const std::string& nm) {
       p.nominal_to_mod.emplace(nm, mname);
       if (!u.shipped_std) {
-        const std::string disp = normalize_display_dots(display_name(nm));
+        const std::string disp = NormalizeDisplayDots(display_name(nm));
         if (disp != nm) {
           p.nominal_to_mod.try_emplace(disp, mname);
         }
@@ -133,14 +133,14 @@ PtrLookup PtrLookup::build_filtered(
   return p;
 }
 
-PtrLookup PtrLookup::build(const Program& program) {
+PtrLookup PtrLookup::Build(const Program& program) {
   std::unordered_set<size_t> std_indices;
   for (size_t i = 1; i < program.units.size(); ++i) {
     if (program.units[i]->shipped_std) {
       std_indices.insert(i);
     }
   }
-  return build_filtered(program, std_indices, false);
+  return BuildFiltered(program, std_indices, false);
 }
 
 }  // namespace crux::snapshot_internal

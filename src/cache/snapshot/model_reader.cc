@@ -35,18 +35,17 @@
 namespace crux::snapshot_internal {
 
 namespace {
-bool named_as(const Type& type, std::string_view name) {
+bool NamedAs(const Type& type, std::string_view name) {
   return type.form == Type::Named && type.name == name;
 }
 
 struct DepthGuard {
   BinReader& r;
   bool ok;
-  explicit DepthGuard(BinReader& reader)
-      : r(reader), ok(reader.enter_depth()) {}
+  explicit DepthGuard(BinReader& reader) : r(reader), ok(reader.EnterDepth()) {}
   ~DepthGuard() {
     if (ok) {
-      r.leave_depth();
+      r.LeaveDepth();
     }
   }
   DepthGuard(const DepthGuard&) = delete;
@@ -58,7 +57,7 @@ struct DepthGuard {
 // A live unit's function named by `ref` (kind 1 / 2 / 3), else null. Kind 3 =
 // the poll of `module.functions[fn_idx]` (G5.0), attached by hydration before
 // any ref resolves.
-Function* resolve_unit_fn(Unit& u, const SnapFnRef& ref) {
+Function* ResolveUnitFn(Unit& u, const SnapFnRef& ref) {
   if (ref.kind == 1) {
     return ref.fn_idx < u.module.functions.size()
                ? &u.module.functions[ref.fn_idx]
@@ -77,99 +76,99 @@ Function* resolve_unit_fn(Unit& u, const SnapFnRef& ref) {
   return nullptr;
 }
 
-SnapUnitRef AstReader::read_unit_ref() { return SnapUnitRef{r.str()}; }
+SnapUnitRef AstReader::ReadUnitRef() { return SnapUnitRef{r.ReadString()}; }
 
-SnapIfaceRef AstReader::read_iface_ref() {
-  const uint8_t present = r.u8();
-  if (r.failed || present == 0) {
+SnapIfaceRef AstReader::ReadIfaceRef() {
+  const uint8_t present = r.ReadU8();
+  if (r.failed_ || present == 0) {
     return {};
   }
   if (present != 1) {
-    r.fail();
+    r.Fail();
     return {};
   }
   SnapIfaceRef ref;
-  ref.module_name = r.str();
-  ref.iface_idx = static_cast<uint32_t>(r.varu());
+  ref.module_name = r.ReadString();
+  ref.iface_idx = static_cast<uint32_t>(r.ReadVarUint());
   return ref;
 }
 
-SnapFnRef AstReader::read_fn_ref(bool* wrapped) {
-  auto kind = r.u8();
+SnapFnRef AstReader::ReadFnRef(bool* wrapped) {
+  auto kind = r.ReadU8();
   if (kind == 4 && wrapped) {
     *wrapped = true;
-    kind = r.u8();
+    kind = r.ReadU8();
     if (kind == 0) {
-      r.fail();
+      r.Fail();
     }
   }
-  if (r.failed || kind == 0) {
+  if (r.failed_ || kind == 0) {
     return {};
   }
   if (kind != 1 && kind != 2 && kind != 3) {
-    r.fail();
+    r.Fail();
     return {};
   }
   SnapFnRef ref;
   ref.kind = kind;
-  ref.module_name = r.str();
-  ref.fn_idx = static_cast<uint32_t>(r.varu());
+  ref.module_name = r.ReadString();
+  ref.fn_idx = static_cast<uint32_t>(r.ReadVarUint());
   return ref;
 }
 
-SnapStructRef AstReader::read_struct_ref() {
-  const uint8_t present = r.u8();
-  if (r.failed || present == 0) {
+SnapStructRef AstReader::ReadStructRef() {
+  const uint8_t present = r.ReadU8();
+  if (r.failed_ || present == 0) {
     return {};
   }
   if (present != 1 && present != 2) {
-    r.fail();
+    r.Fail();
     return {};
   }
   SnapStructRef ref;
-  ref.module_name = r.str();
+  ref.module_name = r.ReadString();
   if (present == 2) {
-    ref.env_name = r.str();
-    if (!r.failed && (ref.module_name.empty() || ref.env_name.empty())) {
-      r.fail();
+    ref.env_name = r.ReadString();
+    if (!r.failed_ && (ref.module_name.empty() || ref.env_name.empty())) {
+      r.Fail();
     }
     return ref;
   }
-  ref.struct_idx = static_cast<uint32_t>(r.varu());
+  ref.struct_idx = static_cast<uint32_t>(r.ReadVarUint());
   return ref;
 }
 
-SnapEnumRef AstReader::read_enum_ref() {
-  const uint8_t present = r.u8();
-  if (r.failed || present == 0) {
+SnapEnumRef AstReader::ReadEnumRef() {
+  const uint8_t present = r.ReadU8();
+  if (r.failed_ || present == 0) {
     return {};
   }
   if (present != 1) {
-    r.fail();
+    r.Fail();
     return {};
   }
   SnapEnumRef ref;
-  ref.module_name = r.str();
-  ref.enum_idx = static_cast<uint32_t>(r.varu());
+  ref.module_name = r.ReadString();
+  ref.enum_idx = static_cast<uint32_t>(r.ReadVarUint());
   return ref;
 }
 
-SnapConstRef AstReader::read_const_ref() {
-  const uint8_t present = r.u8();
-  if (r.failed || present == 0) {
+SnapConstRef AstReader::ReadConstRef() {
+  const uint8_t present = r.ReadU8();
+  if (r.failed_ || present == 0) {
     return {};
   }
   if (present != 1) {
-    r.fail();
+    r.Fail();
     return {};
   }
   SnapConstRef ref;
-  ref.module_name = r.str();
-  ref.const_idx = static_cast<uint32_t>(r.varu());
+  ref.module_name = r.ReadString();
+  ref.const_idx = static_cast<uint32_t>(r.ReadVarUint());
   return ref;
 }
 
-Unit* AstReader::resolve_unit(const SnapUnitRef& ref) const {
+Unit* AstReader::ResolveUnit(const SnapUnitRef& ref) const {
   if (ref.module_name.empty() || !live_by_mod || !live_program) {
     return nullptr;
   }
@@ -180,7 +179,7 @@ Unit* AstReader::resolve_unit(const SnapUnitRef& ref) const {
   return live_program->units[it->second].get();
 }
 
-std::pair<Unit*, const Interface*> AstReader::resolve_iface(
+std::pair<Unit*, const Interface*> AstReader::ResolveIface(
     const SnapIfaceRef& ref) const {
   if (ref.module_name.empty() || !live_by_mod || !live_program) {
     return {nullptr, nullptr};
@@ -196,7 +195,7 @@ std::pair<Unit*, const Interface*> AstReader::resolve_iface(
   return {u, &u->module.interfaces[ref.iface_idx]};
 }
 
-Function* AstReader::resolve_fn(const SnapFnRef& ref) const {
+Function* AstReader::ResolveFn(const SnapFnRef& ref) const {
   if (ref.kind == 0 || ref.module_name.empty() || !live_by_mod ||
       !live_program) {
     return nullptr;
@@ -206,10 +205,10 @@ Function* AstReader::resolve_fn(const SnapFnRef& ref) const {
     return nullptr;
   }
   Unit* u = live_program->units[it->second].get();
-  return resolve_unit_fn(*u, ref);
+  return ResolveUnitFn(*u, ref);
 }
 
-const Structure* AstReader::resolve_struct(const SnapStructRef& ref) const {
+const Structure* AstReader::ResolveStruct(const SnapStructRef& ref) const {
   if (ref.module_name.empty() || !live_by_mod || !live_program) {
     return nullptr;
   }
@@ -236,7 +235,7 @@ const Structure* AstReader::resolve_struct(const SnapStructRef& ref) const {
              : nullptr;
 }
 
-const Enumeration* AstReader::resolve_enum(const SnapEnumRef& ref) const {
+const Enumeration* AstReader::ResolveEnum(const SnapEnumRef& ref) const {
   if (ref.module_name.empty() || !live_by_mod || !live_program) {
     return nullptr;
   }
@@ -250,7 +249,7 @@ const Enumeration* AstReader::resolve_enum(const SnapEnumRef& ref) const {
              : nullptr;
 }
 
-const Constant* AstReader::resolve_const(const SnapConstRef& ref) const {
+const Constant* AstReader::ResolveConst(const SnapConstRef& ref) const {
   if (ref.module_name.empty() || !live_by_mod || !live_program) {
     return nullptr;
   }
@@ -264,225 +263,225 @@ const Constant* AstReader::resolve_const(const SnapConstRef& ref) const {
              : nullptr;
 }
 
-void AstReader::read_target_pred(TargetPredicate& p) {
+void AstReader::ReadTargetPred(TargetPredicate& p) {
   const DepthGuard dg(r);
   if (!dg.ok) {
     return;
   }
-  const uint8_t k = r.u8();
+  const uint8_t k = r.ReadU8();
   if (k > static_cast<uint8_t>(TargetPredicate::Not)) {
-    r.fail();
+    r.Fail();
     return;
   }
   p.kind = static_cast<TargetPredicate::Kind>(k);
-  p.predicate = r.str();
-  p.value = r.str();
-  p.span = r.span();
-  const size_t n = r.count(max_vec_items, 4);
-  if (r.failed) {
+  p.predicate = r.ReadString();
+  p.value = r.ReadString();
+  p.span = r.ReadSpan();
+  const size_t n = r.Count(kMaxVecItems, 4);
+  if (r.failed_) {
     return;
   }
   p.children.resize(n);
   for (size_t i = 0; i < n; ++i) {
-    read_target_pred(p.children[i]);
-    if (r.failed) {
+    ReadTargetPred(p.children[i]);
+    if (r.failed_) {
       return;
     }
   }
 }
 
-void AstReader::read_target_preds(std::vector<TargetPredicate>& v) {
-  const size_t n = r.count(max_vec_items, 4);
-  if (r.failed) {
+void AstReader::ReadTargetPreds(std::vector<TargetPredicate>& v) {
+  const size_t n = r.Count(kMaxVecItems, 4);
+  if (r.failed_) {
     return;
   }
   v.resize(n);
   for (size_t i = 0; i < n; ++i) {
-    read_target_pred(v[i]);
-    if (r.failed) {
+    ReadTargetPred(v[i]);
+    if (r.failed_) {
       return;
     }
   }
 }
 
-void AstReader::read_builtin_ann(BuiltinAnnotation& a) {
-  a.space = r.str();
-  a.name = r.str();
-  if (r.b()) {
-    a.number = static_cast<unsigned long long>(r.varu());
+void AstReader::ReadBuiltinAnn(BuiltinAnnotation& a) {
+  a.space = r.ReadString();
+  a.name = r.ReadString();
+  if (r.ReadBool()) {
+    a.number = static_cast<unsigned long long>(r.ReadVarUint());
   }
-  if (r.b()) {
-    a.text = r.str();
+  if (r.ReadBool()) {
+    a.text = r.ReadString();
   }
-  a.span = r.span();
-  const size_t n = r.count(max_vec_items, 1);
-  if (r.failed) {
+  a.span = r.ReadSpan();
+  const size_t n = r.Count(kMaxVecItems, 1);
+  if (r.failed_) {
     return;
   }
   a.more_texts.resize(n);
   for (size_t i = 0; i < n; ++i) {
-    a.more_texts[i] = r.str();
+    a.more_texts[i] = r.ReadString();
   }
-  if (r.b()) {
-    a.constant = r.str();
+  if (r.ReadBool()) {
+    a.constant = r.ReadString();
   }
-  a.constant_span = r.span();
+  a.constant_span = r.ReadSpan();
 }
 
-void AstReader::read_builtin_anns(std::vector<BuiltinAnnotation>& v) {
-  const size_t n = r.count(max_vec_items, 4);
-  if (r.failed) {
+void AstReader::ReadBuiltinAnns(std::vector<BuiltinAnnotation>& v) {
+  const size_t n = r.Count(kMaxVecItems, 4);
+  if (r.failed_) {
     return;
   }
   v.resize(n);
   for (size_t i = 0; i < n; ++i) {
-    read_builtin_ann(v[i]);
-    if (r.failed) {
+    ReadBuiltinAnn(v[i]);
+    if (r.failed_) {
       return;
     }
   }
 }
 
-void AstReader::read_user_ann(UserAnnotation& u) {
-  u.path = r.str();
-  const size_t n = r.count(max_vec_items, 2);
-  if (r.failed) {
+void AstReader::ReadUserAnn(UserAnnotation& u) {
+  u.path = r.ReadString();
+  const size_t n = r.Count(kMaxVecItems, 2);
+  if (r.failed_) {
     return;
   }
   u.segment_spans.resize(n);
   for (size_t i = 0; i < n; ++i) {
-    u.segment_spans[i] = r.span();
+    u.segment_spans[i] = r.ReadSpan();
   }
-  u.path_span = r.span();
-  u.span = r.span();
+  u.path_span = r.ReadSpan();
+  u.span = r.ReadSpan();
   if (auto e = [&] {
         AstArenaPauseGuard pause;
-        return read_opt_expr();
+        return ReadOptExpr();
       }()) {
     u.init = to_shared_expr(std::move(e));
   }
-  u.resolved_struct = r.str();
-  u.canonical_value = r.str();
-  u.display_value = r.str();
+  u.resolved_struct = r.ReadString();
+  u.canonical_value = r.ReadString();
+  u.display_value = r.ReadString();
   if (auto e = [&] {
         AstArenaPauseGuard pause;
-        return read_opt_expr();
+        return ReadOptExpr();
       }()) {
     u.evaluated = to_shared_expr(std::move(e));
   }
 }
 
-void AstReader::read_user_anns(std::vector<UserAnnotation>& v) {
-  const size_t n = r.count(max_vec_items, 4);
-  if (r.failed) {
+void AstReader::ReadUserAnns(std::vector<UserAnnotation>& v) {
+  const size_t n = r.Count(kMaxVecItems, 4);
+  if (r.failed_) {
     return;
   }
   v.resize(n);
   for (size_t i = 0; i < n; ++i) {
-    read_user_ann(v[i]);
-    if (r.failed) {
+    ReadUserAnn(v[i]);
+    if (r.failed_) {
       return;
     }
   }
 }
 
-void AstReader::read_type_arg(TypeArgument& a) {
-  read_type(a.type, false);
+void AstReader::ReadTypeArg(TypeArgument& a) {
+  ReadType(a.type, false);
   if (auto e = [&] {
         AstArenaPauseGuard pause;
-        return read_opt_expr();
+        return ReadOptExpr();
       }()) {
     a.value = to_shared_expr(std::move(e));
   }
-  a.span = r.span();
-  a.resolved = r.b();
+  a.span = r.ReadSpan();
+  a.resolved = r.ReadBool();
 }
 
-std::shared_ptr<const TypeArguments> AstReader::read_type_args() {
-  const size_t n = r.count(max_vec_items, 4);
-  if (r.failed) {
+std::shared_ptr<const TypeArguments> AstReader::ReadTypeArgs() {
+  const size_t n = r.Count(kMaxVecItems, 4);
+  if (r.failed_) {
     return nullptr;
   }
   auto vec = std::make_shared<TypeArguments>();
   vec->resize(n);
   for (size_t i = 0; i < n; ++i) {
-    read_type_arg((*vec)[i]);
-    if (r.failed) {
+    ReadTypeArg((*vec)[i]);
+    if (r.failed_) {
       return nullptr;
     }
   }
   return vec;
 }
 
-void AstReader::read_type(Type& t, bool own_traits) {
+void AstReader::ReadType(Type& t, bool own_traits) {
   const DepthGuard dg(r);
   if (!dg.ok) {
     return;
   }
-  const uint16_t flags = r.u16();
-  if (r.failed) {
+  const uint16_t flags = r.ReadU16();
+  if (r.failed_) {
     return;
   }
   const uint8_t form = static_cast<uint8_t>(flags & 0x0Fu);
   if (form > static_cast<uint8_t>(Type::Tuple)) {
-    r.fail();
+    r.Fail();
     return;
   }
   t.form = static_cast<Type::Form>(form);
   t.self_spelled = (flags & (1u << 4)) != 0;
-  t.name = r.type_name();
+  t.name = r.ReadTypeName();
   if (flags & (1u << 14)) {
-    t.parameter_scope = r.str();
+    t.parameter_scope = r.ReadString();
   }
-  t.length = (flags & (1u << 5)) != 0 ? r.varu() : 0;
+  t.length = (flags & (1u << 5)) != 0 ? r.ReadVarUint() : 0;
   if (flags & (1u << 6)) {
-    t.length_text = r.str();
+    t.length_text = r.ReadString();
   }
   if (flags & (1u << 7)) {
-    t.spelling = r.str();
+    t.spelling = r.ReadString();
   }
   if (flags & (1u << 8)) {
     AstArenaPauseGuard pause;
     auto ex = std::make_shared<Expr>();
-    read_expr(*ex);
+    ReadExpr(*ex);
     t.length_expr = std::move(ex);
   }
   if (flags & (1u << 9)) {
     auto el = std::make_shared<Type>();
-    read_type(*el, false);
+    ReadType(*el, false);
     t.element = std::move(el);
   }
   if (flags & (1u << 10)) {
     auto er = std::make_shared<Type>();
-    read_type(*er, false);
+    ReadType(*er, false);
     t.error = std::move(er);
   }
   if (flags & (1u << 11)) {
-    const auto packed = r.varu();
+    const auto packed = r.ReadVarUint();
     if ((packed >> 20) > static_cast<uint64_t>(LiteralRole::WText)) {
-      r.fail();
+      r.Fail();
       return;
     }
     const auto tbits = static_cast<uint32_t>(packed);
     if (own_traits) {
-      t.traits = std::make_shared<TypeTraits>(unpack_traits(tbits));
+      t.traits = std::make_shared<TypeTraits>(UnpackTraits(tbits));
     } else {
-      t.traits = r.intern_traits(tbits);
+      t.traits = r.InternTraits(tbits);
     }
   }
   if (flags & (1u << 12)) {
-    t.args = read_type_args();
+    t.args = ReadTypeArgs();
   }
   if (flags & (1u << 13)) {
-    const size_t n = r.count(max_vec_items, 3);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 3);
+    if (r.failed_) {
       return;
     }
     auto ps = std::make_shared<std::vector<Type>>();
     ps->resize(n);
     for (size_t i = 0; i < n; ++i) {
-      read_type((*ps)[i], false);
-      if (r.failed) {
+      ReadType((*ps)[i], false);
+      if (r.failed_) {
         return;
       }
     }
@@ -490,58 +489,58 @@ void AstReader::read_type(Type& t, bool own_traits) {
   }
 }
 
-void AstReader::read_opt_type(OptionalType& ot) {
-  if (r.b()) {
+void AstReader::ReadOptType(OptionalType& ot) {
+  if (r.ReadBool()) {
     Type t;
-    read_type(t, false);
+    ReadType(t, false);
     ot = std::move(t);
   } else {
     ot.reset();
   }
 }
 
-void AstReader::read_generic_param(GenericParam& g) {
+void AstReader::ReadGenericParam(GenericParam& g) {
   const DepthGuard dg(r);
   if (!dg.ok) {
     return;
   }
-  g.name = r.str();
-  g.span = r.span();
-  const size_t bn = r.count(max_vec_items, 1);
-  if (r.failed) {
+  g.name = r.ReadString();
+  g.span = r.ReadSpan();
+  const size_t bn = r.Count(kMaxVecItems, 1);
+  if (r.failed_) {
     return;
   }
   g.bounds.resize(bn);
   for (size_t i = 0; i < bn; ++i) {
-    g.bounds[i] = r.str();
+    g.bounds[i] = r.ReadString();
   }
-  read_opt_type(g.const_type);
-  read_opt_type(g.default_type);
-  read_type(g.type, false);
-  const size_t in = r.count(max_vec_items, 1);
-  if (r.failed) {
+  ReadOptType(g.const_type);
+  ReadOptType(g.default_type);
+  ReadType(g.type, false);
+  const size_t in = r.Count(kMaxVecItems, 1);
+  if (r.failed_) {
     return;
   }
   if (in > 0) {
     std::vector<SnapIfaceRef> refs(in);
     for (size_t i = 0; i < in; ++i) {
-      refs[i] = read_iface_ref();
+      refs[i] = ReadIfaceRef();
     }
     if (fixups) {
       fixups->generic_param_ifaces.push_back({&g, std::move(refs)});
     } else if (live_by_mod && live_program) {
       g.interfaces.reserve(in);
       for (const auto& ref : refs) {
-        const auto resolved = resolve_iface(ref);
+        const auto resolved = ResolveIface(ref);
         if (!resolved.second) {
-          r.fail();
+          r.Fail();
           return;
         }
         g.interfaces.push_back(resolved);
       }
     }
   }
-  const uint16_t flags = r.u16();
+  const uint16_t flags = r.ReadU16();
   g.linear = (flags & (1u << 0)) != 0;
   g.ref = (flags & (1u << 1)) != 0;
   g.copy_bound = (flags & (1u << 2)) != 0;
@@ -558,138 +557,138 @@ void AstReader::read_generic_param(GenericParam& g) {
   g.requires_shared_borrows = (flags & (1u << 13)) != 0;
   g.fn_bound_lending = (flags & (1u << 15)) != 0;
   if (flags & (1u << 14)) {
-    auto unit = read_unit_ref();
+    auto unit = ReadUnitRef();
     auto site = std::make_shared<ValueRequirement>();
-    site->span = r.span();
-    const auto kind = r.u8();
+    site->span = r.ReadSpan();
+    const auto kind = r.ReadU8();
     if (kind > ValueRequirement::OwnerPayload) {
-      r.fail();
+      r.Fail();
       return;
     }
     site->kind = static_cast<ValueRequirement::Kind>(kind);
     if (fixups) {
       fixups->value_requirements.push_back({site, std::move(unit)});
     } else {
-      site->unit = resolve_unit(unit);
+      site->unit = ResolveUnit(unit);
       if (!site->unit || site->span.start >= site->span.end ||
           site->span.end > site->unit->source->text.size()) {
-        r.fail();
+        r.Fail();
         return;
       }
     }
     g.requires_value = std::move(site);
   }
 
-  const size_t ban = r.count(max_vec_items, 1);
-  if (r.failed) {
+  const size_t ban = r.Count(kMaxVecItems, 1);
+  if (r.failed_) {
     return;
   }
   g.bound_args.resize(ban);
   for (size_t i = 0; i < ban; ++i) {
-    if (r.b()) {
-      g.bound_args[i] = read_type_args();
-      if (r.failed) {
+    if (r.ReadBool()) {
+      g.bound_args[i] = ReadTypeArgs();
+      if (r.failed_) {
         return;
       }
     }
   }
-  const size_t ian = r.count(max_vec_items, 1);
-  if (r.failed) {
+  const size_t ian = r.Count(kMaxVecItems, 1);
+  if (r.failed_) {
     return;
   }
   g.interface_args.resize(ian);
   for (size_t i = 0; i < ian; ++i) {
-    const size_t tn = r.count(max_vec_items, 3);
-    if (r.failed) {
+    const size_t tn = r.Count(kMaxVecItems, 3);
+    if (r.failed_) {
       return;
     }
     g.interface_args[i].resize(tn);
     for (size_t j = 0; j < tn; ++j) {
-      read_type(g.interface_args[i][j], false);
-      if (r.failed) {
+      ReadType(g.interface_args[i][j], false);
+      if (r.failed_) {
         return;
       }
     }
   }
-  read_opt_type(g.fn_bound);
-  read_opt_type(g.fn_signature);
-  const size_t members = r.count(max_vec_items, 2);
-  if (r.failed) {
+  ReadOptType(g.fn_bound);
+  ReadOptType(g.fn_signature);
+  const size_t members = r.Count(kMaxVecItems, 2);
+  if (r.failed_) {
     return;
   }
   g.result_members.resize(members);
   for (auto& member : g.result_members) {
-    member.name = r.str();
+    member.name = r.ReadString();
     bool wrapped = false;
-    auto target = read_fn_ref(&wrapped);
+    auto target = ReadFnRef(&wrapped);
     if (target.kind != 0) {
       if (!fixups) {
-        r.fail();
+        r.Fail();
         return;
       }
-      member.parameter = static_cast<size_t>(r.varu());
+      member.parameter = static_cast<size_t>(r.ReadVarUint());
       if (wrapped) {
         Type wrapper;
-        read_type(wrapper, false);
+        ReadType(wrapper, false);
         member.wrapper = std::move(wrapper);
       }
       fixups->result_members.push_back({&member, std::move(target)});
     }
   }
-  const size_t pn = r.count(max_vec_items, 4);
-  if (r.failed) {
+  const size_t pn = r.Count(kMaxVecItems, 4);
+  if (r.failed_) {
     return;
   }
   g.projections.resize(pn);
   for (size_t i = 0; i < pn; ++i) {
-    read_generic_param(g.projections[i]);
-    if (r.failed) {
+    ReadGenericParam(g.projections[i]);
+    if (r.failed_) {
       return;
     }
   }
 }
 
-void AstReader::read_generic_params(std::vector<GenericParam>& v) {
-  const size_t n = r.count(max_vec_items, 4);
-  if (r.failed) {
+void AstReader::ReadGenericParams(std::vector<GenericParam>& v) {
+  const size_t n = r.Count(kMaxVecItems, 4);
+  if (r.failed_) {
     return;
   }
   v.resize(n);
   for (size_t i = 0; i < n; ++i) {
-    read_generic_param(v[i]);
-    if (r.failed) {
+    ReadGenericParam(v[i]);
+    if (r.failed_) {
       return;
     }
   }
 }
 
-StorePlan AstReader::read_store_plan() {
-  if (!r.b()) {
+StorePlan AstReader::ReadStorePlan() {
+  if (!r.ReadBool()) {
     return nullptr;
   }
-  const size_t n = r.count(max_vec_items, 3);
-  if (r.failed) {
+  const size_t n = r.Count(kMaxVecItems, 3);
+  if (r.failed_) {
     return nullptr;
   }
   auto vec = std::make_shared<std::vector<StoreInto>>();
   vec->resize(n);
   for (size_t i = 0; i < n; ++i) {
     auto& si = (*vec)[i];
-    si.dest = static_cast<size_t>(r.varu());
-    const uint8_t flags = r.u8();
+    si.dest = static_cast<size_t>(r.ReadVarUint());
+    const uint8_t flags = r.ReadU8();
     si.exact = (flags & 1u) != 0;
     si.whole = (flags & 2u) != 0;
     si.opaque = (flags & 4u) != 0;
-    const size_t sn = r.count(max_vec_items, 2);
-    if (r.failed) {
+    const size_t sn = r.Count(kMaxVecItems, 2);
+    if (r.failed_) {
       return nullptr;
     }
     si.sources.resize(sn);
     for (size_t j = 0; j < sn; ++j) {
-      si.sources[j].index = static_cast<size_t>(r.varu());
-      const uint8_t sk = r.u8();
+      si.sources[j].index = static_cast<size_t>(r.ReadVarUint());
+      const uint8_t sk = r.ReadU8();
       if (sk > static_cast<uint8_t>(StoreInto::Other)) {
-        r.fail();
+        r.Fail();
         return nullptr;
       }
       si.sources[j].kind = static_cast<StoreInto::Kind>(sk);
@@ -698,301 +697,301 @@ StorePlan AstReader::read_store_plan() {
   return vec;
 }
 
-std::pair<SnapFnRef, std::vector<Type>> AstReader::read_instance_call_raw() {
+std::pair<SnapFnRef, std::vector<Type>> AstReader::ReadInstanceCallRaw() {
   std::pair<SnapFnRef, std::vector<Type>> out;
-  out.first = read_fn_ref();
-  const size_t n = r.count(max_vec_items, 3);
-  if (r.failed) {
+  out.first = ReadFnRef();
+  const size_t n = r.Count(kMaxVecItems, 3);
+  if (r.failed_) {
     return out;
   }
   out.second.resize(n);
   for (size_t i = 0; i < n; ++i) {
-    read_type(out.second[i], false);
-    if (r.failed) {
+    ReadType(out.second[i], false);
+    if (r.failed_) {
       return out;
     }
   }
   return out;
 }
 
-E AstReader::read_opt_expr() {
-  if (!r.b()) {
+E AstReader::ReadOptExpr() {
+  if (!r.ReadBool()) {
     return nullptr;
   }
   auto e = make_expr();
-  read_expr(*e);
-  if (r.failed) {
+  ReadExpr(*e);
+  if (r.failed_) {
     return nullptr;
   }
   return e;
 }
 
-void AstReader::read_match_value_pattern(MatchValuePattern& vp) {
-  vp.low = read_opt_expr();
-  vp.high = read_opt_expr();
-  vp.span = r.span();
-  vp.exclusive = r.b();
+void AstReader::ReadMatchValuePattern(MatchValuePattern& vp) {
+  vp.low = ReadOptExpr();
+  vp.high = ReadOptExpr();
+  vp.span = r.ReadSpan();
+  vp.exclusive = r.ReadBool();
 }
 
-std::shared_ptr<MatchPattern> AstReader::read_match_pattern() {
+std::shared_ptr<MatchPattern> AstReader::ReadMatchPattern() {
   const DepthGuard dg(r);
   if (!dg.ok) {
     return nullptr;
   }
   AstArenaPauseGuard pause;
   auto mp = std::make_shared<MatchPattern>();
-  const uint8_t k = r.u8();
+  const uint8_t k = r.ReadU8();
   if (k > static_cast<uint8_t>(MatchPattern::Kind::Variant)) {
-    r.fail();
+    r.Fail();
     return nullptr;
   }
   mp->kind = static_cast<MatchPattern::Kind>(k);
-  mp->span = r.span();
-  mp->name = r.str();
-  read_opt_type(mp->struct_type);
-  const size_t en = r.count(max_vec_items, 3);
-  if (r.failed) {
+  mp->span = r.ReadSpan();
+  mp->name = r.ReadString();
+  ReadOptType(mp->struct_type);
+  const size_t en = r.Count(kMaxVecItems, 3);
+  if (r.failed_) {
     return nullptr;
   }
   mp->entries.resize(en);
   for (size_t i = 0; i < en; ++i) {
-    mp->entries[i].key = r.str();
-    mp->entries[i].span = r.span();
-    if (r.b()) {
-      mp->entries[i].sub = read_match_pattern();
-      if (r.failed) {
+    mp->entries[i].key = r.ReadString();
+    mp->entries[i].span = r.ReadSpan();
+    if (r.ReadBool()) {
+      mp->entries[i].sub = ReadMatchPattern();
+      if (r.failed_) {
         return nullptr;
       }
     }
   }
-  const size_t vn = r.count(max_vec_items, 3);
-  if (r.failed) {
+  const size_t vn = r.Count(kMaxVecItems, 3);
+  if (r.failed_) {
     return nullptr;
   }
   mp->values.resize(vn);
   for (size_t i = 0; i < vn; ++i) {
-    read_match_value_pattern(mp->values[i]);
-    if (r.failed) {
+    ReadMatchValuePattern(mp->values[i]);
+    if (r.failed_) {
       return nullptr;
     }
   }
-  mp->bool_val = r.b();
-  mp->arity = static_cast<size_t>(r.varu());
-  mp->rest = r.b();
+  mp->bool_val = r.ReadBool();
+  mp->arity = static_cast<size_t>(r.ReadVarUint());
+  mp->rest = r.ReadBool();
   return mp;
 }
 
-void AstReader::read_match_arm(MatchArm& arm) {
+void AstReader::ReadMatchArm(MatchArm& arm) {
   const DepthGuard dg(r);
   if (!dg.ok) {
     return;
   }
-  arm.span = r.span();
-  arm.variant = r.str();
+  arm.span = r.ReadSpan();
+  arm.variant = r.ReadString();
   auto read_strs = [&](std::vector<std::string>& v) {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     v.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      v[i] = r.str();
+      v[i] = r.ReadString();
     }
   };
   read_strs(arm.fields);
   read_strs(arm.bindings);
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     arm.field_indices.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      arm.field_indices[i] = static_cast<size_t>(r.varu());
+      arm.field_indices[i] = static_cast<size_t>(r.ReadVarUint());
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     arm.symbols.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      arm.symbols[i] = static_cast<int>(r.vari());
+      arm.symbols[i] = static_cast<int>(r.ReadVarInt());
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 3);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 3);
+    if (r.failed_) {
       return;
     }
     arm.types.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      read_type(arm.types[i], false);
+      ReadType(arm.types[i], false);
     }
   }
-  arm.variant_index = static_cast<size_t>(r.varu());
-  const uint8_t flags = r.u8();
+  arm.variant_index = static_cast<size_t>(r.ReadVarUint());
+  const uint8_t flags = r.ReadU8();
   arm.wildcard = (flags & (1u << 0)) != 0;
   arm.terminates = (flags & (1u << 1)) != 0;
   arm.positional = (flags & (1u << 2)) != 0;
   arm.is_struct_pattern = (flags & (1u << 3)) != 0;
   {
-    const size_t n = r.count(max_vec_items, 3);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 3);
+    if (r.failed_) {
       return;
     }
     arm.values.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      read_match_value_pattern(arm.values[i]);
+      ReadMatchValuePattern(arm.values[i]);
     }
   }
-  if (r.b()) {
-    arm.pattern = read_match_pattern();
-    if (r.failed) {
+  if (r.ReadBool()) {
+    arm.pattern = ReadMatchPattern();
+    if (r.failed_) {
       return;
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     arm.payload_patterns.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      if (r.b()) {
-        arm.payload_patterns[i] = read_match_pattern();
-        if (r.failed) {
+      if (r.ReadBool()) {
+        arm.payload_patterns[i] = ReadMatchPattern();
+        if (r.failed_) {
           return;
         }
       }
     }
   }
-  arm.or_group = static_cast<uint32_t>(r.varu());
+  arm.or_group = static_cast<uint32_t>(r.ReadVarUint());
   {
-    const size_t altn = r.count(max_vec_items, 4);
-    if (r.failed) {
+    const size_t altn = r.Count(kMaxVecItems, 4);
+    if (r.failed_) {
       return;
     }
     arm.alternatives.resize(altn);
     for (size_t i = 0; i < altn; ++i) {
       auto& alt = arm.alternatives[i];
-      alt.span = r.span();
-      alt.variant = r.str();
+      alt.span = r.ReadSpan();
+      alt.variant = r.ReadString();
       read_strs(alt.fields);
       read_strs(alt.bindings);
-      const size_t apn = r.count(max_vec_items, 1);
-      if (r.failed) {
+      const size_t apn = r.Count(kMaxVecItems, 1);
+      if (r.failed_) {
         return;
       }
       alt.payload_patterns.resize(apn);
       for (size_t j = 0; j < apn; ++j) {
-        if (r.b()) {
-          alt.payload_patterns[j] = read_match_pattern();
-          if (r.failed) {
+        if (r.ReadBool()) {
+          alt.payload_patterns[j] = ReadMatchPattern();
+          if (r.failed_) {
             return;
           }
         }
       }
-      alt.positional = r.b();
-      if (r.failed) {
+      alt.positional = r.ReadBool();
+      if (r.failed_) {
         return;
       }
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     arm.field_paths.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      const size_t pn = r.count(max_vec_items, 1);
-      if (r.failed) {
+      const size_t pn = r.Count(kMaxVecItems, 1);
+      if (r.failed_) {
         return;
       }
       arm.field_paths[i].resize(pn);
       for (size_t j = 0; j < pn; ++j) {
-        arm.field_paths[i][j] = static_cast<size_t>(r.varu());
+        arm.field_paths[i][j] = static_cast<size_t>(r.ReadVarUint());
       }
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 4);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 4);
+    if (r.failed_) {
       return;
     }
     arm.field_tests.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& ft = arm.field_tests[i];
-      const size_t pn = r.count(max_vec_items, 1);
-      if (r.failed) {
+      const size_t pn = r.Count(kMaxVecItems, 1);
+      if (r.failed_) {
         return;
       }
       ft.path.resize(pn);
       for (size_t j = 0; j < pn; ++j) {
-        ft.path[j] = static_cast<size_t>(r.varu());
+        ft.path[j] = static_cast<size_t>(r.ReadVarUint());
       }
-      const size_t rn = r.count(max_vec_items, 2);
-      if (r.failed) {
+      const size_t rn = r.Count(kMaxVecItems, 2);
+      if (r.failed_) {
         return;
       }
       ft.ranges.resize(rn);
       for (size_t j = 0; j < rn; ++j) {
-        ft.ranges[j].low = r.wide();
-        ft.ranges[j].high = r.wide();
+        ft.ranges[j].low = r.ReadWide();
+        ft.ranges[j].high = r.ReadWide();
       }
-      read_type(ft.type, false);
-      ft.is_bool = r.b();
-      ft.bool_val = r.b();
-      ft.span = r.span();
-      ft.is_tag = r.b();
-      ft.tag = static_cast<size_t>(r.varu());
+      ReadType(ft.type, false);
+      ft.is_bool = r.ReadBool();
+      ft.bool_val = r.ReadBool();
+      ft.span = r.ReadSpan();
+      ft.is_tag = r.ReadBool();
+      ft.tag = static_cast<size_t>(r.ReadVarUint());
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 3);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 3);
+    if (r.failed_) {
       return;
     }
     arm.drop_paths.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      const size_t pn = r.count(max_vec_items, 1);
-      if (r.failed) {
+      const size_t pn = r.Count(kMaxVecItems, 1);
+      if (r.failed_) {
         return;
       }
       arm.drop_paths[i].first.resize(pn);
       for (size_t j = 0; j < pn; ++j) {
-        arm.drop_paths[i].first[j] = static_cast<size_t>(r.varu());
+        arm.drop_paths[i].first[j] = static_cast<size_t>(r.ReadVarUint());
       }
-      read_type(arm.drop_paths[i].second, false);
+      ReadType(arm.drop_paths[i].second, false);
     }
   }
-  arm.guard = read_opt_expr();
-  arm.expr = read_opt_expr();
-  arm.body = read_opt_stmt();
-  read_target_preds(arm.target_conditions);
+  arm.guard = ReadOptExpr();
+  arm.expr = ReadOptExpr();
+  arm.body = ReadOptStmt();
+  ReadTargetPreds(arm.target_conditions);
 }
 
-void AstReader::read_expr(Expr& e) {
+void AstReader::ReadExpr(Expr& e) {
   const DepthGuard dg(r);
   if (!dg.ok) {
     return;
   }
-  const uint8_t k = r.u8();
-  const uint8_t lit = r.u8();
-  if (r.failed || k > static_cast<uint8_t>(Expr::PointerMethod) ||
+  const uint8_t k = r.ReadU8();
+  const uint8_t lit = r.ReadU8();
+  if (r.failed_ || k > static_cast<uint8_t>(Expr::PointerMethod) ||
       lit > static_cast<uint8_t>(Expr::Literal::DirEntries)) {
-    r.fail();
+    r.Fail();
     return;
   }
   e.kind = static_cast<Expr::Kind>(k);
   e.literal = static_cast<Expr::Literal>(lit);
-  e.span = r.span();
-  e.text = r.str();
-  const uint32_t flags = static_cast<uint32_t>(r.varu());
-  const uint16_t ext = r.u16();
-  if (r.failed) {
+  e.span = r.ReadSpan();
+  e.text = r.ReadString();
+  const uint32_t flags = static_cast<uint32_t>(r.ReadVarUint());
+  const uint16_t ext = r.ReadU16();
+  if (r.failed_) {
     return;
   }
   e.parenthesized = (flags & (1u << 0)) != 0;
@@ -1022,31 +1021,31 @@ void AstReader::read_expr(Expr& e) {
   e.moves_opaque_inputs = (flags & (1u << 25)) != 0;
   e.autoref = (flags & (1u << 26)) != 0;
 
-  read_type(e.type, false);
+  ReadType(e.type, false);
   if (ext & (1u << 0)) {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     e.args.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      e.args[i] = read_opt_expr();
-      if (r.failed) {
+      e.args[i] = ReadOptExpr();
+      if (r.failed_) {
         return;
       }
     }
   }
   if (ext & (1u << 1)) {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     e.arms.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      if (r.b()) {
+      if (r.ReadBool()) {
         e.arms[i] = make_match_arm();
-        read_match_arm(*e.arms[i]);
-        if (r.failed) {
+        ReadMatchArm(*e.arms[i]);
+        if (r.failed_) {
           return;
         }
       }
@@ -1055,45 +1054,45 @@ void AstReader::read_expr(Expr& e) {
   if (ext & (1u << 2)) {
     AstArenaPauseGuard pause;
     auto c = std::make_shared<Expr>();
-    read_expr(*c);
+    ReadExpr(*c);
     e.count = std::move(c);
   }
   if (ext & (1u << 3)) {
     Type ct;
-    read_type(ct, false);
+    ReadType(ct, false);
     e.cast_type = std::move(ct);
   }
   if (ext & (1u << 4)) {
-    e.constant = r.wide();
+    e.constant = r.ReadWide();
   }
   if (ext & (1u << 5)) {
-    e.floating_constant = r.f64();
+    e.floating_constant = r.ReadF64();
   }
   if (ext & (1u << 6)) {
-    e.symbol = static_cast<int>(r.vari());
-    e.dyn_slot = static_cast<int>(r.vari());
-    e.wrap = static_cast<int>(r.vari());
+    e.symbol = static_cast<int>(r.ReadVarInt());
+    e.dyn_slot = static_cast<int>(r.ReadVarInt());
+    e.wrap = static_cast<int>(r.ReadVarInt());
   }
   if (ext & (1u << 7)) {
-    e.link_name = r.str();
+    e.link_name = r.ReadString();
   }
   if (ext & (1u << 8)) {
-    e.type_args = read_type_args();
+    e.type_args = ReadTypeArgs();
   }
 
   StdSnapshotUnitFixups::ExprPtrFixup efix;
   efix.expr = &e;
   bool need_efix = false;
   if (ext & (1u << 9)) {
-    auto ic = read_instance_call_raw();
+    auto ic = ReadInstanceCallRaw();
     if (fixups) {
       efix.instance_call = std::move(ic);
       need_efix = true;
     } else if (live_by_mod && live_program) {
       auto made = std::make_shared<InstanceCall>();
-      made->generic = resolve_fn(ic.first);
+      made->generic = ResolveFn(ic.first);
       if (!made->generic) {
-        r.fail();
+        r.Fail();
         return;
       }
       made->args = std::move(ic.second);
@@ -1101,16 +1100,16 @@ void AstReader::read_expr(Expr& e) {
     }
   }
   if (ext & (1u << 10)) {
-    auto bi = read_iface_ref();
-    auto di = read_iface_ref();
+    auto bi = ReadIfaceRef();
+    auto di = ReadIfaceRef();
     if (!bi.module_name.empty()) {
       if (fixups) {
         efix.bound_iface = std::move(bi);
         need_efix = true;
       } else {
-        e.bound_interface = resolve_iface(bi).second;
+        e.bound_interface = ResolveIface(bi).second;
         if (!e.bound_interface) {
-          r.fail();
+          r.Fail();
           return;
         }
       }
@@ -1120,24 +1119,24 @@ void AstReader::read_expr(Expr& e) {
         efix.dyn_iface = std::move(di);
         need_efix = true;
       } else {
-        e.dyn_interface = resolve_iface(di).second;
+        e.dyn_interface = ResolveIface(di).second;
         if (!e.dyn_interface) {
-          r.fail();
+          r.Fail();
           return;
         }
       }
     }
-    if (r.b()) {
-      const size_t n = r.count(max_vec_items, 1);
-      if (r.failed) {
+    if (r.ReadBool()) {
+      const size_t n = r.Count(kMaxVecItems, 1);
+      if (r.failed_) {
         return;
       }
       if (fixups) {
         efix.has_dyn_slot_calls = true;
         efix.dyn_slot_calls.resize(n);
         for (size_t i = 0; i < n; ++i) {
-          if (r.b()) {
-            efix.dyn_slot_calls[i] = read_instance_call_raw();
+          if (r.ReadBool()) {
+            efix.dyn_slot_calls[i] = ReadInstanceCallRaw();
           }
         }
         need_efix = true;
@@ -1146,12 +1145,12 @@ void AstReader::read_expr(Expr& e) {
             std::vector<std::shared_ptr<const InstanceCall>>>();
         vec->resize(n);
         for (size_t i = 0; i < n; ++i) {
-          if (r.b()) {
-            auto ic = read_instance_call_raw();
+          if (r.ReadBool()) {
+            auto ic = ReadInstanceCallRaw();
             auto made = std::make_shared<InstanceCall>();
-            made->generic = resolve_fn(ic.first);
+            made->generic = ResolveFn(ic.first);
             if (!made->generic) {
-              r.fail();
+              r.Fail();
               return;
             }
             made->args = std::move(ic.second);
@@ -1161,15 +1160,15 @@ void AstReader::read_expr(Expr& e) {
         e.dyn_slot_calls = std::move(vec);
       }
     }
-    if (r.b()) {
-      const size_t n = r.count(max_vec_items, 3);
-      if (r.failed) {
+    if (r.ReadBool()) {
+      const size_t n = r.Count(kMaxVecItems, 3);
+      if (r.failed_) {
         return;
       }
       auto ba = std::make_shared<std::vector<Type>>();
       ba->resize(n);
       for (size_t i = 0; i < n; ++i) {
-        read_type((*ba)[i], false);
+        ReadType((*ba)[i], false);
       }
       e.bound_arguments = std::move(ba);
     }
@@ -1178,82 +1177,82 @@ void AstReader::read_expr(Expr& e) {
     fixups->expr_ptrs.push_back(std::move(efix));
   }
   if (ext & (1u << 11)) {
-    if (r.b()) {
-      e.borrow_source = static_cast<size_t>(r.varu());
+    if (r.ReadBool()) {
+      e.borrow_source = static_cast<size_t>(r.ReadVarUint());
     }
-    const size_t bfn = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t bfn = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     e.borrow_field.resize(bfn);
     for (size_t i = 0; i < bfn; ++i) {
-      e.borrow_field[i] = static_cast<size_t>(r.varu());
+      e.borrow_field[i] = static_cast<size_t>(r.ReadVarUint());
     }
-    if (r.b()) {
-      const size_t bmn = r.count(max_vec_items, 1);
-      if (r.failed) {
+    if (r.ReadBool()) {
+      const size_t bmn = r.Count(kMaxVecItems, 1);
+      if (r.failed_) {
         return;
       }
       auto bm = std::make_shared<std::vector<size_t>>();
       bm->resize(bmn);
       for (size_t i = 0; i < bmn; ++i) {
-        (*bm)[i] = static_cast<size_t>(r.varu());
+        (*bm)[i] = static_cast<size_t>(r.ReadVarUint());
       }
       e.borrow_sources_more = std::move(bm);
     }
-    e.store_into = read_store_plan();
+    e.store_into = ReadStorePlan();
   }
   if (ext & (1u << 12)) {
-    e.packed_align = r.varu();
-    e.bit_width = r.varu();
-    e.tree_depth = static_cast<size_t>(r.varu());
-    e.module_segments = static_cast<size_t>(r.varu());
+    e.packed_align = r.ReadVarUint();
+    e.bit_width = r.ReadVarUint();
+    e.tree_depth = static_cast<size_t>(r.ReadVarUint());
+    e.module_segments = static_cast<size_t>(r.ReadVarUint());
   }
   if (ext & (1u << 13)) {
-    const size_t fnn = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t fnn = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     e.field_names.resize(fnn);
     for (size_t i = 0; i < fnn; ++i) {
-      e.field_names[i] = r.str();
+      e.field_names[i] = r.ReadString();
     }
-    const size_t fin = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t fin = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     e.field_indices.resize(fin);
     for (size_t i = 0; i < fin; ++i) {
-      e.field_indices[i] = static_cast<size_t>(r.varu());
+      e.field_indices[i] = static_cast<size_t>(r.ReadVarUint());
     }
   }
 }
 
-S AstReader::read_opt_stmt() {
-  if (!r.b()) {
+S AstReader::ReadOptStmt() {
+  if (!r.ReadBool()) {
     return nullptr;
   }
   auto s = make_stmt();
-  read_stmt(*s);
-  if (r.failed) {
+  ReadStmt(*s);
+  if (r.failed_) {
     return nullptr;
   }
   return s;
 }
 
-void AstReader::read_stmt(Stmt& s) {
+void AstReader::ReadStmt(Stmt& s) {
   const DepthGuard dg(r);
   if (!dg.ok) {
     return;
   }
-  const uint8_t k = r.u8();
-  if (r.failed || k > static_cast<uint8_t>(Stmt::ConstFor)) {
-    r.fail();
+  const uint8_t k = r.ReadU8();
+  if (r.failed_ || k > static_cast<uint8_t>(Stmt::ConstFor)) {
+    r.Fail();
     return;
   }
   s.kind = static_cast<Stmt::Kind>(k);
-  const uint16_t flags = r.u16();
-  if (r.failed) {
+  const uint16_t flags = r.ReadU16();
+  if (r.failed_) {
     return;
   }
   s.mutable_binding = (flags & (1u << 0)) != 0;
@@ -1266,211 +1265,211 @@ void AstReader::read_stmt(Stmt& s) {
   s.for_enumerate = (flags & (1u << 7)) != 0;
   s.destructure_part = (flags & (1u << 8)) != 0;
   s.destructure_end = (flags & (1u << 9)) != 0;
-  s.span = r.span();
-  s.symbol = static_cast<int>(r.vari());
-  s.loop_depth = static_cast<int>(r.vari());
-  s.name = r.str();
+  s.span = r.ReadSpan();
+  s.symbol = static_cast<int>(r.ReadVarInt());
+  s.loop_depth = static_cast<int>(r.ReadVarInt());
+  s.name = r.ReadString();
   if (flags & (1u << 13)) {
-    s.op = r.str();
-    s.label = r.str();
+    s.op = r.ReadString();
+    s.label = r.ReadString();
   }
   if (flags & (1u << 10)) {
     auto d = std::make_shared<Stmt::Destructure>();
-    read_type(d->type, false);
-    const size_t fn = r.count(max_vec_items, 1);
-    if (r.failed) {
+    ReadType(d->type, false);
+    const size_t fn = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     d->fields.resize(fn);
     for (size_t i = 0; i < fn; ++i) {
-      d->fields[i] = r.str();
+      d->fields[i] = r.ReadString();
     }
-    const size_t nn = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t nn = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     d->names.resize(nn);
     for (size_t i = 0; i < nn; ++i) {
-      d->names[i] = r.str();
+      d->names[i] = r.ReadString();
     }
-    const size_t sn = r.count(max_vec_items, 2);
-    if (r.failed) {
+    const size_t sn = r.Count(kMaxVecItems, 2);
+    if (r.failed_) {
       return;
     }
     d->spans.resize(sn);
     for (size_t i = 0; i < sn; ++i) {
-      d->spans[i] = r.span();
+      d->spans[i] = r.ReadSpan();
     }
-    const size_t in = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t in = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     d->indices.resize(in);
     for (size_t i = 0; i < in; ++i) {
-      d->indices[i] = static_cast<size_t>(r.varu());
+      d->indices[i] = static_cast<size_t>(r.ReadVarUint());
     }
-    d->arity = static_cast<size_t>(r.varu());
-    d->rest = r.b();
-    d->tuple = r.b();
-    d->allow_ref = r.b();
+    d->arity = static_cast<size_t>(r.ReadVarUint());
+    d->rest = r.ReadBool();
+    d->tuple = r.ReadBool();
+    d->allow_ref = r.ReadBool();
     s.destructure = std::move(d);
   }
   if (flags & (1u << 11)) {
     auto cf = std::make_shared<Stmt::ConstForInfo>();
-    const uint8_t ck = r.u8();
+    const uint8_t ck = r.ReadU8();
     if (ck > static_cast<uint8_t>(Stmt::ConstForInfo::Kind::MethodSig)) {
-      r.fail();
+      r.Fail();
       return;
     }
     cf->kind = static_cast<Stmt::ConstForInfo::Kind>(ck);
-    cf->var_name = r.str();
-    cf->var_span = r.span();
-    cf->param_name = r.str();
-    read_generic_params(cf->bounds);
-    const size_t pn = r.count(max_vec_items, 3);
-    if (r.failed) {
+    cf->var_name = r.ReadString();
+    cf->var_span = r.ReadSpan();
+    cf->param_name = r.ReadString();
+    ReadGenericParams(cf->bounds);
+    const size_t pn = r.Count(kMaxVecItems, 3);
+    if (r.failed_) {
       return;
     }
     cf->prefix_types.resize(pn);
     for (size_t i = 0; i < pn; ++i) {
-      read_type(cf->prefix_types[i], false);
+      ReadType(cf->prefix_types[i], false);
     }
-    read_type(cf->target_type, false);
-    read_type(cf->field_type, false);
-    cf->parent_variant_symbol = static_cast<int>(r.vari());
+    ReadType(cf->target_type, false);
+    ReadType(cf->field_type, false);
+    cf->parent_variant_symbol = static_cast<int>(r.ReadVarInt());
     s.const_for = std::move(cf);
   }
   if (flags & (1u << 12)) {
     Type at;
-    read_type(at, false);
+    ReadType(at, false);
     s.annotation = std::move(at);
   }
-  read_type(s.type, false);
-  s.expr = read_opt_expr();
-  s.condition = read_opt_expr();
-  s.place = read_opt_expr();
-  const size_t stn = r.count(max_vec_items, 1);
-  if (r.failed) {
+  ReadType(s.type, false);
+  s.expr = ReadOptExpr();
+  s.condition = ReadOptExpr();
+  s.place = ReadOptExpr();
+  const size_t stn = r.Count(kMaxVecItems, 1);
+  if (r.failed_) {
     return;
   }
   s.statements.resize(stn);
   for (size_t i = 0; i < stn; ++i) {
-    s.statements[i] = read_opt_stmt();
-    if (r.failed) {
+    s.statements[i] = ReadOptStmt();
+    if (r.failed_) {
       return;
     }
   }
-  s.body = read_opt_stmt();
-  s.otherwise = read_opt_stmt();
-  s.init = read_opt_stmt();
-  s.increment = read_opt_stmt();
+  s.body = ReadOptStmt();
+  s.otherwise = ReadOptStmt();
+  s.init = ReadOptStmt();
+  s.increment = ReadOptStmt();
 }
 
-void AstReader::read_receiver_view(ReceiverView& rv) {
-  rv.active = r.b();
-  const size_t n = r.count(max_vec_items, 3);
-  if (r.failed) {
+void AstReader::ReadReceiverView(ReceiverView& rv) {
+  rv.active = r.ReadBool();
+  const size_t n = r.Count(kMaxVecItems, 3);
+  if (r.failed_) {
     return;
   }
   rv.entries.resize(n);
   for (size_t i = 0; i < n; ++i) {
     auto& e = rv.entries[i];
-    const size_t fn = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t fn = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     e.field_names.resize(fn);
     for (size_t j = 0; j < fn; ++j) {
-      e.field_names[j] = r.str();
+      e.field_names[j] = r.ReadString();
     }
-    const size_t fi = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t fi = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     e.field_indices.resize(fi);
     for (size_t j = 0; j < fi; ++j) {
-      e.field_indices[j] = static_cast<size_t>(r.varu());
+      e.field_indices[j] = static_cast<size_t>(r.ReadVarUint());
     }
-    e.exclusive = r.b();
-    e.span = r.span();
+    e.exclusive = r.ReadBool();
+    e.span = r.ReadSpan();
   }
 }
 
-void AstReader::read_function(Function& f, bool as_poll) {
-  f.name = r.str();
-  f.link_name = r.str();
-  read_builtin_anns(f.annotations);
-  read_user_anns(f.user_annotations);
-  f.inline_hint = r.str();
-  f.destructor_target = r.str();
-  f.borrow_from = r.str();
+void AstReader::ReadFunction(Function& f, bool as_poll) {
+  f.name = r.ReadString();
+  f.link_name = r.ReadString();
+  ReadBuiltinAnns(f.annotations);
+  ReadUserAnns(f.user_annotations);
+  f.inline_hint = r.ReadString();
+  f.destructor_target = r.ReadString();
+  f.borrow_from = r.ReadString();
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     f.borrow_from_fields.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      f.borrow_from_fields[i] = r.str();
+      f.borrow_from_fields[i] = r.ReadString();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     f.borrow_field.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      f.borrow_field[i] = static_cast<size_t>(r.varu());
+      f.borrow_field[i] = static_cast<size_t>(r.ReadVarUint());
     }
   }
-  const uint8_t abi = r.u8();
+  const uint8_t abi = r.ReadU8();
   if (abi > static_cast<uint8_t>(Abi::VectorCall)) {
-    r.fail();
+    r.Fail();
     return;
   }
   f.abi = static_cast<Abi>(abi);
-  f.dyn_slot = static_cast<int>(r.vari());
-  if (r.b()) {
-    f.borrow_source = static_cast<size_t>(r.varu());
+  f.dyn_slot = static_cast<int>(r.ReadVarInt());
+  if (r.ReadBool()) {
+    f.borrow_source = static_cast<size_t>(r.ReadVarUint());
   }
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     f.borrow_from_more.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      f.borrow_from_more[i] = r.str();
+      f.borrow_from_more[i] = r.ReadString();
     }
   }
-  if (r.b()) {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+  if (r.ReadBool()) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     auto bsm = std::make_shared<std::vector<size_t>>();
     bsm->resize(n);
     for (size_t i = 0; i < n; ++i) {
-      (*bsm)[i] = static_cast<size_t>(r.varu());
+      (*bsm)[i] = static_cast<size_t>(r.ReadVarUint());
     }
     f.borrow_sources_more = std::move(bsm);
   }
-  f.receiver_view_span = r.span();
+  f.receiver_view_span = r.ReadSpan();
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     f.receiver_view_entries.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      f.receiver_view_entries[i] = r.str();
+      f.receiver_view_entries[i] = r.ReadString();
     }
   }
-  read_receiver_view(f.exported_receiver_view);
-  read_receiver_view(f.inferred_receiver_view);
-  f.span = r.span();
-  const uint64_t flags = r.varu();
+  ReadReceiverView(f.exported_receiver_view);
+  ReadReceiverView(f.inferred_receiver_view);
+  f.span = r.ReadSpan();
+  const uint64_t flags = r.ReadVarUint();
   auto get_bit = [&](unsigned bit) {
     return (flags & (uint64_t{1} << bit)) != 0;
   };
@@ -1517,192 +1516,192 @@ void AstReader::read_function(Function& f, bool as_poll) {
   f.async_function = get_bit(40);
   f.infer_closure_result = get_bit(42);
   if ((as_poll && f.async_function) || get_bit(41)) {
-    r.fail();  // a poll is not an async fn; bit 41 (retired generator flag) is
+    r.Fail();  // a poll is not an async fn; bit 41 (retired generator flag) is
                // never emitted
     return;
   }
-  const uint8_t cabi = r.u8();
+  const uint8_t cabi = r.ReadU8();
   if (cabi > static_cast<uint8_t>(Function::CAbi::Local)) {
-    r.fail();
+    r.Fail();
     return;
   }
   f.c_abi = static_cast<Function::CAbi>(cabi);
-  f.store_into = read_store_plan();
+  f.store_into = ReadStorePlan();
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     f.target_features.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      f.target_features[i] = r.str();
+      f.target_features[i] = r.ReadString();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     f.inherited_target_features.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      f.inherited_target_features[i] = r.str();
+      f.inherited_target_features[i] = r.ReadString();
     }
   }
-  read_generic_params(f.generics);
-  read_generic_params(f.owner_bounds);
-  f.owner_bounds_span = r.span();
-  f.owner_generics = static_cast<size_t>(r.varu());
-  read_opt_type(f.method_type);
-  if (r.b()) {
-    f.conformance_statement = static_cast<size_t>(r.varu());
+  ReadGenericParams(f.generics);
+  ReadGenericParams(f.owner_bounds);
+  f.owner_bounds_span = r.ReadSpan();
+  f.owner_generics = static_cast<size_t>(r.ReadVarUint());
+  ReadOptType(f.method_type);
+  if (r.ReadBool()) {
+    f.conformance_statement = static_cast<size_t>(r.ReadVarUint());
   }
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     f.also_implements.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      f.also_implements[i] = static_cast<size_t>(r.varu());
+      f.also_implements[i] = static_cast<size_t>(r.ReadVarUint());
     }
   }
-  read_opt_type(f.receiver_path);
-  read_opt_type(f.conformance_qualifier);
-  auto bi = read_iface_ref();
-  auto di = read_iface_ref();
-  auto dt = read_fn_ref();
+  ReadOptType(f.receiver_path);
+  ReadOptType(f.conformance_qualifier);
+  auto bi = ReadIfaceRef();
+  auto di = ReadIfaceRef();
+  auto dt = ReadFnRef();
   if (!bi.module_name.empty() || !di.module_name.empty() || dt.kind != 0) {
     if (fixups) {
       fixups->fn_ptrs.push_back(
           {&f, std::move(bi), std::move(di), std::move(dt)});
     } else {
       if (!bi.module_name.empty()) {
-        f.bound_interface = resolve_iface(bi).second;
+        f.bound_interface = ResolveIface(bi).second;
         if (!f.bound_interface) {
-          r.fail();
+          r.Fail();
           return;
         }
       }
       if (!di.module_name.empty()) {
-        f.dyn_interface = resolve_iface(di).second;
+        f.dyn_interface = ResolveIface(di).second;
         if (!f.dyn_interface) {
-          r.fail();
+          r.Fail();
           return;
         }
       }
       if (dt.kind != 0) {
-        f.default_template = resolve_fn(dt);
+        f.default_template = ResolveFn(dt);
         if (!f.default_template) {
-          r.fail();
+          r.Fail();
           return;
         }
       }
     }
   }
-  if (r.b()) {
-    const size_t n = r.count(max_vec_items, 3);
-    if (r.failed) {
+  if (r.ReadBool()) {
+    const size_t n = r.Count(kMaxVecItems, 3);
+    if (r.failed_) {
       return;
     }
     auto ba = std::make_shared<std::vector<Type>>();
     ba->resize(n);
     for (size_t i = 0; i < n; ++i) {
-      read_type((*ba)[i], false);
+      ReadType((*ba)[i], false);
     }
     f.bound_arguments = std::move(ba);
   }
-  read_type(f.result, false);
+  ReadType(f.result, false);
   {
-    const size_t n = r.count(max_vec_items, 5);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 5);
+    if (r.failed_) {
       return;
     }
     f.parameters.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& p = f.parameters[i];
-      p.name = r.str();
-      read_type(p.type, false);
-      p.span = r.span();
-      p.mutable_binding = r.b();
-      p.symbol = static_cast<int>(r.vari());
-      p.raw_address = r.b();
-      p.params = r.b();
-      p.pinning = r.b();
+      p.name = r.ReadString();
+      ReadType(p.type, false);
+      p.span = r.ReadSpan();
+      p.mutable_binding = r.ReadBool();
+      p.symbol = static_cast<int>(r.ReadVarInt());
+      p.raw_address = r.ReadBool();
+      p.params = r.ReadBool();
+      p.pinning = r.ReadBool();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     f.replaces_parameters.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      f.replaces_parameters[i] = r.b();
+      f.replaces_parameters[i] = r.ReadBool();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 2);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 2);
+    if (r.failed_) {
       return;
     }
     f.replacement_spans.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      f.replacement_spans[i] = r.span();
+      f.replacement_spans[i] = r.ReadSpan();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 4);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 4);
+    if (r.failed_) {
       return;
     }
     f.replacement_calls.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& rc = f.replacement_calls[i];
-      rc.callee = r.str();
-      rc.callee_parameter = static_cast<size_t>(r.varu());
-      rc.parameter = static_cast<size_t>(r.varu());
-      rc.span = r.span();
+      rc.callee = r.ReadString();
+      rc.callee_parameter = static_cast<size_t>(r.ReadVarUint());
+      rc.parameter = static_cast<size_t>(r.ReadVarUint());
+      rc.span = r.ReadSpan();
     }
   }
-  f.body = read_opt_stmt();
+  f.body = ReadOptStmt();
   if (f.infer_closure_result &&
       (!f.closure || !f.expression_body || as_poll || f.async_function ||
        !f.body || f.body->kind != Stmt::Block || f.body->statements.empty())) {
-    r.fail();
+    r.Fail();
     return;
   }
-  f.lazy_body = r.span();
-  read_target_preds(f.target_conditions);
+  f.lazy_body = r.ReadSpan();
+  ReadTargetPreds(f.target_conditions);
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     f.closure_outer.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      f.closure_outer[i] = r.str();
+      f.closure_outer[i] = r.ReadString();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     f.closure_moves.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      f.closure_moves[i] = r.str();
+      f.closure_moves[i] = r.ReadString();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 3);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 3);
+    if (r.failed_) {
       return;
     }
     f.closure_captures.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& cap = f.closure_captures[i];
-      cap.name = r.str();
-      const uint8_t cflags = r.u8();
+      cap.name = r.ReadString();
+      const uint8_t cflags = r.ReadU8();
       cap.assigned = (cflags & (1u << 0)) != 0;
       cap.receiver = (cflags & (1u << 1)) != 0;
       cap.called = (cflags & (1u << 2)) != 0;
@@ -1710,117 +1709,117 @@ void AstReader::read_function(Function& f, bool as_poll) {
       cap.written_through = (cflags & (1u << 4)) != 0;
       cap.moved = (cflags & (1u << 5)) != 0;
       cap.consumed = (cflags & (1u << 6)) != 0;
-      cap.reborrow = r.u8();
-      const size_t mn = r.count(max_vec_items, 1);
-      if (r.failed) {
+      cap.reborrow = r.ReadU8();
+      const size_t mn = r.Count(kMaxVecItems, 1);
+      if (r.failed_) {
         return;
       }
       cap.methods.resize(mn);
       for (size_t j = 0; j < mn; ++j) {
-        cap.methods[j] = r.str();
+        cap.methods[j] = r.ReadString();
       }
-      const size_t pn = r.count(max_vec_items, 2);
-      if (r.failed) {
+      const size_t pn = r.Count(kMaxVecItems, 2);
+      if (r.failed_) {
         return;
       }
       cap.passed.resize(pn);
       for (size_t j = 0; j < pn; ++j) {
-        cap.passed[j].first = r.str();
-        cap.passed[j].second = static_cast<size_t>(r.varu());
+        cap.passed[j].first = r.ReadString();
+        cap.passed[j].second = static_cast<size_t>(r.ReadVarUint());
       }
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 2);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 2);
+    if (r.failed_) {
       return;
     }
     f.partial_moves.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      f.partial_moves[i].first = static_cast<int>(r.vari());
-      const size_t pn = r.count(max_vec_items, 1);
-      if (r.failed) {
+      f.partial_moves[i].first = static_cast<int>(r.ReadVarInt());
+      const size_t pn = r.Count(kMaxVecItems, 1);
+      if (r.failed_) {
         return;
       }
       f.partial_moves[i].second.resize(pn);
       for (size_t j = 0; j < pn; ++j) {
-        f.partial_moves[i].second[j] = static_cast<size_t>(r.varu());
+        f.partial_moves[i].second[j] = static_cast<size_t>(r.ReadVarUint());
       }
     }
   }
-  f.doc = r.span();
-  f.test_name = r.str();
-  f.test_panics = r.str();
+  f.doc = r.ReadSpan();
+  f.test_name = r.ReadString();
+  f.test_panics = r.ReadString();
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     f.test_tags.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      f.test_tags[i] = r.str();
+      f.test_tags[i] = r.ReadString();
     }
   }
   if (f.async_function && !as_poll) {
     // G5.0: the operation type (by name) + the inline poll; only unit blobs
     // carry module functions, so the pair always goes through the unit's
     // fixups.
-    auto op = read_struct_ref();
-    if (r.failed || op.env_name.empty() || !fixups) {
-      r.fail();
+    auto op = ReadStructRef();
+    if (r.failed_ || op.env_name.empty() || !fixups) {
+      r.Fail();
       return;
     }
     auto poll = std::make_unique<Function>();
-    read_function(*poll, true);
-    if (r.failed) {
+    ReadFunction(*poll, true);
+    if (r.failed_) {
       return;
     }
     // Lowering reads poll(self, cx) by position.
     if (poll->parameters.size() < 2u) {
-      r.fail();
+      r.Fail();
       return;
     }
     fixups->async_fns.push_back({&f, std::move(op), std::move(poll)});
   }
 }
 
-void AstReader::read_field(Field& f) {
-  f.name = r.str();
-  read_type(f.type, false);
-  f.span = r.span();
-  f.public_symbol = r.b();
-  f.package_only = r.b();
-  f.doc = r.span();
-  read_builtin_anns(f.annotations);
-  read_user_anns(f.user_annotations);
-  f.has_default = r.b();
+void AstReader::ReadField(Field& f) {
+  f.name = r.ReadString();
+  ReadType(f.type, false);
+  f.span = r.ReadSpan();
+  f.public_symbol = r.ReadBool();
+  f.package_only = r.ReadBool();
+  f.doc = r.ReadSpan();
+  ReadBuiltinAnns(f.annotations);
+  ReadUserAnns(f.user_annotations);
+  f.has_default = r.ReadBool();
 }
 
-void AstReader::read_structure(Structure& s, bool is_program_owned,
-                               size_t struct_idx, Unit* fallback_std_unit) {
-  auto dtor = read_fn_ref();
+void AstReader::ReadStructure(Structure& s, bool is_program_owned,
+                              size_t struct_idx, Unit* fallback_std_unit) {
+  auto dtor = ReadFnRef();
   if (dtor.kind != 0) {
     if (fixups) {
       fixups->struct_destructors.push_back({struct_idx, std::move(dtor)});
     } else {
-      s.destructor = resolve_fn(dtor);
+      s.destructor = ResolveFn(dtor);
       if (!s.destructor) {
-        r.fail();
+        r.Fail();
         return;
       }
     }
   }
-  auto gunit = read_unit_ref();
+  auto gunit = ReadUnitRef();
   if (!gunit.module_name.empty()) {
     if (fixups) {
       fixups->struct_generic_units.push_back({struct_idx, std::move(gunit)});
     } else {
-      s.generic_unit = resolve_unit(gunit);
+      s.generic_unit = ResolveUnit(gunit);
       if (!s.generic_unit && fallback_std_unit) {
         s.generic_unit = fallback_std_unit;
       }
       if (!s.generic_unit) {
-        r.fail();
+        r.Fail();
         return;
       }
     }
@@ -1828,24 +1827,24 @@ void AstReader::read_structure(Structure& s, bool is_program_owned,
     s.generic_unit = fallback_std_unit;
   }
   if (is_program_owned) {
-    auto inst_of = read_struct_ref();
+    auto inst_of = ReadStructRef();
     if (!inst_of.module_name.empty()) {
-      s.instance_of = resolve_struct(inst_of);
+      s.instance_of = ResolveStruct(inst_of);
       if (!s.instance_of) {
-        r.fail();
+        r.Fail();
         return;
       }
     }
   }
-  s.instance_depth = static_cast<size_t>(r.varu());
-  auto cl = read_fn_ref();
+  s.instance_depth = static_cast<size_t>(r.ReadVarUint());
+  auto cl = ReadFnRef();
   if (cl.kind != 0) {
     if (fixups) {
       fixups->struct_closures.push_back({struct_idx, std::move(cl)});
     } else {
-      s.closure = resolve_fn(cl);
+      s.closure = ResolveFn(cl);
       if (!s.closure) {
-        r.fail();
+        r.Fail();
         return;
       }
     }
@@ -1854,47 +1853,47 @@ void AstReader::read_structure(Structure& s, bool is_program_owned,
   // (`closure_environments`, resolved live) are operation types; a unit
   // structure naming one is corrupt. The async fn is a module fn (kind 1) that
   // is async.
-  auto afn = read_fn_ref();
+  auto afn = ReadFnRef();
   if (afn.kind != 0) {
     if (fixups || afn.kind != 1) {
-      r.fail();
+      r.Fail();
       return;
     }
-    s.async_fn = resolve_fn(afn);
+    s.async_fn = ResolveFn(afn);
     if (!s.async_fn || !s.async_fn->async_function) {
-      r.fail();
+      r.Fail();
       return;
     }
   }
   {
-    const uint64_t states = r.varu();
-    if (r.failed || states > max_vec_items) {
-      r.fail();  // a state per await: bounded like any count, before narrowing
+    const uint64_t states = r.ReadVarUint();
+    if (r.failed_ || states > kMaxVecItems) {
+      r.Fail();  // a state per await: bounded like any count, before narrowing
       return;
     }
     s.async_states = static_cast<size_t>(states);
   }
   {
     // Each slot is >= 3 bytes (three varints).
-    const size_t n = r.count(max_vec_items, 3);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 3);
+    if (r.failed_) {
       return;
     }
     if ((n != 0 || s.async_states != 0) && !s.async_fn) {
-      r.fail();
+      r.Fail();
       return;
     }
     s.async_slots.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& slot = s.async_slots[i];
       // Range-check every wire integer before narrowing it (G5.0 review N5).
-      const int64_t symbol = r.vari();
-      const uint64_t value = r.varu();
-      const uint64_t flag = r.varu();
-      if (r.failed || symbol < std::numeric_limits<int>::min() ||
-          symbol > std::numeric_limits<int>::max() || value >= max_vec_items ||
-          flag > max_vec_items) {
-        r.fail();
+      const int64_t symbol = r.ReadVarInt();
+      const uint64_t value = r.ReadVarUint();
+      const uint64_t flag = r.ReadVarUint();
+      if (r.failed_ || symbol < std::numeric_limits<int>::min() ||
+          symbol > std::numeric_limits<int>::max() || value >= kMaxVecItems ||
+          flag > kMaxVecItems) {
+        r.Fail();
         return;
       }
       slot.symbol = static_cast<int>(symbol);
@@ -1902,16 +1901,16 @@ void AstReader::read_structure(Structure& s, bool is_program_owned,
       slot.flag = flag == 0 ? SIZE_MAX : static_cast<size_t>(flag - 1);
     }
   }
-  s.span = r.span();
-  s.doc = r.span();
+  s.span = r.ReadSpan();
+  s.doc = r.ReadSpan();
   {
-    const size_t n = r.count(max_vec_items, 4);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 4);
+    if (r.failed_) {
       return;
     }
     s.fields.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      read_field(s.fields[i]);
+      ReadField(s.fields[i]);
     }
   }
   // Lowering indexes the frame's fields by slot: every slot names a field, a
@@ -1920,70 +1919,70 @@ void AstReader::read_structure(Structure& s, bool is_program_owned,
   // its parameters.)
   if (!s.async_slots.empty() &&
       (s.fields.empty() || s.fields[0].name != "$state" ||
-       !named_as(s.fields[0].type, "u32"))) {
-    r.fail();
+       !NamedAs(s.fields[0].type, "u32"))) {
+    r.Fail();
     return;
   }
   for (const auto& slot : s.async_slots) {
     if (slot.value == 0 || slot.value >= s.fields.size() ||
         (slot.flag != SIZE_MAX &&
          (slot.flag == 0 || slot.flag >= s.fields.size() ||
-          !named_as(s.fields[slot.flag].type, "bool")))) {
-      r.fail();
+          !NamedAs(s.fields[slot.flag].type, "bool")))) {
+      r.Fail();
       return;
     }
   }
-  read_generic_params(s.generics);
+  ReadGenericParams(s.generics);
   {
-    const size_t n = r.count(max_vec_items, 3);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 3);
+    if (r.failed_) {
       return;
     }
     s.written_fields.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      read_type(s.written_fields[i], false);
+      ReadType(s.written_fields[i], false);
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 3);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 3);
+    if (r.failed_) {
       return;
     }
     s.instance_args.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      read_type(s.instance_args[i], false);
+      ReadType(s.instance_args[i], false);
     }
   }
-  read_target_preds(s.target_conditions);
-  read_builtin_anns(s.annotations);
-  read_user_anns(s.user_annotations);
-  s.meta_annotation_targets = r.u8();
+  ReadTargetPreds(s.target_conditions);
+  ReadBuiltinAnns(s.annotations);
+  ReadUserAnns(s.user_annotations);
+  s.meta_annotation_targets = r.ReadU8();
   {
-    const size_t n = r.count(max_vec_items, 4);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 4);
+    if (r.failed_) {
       return;
     }
     s.c_enum_members.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      s.c_enum_members[i].name = r.str();
-      s.c_enum_members[i].value = r.str();
-      s.c_enum_members[i].span = r.span();
+      s.c_enum_members[i].name = r.ReadString();
+      s.c_enum_members[i].value = r.ReadString();
+      s.c_enum_members[i].span = r.ReadSpan();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     s.linear_consumers.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      s.linear_consumers[i] = r.str();
+      s.linear_consumers[i] = r.ReadString();
     }
   }
-  s.name = r.str();
-  s.module_name = r.str();
-  read_type(s.type, true);
-  const uint32_t flags = static_cast<uint32_t>(r.varu());
+  s.name = r.ReadString();
+  s.module_name = r.ReadString();
+  ReadType(s.type, true);
+  const uint32_t flags = static_cast<uint32_t>(r.ReadVarUint());
   s.public_symbol = (flags & (1u << 0)) != 0;
   s.poisoned = (flags & (1u << 1)) != 0;
   s.placeholder = (flags & (1u << 2)) != 0;
@@ -2010,59 +2009,59 @@ void AstReader::read_structure(Structure& s, bool is_program_owned,
   s.root_made = false;
   s.non_root_used = true;
   auto read_u8_vec = [&](std::vector<uint8_t>& v) {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     v.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      v[i] = r.u8();
+      v[i] = r.ReadU8();
     }
   };
   read_u8_vec(s.share_needs);
   read_u8_vec(s.transfer_needs);
   read_u8_vec(s.reload_safe_needs);
   if (s.not_share) {
-    s.not_share_span = r.span();
+    s.not_share_span = r.ReadSpan();
   }
   if (s.not_transfer) {
-    s.not_transfer_span = r.span();
+    s.not_transfer_span = r.ReadSpan();
   }
   if (s.not_reload_safe) {
-    s.not_reload_safe_span = r.span();
+    s.not_reload_safe_span = r.ReadSpan();
   }
   if (s.not_copy) {
-    s.not_copy_span = r.span();
+    s.not_copy_span = r.ReadSpan();
   }
   if (s.promised_copy) {
-    s.promised_copy_span = r.span();
+    s.promised_copy_span = r.ReadSpan();
     read_u8_vec(s.copy_needs);
     if (!s.copy_needs.empty() && s.copy_needs.size() > s.generics.size()) {
-      r.fail();
+      r.Fail();
       return;
     }
   }
   if (s.promised_plain) {
-    s.promised_plain_span = r.span();
+    s.promised_plain_span = r.ReadSpan();
     read_u8_vec(s.plain_needs);
     if (!s.plain_needs.empty() && s.plain_needs.size() > s.generics.size()) {
-      r.fail();
+      r.Fail();
       return;
     }
   }
-  read_cap_formulas(s.cap_formulas, s.generics.size());
+  ReadCapFormulas(s.cap_formulas, s.generics.size());
   s.snapshot_hydrated = true;
 }
 
-void AstReader::read_cap_formulas(CapFormulas& f, size_t param_count) {
-  const bool valid = r.b();
-  if (r.failed || !valid) {
+void AstReader::ReadCapFormulas(CapFormulas& f, size_t param_count) {
+  const bool valid = r.ReadBool();
+  if (r.failed_ || !valid) {
     f = {};
     return;
   }
-  const size_t node_count = r.count(max_vec_items, 4);
-  if (r.failed || node_count < 2) {
-    r.fail();
+  const size_t node_count = r.Count(kMaxVecItems, 4);
+  if (r.failed_ || node_count < 2) {
+    r.Fail();
     return;
   }
   auto g = std::make_shared<CapFormulaGraph>();
@@ -2071,14 +2070,14 @@ void AstReader::read_cap_formulas(CapFormulas& f, size_t param_count) {
   local_to_id[0] = CapFormulaGraph::kFalse;
   local_to_id[1] = CapFormulaGraph::kTrue;
   for (size_t i = 2; i < node_count; ++i) {
-    const uint8_t op = r.u8();
-    const uint8_t prop = r.u8();
-    const uint64_t param_idx = r.varu();
-    const uint64_t lhs = r.varu();
-    const uint64_t rhs = r.varu();
-    if (r.failed || op <= static_cast<uint8_t>(CapFormulaNode::ConstTrue) ||
+    const uint8_t op = r.ReadU8();
+    const uint8_t prop = r.ReadU8();
+    const uint64_t param_idx = r.ReadVarUint();
+    const uint64_t lhs = r.ReadVarUint();
+    const uint64_t rhs = r.ReadVarUint();
+    if (r.failed_ || op <= static_cast<uint8_t>(CapFormulaNode::ConstTrue) ||
         op > static_cast<uint8_t>(CapFormulaNode::Or)) {
-      r.fail();
+      r.Fail();
       return;
     }
     const auto node_op = static_cast<CapFormulaNode::Op>(op);
@@ -2087,7 +2086,7 @@ void AstReader::read_cap_formulas(CapFormulas& f, size_t param_count) {
         if (param_idx >= param_count ||
             param_idx > std::numeric_limits<uint16_t>::max() ||
             prop >= kCapPropCount || lhs != 0 || rhs != 0) {
-          r.fail();
+          r.Fail();
           return;
         }
         local_to_id[i] = g->make_param(static_cast<uint16_t>(param_idx),
@@ -2098,7 +2097,7 @@ void AstReader::read_cap_formulas(CapFormulas& f, size_t param_count) {
         if (param_idx >= param_count ||
             param_idx > std::numeric_limits<uint16_t>::max() || prop != 0 ||
             lhs != 0 || rhs != 0) {
-          r.fail();
+          r.Fail();
           return;
         }
         local_to_id[i] =
@@ -2109,7 +2108,7 @@ void AstReader::read_cap_formulas(CapFormulas& f, size_t param_count) {
         if (param_idx >= param_count ||
             param_idx > std::numeric_limits<uint16_t>::max() || prop != 0 ||
             lhs != 0 || rhs != 0) {
-          r.fail();
+          r.Fail();
           return;
         }
         local_to_id[i] =
@@ -2117,38 +2116,38 @@ void AstReader::read_cap_formulas(CapFormulas& f, size_t param_count) {
         break;
       case CapFormulaNode::And:
         if (param_idx != 0 || prop != 0 || lhs >= i || rhs >= i) {
-          r.fail();
+          r.Fail();
           return;
         }
         depth[i] = 1 + std::max(depth[lhs], depth[rhs]);
         if (depth[i] > std_snapshot_max_depth) {
-          r.fail();
+          r.Fail();
           return;
         }
         local_to_id[i] = g->make_and(local_to_id[lhs], local_to_id[rhs]);
         break;
       case CapFormulaNode::Or:
         if (param_idx != 0 || prop != 0 || lhs >= i || rhs >= i) {
-          r.fail();
+          r.Fail();
           return;
         }
         depth[i] = 1 + std::max(depth[lhs], depth[rhs]);
         if (depth[i] > std_snapshot_max_depth) {
-          r.fail();
+          r.Fail();
           return;
         }
         local_to_id[i] = g->make_or(local_to_id[lhs], local_to_id[rhs]);
         break;
       default:
-        r.fail();
+        r.Fail();
         return;
     }
   }
   f.graph = g;
   for (size_t p = 0; p < kCapPropCount; ++p) {
-    const uint64_t root = r.varu();
-    if (r.failed || root >= node_count) {
-      r.fail();
+    const uint64_t root = r.ReadVarUint();
+    if (r.failed_ || root >= node_count) {
+      r.Fail();
       f = {};
       return;
     }
@@ -2157,115 +2156,115 @@ void AstReader::read_cap_formulas(CapFormulas& f, size_t param_count) {
   f.valid = true;
 }
 
-void AstReader::read_enumeration(Enumeration& e, bool is_program_owned,
-                                 size_t enum_idx) {
-  e.name = r.str();
-  e.module_name = r.str();
-  read_type(e.type, true);
-  e.span = r.span();
-  e.public_symbol = r.b();
-  read_opt_type(e.repr_type);
-  e.repr_span = r.span();
+void AstReader::ReadEnumeration(Enumeration& e, bool is_program_owned,
+                                size_t enum_idx) {
+  e.name = r.ReadString();
+  e.module_name = r.ReadString();
+  ReadType(e.type, true);
+  e.span = r.ReadSpan();
+  e.public_symbol = r.ReadBool();
+  ReadOptType(e.repr_type);
+  e.repr_span = r.ReadSpan();
   {
-    const size_t n = r.count(max_vec_items, 4);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 4);
+    if (r.failed_) {
       return;
     }
     e.variants.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& v = e.variants[i];
-      v.name = r.str();
-      v.span = r.span();
-      const size_t fn = r.count(max_vec_items, 4);
-      if (r.failed) {
+      v.name = r.ReadString();
+      v.span = r.ReadSpan();
+      const size_t fn = r.Count(kMaxVecItems, 4);
+      if (r.failed_) {
         return;
       }
       v.fields.resize(fn);
       for (size_t j = 0; j < fn; ++j) {
-        read_field(v.fields[j]);
+        ReadField(v.fields[j]);
       }
-      v.doc = r.span();
-      v.wraps = r.b();
-      read_target_preds(v.target_conditions);
-      v.inactive = r.b();
-      read_user_anns(v.user_annotations);
+      v.doc = r.ReadSpan();
+      v.wraps = r.ReadBool();
+      ReadTargetPreds(v.target_conditions);
+      v.inactive = r.ReadBool();
+      ReadUserAnns(v.user_annotations);
       if (auto ex = [&] {
             AstArenaPauseGuard pause;
-            return read_opt_expr();
+            return ReadOptExpr();
           }()) {
         v.discriminant = to_shared_expr(std::move(ex));
       }
-      v.has_discriminant = r.b();
-      v.discriminant_value = r.wide();
+      v.has_discriminant = r.ReadBool();
+      v.discriminant_value = r.ReadWide();
     }
   }
-  read_builtin_anns(e.annotations);
-  read_user_anns(e.user_annotations);
-  read_generic_params(e.generics);
-  auto gunit = read_unit_ref();
+  ReadBuiltinAnns(e.annotations);
+  ReadUserAnns(e.user_annotations);
+  ReadGenericParams(e.generics);
+  auto gunit = ReadUnitRef();
   if (!gunit.module_name.empty()) {
     if (fixups) {
       fixups->enum_generic_units.push_back({enum_idx, std::move(gunit)});
     } else {
-      e.generic_unit = resolve_unit(gunit);
+      e.generic_unit = ResolveUnit(gunit);
       if (!e.generic_unit) {
-        r.fail();
+        r.Fail();
         return;
       }
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     e.written_fields.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      const size_t fn = r.count(max_vec_items, 3);
-      if (r.failed) {
+      const size_t fn = r.Count(kMaxVecItems, 3);
+      if (r.failed_) {
         return;
       }
       e.written_fields[i].resize(fn);
       for (size_t j = 0; j < fn; ++j) {
-        read_type(e.written_fields[i][j], false);
+        ReadType(e.written_fields[i][j], false);
       }
     }
   }
   if (is_program_owned) {
-    auto inst_of = read_enum_ref();
+    auto inst_of = ReadEnumRef();
     if (!inst_of.module_name.empty()) {
-      e.instance_of = resolve_enum(inst_of);
+      e.instance_of = ResolveEnum(inst_of);
       if (!e.instance_of) {
-        r.fail();
+        r.Fail();
         return;
       }
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 3);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 3);
+    if (r.failed_) {
       return;
     }
     e.instance_args.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      read_type(e.instance_args[i], false);
+      ReadType(e.instance_args[i], false);
     }
   }
-  e.instance_depth = static_cast<size_t>(r.varu());
-  auto dtor = read_fn_ref();
+  e.instance_depth = static_cast<size_t>(r.ReadVarUint());
+  auto dtor = ReadFnRef();
   if (dtor.kind != 0) {
     if (fixups) {
       fixups->enum_destructors.push_back({enum_idx, std::move(dtor)});
     } else {
-      e.destructor = resolve_fn(dtor);
+      e.destructor = ResolveFn(dtor);
       if (!e.destructor) {
-        r.fail();
+        r.Fail();
         return;
       }
     }
   }
-  read_target_preds(e.target_conditions);
-  const uint16_t flags = r.u16();
+  ReadTargetPreds(e.target_conditions);
+  const uint16_t flags = r.ReadU16();
   e.ref_enum = (flags & (1u << 0)) != 0;
   e.linear = (flags & (1u << 1)) != 0;
   e.poisoned = (flags & (1u << 2)) != 0;
@@ -2281,330 +2280,330 @@ void AstReader::read_enumeration(Enumeration& e, bool is_program_owned,
   e.promised_plain = (flags & (1u << 12)) != 0;
   e.root_made = false;
   e.non_root_used = true;
-  e.import_phase = static_cast<int>(r.vari());
+  e.import_phase = static_cast<int>(r.ReadVarInt());
   e.reclaim = false;
   e.root_seen = false;
   e.post_check_only = false;
-  e.doc = r.span();
+  e.doc = r.ReadSpan();
   auto read_u8_vec = [&](std::vector<uint8_t>& v) {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     v.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      v[i] = r.u8();
+      v[i] = r.ReadU8();
     }
   };
   read_u8_vec(e.share_needs);
   read_u8_vec(e.transfer_needs);
   read_u8_vec(e.reload_safe_needs);
   if (e.not_share) {
-    e.not_share_span = r.span();
+    e.not_share_span = r.ReadSpan();
   }
   if (e.not_transfer) {
-    e.not_transfer_span = r.span();
+    e.not_transfer_span = r.ReadSpan();
   }
   if (e.not_reload_safe) {
-    e.not_reload_safe_span = r.span();
+    e.not_reload_safe_span = r.ReadSpan();
   }
   if (e.not_copy) {
-    e.not_copy_span = r.span();
+    e.not_copy_span = r.ReadSpan();
   }
   if (e.promised_copy) {
-    e.promised_copy_span = r.span();
+    e.promised_copy_span = r.ReadSpan();
     read_u8_vec(e.copy_needs);
     if (!e.copy_needs.empty() && e.copy_needs.size() > e.generics.size()) {
-      r.fail();
+      r.Fail();
       return;
     }
   }
   if (e.promised_plain) {
-    e.promised_plain_span = r.span();
+    e.promised_plain_span = r.ReadSpan();
     read_u8_vec(e.plain_needs);
     if (!e.plain_needs.empty() && e.plain_needs.size() > e.generics.size()) {
-      r.fail();
+      r.Fail();
       return;
     }
   }
-  read_cap_formulas(e.cap_formulas, e.generics.size());
+  ReadCapFormulas(e.cap_formulas, e.generics.size());
   e.snapshot_hydrated = true;
 }
 
-void AstReader::read_assoc_type(AssociatedType& a) {
-  a.name = r.str();
-  read_opt_type(a.type);
-  a.span = r.span();
-  read_opt_type(a.resolved);
-  a.ref = r.b();
-  a.doc = r.span();
-  a.head = static_cast<size_t>(r.varu());
-  read_generic_params(a.bound);
-  a.bound_resolved = r.b();
+void AstReader::ReadAssocType(AssociatedType& a) {
+  a.name = r.ReadString();
+  ReadOptType(a.type);
+  a.span = r.ReadSpan();
+  ReadOptType(a.resolved);
+  a.ref = r.ReadBool();
+  a.doc = r.ReadSpan();
+  a.head = static_cast<size_t>(r.ReadVarUint());
+  ReadGenericParams(a.bound);
+  a.bound_resolved = r.ReadBool();
 }
 
-void AstReader::read_assoc_const(AssociatedConst& c) {
-  c.name = r.str();
-  read_type(c.type, false);
-  c.span = r.span();
-  c.doc = r.span();
-  c.head = static_cast<size_t>(r.varu());
-  read_opt_type(c.resolved);
+void AstReader::ReadAssocConst(AssociatedConst& c) {
+  c.name = r.ReadString();
+  ReadType(c.type, false);
+  c.span = r.ReadSpan();
+  c.doc = r.ReadSpan();
+  c.head = static_cast<size_t>(r.ReadVarUint());
+  ReadOptType(c.resolved);
 }
 
-void AstReader::read_unit_blob(Module& m, std::vector<Span>& inactive_spans) {
-  m.name = r.str();
-  m.doc = r.span();
-  m.inactive = r.b();
-  read_target_preds(m.target_conditions);
+void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
+  m.name = r.ReadString();
+  m.doc = r.ReadSpan();
+  m.inactive = r.ReadBool();
+  ReadTargetPreds(m.target_conditions);
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     m.condition_inputs.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      m.condition_inputs[i] = r.str();
+      m.condition_inputs[i] = r.ReadString();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 2);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 2);
+    if (r.failed_) {
       return;
     }
     inactive_spans.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      inactive_spans[i] = r.span();
+      inactive_spans[i] = r.ReadSpan();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     if (fixups) {
       fixups->implicit_import_modules.resize(n);
       for (size_t i = 0; i < n; ++i) {
-        fixups->implicit_import_modules[i] = r.str();
+        fixups->implicit_import_modules[i] = r.ReadString();
       }
     } else {
       for (size_t i = 0; i < n; ++i) {
-        (void)r.str();
+        (void)r.ReadString();
       }
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 4);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 4);
+    if (r.failed_) {
       return;
     }
     m.imports.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& imp = m.imports[i];
-      imp.path = r.str();
-      imp.alias = r.str();
-      imp.span = r.span();
-      read_target_preds(imp.target_conditions);
-      imp.public_symbol = r.b();
+      imp.path = r.ReadString();
+      imp.alias = r.ReadString();
+      imp.span = r.ReadSpan();
+      ReadTargetPreds(imp.target_conditions);
+      imp.public_symbol = r.ReadBool();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 3);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 3);
+    if (r.failed_) {
       return;
     }
     m.std_only.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      m.std_only[i].first = r.str();
-      m.std_only[i].second = r.span();
+      m.std_only[i].first = r.ReadString();
+      m.std_only[i].second = r.ReadSpan();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 3);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 3);
+    if (r.failed_) {
       return;
     }
     m.pkg_only.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      m.pkg_only[i].first = r.str();
-      m.pkg_only[i].second = r.span();
+      m.pkg_only[i].first = r.ReadString();
+      m.pkg_only[i].second = r.ReadSpan();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 8);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 8);
+    if (r.failed_) {
       return;
     }
     m.structures.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      read_structure(m.structures[i], false, i);
-      if (r.failed) {
+      ReadStructure(m.structures[i], false, i);
+      if (r.failed_) {
         return;
       }
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 8);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 8);
+    if (r.failed_) {
       return;
     }
     m.enumerations.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      read_enumeration(m.enumerations[i], false, i);
-      if (r.failed) {
+      ReadEnumeration(m.enumerations[i], false, i);
+      if (r.failed_) {
         return;
       }
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 8);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 8);
+    if (r.failed_) {
       return;
     }
     m.interfaces.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& iface = m.interfaces[i];
-      iface.name = r.str();
-      iface.module_name = r.str();
-      iface.span = r.span();
-      iface.public_symbol = r.b();
-      read_generic_params(iface.generics);
-      const size_t rn = r.count(max_vec_items, 8);
-      if (r.failed) {
+      iface.name = r.ReadString();
+      iface.module_name = r.ReadString();
+      iface.span = r.ReadSpan();
+      iface.public_symbol = r.ReadBool();
+      ReadGenericParams(iface.generics);
+      const size_t rn = r.Count(kMaxVecItems, 8);
+      if (r.failed_) {
         return;
       }
       iface.requirements.resize(rn);
       for (size_t j = 0; j < rn; ++j) {
-        read_function(iface.requirements[j]);
-        if (r.failed) {
+        ReadFunction(iface.requirements[j]);
+        if (r.failed_) {
           return;
         }
       }
-      const size_t tn = r.count(max_vec_items, 4);
-      if (r.failed) {
+      const size_t tn = r.Count(kMaxVecItems, 4);
+      if (r.failed_) {
         return;
       }
       iface.types.resize(tn);
       for (size_t j = 0; j < tn; ++j) {
-        read_assoc_type(iface.types[j]);
-        if (r.failed) {
+        ReadAssocType(iface.types[j]);
+        if (r.failed_) {
           return;
         }
       }
-      const size_t cn = r.count(max_vec_items, 4);
-      if (r.failed) {
+      const size_t cn = r.Count(kMaxVecItems, 4);
+      if (r.failed_) {
         return;
       }
       iface.constants.resize(cn);
       for (size_t j = 0; j < cn; ++j) {
-        read_assoc_const(iface.constants[j]);
-        if (r.failed) {
+        ReadAssocConst(iface.constants[j]);
+        if (r.failed_) {
           return;
         }
       }
-      read_target_preds(iface.target_conditions);
-      iface.poisoned = r.b();
-      iface.placeholder = r.b();
-      iface.unsafe_interface = r.b();
-      iface.doc = r.span();
-      read_builtin_anns(iface.annotations);
+      ReadTargetPreds(iface.target_conditions);
+      iface.poisoned = r.ReadBool();
+      iface.placeholder = r.ReadBool();
+      iface.unsafe_interface = r.ReadBool();
+      iface.doc = r.ReadSpan();
+      ReadBuiltinAnns(iface.annotations);
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 8);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 8);
+    if (r.failed_) {
       return;
     }
     m.functions.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      read_function(m.functions[i]);
-      if (r.failed) {
+      ReadFunction(m.functions[i]);
+      if (r.failed_) {
         return;
       }
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 1);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 1);
+    if (r.failed_) {
       return;
     }
     m.synthesized_methods.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      if (r.b()) {
+      if (r.ReadBool()) {
         m.synthesized_methods[i] = std::make_unique<Function>();
-        read_function(*m.synthesized_methods[i]);
-        if (r.failed) {
+        ReadFunction(*m.synthesized_methods[i]);
+        if (r.failed_) {
           return;
         }
       }
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 8);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 8);
+    if (r.failed_) {
       return;
     }
     m.constants.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& c = m.constants[i];
-      c.name = r.str();
-      c.link_name = r.str();
-      read_type(c.type, false);
-      c.expr = read_opt_expr();
-      c.span = r.span();
-      c.public_symbol = r.b();
-      c.symbol = static_cast<int>(r.vari());
-      read_target_preds(c.target_conditions);
-      c.poisoned = r.b();
-      c.placeholder = r.b();
-      c.late = r.b();
-      c.doc = r.span();
+      c.name = r.ReadString();
+      c.link_name = r.ReadString();
+      ReadType(c.type, false);
+      c.expr = ReadOptExpr();
+      c.span = r.ReadSpan();
+      c.public_symbol = r.ReadBool();
+      c.symbol = static_cast<int>(r.ReadVarInt());
+      ReadTargetPreds(c.target_conditions);
+      c.poisoned = r.ReadBool();
+      c.placeholder = r.ReadBool();
+      c.late = r.ReadBool();
+      c.doc = r.ReadSpan();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 8);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 8);
+    if (r.failed_) {
       return;
     }
     m.aliases.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& al = m.aliases[i];
-      al.name = r.str();
-      read_type(al.target, false);
-      al.span = r.span();
-      al.public_symbol = r.b();
-      read_target_preds(al.target_conditions);
-      read_generic_params(al.generics);
-      read_opt_type(al.resolved);
-      al.active = r.b();
-      al.level = static_cast<size_t>(r.varu());
-      al.depth = static_cast<size_t>(r.varu());
-      al.result_positions = static_cast<size_t>(r.varu());
-      al.poisoned = r.b();
-      al.placeholder = r.b();
-      al.doc = r.span();
+      al.name = r.ReadString();
+      ReadType(al.target, false);
+      al.span = r.ReadSpan();
+      al.public_symbol = r.ReadBool();
+      ReadTargetPreds(al.target_conditions);
+      ReadGenericParams(al.generics);
+      ReadOptType(al.resolved);
+      al.active = r.ReadBool();
+      al.level = static_cast<size_t>(r.ReadVarUint());
+      al.depth = static_cast<size_t>(r.ReadVarUint());
+      al.result_positions = static_cast<size_t>(r.ReadVarUint());
+      al.poisoned = r.ReadBool();
+      al.placeholder = r.ReadBool();
+      al.doc = r.ReadSpan();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 8);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 8);
+    if (r.failed_) {
       return;
     }
     m.globals.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& g = m.globals[i];
-      g.name = r.str();
-      g.span = r.span();
-      read_opt_type(g.annotation);
-      g.initializer = read_opt_expr();
-      read_type(g.type, false);
-      g.link_name = r.str();
-      read_target_preds(g.target_conditions);
-      read_builtin_anns(g.annotations);
-      read_user_anns(g.user_annotations);
-      g.meta_annotation_targets = r.u8();
-      g.doc = r.span();
-      const uint16_t gflags = r.u16();
+      g.name = r.ReadString();
+      g.span = r.ReadSpan();
+      ReadOptType(g.annotation);
+      g.initializer = ReadOptExpr();
+      ReadType(g.type, false);
+      g.link_name = r.ReadString();
+      ReadTargetPreds(g.target_conditions);
+      ReadBuiltinAnns(g.annotations);
+      ReadUserAnns(g.user_annotations);
+      g.meta_annotation_targets = r.ReadU8();
+      g.doc = r.ReadSpan();
+      const uint16_t gflags = r.ReadU16();
       g.mutable_binding = (gflags & (1u << 0)) != 0;
       g.public_symbol = (gflags & (1u << 1)) != 0;
       g.c_extern = (gflags & (1u << 2)) != 0;
@@ -2613,120 +2612,120 @@ void AstReader::read_unit_blob(Module& m, std::vector<Span>& inactive_spans) {
       g.is_static = (gflags & (1u << 5)) != 0;
       g.writable = (gflags & (1u << 6)) != 0;
       g.per_thread = (gflags & (1u << 7)) != 0;
-      g.size = r.varu();
-      g.align = r.varu();
-      g.image = r.raw_str();
+      g.size = r.ReadVarUint();
+      g.align = r.ReadVarUint();
+      g.image = r.ReadRawString();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 8);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 8);
+    if (r.failed_) {
       return;
     }
     m.statement_records.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& sr = m.statement_records[i];
-      read_type(sr.interface_type, false);
-      read_type(sr.target, false);
-      sr.span = r.span();
-      sr.interface_span = r.span();
-      sr.target_span = r.span();
-      const size_t tn = r.count(max_vec_items, 4);
-      if (r.failed) {
+      ReadType(sr.interface_type, false);
+      ReadType(sr.target, false);
+      sr.span = r.ReadSpan();
+      sr.interface_span = r.ReadSpan();
+      sr.target_span = r.ReadSpan();
+      const size_t tn = r.Count(kMaxVecItems, 4);
+      if (r.failed_) {
         return;
       }
       sr.types.resize(tn);
       for (size_t j = 0; j < tn; ++j) {
-        read_assoc_type(sr.types[j]);
+        ReadAssocType(sr.types[j]);
       }
-      read_target_preds(sr.target_conditions);
-      read_generic_params(sr.statement_generics);
-      read_opt_type(sr.resolved_target);
-      sr.poisoned = r.b();
-      sr.unsafe_marker = r.b();
+      ReadTargetPreds(sr.target_conditions);
+      ReadGenericParams(sr.statement_generics);
+      ReadOptType(sr.resolved_target);
+      sr.poisoned = r.ReadBool();
+      sr.unsafe_marker = r.ReadBool();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 8);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 8);
+    if (r.failed_) {
       return;
     }
     m.conformances.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& cd = m.conformances[i];
-      read_type(cd.interface_type, false);
-      read_type(cd.target, false);
-      cd.span = r.span();
-      cd.interface_span = r.span();
-      cd.target_span = r.span();
-      cd.unsafe_marker = r.b();
-      cd.negated = r.b();
-      cd.statement_span = r.span();
-      cd.statement = r.b();
-      read_target_preds(cd.target_conditions);
-      read_generic_params(cd.statement_generics);
-      cd.doc = r.span();
-      read_opt_type(cd.resolved_target);
-      if (r.b()) {
-        cd.statement_record = static_cast<size_t>(r.varu());
+      ReadType(cd.interface_type, false);
+      ReadType(cd.target, false);
+      cd.span = r.ReadSpan();
+      cd.interface_span = r.ReadSpan();
+      cd.target_span = r.ReadSpan();
+      cd.unsafe_marker = r.ReadBool();
+      cd.negated = r.ReadBool();
+      cd.statement_span = r.ReadSpan();
+      cd.statement = r.ReadBool();
+      ReadTargetPreds(cd.target_conditions);
+      ReadGenericParams(cd.statement_generics);
+      cd.doc = r.ReadSpan();
+      ReadOptType(cd.resolved_target);
+      if (r.ReadBool()) {
+        cd.statement_record = static_cast<size_t>(r.ReadVarUint());
       }
-      if (r.b()) {
-        cd.owner = static_cast<size_t>(r.varu());
+      if (r.ReadBool()) {
+        cd.owner = static_cast<size_t>(r.ReadVarUint());
       }
-      cd.owner_enumeration = r.b();
-      cd.poisoned = r.b();
+      cd.owner_enumeration = r.ReadBool();
+      cd.poisoned = r.ReadBool();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 8);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 8);
+    if (r.failed_) {
       return;
     }
     m.associated_definitions.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& ad = m.associated_definitions[i];
-      read_type(ad.owner, false);
-      read_opt_type(ad.interface);
-      ad.name = r.str();
-      read_type(ad.type, false);
-      ad.span = r.span();
-      read_target_preds(ad.target_conditions);
-      read_opt_type(ad.resolved);
-      ad.statement = r.b();
-      ad.poisoned = r.b();
+      ReadType(ad.owner, false);
+      ReadOptType(ad.interface);
+      ad.name = r.ReadString();
+      ReadType(ad.type, false);
+      ad.span = r.ReadSpan();
+      ReadTargetPreds(ad.target_conditions);
+      ReadOptType(ad.resolved);
+      ad.statement = r.ReadBool();
+      ad.poisoned = r.ReadBool();
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 4);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 4);
+    if (r.failed_) {
       return;
     }
     m.explicit_owner_args.resize(n);
     for (size_t i = 0; i < n; ++i) {
       auto& eo = m.explicit_owner_args[i];
-      eo.owner = r.str();
-      eo.suggestion = r.str();
-      eo.span = r.span();
-      const size_t rn = r.count(max_vec_items, 1);
-      if (r.failed) {
+      eo.owner = r.ReadString();
+      eo.suggestion = r.ReadString();
+      eo.span = r.ReadSpan();
+      const size_t rn = r.Count(kMaxVecItems, 1);
+      if (r.failed_) {
         return;
       }
       eo.respell.resize(rn);
       for (size_t j = 0; j < rn; ++j) {
-        eo.respell[j] = r.str();
+        eo.respell[j] = r.ReadString();
       }
     }
   }
   {
-    const size_t n = r.count(max_vec_items, 3);
-    if (r.failed) {
+    const size_t n = r.Count(kMaxVecItems, 3);
+    if (r.failed_) {
       return;
     }
     m.static_asserts.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      m.static_asserts[i].expr = read_opt_expr();
-      m.static_asserts[i].span = r.span();
-      read_target_preds(m.static_asserts[i].target_conditions);
+      m.static_asserts[i].expr = ReadOptExpr();
+      m.static_asserts[i].span = r.ReadSpan();
+      ReadTargetPreds(m.static_asserts[i].target_conditions);
     }
   }
 }

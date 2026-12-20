@@ -12,12 +12,12 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/file_metadata.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/surface_dependencies.h"
 #include "model/program.h"
 #include "model/surface_hash.h"
-#include "platform/file_stat.h"
 
 namespace crux {
 

@@ -24,7 +24,7 @@
 
 namespace crux::snapshot_internal {
 
-Function* resolve_unit_fn(Unit& u, const SnapFnRef& ref);
+Function* ResolveUnitFn(Unit& u, const SnapFnRef& ref);
 
 struct AstReader {
   BinReader& r;
@@ -34,73 +34,73 @@ struct AstReader {
   const StringUnorderedMap<size_t>* live_by_mod = nullptr;
   Program* live_program = nullptr;
 
-  SnapUnitRef read_unit_ref();
-  SnapIfaceRef read_iface_ref();
-  SnapFnRef read_fn_ref(bool* wrapped = nullptr);
-  SnapStructRef read_struct_ref();
-  SnapEnumRef read_enum_ref();
-  SnapConstRef read_const_ref();
+  SnapUnitRef ReadUnitRef();
+  SnapIfaceRef ReadIfaceRef();
+  SnapFnRef ReadFnRef(bool* wrapped = nullptr);
+  SnapStructRef ReadStructRef();
+  SnapEnumRef ReadEnumRef();
+  SnapConstRef ReadConstRef();
 
-  Unit* resolve_unit(const SnapUnitRef& ref) const;
-  std::pair<Unit*, const Interface*> resolve_iface(
+  Unit* ResolveUnit(const SnapUnitRef& ref) const;
+  std::pair<Unit*, const Interface*> ResolveIface(
       const SnapIfaceRef& ref) const;
-  Function* resolve_fn(const SnapFnRef& ref) const;
-  const Structure* resolve_struct(const SnapStructRef& ref) const;
-  const Enumeration* resolve_enum(const SnapEnumRef& ref) const;
-  const Constant* resolve_const(const SnapConstRef& ref) const;
+  Function* ResolveFn(const SnapFnRef& ref) const;
+  const Structure* ResolveStruct(const SnapStructRef& ref) const;
+  const Enumeration* ResolveEnum(const SnapEnumRef& ref) const;
+  const Constant* ResolveConst(const SnapConstRef& ref) const;
 
-  void read_target_pred(TargetPredicate& p);
-  void read_target_preds(std::vector<TargetPredicate>& v);
-  void read_builtin_ann(BuiltinAnnotation& a);
-  void read_builtin_anns(std::vector<BuiltinAnnotation>& v);
-  void read_user_ann(UserAnnotation& u);
-  void read_user_anns(std::vector<UserAnnotation>& v);
+  void ReadTargetPred(TargetPredicate& p);
+  void ReadTargetPreds(std::vector<TargetPredicate>& v);
+  void ReadBuiltinAnn(BuiltinAnnotation& a);
+  void ReadBuiltinAnns(std::vector<BuiltinAnnotation>& v);
+  void ReadUserAnn(UserAnnotation& u);
+  void ReadUserAnns(std::vector<UserAnnotation>& v);
 
-  void read_type_arg(TypeArgument& a);
-  std::shared_ptr<const TypeArguments> read_type_args();
-  void read_type(Type& t, bool own_traits);
-  void read_opt_type(OptionalType& ot);
+  void ReadTypeArg(TypeArgument& a);
+  std::shared_ptr<const TypeArguments> ReadTypeArgs();
+  void ReadType(Type& t, bool own_traits);
+  void ReadOptType(OptionalType& ot);
 
-  void read_generic_param(GenericParam& g);
-  void read_generic_params(std::vector<GenericParam>& v);
+  void ReadGenericParam(GenericParam& g);
+  void ReadGenericParams(std::vector<GenericParam>& v);
 
-  StorePlan read_store_plan();
+  StorePlan ReadStorePlan();
 
-  std::pair<SnapFnRef, std::vector<Type>> read_instance_call_raw();
+  std::pair<SnapFnRef, std::vector<Type>> ReadInstanceCallRaw();
 
-  E read_opt_expr();
+  E ReadOptExpr();
 
-  void read_match_value_pattern(MatchValuePattern& vp);
+  void ReadMatchValuePattern(MatchValuePattern& vp);
 
-  std::shared_ptr<MatchPattern> read_match_pattern();
+  std::shared_ptr<MatchPattern> ReadMatchPattern();
 
-  void read_match_arm(MatchArm& arm);
+  void ReadMatchArm(MatchArm& arm);
 
-  void read_expr(Expr& e);
+  void ReadExpr(Expr& e);
 
-  S read_opt_stmt();
+  S ReadOptStmt();
 
-  void read_stmt(Stmt& s);
+  void ReadStmt(Stmt& s);
 
-  void read_receiver_view(ReceiverView& rv);
+  void ReadReceiverView(ReceiverView& rv);
 
   // `as_poll`: `f` is an async fn's inline poll / next (write_function).
-  void read_function(Function& f, bool as_poll = false);
+  void ReadFunction(Function& f, bool as_poll = false);
 
-  void read_field(Field& f);
+  void ReadField(Field& f);
 
-  void read_structure(Structure& s, bool is_program_owned, size_t struct_idx,
-                      Unit* fallback_std_unit = nullptr);
+  void ReadStructure(Structure& s, bool is_program_owned, size_t struct_idx,
+                     Unit* fallback_std_unit = nullptr);
 
-  void read_cap_formulas(CapFormulas& f, size_t param_count);
+  void ReadCapFormulas(CapFormulas& f, size_t param_count);
 
-  void read_enumeration(Enumeration& e, bool is_program_owned, size_t enum_idx);
+  void ReadEnumeration(Enumeration& e, bool is_program_owned, size_t enum_idx);
 
-  void read_assoc_type(AssociatedType& a);
+  void ReadAssocType(AssociatedType& a);
 
-  void read_assoc_const(AssociatedConst& c);
+  void ReadAssocConst(AssociatedConst& c);
 
-  void read_unit_blob(Module& m, std::vector<Span>& inactive_spans);
+  void ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans);
 };
 
 }  // namespace crux::snapshot_internal

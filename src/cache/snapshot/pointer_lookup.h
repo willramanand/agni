@@ -17,7 +17,7 @@
 
 namespace crux::snapshot_internal {
 
-std::string normalize_display_dots(std::string_view tv);
+std::string NormalizeDisplayDots(std::string_view tv);
 
 // NOLINTNEXTLINE(bugprone-exception-escape): unordered_set move allocates on
 // MSVC
@@ -38,16 +38,16 @@ struct PtrLookup {
   // (`SnapStructRef::env_name`).
   std::unordered_map<const Structure*, std::string> closure_env_to_mod;
 
-  [[nodiscard]] bool knows_module(std::string_view mod) const {
+  [[nodiscard]] bool KnowsModule(std::string_view mod) const {
     return std_modules.contains(std::string(mod)) ||
            external_modules.contains(std::string(mod));
   }
 
-  static PtrLookup build_filtered(
+  static PtrLookup BuildFiltered(
       const Program& program, const std::unordered_set<size_t>& owned_indices,
       bool allow_external);
 
-  static PtrLookup build(const Program& program);
+  static PtrLookup Build(const Program& program);
 };
 
 }  // namespace crux::snapshot_internal

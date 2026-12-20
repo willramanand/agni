@@ -36,12 +36,12 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/file_metadata.h"
 #include "base/string_hash.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/references.h"
 #include "model/module.h"
 #include "model/program.h"
-#include "platform/file_stat.h"
 #include "source/source_file.h"
 #include "source/span.h"
 

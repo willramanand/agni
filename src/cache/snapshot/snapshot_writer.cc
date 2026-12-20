@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/file_metadata.h"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
 #include "cache/snapshot/manifest.h"
@@ -46,7 +47,7 @@ namespace snapshot_internal {
 
 namespace {
 
-bool is_builtin_nominal(std::string_view name) {
+bool IsBuiltinNominal(std::string_view name) {
   if (name == "void" || name == "bool" || name == "char" || name == "never") {
     return true;
   }
@@ -61,7 +62,7 @@ bool is_builtin_nominal(std::string_view name) {
 
 // Extracts every `shipped_std` module referenced by `type` (returns false if it
 // references any non-std nominal or interface type!).
-bool collect_type_std_modules(
+bool CollectTypeStdModules(
     const Type& t, const Program& program, const PtrLookup& ptrs,
     const std::unordered_set<std::string>& pure_nominals,
     const std::unordered_map<std::string, std::set<std::string>>& instance_deps,
@@ -77,7 +78,7 @@ bool collect_type_std_modules(
         return false;
       }
       auto origin = scope.substr(0, split);
-      if (!ptrs.knows_module(origin)) {
+      if (!ptrs.KnowsModule(origin)) {
         return false;
       }
       out_mods.insert(std::move(origin));
@@ -88,10 +89,10 @@ bool collect_type_std_modules(
     const std::string& n = t.name.str();
     // A checked const generic argument (e.g. the 8 in SmallList<T, 8>) is
     // encoded as a named type but contributes no module dependency.
-    if (IsConstArgument(t) || is_builtin_nominal(n)) {
+    if (IsConstArgument(t) || IsBuiltinNominal(n)) {
       if (t.element &&
-          !collect_type_std_modules(*t.element, program, ptrs, pure_nominals,
-                                    instance_deps, out_mods)) {
+          !CollectTypeStdModules(*t.element, program, ptrs, pure_nominals,
+                                 instance_deps, out_mods)) {
         return false;
       }
       return true;
@@ -112,14 +113,14 @@ bool collect_type_std_modules(
   if (t.form == Type::Interface) {
     if (t.params) {
       for (const auto& p : *t.params) {
-        if (!collect_type_std_modules(p, program, ptrs, pure_nominals,
-                                      instance_deps, out_mods)) {
+        if (!CollectTypeStdModules(p, program, ptrs, pure_nominals,
+                                   instance_deps, out_mods)) {
           return false;
         }
       }
       if (t.element &&
-          !collect_type_std_modules(*t.element, program, ptrs, pure_nominals,
-                                    instance_deps, out_mods)) {
+          !CollectTypeStdModules(*t.element, program, ptrs, pure_nominals,
+                                 instance_deps, out_mods)) {
         return false;
       }
       return true;
@@ -128,7 +129,7 @@ bool collect_type_std_modules(
     const auto dot = n.rfind('.');
     if (dot != std::string::npos) {
       const std::string mod = n.substr(0, dot);
-      if (ptrs.knows_module(mod)) {
+      if (ptrs.KnowsModule(mod)) {
         out_mods.insert(mod);
         return true;
       }
@@ -136,19 +137,18 @@ bool collect_type_std_modules(
     return false;
   }
   if (t.element &&
-      !collect_type_std_modules(*t.element, program, ptrs, pure_nominals,
-                                instance_deps, out_mods)) {
+      !CollectTypeStdModules(*t.element, program, ptrs, pure_nominals,
+                             instance_deps, out_mods)) {
     return false;
   }
-  if (t.error &&
-      !collect_type_std_modules(*t.error, program, ptrs, pure_nominals,
-                                instance_deps, out_mods)) {
+  if (t.error && !CollectTypeStdModules(*t.error, program, ptrs, pure_nominals,
+                                        instance_deps, out_mods)) {
     return false;
   }
   if (t.params) {
     for (const auto& p : *t.params) {
-      if (!collect_type_std_modules(p, program, ptrs, pure_nominals,
-                                    instance_deps, out_mods)) {
+      if (!CollectTypeStdModules(p, program, ptrs, pure_nominals, instance_deps,
+                                 out_mods)) {
         return false;
       }
     }
@@ -156,7 +156,7 @@ bool collect_type_std_modules(
   return true;
 }
 
-std::string_view trim_ascii_ws(std::string_view s) {
+std::string_view TrimAsciiWs(std::string_view s) {
   while (!s.empty() && (s.front() == ' ' || s.front() == '\t' ||
                         s.front() == '\n' || s.front() == '\r')) {
     s.remove_prefix(1);
@@ -168,7 +168,7 @@ std::string_view trim_ascii_ws(std::string_view s) {
   return s;
 }
 
-std::vector<std::string_view> split_top_level_args(std::string_view s) {
+std::vector<std::string_view> SplitTopLevelArgs(std::string_view s) {
   std::vector<std::string_view> parts;
   size_t depth = 0;
   size_t start = 0;
@@ -179,12 +179,12 @@ std::vector<std::string_view> split_top_level_args(std::string_view s) {
     } else if ((c == '>' || c == ')' || c == ']') && depth > 0) {
       --depth;
     } else if (c == ',' && depth == 0) {
-      parts.push_back(trim_ascii_ws(s.substr(start, i - start)));
+      parts.push_back(TrimAsciiWs(s.substr(start, i - start)));
       start = i + 1;
     }
   }
   if (start <= s.size()) {
-    const auto tail = trim_ascii_ws(s.substr(start));
+    const auto tail = TrimAsciiWs(s.substr(start));
     if (!tail.empty()) {
       parts.push_back(tail);
     }
@@ -192,7 +192,7 @@ std::vector<std::string_view> split_top_level_args(std::string_view s) {
   return parts;
 }
 
-bool is_const_literal_arg(std::string_view s) {
+bool IsConstLiteralArg(std::string_view s) {
   if (s.empty()) {
     return false;
   }
@@ -211,7 +211,7 @@ bool is_const_literal_arg(std::string_view s) {
   return true;
 }
 
-bool is_simple_ident(std::string_view s) {
+bool IsSimpleIdent(std::string_view s) {
   if (s.empty()) {
     return false;
   }
@@ -229,7 +229,7 @@ bool is_simple_ident(std::string_view s) {
   return true;
 }
 
-bool collect_target_key_std_modules(
+bool CollectTargetKeyStdModules(
     const std::string& raw_target, const PtrLookup& ptrs,
     const std::unordered_set<std::string>& pure_nominals,
     const std::unordered_map<std::string, std::set<std::string>>& instance_deps,
@@ -238,11 +238,11 @@ bool collect_target_key_std_modules(
   if (depth > 64) {
     return false;
   }
-  const std::string_view tv = trim_ascii_ws(raw_target);
+  const std::string_view tv = TrimAsciiWs(raw_target);
   if (tv.empty()) {
     return false;
   }
-  const std::string target = normalize_display_dots(tv);
+  const std::string target = NormalizeDisplayDots(tv);
   if (const auto it = ptrs.nominal_to_mod.find(target);
       it != ptrs.nominal_to_mod.end()) {
     out_mods.insert(it->second);
@@ -255,25 +255,25 @@ bool collect_target_key_std_modules(
     }
     return true;
   }
-  if (is_builtin_nominal(target) || target == "Slice" || target == "SliceMut" ||
+  if (IsBuiltinNominal(target) || target == "Slice" || target == "SliceMut" ||
       target == "Option" || target == "Result" || target == "void" ||
-      target == "never" || target == "Self" || is_const_literal_arg(tv)) {
+      target == "never" || target == "Self" || IsConstLiteralArg(tv)) {
     return true;
   }
   // Strip reference / ownership / pointer / const prefixes recursively.
   for (const std::string_view prefix :
        {"&mut ", "&", "own ", "const ", "*mut ", "*const ", "*"}) {
     if (tv.starts_with(prefix)) {
-      return collect_target_key_std_modules(
-          std::string(tv.substr(prefix.size())), ptrs, pure_nominals,
-          instance_deps, out_mods, depth + 1, allow_type_param);
+      return CollectTargetKeyStdModules(std::string(tv.substr(prefix.size())),
+                                        ptrs, pure_nominals, instance_deps,
+                                        out_mods, depth + 1, allow_type_param);
     }
   }
   // Optional suffix `T?`
   if (tv.size() > 1 && tv.back() == '?') {
-    return collect_target_key_std_modules(
-        std::string(tv.substr(0, tv.size() - 1)), ptrs, pure_nominals,
-        instance_deps, out_mods, depth + 1, allow_type_param);
+    return CollectTargetKeyStdModules(std::string(tv.substr(0, tv.size() - 1)),
+                                      ptrs, pure_nominals, instance_deps,
+                                      out_mods, depth + 1, allow_type_param);
   }
   // Array suffix `T[N]`
   if (tv.size() > 2 && tv.back() == ']') {
@@ -284,7 +284,7 @@ bool collect_target_key_std_modules(
       } else if (tv[i] == '[') {
         --d;
         if (d == 0) {
-          return collect_target_key_std_modules(
+          return CollectTargetKeyStdModules(
               std::string(tv.substr(0, i)), ptrs, pure_nominals, instance_deps,
               out_mods, depth + 1, allow_type_param);
         }
@@ -293,11 +293,11 @@ bool collect_target_key_std_modules(
   }
   // Tuple `(A, B, ...)`
   if (tv.size() >= 2 && tv.front() == '(' && tv.back() == ')') {
-    const auto elems = split_top_level_args(tv.substr(1, tv.size() - 2));
+    const auto elems = SplitTopLevelArgs(tv.substr(1, tv.size() - 2));
     for (const auto e : elems) {
-      if (!collect_target_key_std_modules(std::string(e), ptrs, pure_nominals,
-                                          instance_deps, out_mods, depth + 1,
-                                          allow_type_param)) {
+      if (!CollectTargetKeyStdModules(std::string(e), ptrs, pure_nominals,
+                                      instance_deps, out_mods, depth + 1,
+                                      allow_type_param)) {
         return false;
       }
     }
@@ -320,54 +320,53 @@ bool collect_target_key_std_modules(
       }
     }
     if (lt != std::string_view::npos && lt > 0) {
-      const std::string base(trim_ascii_ws(tv.substr(0, lt)));
-      if (!collect_target_key_std_modules(base, ptrs, pure_nominals,
-                                          instance_deps, out_mods, depth + 1,
-                                          allow_type_param)) {
+      const std::string base(TrimAsciiWs(tv.substr(0, lt)));
+      if (!CollectTargetKeyStdModules(base, ptrs, pure_nominals, instance_deps,
+                                      out_mods, depth + 1, allow_type_param)) {
         return false;
       }
       const auto args =
-          split_top_level_args(tv.substr(lt + 1, tv.size() - lt - 2));
+          SplitTopLevelArgs(tv.substr(lt + 1, tv.size() - lt - 2));
       for (const auto a : args) {
-        if (!collect_target_key_std_modules(std::string(a), ptrs, pure_nominals,
-                                            instance_deps, out_mods, depth + 1,
-                                            allow_type_param)) {
+        if (!CollectTargetKeyStdModules(std::string(a), ptrs, pure_nominals,
+                                        instance_deps, out_mods, depth + 1,
+                                        allow_type_param)) {
           return false;
         }
       }
       return true;
     }
   }
-  if (allow_type_param && is_simple_ident(tv)) {
+  if (allow_type_param && IsSimpleIdent(tv)) {
     return true;
   }
   return false;
 }
 
-bool collect_args_text_std_modules(
+bool CollectArgsTextStdModules(
     std::string_view args_text, const PtrLookup& ptrs,
     const std::unordered_set<std::string>& pure_nominals,
     const std::unordered_map<std::string, std::set<std::string>>& instance_deps,
     std::set<std::string>& out_mods) {
-  const auto trimmed = trim_ascii_ws(args_text);
+  const auto trimmed = TrimAsciiWs(args_text);
   if (trimmed.empty()) {
     return true;
   }
-  for (const auto arg : split_top_level_args(trimmed)) {
-    if (!collect_target_key_std_modules(std::string(arg), ptrs, pure_nominals,
-                                        instance_deps, out_mods, 0, true)) {
+  for (const auto arg : SplitTopLevelArgs(trimmed)) {
+    if (!CollectTargetKeyStdModules(std::string(arg), ptrs, pure_nominals,
+                                    instance_deps, out_mods, 0, true)) {
       return false;
     }
   }
   return true;
 }
-std::vector<std::string> to_sorted_vec(const std::set<std::string>& s) {
+std::vector<std::string> ToSortedVec(const std::set<std::string>& s) {
   return {s.begin(), s.end()};
 }
 
 }  // namespace
 
-std::optional<std::string> serialize_snapshot_impl(
+std::optional<std::string> SerializeSnapshotImpl(
     const Digest& secret, const Digest& context_digest, const Program& program,
     const fs::path& root_dir, const PtrLookup& ptrs,
     const std::vector<size_t>& owned_unit_indices,
@@ -471,8 +470,8 @@ std::optional<std::string> serialize_snapshot_impl(
 
     BinWriter bw;
     AstWriter aw{bw, ptrs, true};
-    aw.write_unit_blob(u, is_pkg_mode);
-    if (!aw.ok || bw.failed) {
+    aw.WriteUnitBlob(u, is_pkg_mode);
+    if (!aw.ok || bw.failed_) {
       if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
           std::optional<std::string>("1")) {
         std::fprintf(stderr, "[pkg-snap] drop unit blob: %s\n",
@@ -503,9 +502,9 @@ std::optional<std::string> serialize_snapshot_impl(
         deps.insert(program.units[sym.unit]->module.name);
       }
     }
-    rec.index.dep_modules = to_sorted_vec(deps);
+    rec.index.dep_modules = ToSortedVec(deps);
     rec.source_bytes = u.source->text;
-    rec.blob_bytes = bw.finish_with_strings();
+    rec.blob_bytes = bw.FinishWithStrings();
     merged_units.emplace(rec.index.module_name, std::move(rec));
   }
 
@@ -559,8 +558,8 @@ std::optional<std::string> serialize_snapshot_impl(
       }
       bool ok = true;
       for (const auto& a : s->instance_args) {
-        if (!collect_type_std_modules(a, program, ptrs, pure_nominals,
-                                      instance_deps, deps)) {
+        if (!CollectTypeStdModules(a, program, ptrs, pure_nominals,
+                                   instance_deps, deps)) {
           ok = false;
           break;
         }
@@ -588,8 +587,8 @@ std::optional<std::string> serialize_snapshot_impl(
       deps.insert(ptrs.enum_to_ref.at(e->instance_of).module_name);
       bool ok = true;
       for (const auto& a : e->instance_args) {
-        if (!collect_type_std_modules(a, program, ptrs, pure_nominals,
-                                      instance_deps, deps)) {
+        if (!CollectTypeStdModules(a, program, ptrs, pure_nominals,
+                                   instance_deps, deps)) {
           ok = false;
           break;
         }
@@ -613,8 +612,8 @@ std::optional<std::string> serialize_snapshot_impl(
       std::set<std::string> deps;
       bool ok = true;
       for (const auto& fld : t->fields) {
-        if (!collect_type_std_modules(fld.type, program, ptrs, pure_nominals,
-                                      instance_deps, deps)) {
+        if (!CollectTypeStdModules(fld.type, program, ptrs, pure_nominals,
+                                   instance_deps, deps)) {
           ok = false;
           break;
         }
@@ -640,8 +639,8 @@ std::optional<std::string> serialize_snapshot_impl(
       deps.insert(ptrs.fn_to_ref.at(owner).module_name);
       bool ok = true;
       for (const auto& fld : c->fields) {
-        if (!collect_type_std_modules(fld.type, program, ptrs, pure_nominals,
-                                      instance_deps, deps)) {
+        if (!CollectTypeStdModules(fld.type, program, ptrs, pure_nominals,
+                                   instance_deps, deps)) {
           ok = false;
           break;
         }
@@ -664,8 +663,8 @@ std::optional<std::string> serialize_snapshot_impl(
         continue;
       }
       std::set<std::string> deps;
-      if (!collect_type_std_modules(rs->type, program, ptrs, pure_nominals,
-                                    instance_deps, deps)) {
+      if (!CollectTypeStdModules(rs->type, program, ptrs, pure_nominals,
+                                 instance_deps, deps)) {
         continue;
       }
       added.insert(rs.get());
@@ -691,8 +690,8 @@ std::optional<std::string> serialize_snapshot_impl(
         }
         std::set<std::string> deps;
         for (const auto& a : args) {
-          if (!collect_type_std_modules(a, program, ptrs, pure_nominals,
-                                        instance_deps, deps)) {
+          if (!CollectTypeStdModules(a, program, ptrs, pure_nominals,
+                                     instance_deps, deps)) {
             return;
           }
         }
@@ -767,14 +766,14 @@ std::optional<std::string> serialize_snapshot_impl(
     }
     BinWriter bw;
     AstWriter aw{bw, ptrs, true, &deps};
-    aw.write_structure(*s, true);
-    if (!aw.ok || bw.failed) {
+    aw.WriteStructure(*s, true);
+    if (!aw.ok || bw.failed_) {
       continue;
     }
     written_envs.insert(s);
     owned_nominals.insert(s->type.name.str());
     pt.closure_environments.push_back(
-        {s->type.name.str(), to_sorted_vec(deps), bw.finish_with_strings()});
+        {s->type.name.str(), ToSortedVec(deps), bw.FinishWithStrings()});
   }
   // G5.0: a std async fn's unit blob names its operation type by name; without
   // that entry every hydrate of the unit aborts (a permanent warm miss). Refuse
@@ -838,14 +837,14 @@ std::optional<std::string> serialize_snapshot_impl(
     }
     BinWriter bw;
     AstWriter aw{bw, ptrs, true, &deps};
-    aw.write_structure(*s, true);
-    if (!aw.ok || bw.failed) {
+    aw.WriteStructure(*s, true);
+    if (!aw.ok || bw.failed_) {
       unwritable.push_back(s->type.name.str());
       continue;
     }
     owned_nominals.insert(s->type.name.str());
     pt.struct_instances.push_back(
-        {s->type.name.str(), to_sorted_vec(deps), bw.finish_with_strings()});
+        {s->type.name.str(), ToSortedVec(deps), bw.FinishWithStrings()});
   }
   for (const Enumeration* e : keep_enum_insts) {
     std::set<std::string> deps = instance_deps[e->type.name.str()];
@@ -856,14 +855,14 @@ std::optional<std::string> serialize_snapshot_impl(
     }
     BinWriter bw;
     AstWriter aw{bw, ptrs, true, &deps};
-    aw.write_enumeration(*e, true);
-    if (!aw.ok || bw.failed) {
+    aw.WriteEnumeration(*e, true);
+    if (!aw.ok || bw.failed_) {
       unwritable.push_back(e->type.name.str());
       continue;
     }
     owned_nominals.insert(e->type.name.str());
     pt.enum_instances.push_back(
-        {e->type.name.str(), to_sorted_vec(deps), bw.finish_with_strings()});
+        {e->type.name.str(), ToSortedVec(deps), bw.FinishWithStrings()});
   }
   for (const Structure* s : keep_tuples) {
     std::set<std::string> deps = instance_deps[s->type.name.str()];
@@ -885,13 +884,13 @@ std::optional<std::string> serialize_snapshot_impl(
     }
     BinWriter bw;
     AstWriter aw{bw, ptrs, true, &deps};
-    aw.write_structure(*s, true);
-    if (!aw.ok || bw.failed) {
+    aw.WriteStructure(*s, true);
+    if (!aw.ok || bw.failed_) {
       continue;
     }
     owned_nominals.insert(s->type.name.str());
     pt.tuple_structures.push_back(
-        {s->type.name.str(), to_sorted_vec(deps), bw.finish_with_strings()});
+        {s->type.name.str(), ToSortedVec(deps), bw.FinishWithStrings()});
   }
   // Debug assert (lanes / tests): a std-pure instance the snapshot cannot carry
   // is a warm-build miss waiting to happen; fail loudly instead of publishing
@@ -923,13 +922,13 @@ std::optional<std::string> serialize_snapshot_impl(
                             : *deps.begin());
     BinWriter bw;
     AstWriter aw{bw, ptrs, true, &deps};
-    aw.write_enumeration(*rs, true, &norm_mod);
-    if (!aw.ok || bw.failed) {
+    aw.WriteEnumeration(*rs, true, &norm_mod);
+    if (!aw.ok || bw.failed_) {
       continue;
     }
     owned_nominals.insert(rs->name);
     pt.result_shapes.push_back(
-        {rs->name, to_sorted_vec(deps), bw.finish_with_strings()});
+        {rs->name, ToSortedVec(deps), bw.FinishWithStrings()});
   }
 
   if (program.nominal_layouts) {
@@ -965,21 +964,21 @@ std::optional<std::string> serialize_snapshot_impl(
       continue;
     }
     std::set<std::string> deps{iit->second.module_name, mit->second};
-    if (!collect_target_key_std_modules(target, ptrs, pure_nominals,
-                                        instance_deps, deps) ||
-        !collect_args_text_std_modules(args_text, ptrs, pure_nominals,
-                                       instance_deps, deps)) {
+    if (!CollectTargetKeyStdModules(target, ptrs, pure_nominals, instance_deps,
+                                    deps) ||
+        !CollectArgsTextStdModules(args_text, ptrs, pure_nominals,
+                                   instance_deps, deps)) {
       continue;
     }
     std_homes_exact.emplace(std::tuple{iface, target, args_text}, mit->second);
     std_homes_pair[{iface, target}].insert(mit->second);
     BinWriter bw;
     AstWriter aw{bw, ptrs, true, &deps};
-    aw.write_iface_ref(iface);
-    bw.str(target);
-    bw.str(args_text);
-    aw.write_mod_ref(home);
-    if (!aw.ok || bw.failed) {
+    aw.WriteIfaceRef(iface);
+    bw.WriteString(target);
+    bw.WriteString(args_text);
+    aw.WriteModRef(home);
+    if (!aw.ok || bw.failed_) {
       continue;
     }
     if (touches_owned(deps)) {
@@ -991,7 +990,7 @@ std::optional<std::string> serialize_snapshot_impl(
       k.push_back('|');
       k += args_text;
       pt.conformance_homes.push_back(
-          {std::move(k), to_sorted_vec(deps), bw.finish_with_strings()});
+          {std::move(k), ToSortedVec(deps), bw.FinishWithStrings()});
     }
   }
 
@@ -1045,10 +1044,10 @@ std::optional<std::string> serialize_snapshot_impl(
       continue;
     }
     std::set<std::string> base_deps{iit->second.module_name};
-    if (!collect_target_key_std_modules(base_target, ptrs, pure_nominals,
-                                        instance_deps, base_deps) ||
-        !collect_args_text_std_modules(args_text, ptrs, pure_nominals,
-                                       instance_deps, base_deps)) {
+    if (!CollectTargetKeyStdModules(base_target, ptrs, pure_nominals,
+                                    instance_deps, base_deps) ||
+        !CollectArgsTextStdModules(args_text, ptrs, pure_nominals,
+                                   instance_deps, base_deps)) {
       continue;
     }
     for (const auto& home_mod : homes) {
@@ -1058,8 +1057,8 @@ std::optional<std::string> serialize_snapshot_impl(
       }
       BinWriter bw;
       AstWriter aw{bw, ptrs, true, &deps};
-      aw.write_iface_ref(iface);
-      bw.str(target);
+      aw.WriteIfaceRef(iface);
+      bw.WriteString(target);
       // Keep a conformance and its head in one entry. A partial hydration
       // must never restore a conditional implementation without its bounds.
       const auto heads = program.conformance_conditions.find({iface, target});
@@ -1097,19 +1096,18 @@ std::optional<std::string> serialize_snapshot_impl(
           continue;
         }
       }
-      bw.varu(local_heads.size());
+      bw.WriteVarUint(local_heads.size());
       for (const auto* head : local_heads) {
-        bw.str(head->first);
-        bw.varu(head->second.size());
+        bw.WriteString(head->first);
+        bw.WriteVarUint(head->second.size());
         for (const auto& bounds : head->second) {
-          bw.varu(bounds.size());
+          bw.WriteVarUint(bounds.size());
           for (const auto& [bound, arguments] : bounds) {
-            aw.write_iface_ref(bound);
-            bw.varu(arguments.size());
+            aw.WriteIfaceRef(bound);
+            bw.WriteVarUint(arguments.size());
             for (const auto& argument : arguments) {
-              if (!collect_type_std_modules(argument, program, ptrs,
-                                            pure_nominals, instance_deps,
-                                            deps)) {
+              if (!CollectTypeStdModules(argument, program, ptrs, pure_nominals,
+                                         instance_deps, deps)) {
                 if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
                     std::optional<std::string>("1")) {
                   std::fprintf(stderr, "[pkg-snap] drop conf arg collect: %s\n",
@@ -1117,12 +1115,12 @@ std::optional<std::string> serialize_snapshot_impl(
                 }
                 return std::nullopt;
               }
-              aw.write_type(argument);
+              aw.WriteType(argument);
             }
           }
         }
       }
-      if (!aw.ok || bw.failed) {
+      if (!aw.ok || bw.failed_) {
         if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
             std::optional<std::string>("1")) {
           std::fprintf(stderr, "[pkg-snap] drop conf aw: %s\n", target.c_str());
@@ -1136,7 +1134,7 @@ std::optional<std::string> serialize_snapshot_impl(
       }
       if (touches_owned(deps)) {
         pt.conformances.push_back(
-            {k, to_sorted_vec(deps), bw.finish_with_strings()});
+            {k, ToSortedVec(deps), bw.FinishWithStrings()});
       }
       if (!has_args && std_async_ops.contains(base_target)) {
         op_tables_written.insert(base_target + "|" + iface->name);
@@ -1164,17 +1162,17 @@ std::optional<std::string> serialize_snapshot_impl(
       continue;
     }
     std::set<std::string> base_deps{iit->second.module_name};
-    if (!collect_target_key_std_modules(base_target, ptrs, pure_nominals,
-                                        instance_deps, base_deps) ||
-        !collect_args_text_std_modules(args_text, ptrs, pure_nominals,
-                                       instance_deps, base_deps) ||
+    if (!CollectTargetKeyStdModules(base_target, ptrs, pure_nominals,
+                                    instance_deps, base_deps) ||
+        !CollectArgsTextStdModules(args_text, ptrs, pure_nominals,
+                                   instance_deps, base_deps) ||
         !touches_owned(base_deps)) {
       continue;
     }
     bool ok = true;
     for (const auto& [_, t] : mp) {
-      if (!collect_type_std_modules(t, program, ptrs, pure_nominals,
-                                    instance_deps, base_deps)) {
+      if (!CollectTypeStdModules(t, program, ptrs, pure_nominals, instance_deps,
+                                 base_deps)) {
         ok = false;
         break;
       }
@@ -1189,14 +1187,14 @@ std::optional<std::string> serialize_snapshot_impl(
       }
       BinWriter bw;
       AstWriter aw{bw, ptrs, true, &deps};
-      aw.write_iface_ref(iface);
-      bw.str(target);
-      bw.varu(mp.size());
+      aw.WriteIfaceRef(iface);
+      bw.WriteString(target);
+      bw.WriteVarUint(mp.size());
       for (const auto& [aname, t] : mp) {
-        bw.str(aname);
-        aw.write_type(t);
+        bw.WriteString(aname);
+        aw.WriteType(t);
       }
-      if (!aw.ok || bw.failed) {
+      if (!aw.ok || bw.failed_) {
         continue;
       }
       std::string k = iit->second.module_name + "#" +
@@ -1205,7 +1203,7 @@ std::optional<std::string> serialize_snapshot_impl(
         k += "|@" + home_mod;
       }
       pt.associated_types.push_back(
-          {k, to_sorted_vec(deps), bw.finish_with_strings()});
+          {k, ToSortedVec(deps), bw.FinishWithStrings()});
       if (!has_args && std_async_ops.contains(base_target)) {
         for (const auto& [aname, _] : mp) {
           std::string table_key = base_target;
@@ -1266,10 +1264,10 @@ std::optional<std::string> serialize_snapshot_impl(
       continue;
     }
     std::set<std::string> base_deps{iit->second.module_name};
-    if (!collect_target_key_std_modules(base_target, ptrs, pure_nominals,
-                                        instance_deps, base_deps) ||
-        !collect_args_text_std_modules(args_text, ptrs, pure_nominals,
-                                       instance_deps, base_deps) ||
+    if (!CollectTargetKeyStdModules(base_target, ptrs, pure_nominals,
+                                    instance_deps, base_deps) ||
+        !CollectArgsTextStdModules(args_text, ptrs, pure_nominals,
+                                   instance_deps, base_deps) ||
         !touches_owned(base_deps)) {
       continue;
     }
@@ -1292,14 +1290,14 @@ std::optional<std::string> serialize_snapshot_impl(
       }
       BinWriter bw;
       AstWriter aw{bw, ptrs, true, &deps};
-      aw.write_iface_ref(iface);
-      bw.str(target);
-      bw.varu(mp.size());
+      aw.WriteIfaceRef(iface);
+      bw.WriteString(target);
+      bw.WriteVarUint(mp.size());
       for (const auto& [cname, c] : mp) {
-        bw.str(cname);
-        aw.write_const_ref(c);
+        bw.WriteString(cname);
+        aw.WriteConstRef(c);
       }
-      if (!aw.ok || bw.failed) {
+      if (!aw.ok || bw.failed_) {
         continue;
       }
       std::string k = iit->second.module_name + "#" +
@@ -1308,7 +1306,7 @@ std::optional<std::string> serialize_snapshot_impl(
         k += "|@" + home_mod;
       }
       pt.associated_consts.push_back(
-          {k, to_sorted_vec(deps), bw.finish_with_strings()});
+          {k, ToSortedVec(deps), bw.FinishWithStrings()});
     }
   }
 
@@ -1324,22 +1322,22 @@ std::optional<std::string> serialize_snapshot_impl(
     }
     std::set<std::string> deps{iit->second.module_name, fit->second.module_name,
                                mit->second};
-    if (!collect_target_key_std_modules(target, ptrs, pure_nominals,
-                                        instance_deps, deps) ||
-        !collect_args_text_std_modules(args_text, ptrs, pure_nominals,
-                                       instance_deps, deps) ||
+    if (!CollectTargetKeyStdModules(target, ptrs, pure_nominals, instance_deps,
+                                    deps) ||
+        !CollectArgsTextStdModules(args_text, ptrs, pure_nominals,
+                                   instance_deps, deps) ||
         !touches_owned(deps)) {
       continue;
     }
     BinWriter bw;
     AstWriter aw{bw, ptrs, true, &deps};
-    aw.write_iface_ref(iface);
-    bw.str(target);
-    bw.str(args_text);
-    bw.str(req);
-    aw.write_fn_ref(fn);
-    aw.write_mod_ref(home);
-    if (!aw.ok || bw.failed) {
+    aw.WriteIfaceRef(iface);
+    bw.WriteString(target);
+    bw.WriteString(args_text);
+    bw.WriteString(req);
+    aw.WriteFnRef(fn);
+    aw.WriteModRef(home);
+    if (!aw.ok || bw.failed_) {
       continue;
     }
     std::string k = iit->second.module_name;
@@ -1352,7 +1350,7 @@ std::optional<std::string> serialize_snapshot_impl(
     k.push_back('|');
     k += req;
     pt.conformance_methods.push_back(
-        {std::move(k), to_sorted_vec(deps), bw.finish_with_strings()});
+        {std::move(k), ToSortedVec(deps), bw.FinishWithStrings()});
   }
 
   // Union-merged `Structure::interface_methods` for all module-owned stdlib
@@ -1376,11 +1374,11 @@ std::optional<std::string> serialize_snapshot_impl(
           deps.insert(mit->second);
           BinWriter bw;
           AstWriter aw{bw, ptrs, true, &deps};
-          bw.str(struct_name);
-          bw.str(mname);
-          aw.write_fn_ref(pair.first);
-          aw.write_mod_ref(pair.second);
-          if (!aw.ok || bw.failed) {
+          bw.WriteString(struct_name);
+          bw.WriteString(mname);
+          aw.WriteFnRef(pair.first);
+          aw.WriteModRef(pair.second);
+          if (!aw.ok || bw.failed_) {
             continue;
           }
           std::string k = struct_name;
@@ -1389,7 +1387,7 @@ std::optional<std::string> serialize_snapshot_impl(
           k.push_back('|');
           k += mit->second;
           pt.struct_interface_methods.push_back(
-              {std::move(k), to_sorted_vec(deps), bw.finish_with_strings()});
+              {std::move(k), ToSortedVec(deps), bw.FinishWithStrings()});
         }
       };
   for (const size_t idx : valid_unit_indices) {
@@ -1431,8 +1429,8 @@ std::optional<std::string> serialize_snapshot_impl(
         continue;
       }
       std::set<std::string> deps{fit->second.module_name, req.site_module};
-      if (!collect_type_std_modules(req.target, program, ptrs, pure_nominals,
-                                    instance_deps, deps)) {
+      if (!CollectTypeStdModules(req.target, program, ptrs, pure_nominals,
+                                 instance_deps, deps)) {
         continue;
       }
       for (const auto& [_, bi] : req.bound.interfaces) {
@@ -1443,13 +1441,13 @@ std::optional<std::string> serialize_snapshot_impl(
       }
       BinWriter bw;
       AstWriter aw{bw, ptrs, true, &deps};
-      aw.write_fn_ref(req.fn);
-      aw.write_type(req.target);
-      aw.write_generic_param(req.bound);
-      bw.span(req.loop_span);
-      bw.str(req.site_module);
-      bw.b(req.is_enum);
-      if (!aw.ok || bw.failed) {
+      aw.WriteFnRef(req.fn);
+      aw.WriteType(req.target);
+      aw.WriteGenericParam(req.bound);
+      bw.WriteSpan(req.loop_span);
+      bw.WriteString(req.site_module);
+      bw.WriteBool(req.is_enum);
+      if (!aw.ok || bw.failed_) {
         continue;
       }
       const std::string k =
@@ -1457,7 +1455,7 @@ std::optional<std::string> serialize_snapshot_impl(
           ":" + std::to_string(fit->second.fn_idx) + ":" +
           std::to_string(req.loop_span.start) + ":" + req.bound.name;
       pt.const_for_reqs.push_back(
-          {k, to_sorted_vec(deps), bw.finish_with_strings()});
+          {k, ToSortedVec(deps), bw.FinishWithStrings()});
     }
     for (size_t idx = 0; idx < checks.generic_edges.size(); ++idx) {
       const auto& edge = checks.generic_edges[idx];
@@ -1471,8 +1469,8 @@ std::optional<std::string> serialize_snapshot_impl(
                                  callee_it->second.module_name};
       bool ok = touches_owned(deps);
       for (const auto& a : edge.args) {
-        if (!collect_type_std_modules(a, program, ptrs, pure_nominals,
-                                      instance_deps, deps)) {
+        if (!CollectTypeStdModules(a, program, ptrs, pure_nominals,
+                                   instance_deps, deps)) {
           ok = false;
           break;
         }
@@ -1482,16 +1480,16 @@ std::optional<std::string> serialize_snapshot_impl(
       }
       BinWriter bw;
       AstWriter aw{bw, ptrs, true, &deps};
-      aw.write_fn_ref(edge.caller);
-      aw.write_fn_ref(edge.callee);
-      bw.varu(edge.args.size());
+      aw.WriteFnRef(edge.caller);
+      aw.WriteFnRef(edge.callee);
+      bw.WriteVarUint(edge.args.size());
       for (const auto& a : edge.args) {
-        aw.write_type(a);
+        aw.WriteType(a);
       }
-      if (!aw.ok || bw.failed) {
+      if (!aw.ok || bw.failed_) {
         continue;
       }
-      const std::string payload = bw.finish_with_strings();
+      const std::string payload = bw.FinishWithStrings();
       Hasher kh;
       kh.update(payload);
       const std::string k = caller_it->second.module_name + ":" +
@@ -1501,7 +1499,7 @@ std::optional<std::string> serialize_snapshot_impl(
                             std::to_string(callee_it->second.kind) + ":" +
                             std::to_string(callee_it->second.fn_idx) + ":" +
                             kh.hex_digest();
-      pt.generic_edges.push_back({k, to_sorted_vec(deps), payload});
+      pt.generic_edges.push_back({k, ToSortedVec(deps), payload});
     }
     for (size_t idx = 0; idx < checks.static_assert_reqs.size(); ++idx) {
       const auto& req = checks.static_assert_reqs[idx];
@@ -1513,11 +1511,11 @@ std::optional<std::string> serialize_snapshot_impl(
       std::set<std::string> deps{fit->second.module_name, req.site_module};
       BinWriter bw;
       AstWriter aw{bw, ptrs, true, &deps};
-      aw.write_fn_ref(req.fn);
-      aw.write_opt_expr(req.condition);
-      bw.str(req.message);
-      bw.str(req.site_module);
-      if (!aw.ok || bw.failed) {
+      aw.WriteFnRef(req.fn);
+      aw.WriteOptExpr(req.condition);
+      bw.WriteString(req.message);
+      bw.WriteString(req.site_module);
+      if (!aw.ok || bw.failed_) {
         continue;
       }
       const std::string k =
@@ -1525,7 +1523,7 @@ std::optional<std::string> serialize_snapshot_impl(
           ":" + std::to_string(fit->second.fn_idx) + ":" +
           std::to_string(req.condition->span.start) + ":" + req.message;
       pt.static_assert_reqs.push_back(
-          {k, to_sorted_vec(deps), bw.finish_with_strings()});
+          {k, ToSortedVec(deps), bw.FinishWithStrings()});
     }
   }
 
@@ -1596,7 +1594,7 @@ std::optional<std::string> serialize_snapshot_impl(
         const std::string_view ebytes(
             existing_raw.data() + existing_to_merge->prog_offset,
             existing_to_merge->prog_size);
-        if (decode_program_tables(ebytes, ept_storage)) {
+        if (DecodeProgramTables(ebytes, ept_storage)) {
           ept_ptr = &ept_storage;
         }
       }
@@ -1612,35 +1610,32 @@ std::optional<std::string> serialize_snapshot_impl(
             std::max(pt.alias_result_positions, ept.alias_result_positions);
         pt.type_name_bytes_spent =
             std::max(pt.type_name_bytes_spent, ept.type_name_bytes_spent);
-        merge_raw_entries(pt.struct_instances, ept.struct_instances,
-                          valid_mods);
-        merge_raw_entries(pt.enum_instances, ept.enum_instances, valid_mods);
-        merge_raw_entries(pt.tuple_structures, ept.tuple_structures,
-                          valid_mods);
-        merge_raw_entries(pt.closure_environments, ept.closure_environments,
-                          valid_mods);
-        merge_raw_entries(pt.result_shapes, ept.result_shapes, valid_mods);
+        MergeRawEntries(pt.struct_instances, ept.struct_instances, valid_mods);
+        MergeRawEntries(pt.enum_instances, ept.enum_instances, valid_mods);
+        MergeRawEntries(pt.tuple_structures, ept.tuple_structures, valid_mods);
+        MergeRawEntries(pt.closure_environments, ept.closure_environments,
+                        valid_mods);
+        MergeRawEntries(pt.result_shapes, ept.result_shapes, valid_mods);
         for (const auto& [k, lay] : ept.nominal_layouts) {
           pt.nominal_layouts.try_emplace(k, lay);
         }
         for (const auto& [k, d] : ept.nominal_depths) {
           pt.nominal_depths.try_emplace(k, d);
         }
-        merge_raw_entries(pt.conformances, ept.conformances, valid_mods);
-        merge_raw_entries(pt.associated_types, ept.associated_types,
-                          valid_mods);
-        merge_raw_entries(pt.associated_consts, ept.associated_consts,
-                          valid_mods);
-        merge_raw_entries(pt.conformance_methods, ept.conformance_methods,
-                          valid_mods);
-        merge_raw_entries(pt.conformance_homes, ept.conformance_homes,
-                          valid_mods);
-        merge_raw_entries(pt.struct_interface_methods,
-                          ept.struct_interface_methods, valid_mods);
-        merge_raw_entries(pt.const_for_reqs, ept.const_for_reqs, valid_mods);
-        merge_raw_entries(pt.generic_edges, ept.generic_edges, valid_mods);
-        merge_raw_entries(pt.static_assert_reqs, ept.static_assert_reqs,
-                          valid_mods);
+        MergeRawEntries(pt.conformances, ept.conformances, valid_mods);
+        MergeRawEntries(pt.associated_types, ept.associated_types, valid_mods);
+        MergeRawEntries(pt.associated_consts, ept.associated_consts,
+                        valid_mods);
+        MergeRawEntries(pt.conformance_methods, ept.conformance_methods,
+                        valid_mods);
+        MergeRawEntries(pt.conformance_homes, ept.conformance_homes,
+                        valid_mods);
+        MergeRawEntries(pt.struct_interface_methods,
+                        ept.struct_interface_methods, valid_mods);
+        MergeRawEntries(pt.const_for_reqs, ept.const_for_reqs, valid_mods);
+        MergeRawEntries(pt.generic_edges, ept.generic_edges, valid_mods);
+        MergeRawEntries(pt.static_assert_reqs, ept.static_assert_reqs,
+                        valid_mods);
       }
     }
   }
@@ -1650,7 +1645,7 @@ std::optional<std::string> serialize_snapshot_impl(
   //    [context_digest (32B) + manifest_digest (32B) + prog_offset (4B) +
   //    prog_size (4B)] [unit_index_table] [program_tables_blob] [unit
   //    source_bytes & blob_bytes ...]
-  const std::string prog_blob = encode_program_tables(pt);
+  const std::string prog_blob = EncodeProgramTables(pt);
   std::vector<UnitRecord*> ordered;
   ordered.reserve(merged_units.size());
   std::vector<StdSnapshotUnitIndex> manifest_units;
@@ -1690,7 +1685,7 @@ std::optional<std::string> serialize_snapshot_impl(
   }
 
   const Digest manifest_digest =
-      compute_manifest_digest(manifest_units, ordered_routes);
+      ComputeManifestDigest(manifest_units, ordered_routes);
 
   // Compute exact index table size first using fixed-width u32 offsets so
   // offsets are known!
@@ -1699,38 +1694,38 @@ std::optional<std::string> serialize_snapshot_impl(
           const std::vector<std::pair<uint32_t, uint32_t>>& src_offs,
           const std::vector<std::pair<uint32_t, uint32_t>>& blob_offs) {
         BinWriter w;
-        w.bytes(context_digest.data(), hash_size);
-        w.bytes(manifest_digest.data(), hash_size);
-        w.u32(prog_off);
-        w.u32(static_cast<uint32_t>(prog_blob.size()));
-        w.varu(ordered.size());
+        w.Bytes(context_digest.data(), hash_size);
+        w.Bytes(manifest_digest.data(), hash_size);
+        w.WriteU32(prog_off);
+        w.WriteU32(static_cast<uint32_t>(prog_blob.size()));
+        w.WriteVarUint(ordered.size());
         for (size_t i = 0; i < ordered.size(); ++i) {
           const auto& idx = ordered[i]->index;
-          w.raw_str(idx.module_name);
-          write_source_stamp(w, idx);
-          w.varu(idx.dep_modules.size());
+          w.WriteRawString(idx.module_name);
+          WriteSourceStamp(w, idx);
+          w.WriteVarUint(idx.dep_modules.size());
           for (const auto& d : idx.dep_modules) {
-            w.raw_str(d);
+            w.WriteRawString(d);
           }
-          w.u32(src_offs[i].first);
-          w.u32(src_offs[i].second);
-          w.u32(blob_offs[i].first);
-          w.u32(blob_offs[i].second);
+          w.WriteU32(src_offs[i].first);
+          w.WriteU32(src_offs[i].second);
+          w.WriteU32(blob_offs[i].first);
+          w.WriteU32(blob_offs[i].second);
         }
-        w.varu(ordered_routes.size());
+        w.WriteVarUint(ordered_routes.size());
         for (const auto& route : ordered_routes) {
-          w.raw_str(route.from_module);
-          w.raw_str(route.symbol_name);
-          w.raw_str(route.target_module);
-          w.raw_str(route.target_symbol);
-          w.varu(route.hops.size());
+          w.WriteRawString(route.from_module);
+          w.WriteRawString(route.symbol_name);
+          w.WriteRawString(route.target_module);
+          w.WriteRawString(route.target_symbol);
+          w.WriteVarUint(route.hops.size());
           for (const auto& hop : route.hops) {
-            w.raw_str(hop.module_name);
-            write_source_stamp(w, hop);
-            w.u32(hop.source_size);
+            w.WriteRawString(hop.module_name);
+            WriteSourceStamp(w, hop);
+            w.WriteU32(hop.source_size);
           }
         }
-        return std::move(w.buf);
+        return std::move(w.buf_);
       };
 
   std::vector<std::pair<uint32_t, uint32_t>> src_offs(ordered.size(), {0, 0});
@@ -1763,8 +1758,8 @@ std::optional<std::string> serialize_snapshot_impl(
   std::string out;
   out.reserve(static_cast<size_t>(cursor));
   out.append(std_snapshot_magic, sizeof(std_snapshot_magic));
-  append_u32_le(out, std_snapshot_version);
-  append_u32_le(out, 0u);
+  AppendU32Le(out, std_snapshot_version);
+  AppendU32Le(out, 0u);
   out.append(hash_size, '\0');  // MAC placeholder at bytes 16..47
   out.append(final_index);
   out.append(prog_blob);
@@ -1776,7 +1771,7 @@ std::optional<std::string> serialize_snapshot_impl(
     return std::nullopt;
   }
 
-  const Digest mac = compute_snapshot_mac(
+  const Digest mac = ComputeSnapshotMac(
       secret, std::string_view(out.data(), 16),
       std::string_view(out.data() + std_snapshot_header_bytes,
                        out.size() - std_snapshot_header_bytes));
@@ -1787,7 +1782,7 @@ std::optional<std::string> serialize_snapshot_impl(
 }  // namespace snapshot_internal
 
 using snapshot_internal::PtrLookup;
-using snapshot_internal::serialize_snapshot_impl;
+using snapshot_internal::SerializeSnapshotImpl;
 
 std::optional<std::string> serialize_std_snapshot(
     const Digest& secret, const Digest& context_digest, const Program& program,
@@ -1797,16 +1792,15 @@ std::optional<std::string> serialize_std_snapshot(
       std_root.empty()) {
     return std::nullopt;
   }
-  const PtrLookup ptrs = PtrLookup::build(program);
+  const PtrLookup ptrs = PtrLookup::Build(program);
   std::vector<size_t> std_unit_indices;
   for (size_t i = 1; i < program.units.size(); ++i) {
     if (program.units[i]->shipped_std) {
       std_unit_indices.push_back(i);
     }
   }
-  return serialize_snapshot_impl(secret, context_digest, program, std_root,
-                                 ptrs, std_unit_indices, existing_to_merge,
-                                 false);
+  return SerializeSnapshotImpl(secret, context_digest, program, std_root, ptrs,
+                               std_unit_indices, existing_to_merge, false);
 }
 
 }  // namespace crux

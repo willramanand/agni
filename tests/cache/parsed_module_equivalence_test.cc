@@ -22,7 +22,7 @@ namespace crux {
 
 namespace {
 
-using syntax_codec_internal::pack_traits;
+using syntax_codec_internal::PackTraits;
 
 struct EquivChecker {
   std::string* mismatch = nullptr;
@@ -169,7 +169,7 @@ struct EquivChecker {
       return fail("Type.error mismatch");
     }
     if ((a.traits == nullptr) != (b.traits == nullptr) ||
-        (a.traits && pack_traits(*a.traits) != pack_traits(*b.traits))) {
+        (a.traits && PackTraits(*a.traits) != PackTraits(*b.traits))) {
       return fail("Type.traits mismatch");
     }
     if (!eq_type_args(a.args.get(), b.args.get())) {

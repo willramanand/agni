@@ -12,24 +12,24 @@ namespace crux::snapshot_internal {
 
 namespace {
 
-constexpr std::string_view snapshot_mac_domain = "crux-std-cxmod-mac-1\n";
-constexpr std::string_view snapshot_manifest_domain =
+constexpr std::string_view kSnapshotMacDomain = "crux-std-cxmod-mac-1\n";
+constexpr std::string_view kSnapshotManifestDomain =
     "crux-std-cxmod-manifest-1\n";
 
 }  // namespace
 
-Digest compute_snapshot_mac(const Digest& secret, std::string_view header16,
-                            std::string_view payload) {
+Digest ComputeSnapshotMac(const Digest& secret, std::string_view header16,
+                          std::string_view payload) {
   Hasher h(secret);
-  h.update(snapshot_mac_domain).update(header16).update(payload);
+  h.update(kSnapshotMacDomain).update(header16).update(payload);
   return h.digest();
 }
 
-Digest compute_manifest_digest(
+Digest ComputeManifestDigest(
     const std::vector<StdSnapshotUnitIndex>& units,
     const std::vector<StdSnapshotExportRoute>& routes) {
   Hasher h;
-  h.update(snapshot_manifest_domain);
+  h.update(kSnapshotManifestDomain);
   for (const auto& u : units) {
     h.update(std::to_string(u.rel_path.size()))
         .update(":")

@@ -23,29 +23,29 @@
 
 namespace crux::snapshot_internal {
 
-inline constexpr size_t max_vec_items = size_t{1} << 20;
+inline constexpr size_t kMaxVecItems = size_t{1} << 20;
 
-inline void append_u32_le(std::string& out, uint32_t v) {
+inline void AppendU32Le(std::string& out, uint32_t v) {
   out.push_back(static_cast<char>(v & 0xFFu));
   out.push_back(static_cast<char>((v >> 8u) & 0xFFu));
   out.push_back(static_cast<char>((v >> 16u) & 0xFFu));
   out.push_back(static_cast<char>((v >> 24u) & 0xFFu));
 }
 
-inline void append_u64_le(std::string& out, uint64_t v) {
+inline void AppendU64Le(std::string& out, uint64_t v) {
   for (unsigned i = 0; i < 8; ++i) {
     out.push_back(static_cast<char>((v >> (8u * i)) & 0xFFu));
   }
 }
 
-inline uint32_t read_u32_le_raw(const char* p) {
+inline uint32_t ReadU32LeRaw(const char* p) {
   return static_cast<uint32_t>(static_cast<unsigned char>(p[0])) |
          (static_cast<uint32_t>(static_cast<unsigned char>(p[1])) << 8u) |
          (static_cast<uint32_t>(static_cast<unsigned char>(p[2])) << 16u) |
          (static_cast<uint32_t>(static_cast<unsigned char>(p[3])) << 24u);
 }
 
-inline uint32_t pack_traits(const TypeTraits& t) {
+inline uint32_t PackTraits(const TypeTraits& t) {
   uint32_t bits = static_cast<uint32_t>(t.literal) << 20;
   if (t.copyable) {
     bits |= (1u << 0);
@@ -110,7 +110,7 @@ inline uint32_t pack_traits(const TypeTraits& t) {
   return bits;
 }
 
-inline TypeTraits unpack_traits(uint32_t bits) {
+inline TypeTraits UnpackTraits(uint32_t bits) {
   TypeTraits t;
   t.literal = static_cast<LiteralRole>(bits >> 20);
   t.copyable = (bits & (1u << 0)) != 0;
@@ -142,208 +142,209 @@ inline TypeTraits unpack_traits(uint32_t bits) {
 
 class BinWriter {
  public:
-  std::string buf;
-  std::vector<std::string> strings;
-  StringUnorderedMap<uint32_t> str_index;
-  bool failed = false;
-  bool skip_spans = false;
-  bool normalize_locals = false;
-  std::unordered_map<int64_t, uint32_t> local_sym_map;
+  std::string buf_;
+  std::vector<std::string> strings_;
+  StringUnorderedMap<uint32_t> str_index_;
+  bool failed_ = false;
+  bool skip_spans_ = false;
+  bool normalize_locals_ = false;
+  std::unordered_map<int64_t, uint32_t> local_sym_map_;
 
-  uint32_t intern(std::string_view s) {
-    if (const auto it = str_index.find(s); it != str_index.end()) {
+  uint32_t Intern(std::string_view s) {
+    if (const auto it = str_index_.find(s); it != str_index_.end()) {
       return it->second;
     }
-    const auto id = static_cast<uint32_t>(strings.size());
-    strings.emplace_back(s);
-    str_index.emplace(strings.back(), id);
+    const auto id = static_cast<uint32_t>(strings_.size());
+    strings_.emplace_back(s);
+    str_index_.emplace(strings_.back(), id);
     return id;
   }
 
-  void u8(uint8_t v) { buf.push_back(static_cast<char>(v)); }
-  void b(bool v) { u8(v ? 1u : 0u); }
-  void u16(uint16_t v) {
-    u8(static_cast<uint8_t>(v & 0xFFu));
-    u8(static_cast<uint8_t>((v >> 8u) & 0xFFu));
+  void WriteU8(uint8_t v) { buf_.push_back(static_cast<char>(v)); }
+  void WriteBool(bool v) { WriteU8(v ? 1u : 0u); }
+  void WriteU16(uint16_t v) {
+    WriteU8(static_cast<uint8_t>(v & 0xFFu));
+    WriteU8(static_cast<uint8_t>((v >> 8u) & 0xFFu));
   }
-  void u32(uint32_t v) { append_u32_le(buf, v); }
-  void u64(uint64_t v) { append_u64_le(buf, v); }
-  void i64(int64_t v) { u64(static_cast<uint64_t>(v)); }
-  void varu(uint64_t v) {
+  void WriteU32(uint32_t v) { AppendU32Le(buf_, v); }
+  void WriteU64(uint64_t v) { AppendU64Le(buf_, v); }
+  void WriteI64(int64_t v) { WriteU64(static_cast<uint64_t>(v)); }
+  void WriteVarUint(uint64_t v) {
     while (v >= 0x80u) {
-      u8(static_cast<uint8_t>((v & 0x7Fu) | 0x80u));
+      WriteU8(static_cast<uint8_t>((v & 0x7Fu) | 0x80u));
       v >>= 7u;
     }
-    u8(static_cast<uint8_t>(v));
+    WriteU8(static_cast<uint8_t>(v));
   }
-  void vari(int64_t v) {
+  void WriteVarInt(int64_t v) {
     const uint64_t uv = static_cast<uint64_t>(v);
     const uint64_t zz = (uv << 1u) ^ static_cast<uint64_t>(v >> 63);
-    varu(zz);
+    WriteVarUint(zz);
   }
-  void f64(double v) {
+  void WriteF64(double v) {
     uint64_t bits = 0;
     std::memcpy(&bits, &v, sizeof(bits));
-    u64(bits);
+    WriteU64(bits);
   }
-  void bytes(const void* data, size_t n) {
+  void Bytes(const void* data, size_t n) {
     if (n > 0) {
-      buf.append(reinterpret_cast<const char*>(data), n);
+      buf_.append(reinterpret_cast<const char*>(data), n);
     }
   }
-  void raw_str(std::string_view s) {
-    varu(s.size());
-    bytes(s.data(), s.size());
+  void WriteRawString(std::string_view s) {
+    WriteVarUint(s.size());
+    Bytes(s.data(), s.size());
   }
-  void str(std::string_view s) { varu(intern(s)); }
-  void span(const Span& s) {
-    if (skip_spans) {
+  void WriteString(std::string_view s) { WriteVarUint(Intern(s)); }
+  void WriteSpan(const Span& s) {
+    if (skip_spans_) {
       return;
     }
-    varu(s.start);
-    varu(s.end);
+    WriteVarUint(s.start);
+    WriteVarUint(s.end);
   }
-  void local_sym(int64_t s) {
-    if (!normalize_locals || s < 0) {
-      vari(s);
+  void LocalSym(int64_t s) {
+    if (!normalize_locals_ || s < 0) {
+      WriteVarInt(s);
       return;
     }
-    auto [it, inserted] = local_sym_map.try_emplace(
-        s, static_cast<uint32_t>(local_sym_map.size()));
-    varu(it->second);
+    auto [it, inserted] = local_sym_map_.try_emplace(
+        s, static_cast<uint32_t>(local_sym_map_.size()));
+    WriteVarUint(it->second);
   }
-  void wide(const Wide& w) {
+  void WriteWide(const Wide& w) {
     if (w >= static_cast<Wide>(INT64_MIN) &&
         w <= static_cast<Wide>(INT64_MAX)) {
-      u8(0);
-      vari(static_cast<int64_t>(w));
+      WriteU8(0);
+      WriteVarInt(static_cast<int64_t>(w));
     } else {
-      u8(1);
+      WriteU8(1);
       using UWide = unsigned _BitInt(256);
       const UWide uw = static_cast<UWide>(w);
       for (unsigned k = 0; k < 4; ++k) {
-        u64(static_cast<uint64_t>(uw >> (k * 64u)));
+        WriteU64(static_cast<uint64_t>(uw >> (k * 64u)));
       }
     }
   }
-  void wide_const(const WideConstant& c) {
+  void WriteWideConst(const WideConstant& c) {
     if (!c) {
-      u8(0);
+      WriteU8(0);
     } else {
-      u8(1);
-      wide(*c);
+      WriteU8(1);
+      WriteWide(*c);
     }
   }
 
   // Finalizes into `[string_table][body]`.
-  std::string finish_with_strings() const {
+  std::string FinishWithStrings() const {
     BinWriter hdr;
-    hdr.varu(strings.size());
-    for (const auto& s : strings) {
-      hdr.varu(s.size());
-      hdr.bytes(s.data(), s.size());
+    hdr.WriteVarUint(strings_.size());
+    for (const auto& s : strings_) {
+      hdr.WriteVarUint(s.size());
+      hdr.Bytes(s.data(), s.size());
     }
     std::string out;
-    out.reserve(hdr.buf.size() + buf.size());
-    out.append(hdr.buf);
-    out.append(buf);
+    out.reserve(hdr.buf_.size() + buf_.size());
+    out.append(hdr.buf_);
+    out.append(buf_);
     return out;
   }
 };
 
 class BinReader {
  public:
-  const uint8_t* ptr = nullptr;
-  const uint8_t* end = nullptr;
-  bool failed = false;
-  size_t depth = 0;
-  std::vector<std::string> strings;
-  std::vector<std::optional<TypeName>> type_names;
-  std::unordered_map<uint32_t, std::shared_ptr<TypeTraits>> shared_traits;
+  const uint8_t* ptr_ = nullptr;
+  const uint8_t* end_ = nullptr;
+  bool failed_ = false;
+  size_t depth_ = 0;
+  std::vector<std::string> strings_;
+  std::vector<std::optional<TypeName>> type_names_;
+  std::unordered_map<uint32_t, std::shared_ptr<TypeTraits>> shared_traits_;
 
   BinReader(const char* data, size_t size)
-      : ptr(reinterpret_cast<const uint8_t*>(data)),
-        end(reinterpret_cast<const uint8_t*>(data) + size) {}
+      : ptr_(reinterpret_cast<const uint8_t*>(data)),
+        end_(reinterpret_cast<const uint8_t*>(data) + size) {}
 
-  [[nodiscard]] size_t remaining() const noexcept {
-    return static_cast<size_t>(end - ptr);
+  [[nodiscard]] size_t Remaining() const noexcept {
+    return static_cast<size_t>(end_ - ptr_);
   }
-  void fail() noexcept { failed = true; }
-  bool enter_depth() noexcept {
-    if (failed || depth >= std_snapshot_max_depth) {
-      failed = true;
+  void Fail() noexcept { failed_ = true; }
+  bool EnterDepth() noexcept {
+    if (failed_ || depth_ >= std_snapshot_max_depth) {
+      failed_ = true;
       return false;
     }
-    ++depth;
+    ++depth_;
     return true;
   }
-  void leave_depth() noexcept {
-    if (depth > 0) {
-      --depth;
+  void LeaveDepth() noexcept {
+    if (depth_ > 0) {
+      --depth_;
     }
   }
 
-  uint8_t u8() noexcept {
-    if (failed || remaining() < 1) {
-      failed = true;
+  uint8_t ReadU8() noexcept {
+    if (failed_ || Remaining() < 1) {
+      failed_ = true;
       return 0;
     }
-    return *ptr++;
+    return *ptr_++;
   }
-  bool b() noexcept {
-    const uint8_t v = u8();
+  bool ReadBool() noexcept {
+    const uint8_t v = ReadU8();
     if (v > 1) {
-      failed = true;
+      failed_ = true;
       return false;
     }
     return v == 1;
   }
-  uint16_t u16() noexcept {
-    if (failed || remaining() < 2) {
-      failed = true;
+  uint16_t ReadU16() noexcept {
+    if (failed_ || Remaining() < 2) {
+      failed_ = true;
       return 0;
     }
-    const uint16_t v = static_cast<uint16_t>(
-        static_cast<uint32_t>(ptr[0]) | (static_cast<uint32_t>(ptr[1]) << 8u));
-    ptr += 2;
+    const uint16_t v =
+        static_cast<uint16_t>(static_cast<uint32_t>(ptr_[0]) |
+                              (static_cast<uint32_t>(ptr_[1]) << 8u));
+    ptr_ += 2;
     return v;
   }
-  uint32_t u32() noexcept {
-    if (failed || remaining() < 4) {
-      failed = true;
+  uint32_t ReadU32() noexcept {
+    if (failed_ || Remaining() < 4) {
+      failed_ = true;
       return 0;
     }
-    const uint32_t v = static_cast<uint32_t>(ptr[0]) |
-                       (static_cast<uint32_t>(ptr[1]) << 8u) |
-                       (static_cast<uint32_t>(ptr[2]) << 16u) |
-                       (static_cast<uint32_t>(ptr[3]) << 24u);
-    ptr += 4;
+    const uint32_t v = static_cast<uint32_t>(ptr_[0]) |
+                       (static_cast<uint32_t>(ptr_[1]) << 8u) |
+                       (static_cast<uint32_t>(ptr_[2]) << 16u) |
+                       (static_cast<uint32_t>(ptr_[3]) << 24u);
+    ptr_ += 4;
     return v;
   }
-  uint64_t u64() noexcept {
-    if (failed || remaining() < 8) {
-      failed = true;
+  uint64_t ReadU64() noexcept {
+    if (failed_ || Remaining() < 8) {
+      failed_ = true;
       return 0;
     }
     uint64_t v = 0;
     for (unsigned i = 0; i < 8; ++i) {
-      v |= static_cast<uint64_t>(ptr[i]) << (8u * i);
+      v |= static_cast<uint64_t>(ptr_[i]) << (8u * i);
     }
-    ptr += 8;
+    ptr_ += 8;
     return v;
   }
-  int64_t i64() noexcept { return static_cast<int64_t>(u64()); }
-  uint64_t varu() noexcept {
+  int64_t ReadI64() noexcept { return static_cast<int64_t>(ReadU64()); }
+  uint64_t ReadVarUint() noexcept {
     uint64_t result = 0;
     unsigned shift = 0;
     while (true) {
-      if (failed || remaining() < 1 || shift >= 64) {
-        failed = true;
+      if (failed_ || Remaining() < 1 || shift >= 64) {
+        failed_ = true;
         return 0;
       }
-      const uint8_t byte = *ptr++;
+      const uint8_t byte = *ptr_++;
       if (shift == 63 && byte > 1) {
-        failed = true;
+        failed_ = true;
         return 0;
       }
       result |= static_cast<uint64_t>(byte & 0x7Fu) << shift;
@@ -353,127 +354,127 @@ class BinReader {
       shift += 7;
     }
   }
-  int64_t vari() noexcept {
-    const uint64_t zz = varu();
+  int64_t ReadVarInt() noexcept {
+    const uint64_t zz = ReadVarUint();
     return static_cast<int64_t>((zz >> 1u) ^ (~(zz & 1u) + 1u));
   }
-  double f64() noexcept {
-    const uint64_t bits = u64();
+  double ReadF64() noexcept {
+    const uint64_t bits = ReadU64();
     double v = 0.0;
     std::memcpy(&v, &bits, sizeof(v));
     return v;
   }
-  bool read_bytes(void* dst, size_t n) noexcept {
-    if (failed || remaining() < n) {
-      failed = true;
+  bool ReadBytes(void* dst, size_t n) noexcept {
+    if (failed_ || Remaining() < n) {
+      failed_ = true;
       return false;
     }
     if (n > 0) {
-      std::memcpy(dst, ptr, n);
-      ptr += n;
+      std::memcpy(dst, ptr_, n);
+      ptr_ += n;
     }
     return true;
   }
-  size_t count(size_t max_items, size_t min_bytes_per_item = 1) noexcept {
-    const uint64_t n = varu();
-    if (failed || n > max_items ||
-        (min_bytes_per_item > 0 && n > remaining() / min_bytes_per_item)) {
-      failed = true;
+  size_t Count(size_t max_items, size_t min_bytes_per_item = 1) noexcept {
+    const uint64_t n = ReadVarUint();
+    if (failed_ || n > max_items ||
+        (min_bytes_per_item > 0 && n > Remaining() / min_bytes_per_item)) {
+      failed_ = true;
       return 0;
     }
     return static_cast<size_t>(n);
   }
-  std::string raw_str() {
-    const size_t n = count(std_snapshot_max_bytes, 1);
-    if (failed) {
+  std::string ReadRawString() {
+    const size_t n = Count(std_snapshot_max_bytes, 1);
+    if (failed_) {
       return {};
     }
-    std::string s(reinterpret_cast<const char*>(ptr), n);
-    ptr += n;
+    std::string s(reinterpret_cast<const char*>(ptr_), n);
+    ptr_ += n;
     return s;
   }
-  bool read_string_table() {
-    const size_t n = count(std_snapshot_max_strings, 1);
-    if (failed) {
+  bool ReadStringTable() {
+    const size_t n = Count(std_snapshot_max_strings, 1);
+    if (failed_) {
       return false;
     }
-    strings.resize(n);
-    type_names.resize(n);
+    strings_.resize(n);
+    type_names_.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      strings[i] = raw_str();
-      if (failed) {
+      strings_[i] = ReadRawString();
+      if (failed_) {
         return false;
       }
     }
     return true;
   }
-  const std::string& str_ref() {
+  const std::string& ReadStringRef() {
     static const std::string empty;
-    const uint64_t id = varu();
-    if (failed || id >= strings.size()) {
-      failed = true;
+    const uint64_t id = ReadVarUint();
+    if (failed_ || id >= strings_.size()) {
+      failed_ = true;
       return empty;
     }
-    return strings[static_cast<size_t>(id)];
+    return strings_[static_cast<size_t>(id)];
   }
-  std::string str() { return str_ref(); }
-  TypeName type_name() {
-    const uint64_t id = varu();
-    if (failed || id >= strings.size()) {
-      failed = true;
+  std::string ReadString() { return ReadStringRef(); }
+  TypeName ReadTypeName() {
+    const uint64_t id = ReadVarUint();
+    if (failed_ || id >= strings_.size()) {
+      failed_ = true;
       return {};
     }
     const auto idx = static_cast<size_t>(id);
-    if (!type_names[idx]) {
-      type_names[idx].emplace(strings[idx]);
+    if (!type_names_[idx]) {
+      type_names_[idx].emplace(strings_[idx]);
     }
-    return *type_names[idx];
+    return *type_names_[idx];
   }
-  std::shared_ptr<TypeTraits> intern_traits(uint32_t bits) {
-    auto [it, fresh] = shared_traits.try_emplace(bits);
+  std::shared_ptr<TypeTraits> InternTraits(uint32_t bits) {
+    auto [it, fresh] = shared_traits_.try_emplace(bits);
     if (fresh) {
-      it->second = std::make_shared<TypeTraits>(unpack_traits(bits));
+      it->second = std::make_shared<TypeTraits>(UnpackTraits(bits));
     }
     return it->second;
   }
-  Span span() noexcept {
+  Span ReadSpan() noexcept {
     Span s;
-    s.start = static_cast<size_t>(varu());
-    s.end = static_cast<size_t>(varu());
+    s.start = static_cast<size_t>(ReadVarUint());
+    s.end = static_cast<size_t>(ReadVarUint());
     return s;
   }
-  Wide wide() noexcept {
-    const uint8_t tag = u8();
-    if (failed) {
+  Wide ReadWide() noexcept {
+    const uint8_t tag = ReadU8();
+    if (failed_) {
       return 0;
     }
     if (tag == 0) {
-      return static_cast<Wide>(vari());
+      return static_cast<Wide>(ReadVarInt());
     }
     if (tag == 1) {
       using UWide = unsigned _BitInt(256);
       UWide uw = 0;
       for (unsigned k = 0; k < 4; ++k) {
-        const uint64_t limb = u64();
+        const uint64_t limb = ReadU64();
         uw |= static_cast<UWide>(limb) << (k * 64u);
       }
       return static_cast<Wide>(uw);
     }
-    failed = true;
+    failed_ = true;
     return 0;
   }
-  WideConstant wide_const() {
-    const uint8_t tag = u8();
-    if (failed) {
+  WideConstant ReadWideConst() {
+    const uint8_t tag = ReadU8();
+    if (failed_) {
       return {};
     }
     if (tag == 0) {
       return {};
     }
     if (tag == 1) {
-      return WideConstant(wide());
+      return WideConstant(ReadWide());
     }
-    failed = true;
+    failed_ = true;
     return {};
   }
 };

@@ -9,11 +9,10 @@
 
 namespace crux::snapshot_internal {
 
-Digest compute_snapshot_mac(const Digest& secret, std::string_view header16,
-                            std::string_view payload);
-Digest compute_manifest_digest(
-    const std::vector<StdSnapshotUnitIndex>& units,
-    const std::vector<StdSnapshotExportRoute>& routes);
+Digest ComputeSnapshotMac(const Digest& secret, std::string_view header16,
+                          std::string_view payload);
+Digest ComputeManifestDigest(const std::vector<StdSnapshotUnitIndex>& units,
+                             const std::vector<StdSnapshotExportRoute>& routes);
 
 }  // namespace crux::snapshot_internal
 

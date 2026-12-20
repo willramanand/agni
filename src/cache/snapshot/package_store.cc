@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "base/file_metadata.h"
 #include "cache/files.h"
 #include "cache/snapshot/binary.h"
 #include "cache/snapshot/format.h"
@@ -41,22 +42,20 @@ namespace crux {
 
 namespace fs = std::filesystem;
 
-using snapshot_internal::append_u32_le;
+using snapshot_internal::AppendU32Le;
 using snapshot_internal::BinReader;
 using snapshot_internal::BinWriter;
 using snapshot_internal::PtrLookup;
-using snapshot_internal::read_source_stamp;
-using snapshot_internal::read_u32_le_raw;
-using snapshot_internal::serialize_snapshot_impl;
-using snapshot_internal::valid_export_rel_path;
-using snapshot_internal::write_source_stamp;
+using snapshot_internal::ReadSourceStamp;
+using snapshot_internal::ReadU32LeRaw;
+using snapshot_internal::SerializeSnapshotImpl;
+using snapshot_internal::ValidExportRelPath;
+using snapshot_internal::WriteSourceStamp;
 
 namespace {
 
-constexpr std::string_view pkg_snapshot_mac_domain =
-    "crux-pkg-cxpkgmod-mac-1\n";
-constexpr std::string_view pkg_snapshot_ctx_domain =
-    "crux-pkg-cxpkgmod-ctx-1\n";
+constexpr std::string_view kPkgSnapshotMacDomain = "crux-pkg-cxpkgmod-mac-1\n";
+constexpr std::string_view kPkgSnapshotCtxDomain = "crux-pkg-cxpkgmod-ctx-1\n";
 
 }  // namespace
 
@@ -65,7 +64,7 @@ Digest package_snapshot_context_digest(
     const fs::path& package_root,
     const std::vector<PackageSnapshotDep>& upstream_deps) {
   Hasher h;
-  h.update(pkg_snapshot_ctx_domain);
+  h.update(kPkgSnapshotCtxDomain);
   h.update(std::to_string(std_snapshot_version)).update("\n");
   h.update(std::to_string(pkg_snapshot_version)).update("\n");
   h.update(std::to_string(summary_context.size()))
@@ -159,10 +158,10 @@ std::optional<std::string> serialize_package_snapshot(
     return std::nullopt;
   }
 
-  const PtrLookup ptrs = PtrLookup::build_filtered(program, owned_set, true);
+  const PtrLookup ptrs = PtrLookup::BuildFiltered(program, owned_set, true);
   const auto inner_bundle =
-      serialize_snapshot_impl(secret, context_digest, program, package_root,
-                              ptrs, owned_indices, nullptr, true);
+      SerializeSnapshotImpl(secret, context_digest, program, package_root, ptrs,
+                            owned_indices, nullptr, true);
   if (!inner_bundle || inner_bundle->size() > std_snapshot_max_bytes) {
     if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
         std::optional<std::string>("1")) {
@@ -188,7 +187,7 @@ std::optional<std::string> serialize_package_snapshot(
                        std::string_view text,
                        std::optional<FileStatMeta> stat) {
     const std::string rel = path.lexically_relative(base).generic_string();
-    if (!valid_export_rel_path(rel) ||
+    if (!ValidExportRelPath(rel) ||
         text.size() > std::numeric_limits<uint32_t>::max()) {
       return false;
     }
@@ -233,45 +232,45 @@ std::optional<std::string> serialize_package_snapshot(
   }
 
   BinWriter pw;
-  pw.raw_str(package_id);
-  pw.bytes(package_surface.decl.data(), hash_size);
-  pw.bytes(package_surface.layout.data(), hash_size);
-  pw.bytes(package_surface.borrow_export.data(), hash_size);
-  pw.bytes(package_surface.inline_body.data(), hash_size);
-  pw.varu(sorted_deps.size());
+  pw.WriteRawString(package_id);
+  pw.Bytes(package_surface.decl.data(), hash_size);
+  pw.Bytes(package_surface.layout.data(), hash_size);
+  pw.Bytes(package_surface.borrow_export.data(), hash_size);
+  pw.Bytes(package_surface.inline_body.data(), hash_size);
+  pw.WriteVarUint(sorted_deps.size());
   for (const auto& dep : sorted_deps) {
-    pw.raw_str(dep.package_id);
-    pw.bytes(dep.surface_key.data(), hash_size);
-    pw.u8(dep.consumed_mask);
-    pw.u8(dep.replace_bit ? 1u : 0u);
-    pw.bytes(dep.surface.decl.data(), hash_size);
-    pw.bytes(dep.surface.layout.data(), hash_size);
-    pw.bytes(dep.surface.borrow_export.data(), hash_size);
-    pw.bytes(dep.surface.inline_body.data(), hash_size);
+    pw.WriteRawString(dep.package_id);
+    pw.Bytes(dep.surface_key.data(), hash_size);
+    pw.WriteU8(dep.consumed_mask);
+    pw.WriteU8(dep.replace_bit ? 1u : 0u);
+    pw.Bytes(dep.surface.decl.data(), hash_size);
+    pw.Bytes(dep.surface.layout.data(), hash_size);
+    pw.Bytes(dep.surface.borrow_export.data(), hash_size);
+    pw.Bytes(dep.surface.inline_body.data(), hash_size);
   }
   for (const auto* inputs : {&std_inputs, &facade_inputs}) {
-    pw.varu(inputs->size());
+    pw.WriteVarUint(inputs->size());
     for (const auto& [_, input] : *inputs) {
-      write_source_stamp(pw, input);
+      WriteSourceStamp(pw, input);
     }
   }
-  pw.u32(static_cast<uint32_t>(inner_bundle->size()));
-  pw.bytes(inner_bundle->data(), inner_bundle->size());
-  if (pw.failed ||
-      std_snapshot_header_bytes + pw.buf.size() > std_snapshot_max_bytes) {
+  pw.WriteU32(static_cast<uint32_t>(inner_bundle->size()));
+  pw.Bytes(inner_bundle->data(), inner_bundle->size());
+  if (pw.failed_ ||
+      std_snapshot_header_bytes + pw.buf_.size() > std_snapshot_max_bytes) {
     return std::nullopt;
   }
 
   std::string out;
-  out.reserve(std_snapshot_header_bytes + pw.buf.size());
+  out.reserve(std_snapshot_header_bytes + pw.buf_.size());
   out.append(pkg_snapshot_magic, sizeof(pkg_snapshot_magic));
-  append_u32_le(out, pkg_snapshot_version);
-  append_u32_le(out, 0u);
+  AppendU32Le(out, pkg_snapshot_version);
+  AppendU32Le(out, 0u);
   out.append(hash_size, '\0');
-  out.append(pw.buf);
+  out.append(pw.buf_);
 
   Hasher mh(secret);
-  mh.update(pkg_snapshot_mac_domain)
+  mh.update(kPkgSnapshotMacDomain)
       .update(std::string_view(out.data(), 16))
       .update(std::string_view(out.data() + std_snapshot_header_bytes,
                                out.size() - std_snapshot_header_bytes));
@@ -290,8 +289,8 @@ std::optional<PackageSnapshot> parse_package_snapshot(
                   sizeof(pkg_snapshot_magic)) != 0) {
     return std::nullopt;
   }
-  const uint32_t version = read_u32_le_raw(bytes.data() + 8);
-  const uint32_t flags = read_u32_le_raw(bytes.data() + 12);
+  const uint32_t version = ReadU32LeRaw(bytes.data() + 8);
+  const uint32_t flags = ReadU32LeRaw(bytes.data() + 12);
   if (version != pkg_snapshot_version || flags != 0) {
     return std::nullopt;
   }
@@ -301,45 +300,45 @@ std::optional<PackageSnapshot> parse_package_snapshot(
   const std::string_view payload(bytes.data() + std_snapshot_header_bytes,
                                  bytes.size() - std_snapshot_header_bytes);
   Hasher mh(secret);
-  mh.update(pkg_snapshot_mac_domain).update(header16).update(payload);
+  mh.update(kPkgSnapshotMacDomain).update(header16).update(payload);
   if (!DigestEqual(recorded_mac, mh.digest())) {
     return std::nullopt;
   }
 
   BinReader r(payload.data(), payload.size());
   PackageSnapshot snap;
-  snap.package_id = r.raw_str();
-  if (r.failed || snap.package_id.empty() ||
+  snap.package_id = r.ReadRawString();
+  if (r.failed_ || snap.package_id.empty() ||
       (!expected_package_id.empty() &&
        snap.package_id != expected_package_id)) {
     return std::nullopt;
   }
-  if (!r.read_bytes(snap.package_surface.decl.data(), hash_size) ||
-      !r.read_bytes(snap.package_surface.layout.data(), hash_size) ||
-      !r.read_bytes(snap.package_surface.borrow_export.data(), hash_size) ||
-      !r.read_bytes(snap.package_surface.inline_body.data(), hash_size)) {
+  if (!r.ReadBytes(snap.package_surface.decl.data(), hash_size) ||
+      !r.ReadBytes(snap.package_surface.layout.data(), hash_size) ||
+      !r.ReadBytes(snap.package_surface.borrow_export.data(), hash_size) ||
+      !r.ReadBytes(snap.package_surface.inline_body.data(), hash_size)) {
     return std::nullopt;
   }
-  const size_t dep_count = r.count(pkg_snapshot_max_deps, 130);
-  if (r.failed) {
+  const size_t dep_count = r.Count(pkg_snapshot_max_deps, 130);
+  if (r.failed_) {
     return std::nullopt;
   }
   snap.upstream_deps.resize(dep_count);
   for (size_t i = 0; i < dep_count; ++i) {
     auto& dep = snap.upstream_deps[i];
-    dep.package_id = r.raw_str();
-    if (!r.read_bytes(dep.surface_key.data(), hash_size)) {
+    dep.package_id = r.ReadRawString();
+    if (!r.ReadBytes(dep.surface_key.data(), hash_size)) {
       return std::nullopt;
     }
-    dep.consumed_mask = r.u8();
-    const uint8_t rep_byte = r.u8();
-    if (!r.read_bytes(dep.surface.decl.data(), hash_size) ||
-        !r.read_bytes(dep.surface.layout.data(), hash_size) ||
-        !r.read_bytes(dep.surface.borrow_export.data(), hash_size) ||
-        !r.read_bytes(dep.surface.inline_body.data(), hash_size)) {
+    dep.consumed_mask = r.ReadU8();
+    const uint8_t rep_byte = r.ReadU8();
+    if (!r.ReadBytes(dep.surface.decl.data(), hash_size) ||
+        !r.ReadBytes(dep.surface.layout.data(), hash_size) ||
+        !r.ReadBytes(dep.surface.borrow_export.data(), hash_size) ||
+        !r.ReadBytes(dep.surface.inline_body.data(), hash_size)) {
       return std::nullopt;
     }
-    if (r.failed || dep.package_id.empty() ||
+    if (r.failed_ || dep.package_id.empty() ||
         dep.package_id == snap.package_id ||
         !valid_surface_mask(dep.consumed_mask) ||
         (rep_byte != 0 && rep_byte != 1) ||
@@ -349,28 +348,28 @@ std::optional<PackageSnapshot> parse_package_snapshot(
     dep.replace_bit = (rep_byte == 1);
   }
   for (auto* inputs : {&snap.std_inputs, &snap.facade_inputs}) {
-    const size_t count = r.count(std_snapshot_max_units, hash_size + 57);
-    if (r.failed) {
+    const size_t count = r.Count(std_snapshot_max_units, hash_size + 57);
+    if (r.failed_) {
       return std::nullopt;
     }
     (*inputs).resize(count);
     for (size_t i = 0; i < count; ++i) {
       auto& file = (*inputs)[i];
-      if (!read_source_stamp(r, file) ||
+      if (!ReadSourceStamp(r, file) ||
           file.stat.size > std::numeric_limits<uint32_t>::max() ||
           (i > 0 && (*inputs)[i - 1].rel_path >= file.rel_path)) {
         return std::nullopt;
       }
     }
   }
-  const uint32_t bundle_size = r.u32();
-  if (r.failed || bundle_size < std_snapshot_header_bytes ||
-      bundle_size != r.remaining()) {
+  const uint32_t bundle_size = r.ReadU32();
+  if (r.failed_ || bundle_size < std_snapshot_header_bytes ||
+      bundle_size != r.Remaining()) {
     return std::nullopt;
   }
   std::string bundle_bytes(bundle_size, '\0');
-  if (!r.read_bytes(bundle_bytes.data(), bundle_size) || r.failed ||
-      r.remaining() != 0) {
+  if (!r.ReadBytes(bundle_bytes.data(), bundle_size) || r.failed_ ||
+      r.Remaining() != 0) {
     return std::nullopt;
   }
   auto parsed_bundle = parse_std_snapshot(secret, expected_context_digest,

@@ -34,25 +34,25 @@ using snapshot_internal::PtrLookup;
 
 namespace {
 
-bool is_pkg_exported_name(const Module& m, bool public_symbol,
-                          std::string_view name) {
+bool IsPkgExportedName(const Module& m, bool public_symbol,
+                       std::string_view name) {
   return public_symbol && !m.is_pkg_only(name);
 }
 
-bool is_pkg_exported_fn(const Module& m, const Function& f) {
+bool IsPkgExportedFn(const Module& m, const Function& f) {
   return (f.public_symbol && !m.is_pkg_only(f.name)) ||
          f.conformance_statement.has_value();
 }
 
-void write_fn_decl_signature(BinWriter& w, AstWriter& aw, const Function& f) {
-  w.str(f.name);
-  w.str(f.link_name);
-  aw.write_builtin_anns(f.annotations);
-  aw.write_user_anns(f.user_annotations);
-  w.str(f.inline_hint);
-  w.str(f.destructor_target);
-  w.u8(static_cast<uint8_t>(f.abi));
-  w.vari(f.dyn_slot);
+void WriteFnDeclSignature(BinWriter& w, AstWriter& aw, const Function& f) {
+  w.WriteString(f.name);
+  w.WriteString(f.link_name);
+  aw.WriteBuiltinAnns(f.annotations);
+  aw.WriteUserAnns(f.user_annotations);
+  w.WriteString(f.inline_hint);
+  w.WriteString(f.destructor_target);
+  w.WriteU8(static_cast<uint8_t>(f.abi));
+  w.WriteVarInt(f.dyn_slot);
   uint64_t flags = 0;
   auto set_bit = [&](unsigned bit, bool v) {
     if (v) {
@@ -69,66 +69,66 @@ void write_fn_decl_signature(BinWriter& w, AstWriter& aw, const Function& f) {
   set_bit(7, f.async_function);
   set_bit(9, f.default_body_template);
   set_bit(10, f.has_default_body);
-  w.u8(static_cast<uint8_t>(f.c_abi));
-  w.varu(flags);
-  aw.write_generic_params(f.generics);
-  aw.write_generic_params(f.owner_bounds);
-  w.varu(f.owner_generics);
-  aw.write_opt_type(f.method_type);
-  w.b(f.conformance_statement.has_value());
+  w.WriteU8(static_cast<uint8_t>(f.c_abi));
+  w.WriteVarUint(flags);
+  aw.WriteGenericParams(f.generics);
+  aw.WriteGenericParams(f.owner_bounds);
+  w.WriteVarUint(f.owner_generics);
+  aw.WriteOptType(f.method_type);
+  w.WriteBool(f.conformance_statement.has_value());
   if (f.conformance_statement) {
-    w.varu(*f.conformance_statement);
+    w.WriteVarUint(*f.conformance_statement);
   }
-  aw.write_opt_type(f.receiver_path);
-  aw.write_opt_type(f.conformance_qualifier);
-  aw.write_iface_ref(f.bound_interface);
-  aw.write_iface_ref(f.dyn_interface);
-  aw.write_type(f.result);
-  w.varu(f.parameters.size());
+  aw.WriteOptType(f.receiver_path);
+  aw.WriteOptType(f.conformance_qualifier);
+  aw.WriteIfaceRef(f.bound_interface);
+  aw.WriteIfaceRef(f.dyn_interface);
+  aw.WriteType(f.result);
+  w.WriteVarUint(f.parameters.size());
   for (const auto& p : f.parameters) {
-    w.str(p.name);
-    aw.write_type(p.type);
-    w.b(p.mutable_binding);
-    w.b(p.raw_address);
-    w.b(p.params);
-    w.b(p.pinning);
+    w.WriteString(p.name);
+    aw.WriteType(p.type);
+    w.WriteBool(p.mutable_binding);
+    w.WriteBool(p.raw_address);
+    w.WriteBool(p.params);
+    w.WriteBool(p.pinning);
   }
-  aw.write_target_preds(f.target_conditions);
+  aw.WriteTargetPreds(f.target_conditions);
 }
 
-void write_fn_borrow_surface(BinWriter& w, AstWriter& aw, const Function& f) {
-  w.str(f.name);
-  w.str(f.borrow_from);
-  w.varu(f.borrow_from_fields.size());
+void WriteFnBorrowSurface(BinWriter& w, AstWriter& aw, const Function& f) {
+  w.WriteString(f.name);
+  w.WriteString(f.borrow_from);
+  w.WriteVarUint(f.borrow_from_fields.size());
   for (const auto& s : f.borrow_from_fields) {
-    w.str(s);
+    w.WriteString(s);
   }
-  w.varu(f.borrow_field.size());
+  w.WriteVarUint(f.borrow_field.size());
   for (const size_t x : f.borrow_field) {
-    w.varu(x);
+    w.WriteVarUint(x);
   }
-  w.b(f.borrow_source.has_value());
+  w.WriteBool(f.borrow_source.has_value());
   if (f.borrow_source) {
-    w.varu(*f.borrow_source);
+    w.WriteVarUint(*f.borrow_source);
   }
-  w.varu(f.borrow_from_more.size());
+  w.WriteVarUint(f.borrow_from_more.size());
   for (const auto& s : f.borrow_from_more) {
-    w.str(s);
+    w.WriteString(s);
   }
-  w.b(f.borrow_sources_more != nullptr);
+  w.WriteBool(f.borrow_sources_more != nullptr);
   if (f.borrow_sources_more) {
-    w.varu(f.borrow_sources_more->size());
+    w.WriteVarUint(f.borrow_sources_more->size());
     for (const size_t x : *f.borrow_sources_more) {
-      w.varu(x);
+      w.WriteVarUint(x);
     }
   }
-  w.varu(f.receiver_view_entries.size());
+  w.WriteVarUint(f.receiver_view_entries.size());
   for (const auto& s : f.receiver_view_entries) {
-    w.str(s);
+    w.WriteString(s);
   }
-  aw.write_receiver_view(f.exported_receiver_view);
-  aw.write_receiver_view(f.inferred_receiver_view);
-  aw.write_store_plan(f.store_into);
+  aw.WriteReceiverView(f.exported_receiver_view);
+  aw.WriteReceiverView(f.inferred_receiver_view);
+  aw.WriteStorePlan(f.store_into);
   uint16_t bflags = 0;
   if (f.borrow_carried) {
     bflags |= (1u << 0);
@@ -151,23 +151,23 @@ void write_fn_borrow_surface(BinWriter& w, AstWriter& aw, const Function& f) {
   if (f.scope_entry) {
     bflags |= (1u << 6);
   }
-  w.u16(bflags);
-  w.varu(f.replaces_parameters.size());
+  w.WriteU16(bflags);
+  w.WriteVarUint(f.replaces_parameters.size());
   for (const bool bit : f.replaces_parameters) {
-    w.b(bit);
+    w.WriteBool(bit);
   }
 }
 
-void write_struct_layout_surface(BinWriter& w, AstWriter& aw,
-                                 const Program& program, const Structure& s) {
-  w.str(s.name);
-  w.str(s.module_name);
-  aw.write_type(s.type);
-  aw.write_generic_params(s.generics);
-  w.varu(s.fields.size());
+void WriteStructLayoutSurface(BinWriter& w, AstWriter& aw,
+                              const Program& program, const Structure& s) {
+  w.WriteString(s.name);
+  w.WriteString(s.module_name);
+  aw.WriteType(s.type);
+  aw.WriteGenericParams(s.generics);
+  w.WriteVarUint(s.fields.size());
   for (const auto& fld : s.fields) {
-    aw.write_type(fld.type);
-    aw.write_builtin_anns(fld.annotations);
+    aw.WriteType(fld.type);
+    aw.WriteBuiltinAnns(fld.annotations);
   }
   uint32_t lflags = 0;
   auto set_bit = [&](unsigned bit, bool v) {
@@ -185,80 +185,80 @@ void write_struct_layout_surface(BinWriter& w, AstWriter& aw,
   set_bit(7, s.not_copy);
   set_bit(8, s.promised_copy);
   set_bit(9, s.promised_plain);
-  w.varu(lflags);
-  aw.write_builtin_anns(s.annotations);
+  w.WriteVarUint(lflags);
+  aw.WriteBuiltinAnns(s.annotations);
   if (program.nominal_layouts) {
     if (const auto it = program.nominal_layouts->find(s.type.name.str());
         it != program.nominal_layouts->end()) {
-      w.b(true);
-      w.varu(it->second.size);
-      w.varu(it->second.align);
+      w.WriteBool(true);
+      w.WriteVarUint(it->second.size);
+      w.WriteVarUint(it->second.align);
     } else {
-      w.b(false);
+      w.WriteBool(false);
     }
   }
   if (program.nominal_depths) {
     if (const auto it = program.nominal_depths->find(s.type.name.str());
         it != program.nominal_depths->end()) {
-      w.b(true);
-      w.varu(it->second);
+      w.WriteBool(true);
+      w.WriteVarUint(it->second);
     } else {
-      w.b(false);
+      w.WriteBool(false);
     }
   }
 }
 
-void write_enum_layout_surface(BinWriter& w, AstWriter& aw,
-                               const Program& program, const Enumeration& e) {
-  w.str(e.name);
-  w.str(e.module_name);
-  aw.write_type(e.type);
-  aw.write_generic_params(e.generics);
-  aw.write_opt_type(e.repr_type);
-  w.b(e.ref_enum);
-  w.b(e.linear);
-  w.b(e.not_copy);
-  w.b(e.promised_copy);
-  w.b(e.promised_plain);
-  w.varu(e.variants.size());
+void WriteEnumLayoutSurface(BinWriter& w, AstWriter& aw, const Program& program,
+                            const Enumeration& e) {
+  w.WriteString(e.name);
+  w.WriteString(e.module_name);
+  aw.WriteType(e.type);
+  aw.WriteGenericParams(e.generics);
+  aw.WriteOptType(e.repr_type);
+  w.WriteBool(e.ref_enum);
+  w.WriteBool(e.linear);
+  w.WriteBool(e.not_copy);
+  w.WriteBool(e.promised_copy);
+  w.WriteBool(e.promised_plain);
+  w.WriteVarUint(e.variants.size());
   for (const auto& v : e.variants) {
-    w.str(v.name);
-    w.b(v.inactive);
-    w.b(v.wraps);
-    w.b(v.has_discriminant);
-    w.wide(v.discriminant_value);
-    w.varu(v.fields.size());
+    w.WriteString(v.name);
+    w.WriteBool(v.inactive);
+    w.WriteBool(v.wraps);
+    w.WriteBool(v.has_discriminant);
+    w.WriteWide(v.discriminant_value);
+    w.WriteVarUint(v.fields.size());
     for (const auto& f : v.fields) {
-      aw.write_type(f.type);
+      aw.WriteType(f.type);
     }
   }
   if (program.nominal_layouts) {
     if (const auto it = program.nominal_layouts->find(e.type.name.str());
         it != program.nominal_layouts->end()) {
-      w.b(true);
-      w.varu(it->second.size);
-      w.varu(it->second.align);
+      w.WriteBool(true);
+      w.WriteVarUint(it->second.size);
+      w.WriteVarUint(it->second.align);
     } else {
-      w.b(false);
+      w.WriteBool(false);
     }
   }
   if (program.nominal_depths) {
     if (const auto it = program.nominal_depths->find(e.type.name.str());
         it != program.nominal_depths->end()) {
-      w.b(true);
-      w.varu(it->second);
+      w.WriteBool(true);
+      w.WriteVarUint(it->second);
     } else {
-      w.b(false);
+      w.WriteBool(false);
     }
   }
 }
 
-bool fn_contributes_inline_body(const Function& f) {
+bool FnContributesInlineBody(const Function& f) {
   return !f.inline_hint.empty() || f.const_fn || !f.generics.empty() ||
          f.default_body_template || f.has_default_body || f.async_function;
 }
 
-void scan_ast_deps(
+void ScanAstDeps(
     const Expr& e,
     const std::unordered_map<std::string, std::string>& mod_to_pkg,
     const std::unordered_map<std::string, std::string>& nominal_to_pkg,
@@ -266,7 +266,7 @@ void scan_ast_deps(
         link_to_pkg_inline,
     std::string_view self_pkg, std::unordered_map<std::string, uint8_t>& masks);
 
-void scan_type_deps(
+void ScanTypeDeps(
     const Type& t,
     const std::unordered_map<std::string, std::string>& nominal_to_pkg,
     std::string_view self_pkg, std::unordered_map<std::string, uint8_t>& masks,
@@ -292,24 +292,24 @@ void scan_type_deps(
   const bool elem_by_value =
       by_value && !t.reference() && t.form != Type::Pointer;
   if (t.element) {
-    scan_type_deps(*t.element, nominal_to_pkg, self_pkg, masks, elem_by_value);
+    ScanTypeDeps(*t.element, nominal_to_pkg, self_pkg, masks, elem_by_value);
   }
   if (t.error) {
-    scan_type_deps(*t.error, nominal_to_pkg, self_pkg, masks, elem_by_value);
+    ScanTypeDeps(*t.error, nominal_to_pkg, self_pkg, masks, elem_by_value);
   }
   if (t.args) {
     for (const auto& a : *t.args) {
-      scan_type_deps(a.type, nominal_to_pkg, self_pkg, masks, true);
+      ScanTypeDeps(a.type, nominal_to_pkg, self_pkg, masks, true);
     }
   }
   if (t.params) {
     for (const auto& p : *t.params) {
-      scan_type_deps(p, nominal_to_pkg, self_pkg, masks, true);
+      ScanTypeDeps(p, nominal_to_pkg, self_pkg, masks, true);
     }
   }
 }
 
-void scan_stmt_deps(
+void ScanStmtDeps(
     const Stmt& s,
     const std::unordered_map<std::string, std::string>& mod_to_pkg,
     const std::unordered_map<std::string, std::string>& nominal_to_pkg,
@@ -318,46 +318,46 @@ void scan_stmt_deps(
     std::string_view self_pkg,
     std::unordered_map<std::string, uint8_t>& masks) {
   if (s.annotation) {
-    scan_type_deps(*s.annotation, nominal_to_pkg, self_pkg, masks, true);
+    ScanTypeDeps(*s.annotation, nominal_to_pkg, self_pkg, masks, true);
   }
-  scan_type_deps(s.type, nominal_to_pkg, self_pkg, masks, true);
+  ScanTypeDeps(s.type, nominal_to_pkg, self_pkg, masks, true);
   if (s.expr) {
-    scan_ast_deps(*s.expr, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                  self_pkg, masks);
+    ScanAstDeps(*s.expr, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                self_pkg, masks);
   }
   if (s.condition) {
-    scan_ast_deps(*s.condition, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                  self_pkg, masks);
+    ScanAstDeps(*s.condition, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                self_pkg, masks);
   }
   if (s.place) {
-    scan_ast_deps(*s.place, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                  self_pkg, masks);
+    ScanAstDeps(*s.place, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                self_pkg, masks);
   }
   for (const auto& st : s.statements) {
     if (st) {
-      scan_stmt_deps(*st, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                     self_pkg, masks);
+      ScanStmtDeps(*st, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                   self_pkg, masks);
     }
   }
   if (s.body) {
-    scan_stmt_deps(*s.body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                   self_pkg, masks);
+    ScanStmtDeps(*s.body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                 self_pkg, masks);
   }
   if (s.otherwise) {
-    scan_stmt_deps(*s.otherwise, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                   self_pkg, masks);
+    ScanStmtDeps(*s.otherwise, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                 self_pkg, masks);
   }
   if (s.init) {
-    scan_stmt_deps(*s.init, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                   self_pkg, masks);
+    ScanStmtDeps(*s.init, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                 self_pkg, masks);
   }
   if (s.increment) {
-    scan_stmt_deps(*s.increment, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                   self_pkg, masks);
+    ScanStmtDeps(*s.increment, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                 self_pkg, masks);
   }
 }
 
-void scan_ast_deps(
+void ScanAstDeps(
     const Expr& e,
     const std::unordered_map<std::string, std::string>& mod_to_pkg,
     const std::unordered_map<std::string, std::string>& nominal_to_pkg,
@@ -365,14 +365,14 @@ void scan_ast_deps(
         link_to_pkg_inline,
     std::string_view self_pkg,
     std::unordered_map<std::string, uint8_t>& masks) {
-  scan_type_deps(e.type, nominal_to_pkg, self_pkg, masks,
-                 e.is_place || e.layout_query);
+  ScanTypeDeps(e.type, nominal_to_pkg, self_pkg, masks,
+               e.is_place || e.layout_query);
   if (e.cast_type.present()) {
-    scan_type_deps(e.cast_type.get(), nominal_to_pkg, self_pkg, masks, true);
+    ScanTypeDeps(e.cast_type.get(), nominal_to_pkg, self_pkg, masks, true);
   }
   if (e.type_args) {
     for (const auto& ta : *e.type_args) {
-      scan_type_deps(ta.type, nominal_to_pkg, self_pkg, masks, true);
+      ScanTypeDeps(ta.type, nominal_to_pkg, self_pkg, masks, true);
     }
   }
   if (e.layout_query && !e.type.name.empty()) {
@@ -427,42 +427,42 @@ void scan_ast_deps(
   }
   for (const auto& a : e.args) {
     if (a) {
-      scan_ast_deps(*a, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                    self_pkg, masks);
+      ScanAstDeps(*a, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline, self_pkg,
+                  masks);
     }
   }
   if (e.count) {
-    scan_ast_deps(*e.count, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                  self_pkg, masks);
+    ScanAstDeps(*e.count, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                self_pkg, masks);
   }
   for (const auto& arm : e.arms) {
     if (!arm) {
       continue;
     }
     for (const auto& t : arm->types) {
-      scan_type_deps(t, nominal_to_pkg, self_pkg, masks, true);
+      ScanTypeDeps(t, nominal_to_pkg, self_pkg, masks, true);
     }
     for (const auto& vp : arm->values) {
       if (vp.low) {
-        scan_ast_deps(*vp.low, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                      self_pkg, masks);
+        ScanAstDeps(*vp.low, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                    self_pkg, masks);
       }
       if (vp.high) {
-        scan_ast_deps(*vp.high, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                      self_pkg, masks);
+        ScanAstDeps(*vp.high, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                    self_pkg, masks);
       }
     }
     if (arm->guard) {
-      scan_ast_deps(*arm->guard, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                    self_pkg, masks);
+      ScanAstDeps(*arm->guard, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                  self_pkg, masks);
     }
     if (arm->expr) {
-      scan_ast_deps(*arm->expr, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                    self_pkg, masks);
+      ScanAstDeps(*arm->expr, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                  self_pkg, masks);
     }
     if (arm->body) {
-      scan_stmt_deps(*arm->body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                     self_pkg, masks);
+      ScanStmtDeps(*arm->body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                   self_pkg, masks);
     }
   }
 }
@@ -489,139 +489,137 @@ struct PkgReachState {
   std::vector<const Function*> extra_private_fns;
   std::vector<const Constant*> extra_private_consts;
 
-  void mark_type(const Type& t);
-  void mark_fn(const Function* f, const Module* m = nullptr);
-  void mark_const(const Constant* c, const Module* m);
-  void mark_expr(const Expr& e);
-  void mark_stmt(const Stmt& s);
-  void mark_struct(const Structure* s, const Module* m = nullptr) {
+  void MarkType(const Type& t);
+  void MarkFn(const Function* f, const Module* m = nullptr);
+  void MarkConst(const Constant* c, const Module* m);
+  void MarkExpr(const Expr& e);
+  void MarkStmt(const Stmt& s);
+  void MarkStruct(const Structure* s, const Module* m = nullptr) {
     if (!s || !visited_structs.insert(s).second) {
       return;
     }
     const bool exported =
-        m ? is_pkg_exported_name(*m, s->public_symbol, s->name)
-          : s->public_symbol;
+        m ? IsPkgExportedName(*m, s->public_symbol, s->name) : s->public_symbol;
     if (!exported) {
       extra_private_structs.push_back(s);
     }
     for (const auto& f : s->fields) {
-      mark_type(f.type);
+      MarkType(f.type);
     }
   }
-  void mark_enum(const Enumeration* e, const Module* m = nullptr) {
+  void MarkEnum(const Enumeration* e, const Module* m = nullptr) {
     if (!e || !visited_enums.insert(e).second) {
       return;
     }
     const bool exported =
-        m ? is_pkg_exported_name(*m, e->public_symbol, e->name)
-          : e->public_symbol;
+        m ? IsPkgExportedName(*m, e->public_symbol, e->name) : e->public_symbol;
     if (!exported) {
       extra_private_enums.push_back(e);
     }
     if (e->repr_type) {
-      mark_type(*e->repr_type);
+      MarkType(*e->repr_type);
     }
     for (const auto& v : e->variants) {
       for (const auto& f : v.fields) {
-        mark_type(f.type);
+        MarkType(f.type);
       }
     }
   }
 };
 
-void PkgReachState::mark_const(const Constant* c, const Module* m) {
+void PkgReachState::MarkConst(const Constant* c, const Module* m) {
   if (!c || !visited_consts.insert(c).second) {
     return;
   }
-  const bool exported = m ? is_pkg_exported_name(*m, c->public_symbol, c->name)
-                          : c->public_symbol;
+  const bool exported =
+      m ? IsPkgExportedName(*m, c->public_symbol, c->name) : c->public_symbol;
   if (!exported && !c->name.starts_with("$default$")) {
     extra_private_consts.push_back(c);
   }
-  mark_type(c->type);
+  MarkType(c->type);
   if (c->expr) {
-    mark_expr(*c->expr);
+    MarkExpr(*c->expr);
   }
 }
 
-void PkgReachState::mark_type(const Type& t) {
+void PkgReachState::MarkType(const Type& t) {
   if (!t.name.empty()) {
     if (const auto sit = structs_by_name.find(t.name.str());
         sit != structs_by_name.end()) {
-      mark_struct(sit->second.first, sit->second.second);
+      MarkStruct(sit->second.first, sit->second.second);
     }
     if (const auto eit = enums_by_name.find(t.name.str());
         eit != enums_by_name.end()) {
-      mark_enum(eit->second.first, eit->second.second);
+      MarkEnum(eit->second.first, eit->second.second);
     }
   }
   if (t.element) {
-    mark_type(*t.element);
+    MarkType(*t.element);
   }
   if (t.error) {
-    mark_type(*t.error);
+    MarkType(*t.error);
   }
   if (t.args) {
     for (const auto& a : *t.args) {
-      mark_type(a.type);
+      MarkType(a.type);
       if (a.value) {
-        mark_expr(*a.value);
+        MarkExpr(*a.value);
       }
     }
   }
   if (t.params) {
     for (const auto& p : *t.params) {
-      mark_type(p);
+      MarkType(p);
     }
   }
   if (t.length_expr) {
-    mark_expr(*t.length_expr);
+    MarkExpr(*t.length_expr);
   }
 }
 
-void PkgReachState::mark_fn(const Function* f, const Module* m) {
+void PkgReachState::MarkFn(const Function* f, const Module* m) {
   if (!f || !visited_fns.insert(f).second) {
     return;
   }
   const bool exported =
-      m ? is_pkg_exported_fn(*m, *f)
+      m ? IsPkgExportedFn(*m, *f)
         : (f->public_symbol || f->conformance_statement.has_value());
   if (!exported) {
     extra_private_fns.push_back(f);
   }
-  mark_type(f->result);
+  MarkType(f->result);
   for (const auto& p : f->parameters) {
-    mark_type(p.type);
+    MarkType(p.type);
   }
   if (f->body) {
-    mark_stmt(*f->body);
+    MarkStmt(*f->body);
   }
   if (f->async_function && f->async_poll && f->async_poll->body) {
-    mark_stmt(*f->async_poll->body);
+    MarkStmt(*f->async_poll->body);
   }
 }
 
-void PkgReachState::mark_expr(const Expr& e) {
-  mark_type(e.type);
+void PkgReachState::MarkExpr(const Expr& e) {
+  MarkType(e.type);
   if (e.cast_type.present()) {
-    mark_type(e.cast_type.get());
+    MarkType(e.cast_type.get());
   }
   if (e.type_args) {
     for (const auto& a : *e.type_args) {
-      mark_type(a.type);
+      MarkType(a.type);
       if (a.value) {
-        mark_expr(*a.value);
+        MarkExpr(*a.value);
       }
     }
   }
   if (!e.link_name.empty()) {
     if (const auto fit = fns_by_link.find(e.link_name);
         fit != fns_by_link.end()) {
-      mark_fn(fit->second.first, fit->second.second);
+      MarkFn(fit->second.first, fit->second.second);
     }
     if (const auto cit = consts_by_link.find(e.link_name);
         cit != consts_by_link.end()) {
-      mark_const(cit->second.first, cit->second.second);
+      MarkConst(cit->second.first, cit->second.second);
     }
   }
   if (e.instance_call && e.instance_call->generic) {
@@ -629,78 +627,78 @@ void PkgReachState::mark_expr(const Expr& e) {
     if (!gen->link_name.empty()) {
       if (const auto fit = fns_by_link.find(gen->link_name);
           fit != fns_by_link.end()) {
-        mark_fn(fit->second.first, fit->second.second);
+        MarkFn(fit->second.first, fit->second.second);
       }
     } else if (const auto oit = owned_fn_modules.find(gen);
                oit != owned_fn_modules.end()) {
-      mark_fn(gen, oit->second);
+      MarkFn(gen, oit->second);
     }
   }
   for (const auto& a : e.args) {
     if (a) {
-      mark_expr(*a);
+      MarkExpr(*a);
     }
   }
   if (e.count) {
-    mark_expr(*e.count);
+    MarkExpr(*e.count);
   }
   for (const auto& arm : e.arms) {
     if (!arm) {
       continue;
     }
     for (const auto& t : arm->types) {
-      mark_type(t);
+      MarkType(t);
     }
     for (const auto& vp : arm->values) {
       if (vp.low) {
-        mark_expr(*vp.low);
+        MarkExpr(*vp.low);
       }
       if (vp.high) {
-        mark_expr(*vp.high);
+        MarkExpr(*vp.high);
       }
     }
     if (arm->guard) {
-      mark_expr(*arm->guard);
+      MarkExpr(*arm->guard);
     }
     if (arm->expr) {
-      mark_expr(*arm->expr);
+      MarkExpr(*arm->expr);
     }
     if (arm->body) {
-      mark_stmt(*arm->body);
+      MarkStmt(*arm->body);
     }
   }
 }
 
-void PkgReachState::mark_stmt(const Stmt& s) {
+void PkgReachState::MarkStmt(const Stmt& s) {
   if (s.annotation) {
-    mark_type(*s.annotation);
+    MarkType(*s.annotation);
   }
-  mark_type(s.type);
+  MarkType(s.type);
   if (s.expr) {
-    mark_expr(*s.expr);
+    MarkExpr(*s.expr);
   }
   if (s.condition) {
-    mark_expr(*s.condition);
+    MarkExpr(*s.condition);
   }
   if (s.place) {
-    mark_expr(*s.place);
+    MarkExpr(*s.place);
   }
   for (const auto& st : s.statements) {
     if (st) {
-      mark_stmt(*st);
+      MarkStmt(*st);
     }
   }
   if (s.body) {
-    mark_stmt(*s.body);
+    MarkStmt(*s.body);
   }
   if (s.otherwise) {
-    mark_stmt(*s.otherwise);
+    MarkStmt(*s.otherwise);
   }
   if (s.init) {
-    mark_stmt(*s.init);
+    MarkStmt(*s.init);
   }
   if (s.increment) {
-    mark_stmt(*s.increment);
+    MarkStmt(*s.increment);
   }
 }
 
@@ -722,23 +720,23 @@ SplitSurfaceHash compute_package_split_surface(const Program& program,
         return program.units[a]->module.name < program.units[b]->module.name;
       });
 
-  const PtrLookup ptrs = PtrLookup::build_filtered(program, owned_set, true);
+  const PtrLookup ptrs = PtrLookup::BuildFiltered(program, owned_set, true);
 
   BinWriter dw;
-  dw.skip_spans = true;
+  dw.skip_spans_ = true;
   AstWriter daw{dw, ptrs, true};
 
   BinWriter lw;
-  lw.skip_spans = true;
+  lw.skip_spans_ = true;
   AstWriter law{lw, ptrs, true};
 
   BinWriter bw;
-  bw.skip_spans = true;
+  bw.skip_spans_ = true;
   AstWriter baw{bw, ptrs, true};
 
   BinWriter iw;
-  iw.skip_spans = true;
-  iw.normalize_locals = true;
+  iw.skip_spans_ = true;
+  iw.normalize_locals_ = true;
   AstWriter iaw{iw, ptrs, true};
 
   PkgReachState reach;
@@ -776,7 +774,7 @@ SplitSurfaceHash compute_package_split_surface(const Program& program,
   for (const size_t idx : owned_indices) {
     const auto& u = *program.units[idx];
     const auto& m = u.module;
-    dw.str(m.name);
+    dw.WriteString(m.name);
 
     std::vector<const Import*> pub_imports;
     for (const auto& imp : m.imports) {
@@ -784,72 +782,72 @@ SplitSurfaceHash compute_package_split_surface(const Program& program,
         pub_imports.push_back(&imp);
       }
     }
-    dw.varu(pub_imports.size());
+    dw.WriteVarUint(pub_imports.size());
     for (const Import* imp : pub_imports) {
-      dw.str(imp->path);
-      dw.str(imp->alias);
-      daw.write_target_preds(imp->target_conditions);
+      dw.WriteString(imp->path);
+      dw.WriteString(imp->alias);
+      daw.WriteTargetPreds(imp->target_conditions);
     }
 
     // 1. Structures (plus field defaults `$default$...`!)
     for (const auto& s : m.structures) {
-      if (!is_pkg_exported_name(m, s.public_symbol, s.name)) {
+      if (!IsPkgExportedName(m, s.public_symbol, s.name)) {
         continue;
       }
-      reach.mark_struct(&s, &m);
-      dw.str(s.name);
-      dw.str(s.module_name);
-      daw.write_type(s.type);
-      daw.write_generic_params(s.generics);
+      reach.MarkStruct(&s, &m);
+      dw.WriteString(s.name);
+      dw.WriteString(s.module_name);
+      daw.WriteType(s.type);
+      daw.WriteGenericParams(s.generics);
       bool has_private_fields = false;
       for (const auto& fld : s.fields) {
         if (fld.public_symbol && !fld.package_only) {
-          dw.b(true);
-          dw.str(fld.name);
-          daw.write_type(fld.type);
-          dw.b(fld.has_default);
-          daw.write_builtin_anns(fld.annotations);
-          daw.write_user_anns(fld.user_annotations);
+          dw.WriteBool(true);
+          dw.WriteString(fld.name);
+          daw.WriteType(fld.type);
+          dw.WriteBool(fld.has_default);
+          daw.WriteBuiltinAnns(fld.annotations);
+          daw.WriteUserAnns(fld.user_annotations);
           if (fld.has_default) {
             const auto dkey =
                 m.name + "::" + default_constant_name(s.name, fld.name);
             if (const auto cit = pkg_default_consts.find(dkey);
                 cit != pkg_default_consts.end() && cit->second) {
-              dw.b(true);
-              daw.write_type(cit->second->type);
-              dw.normalize_locals = true;
-              dw.local_sym_map.clear();
-              daw.write_opt_expr(cit->second->expr.get());
-              dw.local_sym_map.clear();
-              dw.normalize_locals = false;
-              iw.local_sym_map.clear();
-              iaw.write_opt_expr(cit->second->expr.get());
+              dw.WriteBool(true);
+              daw.WriteType(cit->second->type);
+              dw.normalize_locals_ = true;
+              dw.local_sym_map_.clear();
+              daw.WriteOptExpr(cit->second->expr.get());
+              dw.local_sym_map_.clear();
+              dw.normalize_locals_ = false;
+              iw.local_sym_map_.clear();
+              iaw.WriteOptExpr(cit->second->expr.get());
               if (cit->second->expr) {
-                reach.mark_expr(*cit->second->expr);
+                reach.MarkExpr(*cit->second->expr);
               }
             } else {
-              dw.b(false);
+              dw.WriteBool(false);
             }
           }
         } else {
           has_private_fields = true;
         }
       }
-      dw.b(false);
-      dw.b(has_private_fields);
-      dw.b(s.c_layout);
-      dw.b(s.c_union);
-      dw.b(s.ref_struct);
-      dw.b(s.linear);
-      dw.b(s.distinct);
-      dw.b(s.c_enum);
-      dw.b(s.c_opaque);
-      daw.write_builtin_anns(s.annotations);
-      daw.write_user_anns(s.user_annotations);
+      dw.WriteBool(false);
+      dw.WriteBool(has_private_fields);
+      dw.WriteBool(s.c_layout);
+      dw.WriteBool(s.c_union);
+      dw.WriteBool(s.ref_struct);
+      dw.WriteBool(s.linear);
+      dw.WriteBool(s.distinct);
+      dw.WriteBool(s.c_enum);
+      dw.WriteBool(s.c_opaque);
+      daw.WriteBuiltinAnns(s.annotations);
+      daw.WriteUserAnns(s.user_annotations);
 
-      write_struct_layout_surface(lw, law, program, s);
+      WriteStructLayoutSurface(lw, law, program, s);
 
-      bw.str(s.name);
+      bw.WriteString(s.name);
       uint16_t sb = 0;
       if (s.linear) {
         sb |= (1u << 0);
@@ -881,44 +879,44 @@ SplitSurfaceHash compute_package_split_surface(const Program& program,
       if (s.promised_plain) {
         sb |= (1u << 9);
       }
-      bw.u16(sb);
-      baw.write_fn_ref(s.destructor);
-      baw.write_cap_formulas(s.cap_formulas);
+      bw.WriteU16(sb);
+      baw.WriteFnRef(s.destructor);
+      baw.WriteCapFormulas(s.cap_formulas);
     }
 
     // 2. Enumerations
     for (const auto& e : m.enumerations) {
-      if (!is_pkg_exported_name(m, e.public_symbol, e.name)) {
+      if (!IsPkgExportedName(m, e.public_symbol, e.name)) {
         continue;
       }
-      reach.mark_enum(&e, &m);
-      dw.str(e.name);
-      dw.str(e.module_name);
-      daw.write_type(e.type);
-      daw.write_opt_type(e.repr_type);
-      daw.write_generic_params(e.generics);
-      dw.b(e.ref_enum);
-      dw.b(e.linear);
-      dw.varu(e.variants.size());
+      reach.MarkEnum(&e, &m);
+      dw.WriteString(e.name);
+      dw.WriteString(e.module_name);
+      daw.WriteType(e.type);
+      daw.WriteOptType(e.repr_type);
+      daw.WriteGenericParams(e.generics);
+      dw.WriteBool(e.ref_enum);
+      dw.WriteBool(e.linear);
+      dw.WriteVarUint(e.variants.size());
       for (const auto& v : e.variants) {
-        dw.str(v.name);
-        dw.b(v.wraps);
-        dw.b(v.inactive);
-        dw.b(v.has_discriminant);
-        dw.wide(v.discriminant_value);
-        dw.varu(v.fields.size());
+        dw.WriteString(v.name);
+        dw.WriteBool(v.wraps);
+        dw.WriteBool(v.inactive);
+        dw.WriteBool(v.has_discriminant);
+        dw.WriteWide(v.discriminant_value);
+        dw.WriteVarUint(v.fields.size());
         for (const auto& f : v.fields) {
-          dw.str(f.name);
-          daw.write_type(f.type);
+          dw.WriteString(f.name);
+          daw.WriteType(f.type);
         }
-        daw.write_user_anns(v.user_annotations);
+        daw.WriteUserAnns(v.user_annotations);
       }
-      daw.write_builtin_anns(e.annotations);
-      daw.write_user_anns(e.user_annotations);
+      daw.WriteBuiltinAnns(e.annotations);
+      daw.WriteUserAnns(e.user_annotations);
 
-      write_enum_layout_surface(lw, law, program, e);
+      WriteEnumLayoutSurface(lw, law, program, e);
 
-      bw.str(e.name);
+      bw.WriteString(e.name);
       uint16_t eb = 0;
       if (e.linear) {
         eb |= (1u << 0);
@@ -950,125 +948,125 @@ SplitSurfaceHash compute_package_split_surface(const Program& program,
       if (e.promised_plain) {
         eb |= (1u << 9);
       }
-      bw.u16(eb);
-      baw.write_fn_ref(e.destructor);
-      baw.write_cap_formulas(e.cap_formulas);
+      bw.WriteU16(eb);
+      baw.WriteFnRef(e.destructor);
+      baw.WriteCapFormulas(e.cap_formulas);
     }
 
     // 3. Interfaces
     for (const auto& iface : m.interfaces) {
-      if (!is_pkg_exported_name(m, iface.public_symbol, iface.name)) {
+      if (!IsPkgExportedName(m, iface.public_symbol, iface.name)) {
         continue;
       }
-      dw.str(iface.name);
-      dw.str(iface.module_name);
-      dw.b(iface.unsafe_interface);
-      daw.write_generic_params(iface.generics);
-      daw.write_builtin_anns(iface.annotations);
-      dw.varu(iface.requirements.size());
+      dw.WriteString(iface.name);
+      dw.WriteString(iface.module_name);
+      dw.WriteBool(iface.unsafe_interface);
+      daw.WriteGenericParams(iface.generics);
+      daw.WriteBuiltinAnns(iface.annotations);
+      dw.WriteVarUint(iface.requirements.size());
       for (const auto& req : iface.requirements) {
-        write_fn_decl_signature(dw, daw, req);
-        write_fn_borrow_surface(bw, baw, req);
-        reach.mark_type(req.result);
+        WriteFnDeclSignature(dw, daw, req);
+        WriteFnBorrowSurface(bw, baw, req);
+        reach.MarkType(req.result);
         for (const auto& p : req.parameters) {
-          reach.mark_type(p.type);
+          reach.MarkType(p.type);
         }
         if (req.has_default_body && req.body) {
-          reach.mark_stmt(*req.body);
-          dw.normalize_locals = true;
-          dw.local_sym_map.clear();
-          daw.write_opt_stmt(req.body.get());
-          dw.local_sym_map.clear();
-          dw.normalize_locals = false;
-          iw.local_sym_map.clear();
-          iw.str(iface.name);
-          iw.str(req.name);
-          iaw.write_opt_stmt(req.body.get());
+          reach.MarkStmt(*req.body);
+          dw.normalize_locals_ = true;
+          dw.local_sym_map_.clear();
+          daw.WriteOptStmt(req.body.get());
+          dw.local_sym_map_.clear();
+          dw.normalize_locals_ = false;
+          iw.local_sym_map_.clear();
+          iw.WriteString(iface.name);
+          iw.WriteString(req.name);
+          iaw.WriteOptStmt(req.body.get());
         }
       }
-      dw.varu(iface.types.size());
+      dw.WriteVarUint(iface.types.size());
       for (const auto& at : iface.types) {
-        dw.str(at.name);
-        daw.write_opt_type(at.type);
-        dw.b(at.ref);
-        daw.write_generic_params(at.bound);
+        dw.WriteString(at.name);
+        daw.WriteOptType(at.type);
+        dw.WriteBool(at.ref);
+        daw.WriteGenericParams(at.bound);
       }
-      dw.varu(iface.constants.size());
+      dw.WriteVarUint(iface.constants.size());
       for (const auto& ac : iface.constants) {
-        dw.str(ac.name);
-        daw.write_type(ac.type);
+        dw.WriteString(ac.name);
+        daw.WriteType(ac.type);
       }
     }
 
     // 4. Functions (exported signatures vs borrow contract vs
     // inline/generic/const bodies)
     for (const auto& f : m.functions) {
-      if (!is_pkg_exported_fn(m, f)) {
+      if (!IsPkgExportedFn(m, f)) {
         continue;
       }
-      write_fn_decl_signature(dw, daw, f);
-      write_fn_borrow_surface(bw, baw, f);
-      reach.mark_type(f.result);
+      WriteFnDeclSignature(dw, daw, f);
+      WriteFnBorrowSurface(bw, baw, f);
+      reach.MarkType(f.result);
       for (const auto& p : f.parameters) {
-        reach.mark_type(p.type);
+        reach.MarkType(p.type);
       }
-      if (fn_contributes_inline_body(f)) {
+      if (FnContributesInlineBody(f)) {
         reach.visited_fns.insert(&f);
         if (f.body) {
-          reach.mark_stmt(*f.body);
+          reach.MarkStmt(*f.body);
         }
         if (f.async_function && f.async_poll && f.async_poll->body) {
-          reach.mark_stmt(*f.async_poll->body);
+          reach.MarkStmt(*f.async_poll->body);
         }
-        iw.local_sym_map.clear();
-        iw.str(f.name);
-        iw.str(f.inline_hint);
-        iw.b(f.const_fn);
-        iaw.write_generic_params(f.generics);
-        iaw.write_opt_stmt(f.body.get());
+        iw.local_sym_map_.clear();
+        iw.WriteString(f.name);
+        iw.WriteString(f.inline_hint);
+        iw.WriteBool(f.const_fn);
+        iaw.WriteGenericParams(f.generics);
+        iaw.WriteOptStmt(f.body.get());
         if (f.async_function && f.async_poll && f.async_poll->body) {
-          iaw.write_opt_stmt(f.async_poll->body.get());
+          iaw.WriteOptStmt(f.async_poll->body.get());
         }
       }
     }
 
     // 5. Exported constants, aliases, statics
     for (const auto& c : m.constants) {
-      if (!is_pkg_exported_name(m, c.public_symbol, c.name)) {
+      if (!IsPkgExportedName(m, c.public_symbol, c.name)) {
         continue;
       }
       reach.visited_consts.insert(&c);
-      reach.mark_type(c.type);
+      reach.MarkType(c.type);
       if (c.expr) {
-        reach.mark_expr(*c.expr);
+        reach.MarkExpr(*c.expr);
       }
-      dw.str(c.name);
-      dw.str(c.link_name);
-      daw.write_type(c.type);
-      iw.local_sym_map.clear();
-      iw.str(c.name);
-      iaw.write_opt_expr(c.expr.get());
+      dw.WriteString(c.name);
+      dw.WriteString(c.link_name);
+      daw.WriteType(c.type);
+      iw.local_sym_map_.clear();
+      iw.WriteString(c.name);
+      iaw.WriteOptExpr(c.expr.get());
     }
     for (const auto& al : m.aliases) {
-      if (!is_pkg_exported_name(m, al.public_symbol, al.name)) {
+      if (!IsPkgExportedName(m, al.public_symbol, al.name)) {
         continue;
       }
-      reach.mark_type(al.target);
+      reach.MarkType(al.target);
       if (al.resolved) {
-        reach.mark_type(*al.resolved);
+        reach.MarkType(*al.resolved);
       }
-      dw.str(al.name);
-      daw.write_type(al.target);
-      daw.write_generic_params(al.generics);
-      daw.write_opt_type(al.resolved);
+      dw.WriteString(al.name);
+      daw.WriteType(al.target);
+      daw.WriteGenericParams(al.generics);
+      daw.WriteOptType(al.resolved);
     }
     for (const auto& g : m.globals) {
-      if (g.is_static && is_pkg_exported_name(m, g.public_symbol, g.name)) {
-        reach.mark_type(g.type);
-        dw.str(g.name);
-        dw.str(g.link_name);
-        daw.write_type(g.type);
-        dw.b(g.mutable_binding);
+      if (g.is_static && IsPkgExportedName(m, g.public_symbol, g.name)) {
+        reach.MarkType(g.type);
+        dw.WriteString(g.name);
+        dw.WriteString(g.link_name);
+        daw.WriteType(g.type);
+        dw.WriteBool(g.mutable_binding);
       }
     }
   }
@@ -1082,17 +1080,17 @@ SplitSurfaceHash compute_package_split_surface(const Program& program,
                      std::tie(b->module_name, b->name);
             });
   for (const Structure* s : reach.extra_private_structs) {
-    write_struct_layout_surface(lw, law, program, *s);
-    bw.str(s->module_name);
-    bw.str(s->name);
-    baw.write_cap_formulas(s->cap_formulas);
-    iw.str(s->module_name);
-    iw.str(s->name);
-    iaw.write_type(s->type);
-    iaw.write_generic_params(s->generics);
+    WriteStructLayoutSurface(lw, law, program, *s);
+    bw.WriteString(s->module_name);
+    bw.WriteString(s->name);
+    baw.WriteCapFormulas(s->cap_formulas);
+    iw.WriteString(s->module_name);
+    iw.WriteString(s->name);
+    iaw.WriteType(s->type);
+    iaw.WriteGenericParams(s->generics);
     for (const auto& fld : s->fields) {
-      iw.str(fld.name);
-      iaw.write_type(fld.type);
+      iw.WriteString(fld.name);
+      iaw.WriteType(fld.type);
     }
   }
   std::sort(reach.extra_private_enums.begin(), reach.extra_private_enums.end(),
@@ -1101,14 +1099,14 @@ SplitSurfaceHash compute_package_split_surface(const Program& program,
                      std::tie(b->module_name, b->name);
             });
   for (const Enumeration* e : reach.extra_private_enums) {
-    write_enum_layout_surface(lw, law, program, *e);
-    bw.str(e->module_name);
-    bw.str(e->name);
-    baw.write_cap_formulas(e->cap_formulas);
-    iw.str(e->module_name);
-    iw.str(e->name);
-    iaw.write_type(e->type);
-    iaw.write_generic_params(e->generics);
+    WriteEnumLayoutSurface(lw, law, program, *e);
+    bw.WriteString(e->module_name);
+    bw.WriteString(e->name);
+    baw.WriteCapFormulas(e->cap_formulas);
+    iw.WriteString(e->module_name);
+    iw.WriteString(e->name);
+    iaw.WriteType(e->type);
+    iaw.WriteGenericParams(e->generics);
   }
   std::sort(reach.extra_private_fns.begin(), reach.extra_private_fns.end(),
             [](const Function* a, const Function* b) {
@@ -1116,10 +1114,10 @@ SplitSurfaceHash compute_package_split_surface(const Program& program,
                      std::tie(b->link_name, b->name);
             });
   for (const Function* f : reach.extra_private_fns) {
-    write_fn_decl_signature(iw, iaw, *f);
-    write_fn_borrow_surface(bw, baw, *f);
-    iw.local_sym_map.clear();
-    iaw.write_opt_stmt(f->body.get());
+    WriteFnDeclSignature(iw, iaw, *f);
+    WriteFnBorrowSurface(bw, baw, *f);
+    iw.local_sym_map_.clear();
+    iaw.WriteOptStmt(f->body.get());
   }
   std::sort(reach.extra_private_consts.begin(),
             reach.extra_private_consts.end(),
@@ -1128,11 +1126,11 @@ SplitSurfaceHash compute_package_split_surface(const Program& program,
                      std::tie(b->link_name, b->name);
             });
   for (const Constant* c : reach.extra_private_consts) {
-    iw.str(c->name);
-    iw.str(c->link_name);
-    iaw.write_type(c->type);
-    iw.local_sym_map.clear();
-    iaw.write_opt_expr(c->expr.get());
+    iw.WriteString(c->name);
+    iw.WriteString(c->link_name);
+    iaw.WriteType(c->type);
+    iw.local_sym_map_.clear();
+    iaw.WriteOptExpr(c->expr.get());
   }
 
   // Include package-owned conformances in decl digest cleanly (sorted by key
@@ -1166,15 +1164,15 @@ SplitSurfaceHash compute_package_split_surface(const Program& program,
     }
   }
   std::sort(conf_keys.begin(), conf_keys.end());
-  dw.varu(conf_keys.size());
+  dw.WriteVarUint(conf_keys.size());
   for (const auto& k : conf_keys) {
-    dw.str(k);
+    dw.WriteString(k);
   }
 
-  const std::string decl_bytes = dw.finish_with_strings();
-  const std::string layout_bytes = lw.finish_with_strings();
-  const std::string borrow_bytes = bw.finish_with_strings();
-  const std::string inline_bytes = iw.finish_with_strings();
+  const std::string decl_bytes = dw.FinishWithStrings();
+  const std::string layout_bytes = lw.FinishWithStrings();
+  const std::string borrow_bytes = bw.FinishWithStrings();
+  const std::string inline_bytes = iw.FinishWithStrings();
   return compute_split_surface_hash(decl_bytes, layout_bytes, borrow_bytes,
                                     inline_bytes);
 }
@@ -1186,7 +1184,7 @@ bool package_has_replace_bit(const Program& program,
       continue;
     }
     for (const auto& f : u->module.functions) {
-      if (!is_pkg_exported_fn(u->module, f)) {
+      if (!IsPkgExportedFn(u->module, f)) {
         continue;
       }
       if (std::ranges::any_of(f.replaces_parameters,
@@ -1229,8 +1227,7 @@ std::optional<std::vector<PackageSnapshotDep>> compute_package_snapshot_deps(
       exported_fns.emplace(u->module.name + "::" + f.name, &f);
       if (!f.link_name.empty()) {
         link_to_pkg_inline.emplace(
-            f.link_name,
-            std::pair{u->package_id, fn_contributes_inline_body(f)});
+            f.link_name, std::pair{u->package_id, FnContributesInlineBody(f)});
       }
     }
   }
@@ -1265,7 +1262,7 @@ std::optional<std::vector<PackageSnapshotDep>> compute_package_snapshot_deps(
         if (const auto fit =
                 exported_fns.find(du.module.name + "::" + sym.name);
             fit != exported_fns.end() &&
-            fn_contributes_inline_body(*fit->second)) {
+            FnContributesInlineBody(*fit->second)) {
           mask |= surface_facet_mask(SurfaceFacet::Inline);
         }
       } else if (sym.kind == Unit::ImportedSymbol::Constant) {
@@ -1286,24 +1283,24 @@ std::optional<std::vector<PackageSnapshotDep>> compute_package_snapshot_deps(
     }
     for (const auto& s : u->module.structures) {
       for (const auto& fld : s.fields) {
-        scan_type_deps(fld.type, nominal_to_pkg, package_id, dep_masks, true);
+        ScanTypeDeps(fld.type, nominal_to_pkg, package_id, dep_masks, true);
       }
     }
     for (const auto& e : u->module.enumerations) {
       for (const auto& v : e.variants) {
         for (const auto& fld : v.fields) {
-          scan_type_deps(fld.type, nominal_to_pkg, package_id, dep_masks, true);
+          ScanTypeDeps(fld.type, nominal_to_pkg, package_id, dep_masks, true);
         }
       }
     }
     for (const auto& f : u->module.functions) {
       for (const auto& p : f.parameters) {
-        scan_type_deps(p.type, nominal_to_pkg, package_id, dep_masks, true);
+        ScanTypeDeps(p.type, nominal_to_pkg, package_id, dep_masks, true);
       }
-      scan_type_deps(f.result, nominal_to_pkg, package_id, dep_masks, true);
+      ScanTypeDeps(f.result, nominal_to_pkg, package_id, dep_masks, true);
       if (f.body) {
-        scan_stmt_deps(*f.body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                       package_id, dep_masks);
+        ScanStmtDeps(*f.body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                     package_id, dep_masks);
       }
     }
     for (const auto& sm : u->module.synthesized_methods) {
@@ -1311,65 +1308,64 @@ std::optional<std::vector<PackageSnapshotDep>> compute_package_snapshot_deps(
         continue;
       }
       for (const auto& p : sm->parameters) {
-        scan_type_deps(p.type, nominal_to_pkg, package_id, dep_masks, true);
+        ScanTypeDeps(p.type, nominal_to_pkg, package_id, dep_masks, true);
       }
-      scan_type_deps(sm->result, nominal_to_pkg, package_id, dep_masks, true);
+      ScanTypeDeps(sm->result, nominal_to_pkg, package_id, dep_masks, true);
       if (sm->body) {
-        scan_stmt_deps(*sm->body, mod_to_pkg, nominal_to_pkg,
-                       link_to_pkg_inline, package_id, dep_masks);
+        ScanStmtDeps(*sm->body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                     package_id, dep_masks);
       }
     }
     for (const auto& iface : u->module.interfaces) {
       for (const auto& req : iface.requirements) {
         for (const auto& p : req.parameters) {
-          scan_type_deps(p.type, nominal_to_pkg, package_id, dep_masks, true);
+          ScanTypeDeps(p.type, nominal_to_pkg, package_id, dep_masks, true);
         }
-        scan_type_deps(req.result, nominal_to_pkg, package_id, dep_masks, true);
+        ScanTypeDeps(req.result, nominal_to_pkg, package_id, dep_masks, true);
         if (req.body) {
-          scan_stmt_deps(*req.body, mod_to_pkg, nominal_to_pkg,
-                         link_to_pkg_inline, package_id, dep_masks);
+          ScanStmtDeps(*req.body, mod_to_pkg, nominal_to_pkg,
+                       link_to_pkg_inline, package_id, dep_masks);
         }
       }
       for (const auto& at : iface.types) {
         if (at.type) {
-          scan_type_deps(*at.type, nominal_to_pkg, package_id, dep_masks, true);
+          ScanTypeDeps(*at.type, nominal_to_pkg, package_id, dep_masks, true);
         }
         if (at.resolved) {
-          scan_type_deps(*at.resolved, nominal_to_pkg, package_id, dep_masks,
-                         true);
+          ScanTypeDeps(*at.resolved, nominal_to_pkg, package_id, dep_masks,
+                       true);
         }
       }
       for (const auto& ac : iface.constants) {
-        scan_type_deps(ac.type, nominal_to_pkg, package_id, dep_masks, true);
+        ScanTypeDeps(ac.type, nominal_to_pkg, package_id, dep_masks, true);
         if (ac.resolved) {
-          scan_type_deps(*ac.resolved, nominal_to_pkg, package_id, dep_masks,
-                         true);
+          ScanTypeDeps(*ac.resolved, nominal_to_pkg, package_id, dep_masks,
+                       true);
         }
       }
     }
     for (const auto& c : u->module.constants) {
-      scan_type_deps(c.type, nominal_to_pkg, package_id, dep_masks, true);
+      ScanTypeDeps(c.type, nominal_to_pkg, package_id, dep_masks, true);
       if (c.expr) {
-        scan_ast_deps(*c.expr, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
-                      package_id, dep_masks);
+        ScanAstDeps(*c.expr, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                    package_id, dep_masks);
       }
     }
     for (const auto& al : u->module.aliases) {
-      scan_type_deps(al.target, nominal_to_pkg, package_id, dep_masks, true);
+      ScanTypeDeps(al.target, nominal_to_pkg, package_id, dep_masks, true);
       if (al.resolved) {
-        scan_type_deps(*al.resolved, nominal_to_pkg, package_id, dep_masks,
-                       true);
+        ScanTypeDeps(*al.resolved, nominal_to_pkg, package_id, dep_masks, true);
       }
     }
     for (const auto& g : u->module.globals) {
       if (g.annotation) {
-        scan_type_deps(*g.annotation, nominal_to_pkg, package_id, dep_masks,
-                       true);
+        ScanTypeDeps(*g.annotation, nominal_to_pkg, package_id, dep_masks,
+                     true);
       }
-      scan_type_deps(g.type, nominal_to_pkg, package_id, dep_masks, true);
+      ScanTypeDeps(g.type, nominal_to_pkg, package_id, dep_masks, true);
       if (g.initializer) {
-        scan_ast_deps(*g.initializer, mod_to_pkg, nominal_to_pkg,
-                      link_to_pkg_inline, package_id, dep_masks);
+        ScanAstDeps(*g.initializer, mod_to_pkg, nominal_to_pkg,
+                    link_to_pkg_inline, package_id, dep_masks);
       }
     }
   }

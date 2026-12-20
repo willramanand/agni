@@ -13,8 +13,8 @@ void Require(bool ok, const char* message) {
 }
 
 void CheckWireBytes() {
-  using crux::snapshot_internal::decode_program_tables;
-  using crux::snapshot_internal::encode_program_tables;
+  using crux::snapshot_internal::DecodeProgramTables;
+  using crux::snapshot_internal::EncodeProgramTables;
   using crux::snapshot_internal::ProgramTablesBlob;
 
   // Nonempty first and last categories expose changes in order or framing.
@@ -48,30 +48,30 @@ void CheckWireBytes() {
   layout.align = 4;
   tables.nominal_depths["S"] = 2;
   tables.static_assert_reqs.push_back({"a", {}, "b"});
-  Require(encode_program_tables(tables) == wire, "program tables field order");
+  Require(EncodeProgramTables(tables) == wire, "program tables field order");
   ProgramTablesBlob decoded;
-  Require(decode_program_tables(wire, decoded), "read existing bytes");
+  Require(DecodeProgramTables(wire, decoded), "read existing bytes");
   Require(decoded.alias_result_positions == 128 &&
               decoded.struct_instances.size() == 1 &&
               decoded.struct_instances[0].payload ==
                   tables.struct_instances[0].payload &&
               decoded.nominal_layouts.at("S").align == 4 &&
               decoded.static_assert_reqs.size() == 1 &&
-              encode_program_tables(decoded) == wire,
+              EncodeProgramTables(decoded) == wire,
           "re-encode existing bytes");
 
   for (size_t end = 0; end < wire.size(); ++end) {
     ProgramTablesBlob truncated;
-    Require(!decode_program_tables(wire.substr(0, end), truncated),
+    Require(!DecodeProgramTables(wire.substr(0, end), truncated),
             "truncated tables");
   }
   ProgramTablesBlob extra;
-  Require(!decode_program_tables(std::string(wire) + "!", extra),
+  Require(!DecodeProgramTables(std::string(wire) + "!", extra),
           "unexpected trailing data");
   auto invalid = std::string(wire);
   invalid.front() = 2;
   ProgramTablesBlob bad_flag;
-  Require(!decode_program_tables(invalid, bad_flag), "invalid boolean");
+  Require(!DecodeProgramTables(invalid, bad_flag), "invalid boolean");
 }
 }  // namespace
 
