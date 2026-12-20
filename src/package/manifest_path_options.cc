@@ -88,13 +88,16 @@ std::expected<fs::path, Error> ResolveEnvManifestPath(const std::string& text,
                                        "} sub-path must be relative, without "
                                        "'..'");
   }
-  const auto value = crux::EnvironmentValue(name.c_str());
-  if (!value || value->empty()) {
+  const auto value = crux::TryEnvironmentValue(name.c_str());
+  if (!value) {
+    return PackageError("PKG0002", where + " " + value.error());
+  }
+  if (!*value || (*value)->empty()) {
     return PackageError("PKG0002",
                         where + " environment variable " + name + " is not set");
   }
   std::error_code error;
-  const fs::path base_given(*value);
+  const fs::path base_given(**value);
   if (!base_given.is_absolute()) {
     return PackageError("PKG0001", where + " environment variable " + name +
                                        " must hold an absolute path");

@@ -408,8 +408,12 @@ std::expected<RegistryConfig, Error> try_resolve_registry_config(const fs::path&
 
     std::string key = name_or_url;
     if (key.empty()) {
-        if (const auto env_url = AgniEnv("REGISTRY_URL"); env_url && !env_url->empty()) {
-            key = *env_url;
+        const auto env_url = TryAgniEnv("REGISTRY_URL");
+        if (!env_url) {
+            return reg_error("PKG0002", env_url.error());
+        }
+        if (*env_url && !(*env_url)->empty()) {
+            key = **env_url;
         } else {
             key = chosen_default;
         }
@@ -465,11 +469,15 @@ RegistryConfig resolve_registry_config(const fs::path& project_root, const std::
 
 std::expected<std::optional<std::string>, Error> try_load_registry_token(
     const RegistryConfig& cfg) {
-    if (const auto env_tok = AgniEnv("REGISTRY_TOKEN"); env_tok && !env_tok->empty()) {
-        if (!valid_bearer_token_syntax(*env_tok)) {
+    const auto env_tok = TryAgniEnv("REGISTRY_TOKEN");
+    if (!env_tok) {
+        return reg_error("PKG0003", env_tok.error());
+    }
+    if (*env_tok && !(*env_tok)->empty()) {
+        if (!valid_bearer_token_syntax(**env_tok)) {
             return reg_error("PKG0003", "AGNI_REGISTRY_TOKEN contains invalid token characters");
         }
-        return std::optional<std::string>(*env_tok);
+        return std::optional<std::string>(**env_tok);
     }
     const auto cfg_dir = try_registry_config_dir();
     if (!cfg_dir) {

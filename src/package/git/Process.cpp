@@ -53,20 +53,20 @@ std::map<fs::path, GitSource>& registry() {
 }
 
 std::optional<fs::path> absolute_environment(const char* name) {
-    const auto value = EnvironmentValue(name);
-    if (!value || value->empty()) {
+    const auto value = TryEnvironmentValue(name);
+    if (!value || !*value || (*value)->empty()) {
         return std::nullopt;
     }
-    fs::path path(*value);
+    fs::path path(**value);
     return path.is_absolute() ? std::optional<fs::path>(path) : std::nullopt;
 }
 
 std::optional<fs::path> absolute_agni_env_path(const char* suffix) {
-    const auto value = AgniEnv(suffix);
-    if (!value || value->empty()) {
+    const auto value = TryAgniEnv(suffix);
+    if (!value || !*value || (*value)->empty()) {
         return std::nullopt;
     }
-    fs::path path(*value);
+    fs::path path(**value);
     return path.is_absolute() ? std::optional<fs::path>(path) : std::nullopt;
 }
 
@@ -83,7 +83,11 @@ std::expected<std::string, Error> git_program() {
     constexpr char separator = ':';
     constexpr const char* name = "git";
 #endif
-    const auto path = EnvironmentValue("PATH").value_or(std::string{});
+    const auto path_val = TryEnvironmentValue("PATH");
+    if (!path_val) {
+        return git_error("PKG0002", path_val.error());
+    }
+    const auto path = path_val->value_or(std::string{});
     for (size_t start = 0; start <= path.size();) {
         auto end = path.find(separator, start);
         if (end == std::string::npos) {

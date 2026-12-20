@@ -59,20 +59,20 @@ std::string ascii_lower(std::string_view s) {
 } // namespace
 
 std::optional<fs::path> abs_env_path(const char* name) {
-    const auto v = EnvironmentValue(name);
-    if (!v || v->empty()) {
+    const auto v = TryEnvironmentValue(name);
+    if (!v || !*v || (*v)->empty()) {
         return std::nullopt;
     }
-    fs::path p(*v);
+    fs::path p(**v);
     return p.is_absolute() ? std::optional<fs::path>(p) : std::nullopt;
 }
 
 std::optional<fs::path> abs_agni_env_path(const char* suffix) {
-    const auto v = AgniEnv(suffix);
-    if (!v || v->empty()) {
+    const auto v = TryAgniEnv(suffix);
+    if (!v || !*v || (*v)->empty()) {
         return std::nullopt;
     }
-    fs::path p(*v);
+    fs::path p(**v);
     return p.is_absolute() ? std::optional<fs::path>(p) : std::nullopt;
 }
 
@@ -98,8 +98,8 @@ std::string json_text_view(const std::vector<uint8_t>& bytes) {
 }
 
 bool allow_insecure_registry() {
-    if (const auto v = AgniEnv("ALLOW_INSECURE_REGISTRY")) {
-        return *v == "1" || ascii_lower(*v) == "true";
+    if (const auto v = TryAgniEnv("ALLOW_INSECURE_REGISTRY"); v && *v) {
+        return **v == "1" || ascii_lower(**v) == "true";
     }
     return false;
 }
@@ -345,7 +345,11 @@ std::expected<std::string, Error> find_curl_program() {
     constexpr char sep = ':';
     constexpr const char* name = "curl";
 #endif
-    const auto path_env = EnvironmentValue("PATH").value_or(std::string{});
+    const auto path_val = TryEnvironmentValue("PATH");
+    if (!path_val) {
+        return reg_error("PKG0002", path_val.error());
+    }
+    const auto path_env = path_val->value_or(std::string{});
     for (size_t start = 0; start <= path_env.size();) {
         auto end = path_env.find(sep, start);
         if (end == std::string::npos) {

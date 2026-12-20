@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <expected>
 #include <set>
 #include <string>
 #include <tuple>
 #include <utility>
 
+#include "package/error.h"
 #include "package/features.h"
 #include "package/lock_format.h"
 #include "package/package_graph.h"
@@ -15,11 +17,13 @@
 
 namespace crux::project::internal {
 
-toml::table EncodeLock(const Graph& graph) {
+std::expected<toml::table, Error> EncodeLock(const Graph& graph) {
   // H5.3a slice 2 (D-H5.6): format 2 records each package's default feature
   // resolution (no CLI choice); a package with none enabled has no `features`
   // row.
-  const auto features = ResolveFeatures(graph, {});
+  const auto features_res = TryResolveFeatures(graph, {});
+  if (!features_res) return std::unexpected(features_res.error());
+  const auto& features = *features_res;
   const bool has_registry =
       std::any_of(graph.packages.begin(), graph.packages.end(),
                   [](const auto& kv) { return !kv.second.registry.empty(); });

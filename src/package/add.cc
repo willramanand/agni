@@ -695,7 +695,9 @@ std::expected<void, Error> TryAddDependency(const fs::path& root,
   if (auto ok = internal::WritableMetadata(lock); !ok) return ok;
   // Check both sizes before writing either, so a refusal leaves the pair
   // consistent.
-  auto fresh_lock = internal::EncodeLock(*candidate);
+  auto encoded_lock = internal::EncodeLock(*candidate);
+  if (!encoded_lock) return std::unexpected(encoded_lock.error());
+  auto fresh_lock = std::move(*encoded_lock);
   if (existing_lock) {
     fresh_lock =
         internal::WithCImportRows(std::move(fresh_lock), *existing_lock);
@@ -897,7 +899,9 @@ std::expected<Graph, Error> TryUpdate(const fs::path& root,
       }
     }
   }
-  auto fresh = internal::EncodeLock(*graph);
+  auto encoded = internal::EncodeLock(*graph);
+  if (!encoded) return std::unexpected(encoded.error());
+  auto fresh = std::move(*encoded);
   if (old) {
     fresh = internal::WithCImportRows(std::move(fresh), *old);
   }

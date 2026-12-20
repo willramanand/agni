@@ -1,15 +1,17 @@
 #ifndef AGNI_SRC_PACKAGE_LOCK_WRITER_H_
 #define AGNI_SRC_PACKAGE_LOCK_WRITER_H_
 
+#include <expected>
 #include <set>
 #include <string>
 
+#include "package/error.h"
 #include "package/package_graph.h"
 #include "toml_include.hpp"
 
 namespace crux::project::internal {
 
-toml::table EncodeLock(const Graph& graph);
+std::expected<toml::table, Error> EncodeLock(const Graph& graph);
 
 std::set<std::string> LockPackageIds(const toml::table& data);
 

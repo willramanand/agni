@@ -79,9 +79,11 @@ std::expected<Graph, Error> TryResolve(const fs::path& root, bool locked,
         scope->logical_root, scope->logical_members, &kept_pins,
         &kept_reg_pins);
     if (!graph) return std::unexpected(graph.error());
+    auto encoded = internal::EncodeLock(*graph);
+    if (!encoded) return std::unexpected(encoded.error());
     if (auto ok = internal::WriteMetadata(
             lock, internal::FormatDocument(internal::WithCImportRows(
-                      internal::EncodeLock(*graph), *data)));
+                      std::move(*encoded), *data)));
         !ok) {
       return std::unexpected(ok.error());
     }
@@ -105,8 +107,10 @@ std::expected<Graph, Error> TryResolve(const fs::path& root, bool locked,
                        " fetch explicitly before checking");
   }
   if (prepare) {
+    auto encoded = internal::EncodeLock(*graph);
+    if (!encoded) return std::unexpected(encoded.error());
     if (auto ok = internal::WriteMetadata(
-            lock, internal::FormatDocument(internal::EncodeLock(*graph)));
+            lock, internal::FormatDocument(*encoded));
         !ok) {
       return std::unexpected(ok.error());
     }

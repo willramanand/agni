@@ -87,11 +87,7 @@ void WriteLinkCrt(const fs::path& file,
   for (size_t i = 0; i < rows.size() && i < kMaxLinkCrtEntries; ++i) {
     text += rows[i].first + (rows[i].second ? " 1\n" : " 0\n");
   }
-  try {
-    ReplaceFileContents(file, text);  // Wave R6: replace when platform callers use Try*
-  } catch (
-      const std::exception&) {  // NOLINT(bugprone-empty-catch): advisory cache
-  }
+  (void)TryReplaceFileContents(file, text);  // advisory cache
 }
 
 constexpr std::string_view kLinkLibraryLockKey = "link_library";

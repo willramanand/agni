@@ -703,7 +703,9 @@ std::expected<std::optional<Graph>, Error> ReadLockedGraph(
   selections.erase("c_import");
   selections.erase("c_source");
   selections.erase("link_library");  // CI.2
-  if (selections != EncodeLock(graph)) {
+  auto encoded = EncodeLock(graph);
+  if (!encoded) return std::unexpected(encoded.error());
+  if (selections != *encoded) {
     return PackageError(
         "PKG0007",
         "locked metadata is inconsistent with its declared selections");
