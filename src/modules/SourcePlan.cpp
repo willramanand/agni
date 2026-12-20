@@ -15,9 +15,9 @@
 #include <map>
 #include <memory>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -103,182 +103,191 @@ void assign_package_labels(SourcePlan& plan) {
 std::unique_ptr<SourcePlan> read_source_plan(Source& diagnostics, const fs::path& path,
                                              const std::string* text) {
     Source input{path.string(), {}, {}};
-    try {
-        auto read =
-            text ? BoundedRead{BoundedRead::kOk, *text} : ReadBounded(path, MetadataSizeLimit());
-        if (read.status == BoundedRead::kOk && read.text.size() > MetadataSizeLimit()) {
-            read.status = BoundedRead::kTooLarge;
-        }
-        if (read.status == BoundedRead::kTooLarge) {
-            throw std::runtime_error("compiler source plan exceeds " + MetadataSizeLimitText());
-        }
-        if (read.status != BoundedRead::kOk) {
-            throw std::runtime_error("cannot read compiler source plan " + path.string());
-        }
-        input.text = std::move(read.text);
-        auto data = toml::parse(input.text);
-        for (const auto& [key, unused] : data) {
-            (void)unused;
-            if (key.str() != "schema_version" && key.str() != "entry_package" &&
-                key.str() != "packages" && key.str() != "profiles") {
-                throw std::runtime_error("unknown source-plan field: " + std::string(key.str()));
-            }
-        }
-        if (data["schema_version"].value<int64_t>() != 2) {
-            throw std::runtime_error("unsupported compiler source-plan schema; expected version 2");
-        }
-        auto result = std::make_unique<SourcePlan>();
-        // H5.3a slice 2 (schema 2): `profiles` = the active chain (own name, then what it
-        // inherits: at most one custom name over dev / release, D-H5.7); `features` /
-        // `declared_features` per package. Bounded like the manifest (D-H5.5) and checked by
-        // spelling; values are never echoed.
-        if (data.contains("profiles")) {
-            const auto* chain = data["profiles"].as_array();
-            if (!chain || chain->empty() || chain->size() > 2 ||
-                !std::all_of(chain->begin(), chain->end(), [](const toml::node& name) {
-                    const auto* text = name.as_string();
-                    return text && valid_build_name(text->get());
-                })) {
-                throw std::runtime_error("source-plan profiles must be 1 or 2 profile names");
-            }
-            for (const auto& name : *chain) {
-                result->profiles.push_back(name.as_string()->get());
-            }
-            const auto& base = result->profiles.back();
-            if (base != "dev" && base != "release") {
-                throw std::runtime_error("source-plan profiles must end in dev or release");
-            }
-        }
-        const auto names = [](const toml::table& table, std::string_view key) {
-            std::vector<std::string> list;
-            if (!table.contains(key)) {
-                return list;
-            }
-            const auto* array = table[key].as_array();
-            if (!array || array->size() > max_build_features) {
-                throw std::runtime_error("source-plan package " + std::string(key) +
-                                         " must be an array of at most " +
-                                         std::to_string(max_build_features) + " names");
-            }
-            for (const auto& item : *array) {
-                const auto* text = item.as_string();
-                if (!text || !valid_build_name(text->get())) {
-                    throw std::runtime_error("source-plan package " + std::string(key) +
-                                             " holds feature names");
-                }
-                list.push_back(text->get());
-            }
-            std::sort(list.begin(), list.end());
-            if (std::adjacent_find(list.begin(), list.end()) != list.end()) {
-                throw std::runtime_error("source-plan package " + std::string(key) +
-                                         " repeats a name");
-            }
-            return list;
-        };
-        result->identity = fingerprint(input.text);
-        result->entry_package = data["entry_package"].value_or(std::string{});
-        auto* packages = data["packages"].as_array();
-        if (!packages || packages->empty()) {
-            throw std::runtime_error("compiler source plan requires at least one package");
-        }
-        for (const auto& node : *packages) {
-            const auto* table = node.as_table();
-            if (!table) {
-                throw std::runtime_error("source-plan package must be a table");
-            }
-            for (const auto& [key, unused] : *table) {
-                (void)unused;
-                static const std::set<std::string_view> fields = {
-                    "id",    "name",         "version",           "root",    "source_root",
-                    "entry", "dependencies", "declared_features", "features"};
-                if (!fields.contains(key.str())) {
-                    throw std::runtime_error("unknown compiler package field: " +
-                                             std::string(key.str()));
-                }
-                if (key.str() == "features" || key.str() == "declared_features") {
-                    continue; // checked by `names`
-                }
-                if (key.str() == "dependencies" ? !unused.is_table() : !unused.is_string()) {
-                    throw std::runtime_error("incorrect compiler package field type: " +
-                                             std::string(key.str()));
-                }
-            }
-            const auto id = (*table)["id"].value_or(std::string{});
-            if (id == "std") {
-                throw std::runtime_error("compiler package identity 'std' is reserved");
-            }
-            if (!identifier(id) || result->packages.contains(id)) {
-                throw std::runtime_error("duplicate or invalid compiler package identity: " + id);
-            }
-            const auto root = (*table)["root"].value_or(std::string{});
-            if (root.empty() || !fs::is_directory(root)) {
-                throw std::runtime_error("compiler package root is unavailable: " + root);
-            }
-            CompilerPackage package;
-            package.declared_features = names(*table, "declared_features");
-            package.features = names(*table, "features");
-            if (!std::includes(package.declared_features.begin(), package.declared_features.end(),
-                               package.features.begin(), package.features.end())) {
-                throw std::runtime_error("source-plan package enables an undeclared feature");
-            }
-            package.name = (*table)["name"].value_or(std::string{});
-            package.version = (*table)["version"].value_or(std::string{});
-            package.root = fs::canonical(root);
-            auto source_root = (*table)["source_root"].value_or(std::string{"src"});
-            const auto entry = (*table)["entry"].value_or(std::string{});
-            const auto entry_ext = fs::path(entry).extension();
-            if (!entry.empty() && entry_ext != ".agni") {
-                throw std::runtime_error("resolved entry sources must use .agni");
-            }
-            if (fs::path(source_root).is_absolute() || fs::path(entry).is_absolute()) {
-                throw std::runtime_error(
-                    "source_root and entry must be relative to the package root");
-            }
-            package.source_root = fs::weakly_canonical(package.root / source_root);
-            if (!inside(package.source_root, package.root)) {
-                throw std::runtime_error("source root escapes its declared package");
-            }
-            if (!entry.empty()) {
-                package.entry = fs::weakly_canonical(package.root / entry);
-                if (!inside(package.entry, package.root)) {
-                    throw std::runtime_error("entry escapes its declared package");
-                }
-            }
-            if (const auto* dependencies = (*table)["dependencies"].as_table()) {
-                for (const auto& [alias, target] : *dependencies) {
-                    if (alias.str() == "std") {
-                        throw std::runtime_error("dependency alias 'std' is reserved");
-                    }
-                    auto selected = target.value<std::string>();
-                    if (!identifier(std::string{alias.str()}) || !selected) {
-                        throw std::runtime_error(
-                            "source-plan dependency aliases require package identities");
-                    }
-                    package.dependencies.emplace(alias.str(), *selected);
-                }
-            }
-            result->packages.emplace(id, package);
-        }
-        if (!result->packages.contains(result->entry_package)) {
-            throw std::runtime_error("source plan does not define its entry package");
-        }
-        assign_package_labels(*result);
-        for (const auto& [id, package] : result->packages) {
-            (void)id;
-            for (const auto& [alias, target] : package.dependencies) {
-                (void)alias;
-                if (!result->packages.contains(target)) {
-                    throw std::runtime_error("source plan refers to an unknown package: " + target);
-                }
-            }
-        }
-        return result;
-    } catch (const std::exception& error) {
-        diagnostics.diagnostics.push_back({"E0005",
-                                           std::string("invalid source plan: ") + error.what(),
-                                           {0, 0},
-                                           input.locate({0, 0})});
+    auto fail = [&](const std::string& message) -> std::unique_ptr<SourcePlan> {
+        diagnostics.diagnostics.push_back(
+            {"E0005", "invalid source plan: " + message, {0, 0}, input.locate({0, 0})});
         throw Stop{};
+    };
+    auto read =
+        text ? BoundedRead{BoundedRead::kOk, *text} : ReadBounded(path, MetadataSizeLimit());
+    if (read.status == BoundedRead::kOk && read.text.size() > MetadataSizeLimit()) {
+        read.status = BoundedRead::kTooLarge;
     }
+    if (read.status == BoundedRead::kTooLarge) {
+        return fail("compiler source plan exceeds " + MetadataSizeLimitText());
+    }
+    if (read.status != BoundedRead::kOk) {
+        return fail("cannot read compiler source plan " + path.string());
+    }
+    input.text = std::move(read.text);
+    auto parsed = TryParseToml(input.text);
+    if (!parsed) {
+        return fail(parsed.error().description);
+    }
+    auto& data = *parsed;
+    for (const auto& [key, unused] : data) {
+        (void)unused;
+        if (key.str() != "schema_version" && key.str() != "entry_package" &&
+            key.str() != "packages" && key.str() != "profiles") {
+            return fail("unknown source-plan field: " + std::string(key.str()));
+        }
+    }
+    if (data["schema_version"].value<int64_t>() != 2) {
+        return fail("unsupported compiler source-plan schema; expected version 2");
+    }
+    auto result = std::make_unique<SourcePlan>();
+    // H5.3a slice 2 (schema 2): `profiles` = the active chain (own name, then what it
+    // inherits: at most one custom name over dev / release, D-H5.7); `features` /
+    // `declared_features` per package. Bounded like the manifest (D-H5.5) and checked by
+    // spelling; values are never echoed.
+    if (data.contains("profiles")) {
+        const auto* chain = data["profiles"].as_array();
+        if (!chain || chain->empty() || chain->size() > 2 ||
+            !std::all_of(chain->begin(), chain->end(), [](const toml::node& name) {
+                const auto* text_node = name.as_string();
+                return text_node && valid_build_name(text_node->get());
+            })) {
+            return fail("source-plan profiles must be 1 or 2 profile names");
+        }
+        for (const auto& name : *chain) {
+            result->profiles.push_back(name.as_string()->get());
+        }
+        const auto& base = result->profiles.back();
+        if (base != "dev" && base != "release") {
+            return fail("source-plan profiles must end in dev or release");
+        }
+    }
+    const auto names = [&](const toml::table& table,
+                           std::string_view key) -> std::expected<std::vector<std::string>, std::string> {
+        std::vector<std::string> list;
+        if (!table.contains(key)) {
+            return list;
+        }
+        const auto* array = table[key].as_array();
+        if (!array || array->size() > max_build_features) {
+            return std::unexpected("source-plan package " + std::string(key) +
+                                   " must be an array of at most " +
+                                   std::to_string(max_build_features) + " names");
+        }
+        for (const auto& item : *array) {
+            const auto* text_node = item.as_string();
+            if (!text_node || !valid_build_name(text_node->get())) {
+                return std::unexpected("source-plan package " + std::string(key) +
+                                       " holds feature names");
+            }
+            list.push_back(text_node->get());
+        }
+        std::sort(list.begin(), list.end());
+        if (std::adjacent_find(list.begin(), list.end()) != list.end()) {
+            return std::unexpected("source-plan package " + std::string(key) + " repeats a name");
+        }
+        return list;
+    };
+    result->identity = fingerprint(input.text);
+    result->entry_package = data["entry_package"].value_or(std::string{});
+    auto* packages = data["packages"].as_array();
+    if (!packages || packages->empty()) {
+        return fail("compiler source plan requires at least one package");
+    }
+    for (const auto& node : *packages) {
+        const auto* table = node.as_table();
+        if (!table) {
+            return fail("source-plan package must be a table");
+        }
+        for (const auto& [key, unused] : *table) {
+            (void)unused;
+            static const std::set<std::string_view> fields = {
+                "id",    "name",         "version",           "root",    "source_root",
+                "entry", "dependencies", "declared_features", "features"};
+            if (!fields.contains(key.str())) {
+                return fail("unknown compiler package field: " + std::string(key.str()));
+            }
+            if (key.str() == "features" || key.str() == "declared_features") {
+                continue; // checked by `names`
+            }
+            if (key.str() == "dependencies" ? !unused.is_table() : !unused.is_string()) {
+                return fail("incorrect compiler package field type: " + std::string(key.str()));
+            }
+        }
+        const auto id = (*table)["id"].value_or(std::string{});
+        if (id == "std") {
+            return fail("compiler package identity 'std' is reserved");
+        }
+        if (!identifier(id) || result->packages.contains(id)) {
+            return fail("duplicate or invalid compiler package identity: " + id);
+        }
+        const auto root = (*table)["root"].value_or(std::string{});
+        std::error_code ec;
+        if (root.empty() || !fs::is_directory(root, ec) || ec) {
+            return fail("compiler package root is unavailable: " + root);
+        }
+        CompilerPackage package;
+        auto declared_features = names(*table, "declared_features");
+        if (!declared_features) {
+            return fail(declared_features.error());
+        }
+        auto features = names(*table, "features");
+        if (!features) {
+            return fail(features.error());
+        }
+        package.declared_features = std::move(*declared_features);
+        package.features = std::move(*features);
+        if (!std::includes(package.declared_features.begin(), package.declared_features.end(),
+                           package.features.begin(), package.features.end())) {
+            return fail("source-plan package enables an undeclared feature");
+        }
+        package.name = (*table)["name"].value_or(std::string{});
+        package.version = (*table)["version"].value_or(std::string{});
+        package.root = fs::canonical(root, ec);
+        if (ec) {
+            return fail("compiler package root is unavailable: " + root);
+        }
+        auto source_root = (*table)["source_root"].value_or(std::string{"src"});
+        const auto entry = (*table)["entry"].value_or(std::string{});
+        const auto entry_ext = fs::path(entry).extension();
+        if (!entry.empty() && entry_ext != ".agni") {
+            return fail("resolved entry sources must use .agni");
+        }
+        if (fs::path(source_root).is_absolute() || fs::path(entry).is_absolute()) {
+            return fail("source_root and entry must be relative to the package root");
+        }
+        package.source_root = fs::weakly_canonical(package.root / source_root, ec);
+        if (ec || !inside(package.source_root, package.root)) {
+            return fail("source root escapes its declared package");
+        }
+        if (!entry.empty()) {
+            package.entry = fs::weakly_canonical(package.root / entry, ec);
+            if (ec || !inside(package.entry, package.root)) {
+                return fail("entry escapes its declared package");
+            }
+        }
+        if (const auto* dependencies = (*table)["dependencies"].as_table()) {
+            for (const auto& [alias, target] : *dependencies) {
+                if (alias.str() == "std") {
+                    return fail("dependency alias 'std' is reserved");
+                }
+                auto selected = target.value<std::string>();
+                if (!identifier(std::string{alias.str()}) || !selected) {
+                    return fail("source-plan dependency aliases require package identities");
+                }
+                package.dependencies.emplace(alias.str(), *selected);
+            }
+        }
+        result->packages.emplace(id, package);
+    }
+    if (!result->packages.contains(result->entry_package)) {
+        return fail("source plan does not define its entry package");
+    }
+    assign_package_labels(*result);
+    for (const auto& [id, package] : result->packages) {
+        (void)id;
+        for (const auto& [alias, target] : package.dependencies) {
+            (void)alias;
+            if (!result->packages.contains(target)) {
+                return fail("source plan refers to an unknown package: " + target);
+            }
+        }
+    }
+    return result;
 }
 } // namespace crux

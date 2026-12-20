@@ -82,7 +82,7 @@ class ModuleLoader final {
     std::error_code exists_error, regular_error, canonical_error, weak_error;
     bool exists = false, regular = false, parsed = false, stopped = false;
     bool answered =
-        false;  // Fetch() returned: a task that threw or never ran stays false
+        false;  // Fetch() succeeded: a faulted or unrun task stays false
     fs::path canonical, weak;
     std::optional<bool>
         entry_equivalent;  // canonical vs the package's entry file
@@ -141,7 +141,7 @@ class ModuleLoader final {
   // wave as fast as 32), so each answer costs one call where it can: one status
   // for exists + regular, the canonical path's weakly_canonical is itself
   // (canonical is idempotent), the entry's identity is read once.
-  void Fetch(Fetched& fetched) const;
+  bool Fetch(Fetched& fetched) const;
   // Main thread, after a wave: the answers into the memos, the parses into
   // `prefetched`.
   void KeepFetched(Fetched& fetched);
@@ -264,15 +264,15 @@ class ModuleLoader final {
   // lies within `allowed_root`; it is read within the source size limit,
   // validated, lexed, parsed and target-selected into a new unit
   // (`dependency`). Anything else is the failure it reports (Unusable leaves
-  // `error` set). A diagnostic in the loaded file is a Stop; a read failure
-  // other than the size or file kind throws runtime_error.
+  // `error` set). A diagnostic in the loaded file is a Stop.
   enum class Opened {
     kOk,
     kMissing,
     kUnusable,
     kOutside,
     kTooLarge,
-    kNotRegular
+    kNotRegular,
+    kUnreadable
   };
   Opened OpenUnit(fs::path& path, const fs::path& allowed_root,
                   bool shipped_std, const std::string& package_id,

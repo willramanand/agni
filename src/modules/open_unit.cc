@@ -198,7 +198,7 @@ ModuleLoader::Opened ModuleLoader::OpenUnit(
     return Opened::kNotRegular;
   }
   if (read.status != BoundedRead::kOk) {
-    throw std::runtime_error("cannot read " + path.string());
+    return Opened::kUnreadable;
   }
   auto loaded = std::make_unique<Unit>();
   loaded->shipped_std = shipped_std;
@@ -312,6 +312,8 @@ size_t ModuleLoader::LoadUnit(Unit& unit, const Import& import,
                         "module import '" + ImportSpelling(import.path) +
                             "' does not resolve to a regular file",
                         import.span);
+    case Opened::kUnreadable:
+      unit.source->fail("E0002", "cannot read " + path.string(), import.span);
   }
   auto& target = *program_.units[dependency];
   const bool hydrated_pkg_unit =

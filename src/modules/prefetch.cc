@@ -49,14 +49,14 @@
 
 namespace crux::modules_internal {
 
-void ModuleLoader::Fetch(Fetched& fetched) const {
+bool ModuleLoader::Fetch(Fetched& fetched) const {
   const auto& path = fetched.candidate.path;
-  // Test hook (P2 b6): AGNI_INTERNAL_PREFETCH_FAULT=<file name> throws from
-  // this guess's task, so test_prefetch_fault_refetches shows the walk asks the
-  // filesystem itself.
+  // Test hook (P2 b6): AGNI_INTERNAL_PREFETCH_FAULT=<file name> skips this
+  // guess so test_prefetch_fault_refetches shows the walk asks the filesystem
+  // itself.
   static const auto kFault = EnvironmentValue("AGNI_INTERNAL_PREFETCH_FAULT");
   if (kFault && path.filename().string() == *kFault) {
-    throw std::runtime_error("AGNI_INTERNAL_PREFETCH_FAULT");
+    return false;
   }
   if (snapshots_.enabled) {
     fs::path canonical;
@@ -89,7 +89,7 @@ void ModuleLoader::Fetch(Fetched& fetched) const {
       fetched.read_stat = snap_stat;
       fetched.from_snapshot = true;
       fetched.parsed = true;
-      return;
+      return true;
     }
   }
   const auto status = fs::status(path, fetched.exists_error);
@@ -99,15 +99,15 @@ void ModuleLoader::Fetch(Fetched& fetched) const {
         .clear();  // as fs::exists(path, error): a missing file is no error
   }
   if (fetched.exists_error || !fetched.exists) {
-    return;
+    return true;
   }
   fetched.regular = fs::is_regular_file(status);
   if (!fetched.regular) {
-    return;
+    return true;
   }
   fetched.canonical = fs::canonical(path, fetched.canonical_error);
   if (fetched.canonical_error) {
-    return;
+    return true;
   }
   fetched.weak = fetched.canonical;
   if (const auto found = entry_identities_.find(fetched.candidate.package);
@@ -125,7 +125,7 @@ void ModuleLoader::Fetch(Fetched& fetched) const {
       fetched.read_stat = snap_stat;
       fetched.from_snapshot = true;
       fetched.parsed = true;
-      return;
+      return true;
     }
   }
   ModuleAstLookup cached;
@@ -143,7 +143,7 @@ void ModuleLoader::Fetch(Fetched& fetched) const {
   } else {
     auto read = ReadBounded(fetched.canonical, source_size_limit());
     if (read.status != BoundedRead::kOk) {
-      return;  // the walk reads it again and reports
+      return true;  // the walk reads it again and reports
     }
     fetched.source = std::make_unique<Source>(
         Source{fetched.canonical.string(), std::move(read.text), {}});
@@ -168,6 +168,7 @@ void ModuleLoader::Fetch(Fetched& fetched) const {
                  fetched.module);
   }
   fetched.parsed = true;
+  return true;
 }
 
 void ModuleLoader::KeepFetched(Fetched& fetched) {
@@ -396,17 +397,11 @@ void ModuleLoader::Prefetch() {
     // really finished, and KeepFetched() memoizes only those, so the walk asks
     // the filesystem about the rest.
     if (fetched.size() == 1) {
-      try {
-        Fetch(fetched[0]);
-        fetched[0].answered = true;
-      } catch (...) {  // NOLINT(bugprone-empty-catch): leave answered=false so
-                       // the walk refetches on the main thread.
-      }
+      fetched[0].answered = Fetch(fetched[0]);
     } else {
       (void)RunFrontendPool(std::min(workers, fetched.size()), fetched.size(),
                             [&](size_t i) {
-                              Fetch(fetched[i]);
-                              fetched[i].answered = true;
+                              fetched[i].answered = Fetch(fetched[i]);
                               return true;
                             });
     }
