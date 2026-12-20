@@ -30,9 +30,9 @@ input and does not become part of the cache identity.
 
 ## File map and checks
 
-- `src/main.cpp` chooses the final link budget. `src/codegen/lto.cpp` lets lld-link derive its own
+- `src/main.cpp` chooses the final link budget. `src/link/thin_lto.cc` lets lld-link derive its own
   worker count when constrained by affinity.
-- `src/process_capture.cpp` and `src/process_tuning.hpp` use the existing suspended child path for
+- `src/platform/process_capture.cc` and `src/platform/process_tuning.h` use the existing suspended child path for
   direct and daemon PDB links. Preserve stdout, stderr and exit status.
 - `tests/process_capture.cpp` checks child and parent masks and launch failures.
 - `tests/test_compiler.py` checks cold executable and PDB bytes at different job counts, including
