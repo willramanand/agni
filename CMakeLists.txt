@@ -15,6 +15,7 @@ include(cmake/Install.cmake)
 # Compute the compiler identity after finalizing link settings and before
 # registering test executables. Keep the formatter bootstrap independent.
 include(scripts/compiler_identity.cmake)
+crux_identity_inputs()
 
 include(CTest)
 if(BUILD_TESTING OR AGNI_FUZZ)

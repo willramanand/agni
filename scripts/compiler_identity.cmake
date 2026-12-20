@@ -6,6 +6,23 @@ function(crux_identity_field key value)
   set(context "${context}${key_size}:${key}${value_size}:${value}\n" PARENT_SCOPE)
 endfunction()
 
+# Static libraries expose private link dependencies through LINK_ONLY.
+# Follow the same target as the linker, without accepting arbitrary generator
+# expressions, unresolved targets, options, paths or source substitutions.
+function(agni_identity_input owner property entry output)
+  if(property STREQUAL "INTERFACE_LINK_LIBRARIES" AND
+     entry MATCHES "^\\$<LINK_ONLY:([A-Za-z0-9_.:+-]+)>$")
+    if(TARGET "${CMAKE_MATCH_1}")
+      set("${output}" "${CMAKE_MATCH_1}" PARENT_SCOPE)
+      return()
+    endif()
+  endif()
+  if(entry MATCHES "\\$<")
+    message(FATAL_ERROR "Unsupported build identity expression in ${owner}.${property}: ${entry}")
+  endif()
+  set("${output}" "${entry}" PARENT_SCOPE)
+endfunction()
+
 function(crux_identity_inputs)
   set(context "crux-build-id-2\n")
   foreach(setting IN ITEMS CMAKE_SYSTEM_NAME CMAKE_SYSTEM_PROCESSOR CMAKE_VERSION CMAKE_GENERATOR
@@ -67,9 +84,10 @@ function(crux_identity_inputs)
     endforeach()
     foreach(prop IN ITEMS SOURCES LINK_DEPENDS LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
       get_property(entries TARGET "${target}" PROPERTY "${prop}")
-      foreach(entry IN LISTS entries)
-        if(entry MATCHES "\\$<")
-          message(FATAL_ERROR "Unsupported build identity expression in ${target}.${prop}: ${entry}")
+      foreach(raw IN LISTS entries)
+        agni_identity_input("${target}" "${prop}" "${raw}" entry)
+        if(NOT raw STREQUAL entry)
+          crux_identity_field("${target}.${prop}" "${raw}")
         endif()
         if(prop MATCHES "LINK_LIBRARIES$")
           if(TARGET "${entry}")
@@ -183,5 +201,3 @@ function(crux_identity_rule config directory)
     COMMENT "Computing compiler build identity (${config})"
     VERBATIM)
 endfunction()
-
-crux_identity_inputs()

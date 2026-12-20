@@ -1,6 +1,8 @@
 """Negative controls for the CMake File API reconciliation gate."""
 
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -24,6 +26,39 @@ def graph_fixture():
 
 
 class GraphTest(unittest.TestCase):
+    def test_identity_follows_only_concrete_private_link_targets(self):
+        script = Path(__file__).resolve().parents[1] / "scripts/compiler_identity.cmake"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for prop, edge, expected in (
+                ("INTERFACE_LINK_LIBRARIES", "$<LINK_ONLY:tables>", "tables"),
+                ("LINK_LIBRARIES", "tables", "tables"),
+                ("INTERFACE_LINK_LIBRARIES", "$<LINK_ONLY:absent>", None),
+                ("INTERFACE_LINK_LIBRARIES", "$<LINK_ONLY:$<TARGET_NAME:tables>>", None),
+                ("INTERFACE_LINK_LIBRARIES", "$<BUILD_INTERFACE:tables>", None),
+                ("INTERFACE_LINK_LIBRARIES", "$<LINK_ONLY:tables>other", None),
+                ("SOURCES", "$<LINK_ONLY:tables>", None),
+                ("LINK_LIBRARIES", "$<LINK_ONLY:tables>", None),
+            ):
+                with self.subTest(prop=prop, edge=edge):
+                    (root / "CMakeLists.txt").write_text(f"""
+cmake_minimum_required(VERSION 3.25)
+project(IdentityEdges NONE)
+include("{script.as_posix()}")
+add_library(tables INTERFACE)
+agni_identity_input(owner {prop} "{edge}" resolved)
+file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
+""", encoding="utf-8")
+                    build = root / "build"
+                    result = subprocess.run(["cmake", "-G", "Ninja", "-S", str(root), "-B", str(build)],
+                                            text=True, capture_output=True)
+                    if expected is None:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("Unsupported build identity expression", result.stderr)
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual((build / "resolved").read_text(), expected)
+
     def test_veyl_dependencies(self):
         def fixture():
             graph = graph_fixture()
