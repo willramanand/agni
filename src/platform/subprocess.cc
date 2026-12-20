@@ -1,5 +1,6 @@
 #include "platform/subprocess.h"
 
+#include <expected>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -40,8 +41,11 @@ std::string TimeoutText(unsigned timeout_ms) {
              : std::to_string(timeout_ms) + " ms";
 }
 }  // namespace
-int RunProcess(const std::vector<std::string>& arguments, unsigned timeout_ms,
-               bool tool) {
+std::expected<int, std::string> TryRunProcess(
+    const std::vector<std::string>& arguments, unsigned timeout_ms, bool tool) {
+  if (arguments.empty()) {
+    return std::unexpected("cannot launch empty command");
+  }
   // Direct argv invocation: source paths are never interpreted by a shell.
   std::vector<const char*> argv;
   argv.reserve(arguments.size() + 1);
@@ -80,14 +84,14 @@ int RunProcess(const std::vector<std::string>& arguments, unsigned timeout_ms,
   if (timeout_ms == 0 && !tool) {
     auto status = _spawnv(_P_WAIT, arguments[0].c_str(), argv.data());
     if (status == -1) {
-      throw std::runtime_error("cannot launch " + arguments[0]);
+      return std::unexpected("cannot launch " + arguments[0]);
     }
     return static_cast<int>(status);
   }
   // H1.6b (D524): bounded wait; a child past the deadline is terminated.
   const auto handle = _spawnv(_P_NOWAIT, arguments[0].c_str(), argv.data());
   if (handle == -1) {
-    throw std::runtime_error("cannot launch " + arguments[0]);
+    return std::unexpected("cannot launch " + arguments[0]);
   }
   // _spawnv(_P_NOWAIT) returns the process HANDLE as an intptr_t: the cast is
   // the documented API.
@@ -110,14 +114,14 @@ int RunProcess(const std::vector<std::string>& arguments, unsigned timeout_ms,
   }
   CloseHandle(child);
   if (late) {
-    throw std::runtime_error(arguments[0] + " timed out after " +
-                             TimeoutText(timeout_ms));
+    return std::unexpected(arguments[0] + " timed out after " +
+                           TimeoutText(timeout_ms));
   }
   return static_cast<int>(code);
 #else
   auto pid = fork();
   if (pid < 0) {
-    throw std::runtime_error("fork failed");
+    return std::unexpected("fork failed");
   }
   if (pid == 0) {
     if (tool) {
@@ -134,7 +138,7 @@ int RunProcess(const std::vector<std::string>& arguments, unsigned timeout_ms,
     for (;;) {
       const auto done = waitpid(pid, &status, WNOHANG);
       if (done < 0) {
-        throw std::runtime_error("waitpid failed");
+        return std::unexpected("waitpid failed");
       }
       if (done == pid) {
         break;
@@ -142,18 +146,28 @@ int RunProcess(const std::vector<std::string>& arguments, unsigned timeout_ms,
       if (std::chrono::steady_clock::now() >= deadline) {
         kill(pid, SIGKILL);
         waitpid(pid, &status, 0);
-        throw std::runtime_error(arguments[0] + " timed out after " +
-                                 TimeoutText(timeout_ms));
+        return std::unexpected(arguments[0] + " timed out after " +
+                               TimeoutText(timeout_ms));
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
   }
   if (waitpid(pid, &status, 0) < 0) {
-    throw std::runtime_error("waitpid failed");
+    return std::unexpected("waitpid failed");
   }
   return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 #endif
+}
+
+// Wave R6: remove once callers use Try*
+int RunProcess(const std::vector<std::string>& arguments, unsigned timeout_ms,
+               bool tool) {
+  auto result = TryRunProcess(arguments, timeout_ms, tool);
+  if (!result) {
+    throw std::runtime_error(result.error());
+  }
+  return *result;
 }
 
 }  // namespace crux

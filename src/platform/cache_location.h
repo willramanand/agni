@@ -15,11 +15,15 @@ struct CacheKeyLocation {
 };
 
 [[nodiscard]] std::expected<CacheKeyLocation, std::string> TryLocateCacheKey();
+// Wave R6: remove once callers use Try*
 CacheKeyLocation LocateCacheKey();
 // Where the per-user cache secret lives: %LOCALAPPDATA%\agni\cache-key on
 // Windows, $XDG_CACHE_HOME/agni/cache-key (absolute XDG_CACHE_HOME, else
 // ~/.cache) elsewhere. The test-only AGNI_INTERNAL_CACHE_SECRET_FILE (an
 // absolute path) overrides it.
+[[nodiscard]] std::expected<std::filesystem::path, std::string>
+TryCacheSecretPath();
+// Wave R6: remove once callers use Try*
 std::filesystem::path CacheSecretPath();
 
 }  // namespace crux

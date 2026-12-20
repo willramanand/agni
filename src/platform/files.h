@@ -50,16 +50,24 @@ BoundedRead ReadBoundedConfined(const std::filesystem::path& path, size_t limit,
 // A to `A.gone` and B onto A, once per process: replays a link swapped in
 // between a path check and its use.
 void InternalRaceHook(const char* name);
-// ReadBounded that throws on any failure; the default limit only guards
-// against pathological inputs (cache records, build products, manifests).
+// ReadBounded with a default limit that only guards against pathological inputs
+// (cache records, build products, manifests).
+[[nodiscard]] std::expected<std::string, std::string> TryReadWholeFile(
+    const std::filesystem::path& path,
+    size_t limit = size_t{256} * 1024 * 1024);
+// Wave R6: remove once callers use Try*
 std::string ReadWholeFile(const std::filesystem::path& path,
                           size_t limit = size_t{256} * 1024 * 1024);
 bool SamePath(const std::filesystem::path& a, const std::filesystem::path& b);
 [[nodiscard]] std::expected<void, std::string> TryWriteWholeFile(
     const std::filesystem::path& path, std::string_view text);
+// Wave R6: remove once callers use Try*
 void WriteWholeFile(const std::filesystem::path& path, std::string_view text);
 // Writes a sibling staging file and renames it over `path`: readers see old or
 // new, never partial.
+[[nodiscard]] std::expected<void, std::string> TryReplaceFileContents(
+    const std::filesystem::path& path, const std::string& text);
+// Wave R6: remove once callers use Try*
 void ReplaceFileContents(const std::filesystem::path& path,
                          const std::string& text);
 // Renames a fully written staging file over `destination` (same
@@ -67,6 +75,7 @@ void ReplaceFileContents(const std::filesystem::path& path,
 [[nodiscard]] std::expected<void, std::string> TryPublishFile(
     const std::filesystem::path& staged,
     const std::filesystem::path& destination);
+// Wave R6: remove once callers use Try*
 void PublishFile(const std::filesystem::path& staged,
                  const std::filesystem::path& destination);
 // Creates `staged` exclusively (never following a link: a leftover
@@ -76,13 +85,14 @@ void PublishFile(const std::filesystem::path& staged,
 [[nodiscard]] std::expected<void, std::string> TryStageFile(
     const std::filesystem::path& staged, const std::string& text,
     const std::filesystem::path& like);
+// Wave R6: remove once callers use Try*
 void StageFile(const std::filesystem::path& staged, const std::string& text,
                const std::filesystem::path& like);
 // Best-effort removal of a directory tree (cleanup paths): on failure prints a
 // warning naming the path and the reason to stderr and returns false instead of
 // throwing.
 bool RemoveTreeOrWarn(const std::filesystem::path& path);
-// Refuses (std::runtime_error naming the entry and `what`) a tool-managed
+// Refuses (naming the entry and `what`) a tool-managed
 // directory reached through a link: each existing entry from `base / <first
 // component of relative>` down to `base / relative` must not be a symlink or a
 // Windows name-surrogate reparse point (junction, mount point, symlink). `base`
@@ -95,6 +105,7 @@ bool RemoveTreeOrWarn(const std::filesystem::path& path);
 [[nodiscard]] std::expected<void, std::string> TryRequireNoLinks(
     const std::filesystem::path& base, const std::filesystem::path& relative,
     std::string_view what);
+// Wave R6: remove once callers use Try*
 void RequireNoLinks(const std::filesystem::path& base,
                     const std::filesystem::path& relative,
                     std::string_view what);

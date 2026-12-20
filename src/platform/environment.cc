@@ -2,18 +2,20 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <optional>
+#include <stdexcept>
 #include <string>
+#include <system_error>
+#include <utility>
 
 #ifdef _WIN32
 #include <stdlib.h>
 
 #include <cstddef>
 #include <memory>
-#include <stdexcept>
 #include <string_view>
-#include <system_error>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -30,65 +32,132 @@ namespace crux {
 
 #ifdef _WIN32
 namespace {
-std::wstring ToWide(std::string_view text) {
+std::expected<std::wstring, std::string> ToWide(std::string_view text) {
   if (text.empty()) {
-    return {};
+    return std::wstring{};
   }
   const int count = MultiByteToWideChar(
       CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
   if (count == 0) {
-    throw std::system_error(static_cast<int>(GetLastError()),
-                            std::system_category());
+    return std::unexpected(
+        std::error_code(static_cast<int>(GetLastError()), std::system_category())
+            .message());
   }
   std::wstring result(static_cast<std::size_t>(count), L'\0');
   if (!MultiByteToWideChar(CP_UTF8, 0, text.data(),
                            static_cast<int>(text.size()), result.data(),
                            count)) {
-    throw std::system_error(static_cast<int>(GetLastError()),
-                            std::system_category());
+    return std::unexpected(
+        std::error_code(static_cast<int>(GetLastError()), std::system_category())
+            .message());
   }
   return result;
 }
 }  // namespace
 
-ProcessVariable::ProcessVariable(const std::string& key) : key_(ToWide(key)) {}
+ProcessVariable::ProcessVariable(const std::string& key) {
+  if (auto wide = ToWide(key)) {
+    key_ = std::move(*wide);
+  } else {
+    valid_ = false;
+  }
+}
 ProcessVariable::ProcessVariable(const std::string& key,
-                                 const std::string& value)
-    : key_(ToWide(key)), value_(ToWide(value)) {}
+                                 const std::string& value) {
+  auto wide_key = ToWide(key);
+  auto wide_value = ToWide(value);
+  if (wide_key && wide_value) {
+    key_ = std::move(*wide_key);
+    value_ = std::move(*wide_value);
+  } else {
+    valid_ = false;
+  }
+}
+std::expected<ProcessVariable, std::string> ProcessVariable::TryCreate(
+    const std::string& key) {
+  auto wide = ToWide(key);
+  if (!wide) {
+    return std::unexpected(wide.error());
+  }
+  ProcessVariable var;
+  var.key_ = std::move(*wide);
+  return var;
+}
+std::expected<ProcessVariable, std::string> ProcessVariable::TryCreate(
+    const std::string& key, const std::string& value) {
+  auto wide_key = ToWide(key);
+  if (!wide_key) {
+    return std::unexpected(wide_key.error());
+  }
+  auto wide_value = ToWide(value);
+  if (!wide_value) {
+    return std::unexpected(wide_value.error());
+  }
+  ProcessVariable var;
+  var.key_ = std::move(*wide_key);
+  var.value_ = std::move(*wide_value);
+  return var;
+}
 bool ProcessVariable::Apply() const noexcept {
-  return _wputenv_s(key_.c_str(), value_.c_str()) == 0;
+  return valid_ && _wputenv_s(key_.c_str(), value_.c_str()) == 0;
 }
 #else
 ProcessVariable::ProcessVariable(const std::string& key) : key_(key) {}
 ProcessVariable::ProcessVariable(const std::string& key,
                                  const std::string& value)
     : key_(key), value_(value) {}
+std::expected<ProcessVariable, std::string> ProcessVariable::TryCreate(
+    const std::string& key) {
+  return ProcessVariable(key);
+}
+std::expected<ProcessVariable, std::string> ProcessVariable::TryCreate(
+    const std::string& key, const std::string& value) {
+  return ProcessVariable(key, value);
+}
 bool ProcessVariable::Apply() const noexcept {
   return value_ ? ::setenv(key_.c_str(), value_->c_str(), 1) == 0
                 : ::unsetenv(key_.c_str()) == 0;
 }
 #endif
 
-std::optional<std::string> EnvironmentValue(const char* name) {
+std::expected<std::optional<std::string>, std::string> TryEnvironmentValue(
+    const char* name) {
 #ifdef _WIN32
   char* value = nullptr;
   size_t size = 0;
   auto status = _dupenv_s(&value, &size, name);
   std::unique_ptr<char, decltype(&std::free)> storage(value, &std::free);
   if (status) {
-    throw std::runtime_error("cannot inspect compiler environment");
+    return std::unexpected("cannot inspect compiler environment");
   }
 #else
   const char* value = std::getenv(name);
 #endif
   return value ? std::optional<std::string>{value} : std::nullopt;
 }
-std::optional<std::string> AgniEnv(const char* suffix) {
+// Wave R6: remove once callers use Try*
+std::optional<std::string> EnvironmentValue(const char* name) {
+  auto value = TryEnvironmentValue(name);
+  if (!value) {
+    throw std::runtime_error(value.error());
+  }
+  return std::move(*value);
+}
+std::expected<std::optional<std::string>, std::string> TryAgniEnv(
+    const char* suffix) {
   if (!suffix || !*suffix) {
-    return std::nullopt;
+    return std::optional<std::string>{};
   }
   const std::string primary = std::string("AGNI_") + suffix;
-  return EnvironmentValue(primary.c_str());
+  return TryEnvironmentValue(primary.c_str());
+}
+// Wave R6: remove once callers use Try*
+std::optional<std::string> AgniEnv(const char* suffix) {
+  auto value = TryAgniEnv(suffix);
+  if (!value) {
+    throw std::runtime_error(value.error());
+  }
+  return std::move(*value);
 }
 
 namespace {
@@ -118,20 +187,44 @@ bool StderrIsTerminal() {
 #endif
 }
 
-std::filesystem::path ExecutablePath() {
+std::expected<std::filesystem::path, std::string> TryExecutablePath() {
 #ifdef _WIN32
   char* path = nullptr;
   if (_get_pgmptr(&path) || !path) {
-    throw std::runtime_error("cannot locate compiler executable");
+    return std::unexpected("cannot locate compiler executable");
   }
   // Resolve symlinks so Agni locates its installed assets relative to the real
   // executable, as /proc/self/exe does on Linux.
   std::error_code error;
   auto resolved = std::filesystem::canonical(path, error);
-  return error ? std::filesystem::absolute(path) : resolved;
+  if (!error) {
+    return resolved;
+  }
+  std::error_code abs_error;
+  auto absolute = std::filesystem::absolute(path, abs_error);
+  if (abs_error) {
+    return std::unexpected("cannot locate compiler executable: " +
+                           abs_error.message());
+  }
+  return absolute;
 #else
-  return std::filesystem::read_symlink("/proc/self/exe");
+  std::error_code error;
+  auto resolved = std::filesystem::read_symlink("/proc/self/exe", error);
+  if (error) {
+    return std::unexpected("cannot locate compiler executable: " +
+                           error.message());
+  }
+  return resolved;
 #endif
+}
+
+// Wave R6: remove once callers use Try*
+std::filesystem::path ExecutablePath() {
+  auto path = TryExecutablePath();
+  if (!path) {
+    throw std::runtime_error(path.error());
+  }
+  return std::move(*path);
 }
 
 }  // namespace crux

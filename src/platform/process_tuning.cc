@@ -23,9 +23,10 @@
 #include <cerrno>
 #include <condition_variable>
 #include <cstdlib>  // defines __GLIBC__ on glibc (features.h)
-#include <exception>
 #include <mutex>
-#include <system_error>
+#if defined(__linux__)
+#include <pthread.h>
+#endif
 #if defined(__GLIBC__)
 #include <malloc.h>
 #endif
@@ -95,10 +96,21 @@ struct Spawner {
   std::condition_variable cv;
   const std::function<void()>* job = nullptr;
   bool done = false;
-  std::exception_ptr error;
   int nice = 0;  // the helper's own nice: that of the thread that started it
 };
 std::atomic<Spawner*> spawner{nullptr};
+
+void* SpawnerThreadMain(void* arg) {
+  auto* s = static_cast<Spawner*>(arg);
+  std::unique_lock lock(s->mu);
+  for (;;) {
+    s->cv.wait(lock, [s] { return s->job != nullptr; });
+    (*s->job)();
+    s->job = nullptr;
+    s->done = true;
+    s->cv.notify_all();
+  }
+}
 
 // Called on the thread that applies the priority (main), whose nice
 // TuneWorkerThread never raises, so the helper keeps the process's own
@@ -113,25 +125,12 @@ void StartSpawner() {
     }
     auto* s = new Spawner;
     s->nice = nice;
-    try {
-      std::thread([s] {
-        std::unique_lock lock(s->mu);
-        for (;;) {
-          s->cv.wait(lock, [s] { return s->job != nullptr; });
-          try {
-            (*s->job)();
-          } catch (...) {
-            s->error = std::current_exception();
-          }
-          s->job = nullptr;
-          s->done = true;
-          s->cv.notify_all();
-        }
-      }).detach();
-    } catch (const std::system_error&) {
+    pthread_t thread{};
+    if (pthread_create(&thread, nullptr, &SpawnerThreadMain, s) != 0) {
       delete s;  // no thread: spawns stay on the calling thread
       return;
     }
+    pthread_detach(thread);
     spawner.store(s, std::memory_order_release);
   });
 }
@@ -173,8 +172,8 @@ ProcessPriority ResolveProcessPriority(std::string_view flag_value) {
       return *parsed;
     }
   }
-  if (const auto env = AgniEnv("PRIORITY"); env && !env->empty()) {
-    if (const auto parsed = ParseProcessPriority(*env)) {
+  if (const auto env = TryAgniEnv("PRIORITY"); env && *env && !(*env)->empty()) {
+    if (const auto parsed = ParseProcessPriority(**env)) {
       return *parsed;
     }
   }
@@ -267,13 +266,9 @@ void RunAtProcessPriority(const std::function<void()>& spawn) {
       const std::lock_guard<std::mutex> submit(s->submit);
       std::unique_lock lock(s->mu);
       s->done = false;
-      s->error = nullptr;
       s->job = &spawn;
       s->cv.notify_all();
       s->cv.wait(lock, [s] { return s->done; });
-      if (s->error) {
-        std::rethrow_exception(s->error);
-      }
       return;
     }
   }

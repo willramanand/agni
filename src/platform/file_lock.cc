@@ -2,10 +2,13 @@
 
 #include <chrono>
 #include <cstdio>
+#include <expected>
 #include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
+#include <utility>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -49,9 +52,16 @@ bool Acquire(const std::filesystem::path& path, Attempt attempt) {
   return attempt(true) == LockAttempt::kLocked;
 }
 }  // namespace
-FileLock::FileLock(const std::filesystem::path& path) {
+std::expected<FileLock, std::string> FileLock::TryAcquire(
+    const std::filesystem::path& path) {
   if (!path.parent_path().empty()) {
-    std::filesystem::create_directories(path.parent_path());
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    if (error) {
+      return std::unexpected("cannot create lock directory " +
+                             path.parent_path().string() + ": " +
+                             error.message());
+    }
   }
 #ifdef _WIN32
   // Lock files persist: deleting one would let a waiter lock an unlinked file
@@ -65,7 +75,7 @@ FileLock::FileLock(const std::filesystem::path& path) {
       OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
       nullptr);
   if (file == INVALID_HANDLE_VALUE) {
-    throw std::runtime_error("cannot open cache lock " + path.string());
+    return std::unexpected("cannot open cache lock " + path.string());
   }
   auto attempt = [&](bool wait) {
     OVERLAPPED region{};
@@ -80,9 +90,9 @@ FileLock::FileLock(const std::filesystem::path& path) {
   };
   if (!Acquire(path, attempt)) {
     CloseHandle(file);
-    throw std::runtime_error("cannot lock cache " + path.string());
+    return std::unexpected("cannot lock cache " + path.string());
   }
-  handle_ = file;
+  return FileLock(file);
 #else
   int file = -1;
   do {
@@ -92,9 +102,10 @@ FileLock::FileLock(const std::filesystem::path& path) {
         ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0644);
   } while (file < 0 && errno == EINTR);
   if (file < 0) {
-    throw std::runtime_error(
+    const int open_errno = errno;
+    return std::unexpected(
         "cannot open cache lock " + path.string() +
-        (errno == ELOOP ? " (it is a symbolic link; remove it)" : ""));
+        (open_errno == ELOOP ? " (it is a symbolic link; remove it)" : ""));
   }
   auto attempt = [&](bool wait) {
     int status = 0;
@@ -109,19 +120,60 @@ FileLock::FileLock(const std::filesystem::path& path) {
   };
   if (!Acquire(path, attempt)) {
     ::close(file);
-    throw std::runtime_error("cannot lock cache " + path.string());
+    return std::unexpected("cannot lock cache " + path.string());
   }
-  handle_ = file;
+  return FileLock(file);
 #endif
+}
+// Wave R6: remove once callers use Try*
+FileLock::FileLock(const std::filesystem::path& path) {
+  auto lock = TryAcquire(path);
+  if (!lock) {
+    throw std::runtime_error(lock.error());
+  }
+  *this = std::move(*lock);
+}
+FileLock::FileLock(FileLock&& other) noexcept : handle_(other.handle_) {
+#ifdef _WIN32
+  other.handle_ = nullptr;
+#else
+  other.handle_ = -1;
+#endif
+}
+FileLock& FileLock::operator=(FileLock&& other) noexcept {
+  if (this == &other) {
+    return *this;
+  }
+#ifdef _WIN32
+  if (handle_ != nullptr) {
+    OVERLAPPED region{};
+    UnlockFileEx(handle_, 0, MAXDWORD, MAXDWORD, &region);
+    CloseHandle(handle_);
+  }
+  handle_ = other.handle_;
+  other.handle_ = nullptr;
+#else
+  if (handle_ >= 0) {
+    ::flock(handle_, LOCK_UN);
+    ::close(handle_);
+  }
+  handle_ = other.handle_;
+  other.handle_ = -1;
+#endif
+  return *this;
 }
 FileLock::~FileLock() {
 #ifdef _WIN32
-  OVERLAPPED region{};
-  UnlockFileEx(handle_, 0, MAXDWORD, MAXDWORD, &region);
-  CloseHandle(handle_);
+  if (handle_ != nullptr) {
+    OVERLAPPED region{};
+    UnlockFileEx(handle_, 0, MAXDWORD, MAXDWORD, &region);
+    CloseHandle(handle_);
+  }
 #else
-  ::flock(handle_, LOCK_UN);
-  ::close(handle_);
+  if (handle_ >= 0) {
+    ::flock(handle_, LOCK_UN);
+    ::close(handle_);
+  }
 #endif
 }
 

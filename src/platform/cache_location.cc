@@ -35,9 +35,13 @@ std::expected<std::optional<fs::path>, std::string> ReadEnvironmentPath(
   return value && *value ? std::optional<fs::path>(fs::path(value))
                          : std::nullopt;
 #else
-  const auto value = EnvironmentValue(name);
-  return value && !value->empty() ? std::optional<fs::path>(fs::path(*value))
-                                  : std::nullopt;
+  const auto value = TryEnvironmentValue(name);
+  if (!value) {
+    return std::unexpected(value.error());
+  }
+  return *value && !(*value)->empty()
+             ? std::optional<fs::path>(fs::path(**value))
+             : std::nullopt;
 #endif
 }
 }  // namespace
@@ -88,6 +92,7 @@ std::expected<CacheKeyLocation, std::string> TryLocateCacheKey() {
 #endif
 }
 
+// Wave R6: remove once callers use Try*
 CacheKeyLocation LocateCacheKey() {
   auto location = TryLocateCacheKey();
   if (!location) {
@@ -96,9 +101,21 @@ CacheKeyLocation LocateCacheKey() {
   return *location;
 }
 
+std::expected<fs::path, std::string> TryCacheSecretPath() {
+  auto location = TryLocateCacheKey();
+  if (!location) {
+    return std::unexpected(location.error());
+  }
+  return location->base / location->relative;
+}
+
+// Wave R6: remove once callers use Try*
 fs::path CacheSecretPath() {
-  auto location = LocateCacheKey();
-  return location.base / location.relative;
+  auto path = TryCacheSecretPath();
+  if (!path) {
+    throw std::runtime_error(path.error());
+  }
+  return *path;
 }
 
 }  // namespace crux

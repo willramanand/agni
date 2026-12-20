@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <functional>
 #include <optional>
 #include <string>
@@ -54,6 +55,9 @@ void TuneChild(void* process);
 // suspended child before it starts, keeping worker counts out of recorded PDB
 // command lines.
 struct ProcessOutput;
+[[nodiscard]] std::expected<ProcessOutput, std::string> TryCaptureLinker(
+    const std::vector<std::string>& arguments, std::size_t cpu_budget);
+// Wave R6: remove once callers use Try*
 ProcessOutput CaptureLinker(const std::vector<std::string>& arguments,
                             std::size_t cpu_budget);
 

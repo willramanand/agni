@@ -318,11 +318,11 @@ BoundedRead ReadBoundedConfined(const std::filesystem::path& path, size_t limit,
 }
 void InternalRaceHook(const char* name) {
   static std::atomic<bool> done{false};
-  const auto spec = EnvironmentValue(name);
-  if (!spec || done.exchange(true)) {
+  const auto spec = TryEnvironmentValue(name);
+  if (!spec || !*spec || done.exchange(true)) {
     return;
   }
-  const auto bar = spec->find('|');
+  const auto bar = (*spec)->find('|');
   if (bar == std::string::npos) {
     return;
   }
@@ -330,28 +330,37 @@ void InternalRaceHook(const char* name) {
     return std::filesystem::path(std::u8string(
         reinterpret_cast<const char8_t*>(text.data()), text.size()));
   };
-  const auto target = utf8(spec->substr(0, bar));
+  const auto target = utf8((*spec)->substr(0, bar));
   std::error_code ignored;
   std::filesystem::rename(target, std::filesystem::path(target).concat(".gone"),
                           ignored);
-  std::filesystem::rename(utf8(spec->substr(bar + 1)), target, ignored);
+  std::filesystem::rename(utf8((*spec)->substr(bar + 1)), target, ignored);
 }
-std::string ReadWholeFile(const std::filesystem::path& path, size_t limit) {
+std::expected<std::string, std::string> TryReadWholeFile(
+    const std::filesystem::path& path, size_t limit) {
   auto read = ReadBounded(path, limit);
   switch (read.status) {
     case BoundedRead::kOk:
       return std::move(read.text);
     case BoundedRead::kTooLarge:
-      throw std::runtime_error(path.string() + " exceeds the " +
-                               std::to_string(limit) + "-byte read limit");
+      return std::unexpected(path.string() + " exceeds the " +
+                             std::to_string(limit) + "-byte read limit");
     case BoundedRead::kNotRegular:
-      throw std::runtime_error(path.string() + " is not a regular file");
+      return std::unexpected(path.string() + " is not a regular file");
     case BoundedRead::kUnreadable:
     case BoundedRead::kOutside:
     case BoundedRead::kHardLink:
       break;
   }
-  throw std::runtime_error("cannot read " + path.string());
+  return std::unexpected("cannot read " + path.string());
+}
+// Wave R6: remove once callers use Try*
+std::string ReadWholeFile(const std::filesystem::path& path, size_t limit) {
+  auto read = TryReadWholeFile(path, limit);
+  if (!read) {
+    throw std::runtime_error(read.error());
+  }
+  return std::move(*read);
 }
 std::expected<void, std::string> TryStageFile(
     const std::filesystem::path& staged, const std::string& text,
@@ -420,6 +429,7 @@ std::expected<void, std::string> TryStageFile(
   }
   return {};
 }
+// Wave R6: remove once callers use Try*
 void StageFile(const std::filesystem::path& staged, const std::string& text,
                const std::filesystem::path& like) {
   if (const auto res = TryStageFile(staged, text, like); !res) {
@@ -509,6 +519,7 @@ std::expected<void, std::string> TryRequireNoLinks(
   }
   return {};
 }
+// Wave R6: remove once callers use Try*
 void RequireNoLinks(const std::filesystem::path& base,
                     const std::filesystem::path& relative,
                     std::string_view what) {
@@ -528,8 +539,10 @@ bool SamePath(const std::filesystem::path& a, const std::filesystem::path& b) {
       return eq;
     }
   }
-  return std::filesystem::weakly_canonical(a) ==
-         std::filesystem::weakly_canonical(b);
+  std::error_code ca_err, cb_err;
+  const auto ca = std::filesystem::weakly_canonical(a, ca_err);
+  const auto cb = std::filesystem::weakly_canonical(b, cb_err);
+  return !ca_err && !cb_err && ca == cb;
 }
 std::expected<void, std::string> TryWriteWholeFile(
     const std::filesystem::path& path, std::string_view text) {
@@ -551,6 +564,7 @@ std::expected<void, std::string> TryWriteWholeFile(
   }
   return {};
 }
+// Wave R6: remove once callers use Try*
 void WriteWholeFile(const std::filesystem::path& path, std::string_view text) {
   if (const auto res = TryWriteWholeFile(path, text); !res) {
     throw std::runtime_error(res.error());
@@ -581,24 +595,39 @@ std::expected<void, std::string> TryPublishFile(
   }
   return {};
 }
+// Wave R6: remove once callers use Try*
 void PublishFile(const std::filesystem::path& staged,
                  const std::filesystem::path& destination) {
   if (const auto res = TryPublishFile(staged, destination); !res) {
     throw std::runtime_error(res.error());
   }
 }
-void ReplaceFileContents(const std::filesystem::path& path,
-                         const std::string& text) {
+std::expected<void, std::string> TryReplaceFileContents(
+    const std::filesystem::path& path, const std::string& text) {
   auto staged = path;
   staged += ".staged";
   // The name is predictable and may sit in an untrusted tree's cache slot:
-  // StageFile unlinks a planted link there and creates the file exclusively,
+  // TryStageFile unlinks a planted link there and creates the file exclusively,
   // never writing through it.
   if (!path.parent_path().empty()) {
-    std::filesystem::create_directories(path.parent_path());
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    if (error) {
+      return std::unexpected("cannot create parent directory for " +
+                             path.string() + ": " + error.message());
+    }
   }
-  StageFile(staged, text, path);
-  PublishFile(staged, path);
+  if (const auto res = TryStageFile(staged, text, path); !res) {
+    return res;
+  }
+  return TryPublishFile(staged, path);
+}
+// Wave R6: remove once callers use Try*
+void ReplaceFileContents(const std::filesystem::path& path,
+                         const std::string& text) {
+  if (const auto res = TryReplaceFileContents(path, text); !res) {
+    throw std::runtime_error(res.error());
+  }
 }
 
 }  // namespace crux

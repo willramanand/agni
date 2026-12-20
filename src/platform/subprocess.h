@@ -13,9 +13,13 @@
 namespace crux {
 
 // `timeout_ms` 0 = wait forever; else a child still running at the deadline is
-// killed and this throws "<tool> timed out" (H1.6b, D524). `tool` (P2 a6): a
+// killed and this returns "<tool> timed out" (H1.6b, D524). `tool` (P2 a6): a
 // toolchain child the build waits on (lld): Windows opts it out of EcoQoS like
 // this process (TuneChild); never set for the user's own program.
+[[nodiscard]] std::expected<int, std::string> TryRunProcess(
+    const std::vector<std::string>& arguments, unsigned timeout_ms = 0,
+    bool tool = false);
+// Wave R6: remove once callers use Try*
 int RunProcess(const std::vector<std::string>& arguments,
                unsigned timeout_ms = 0, bool tool = false);
 struct ProcessOutput {
@@ -54,6 +58,7 @@ struct ProcessOutput {
     const std::function<void(std::string_view)>* watch = nullptr,
     bool tune_priority = false, bool user_program = false);
 
+// Wave R6: remove once callers use Try*
 ProcessOutput CaptureProcess(
     const std::vector<std::string>& arguments, size_t limit = SIZE_MAX,
     bool tail = false, unsigned timeout_ms = 0,
