@@ -15,10 +15,8 @@
 #include "base/concurrency/worker_limits.h"
 #include "base/digest.h"
 #include "cache/cgu_keys.h"
-#include "cache/instance_verdict.h"
 #include "cache/summary_records.h"
 #include "codegen/cgu.hpp"
-#include "codegen/instances.hpp"
 #include "codegen/reachability.hpp"
 #include "daemon/metadata_cache.h"
 #include "daemon/warm_program.h"
@@ -222,12 +220,8 @@ Partition PartitionInputs::Prepare(
   });
   timings.counters.instances = cgus.instances.size();         // R4c c4 (D117)
   timings.counters.instances_placed = cgus.instances_placed;  // P2 b7
-  {
-    const auto vstats = last_instance_verdict_stats();
-    timings.counters.instance_verdict_hits = vstats.reused_count;
-    timings.counters.instance_verdict_misses =
-        vstats.new_count + vstats.invalidated_count;
-  }
+  timings.counters.instance_verdict_hits = cgus.instance_verdict_hits;
+  timings.counters.instance_verdict_misses = cgus.instance_verdict_misses;
   timings.counters.split_surface_cutoffs =
       summaries ? summaries->split_surface_cutoffs : 0;
   timings.counters.split_surface_invalidations =

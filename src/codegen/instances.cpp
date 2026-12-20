@@ -67,7 +67,6 @@
 #include <iostream>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -827,9 +826,6 @@ void run_recheck_mode(const Program& program, const Partition& result,
 }
 
 namespace fs = std::filesystem;
-
-std::mutex g_verdict_stats_mu;
-InstanceVerdictStats g_last_verdict_stats{};
 
 void verdict_field(Hasher& h, std::string_view sv) {
     const uint64_t len = static_cast<uint64_t>(sv.size());
@@ -1803,7 +1799,7 @@ void write_verdict_json_report(const fs::path& path, const InstanceVerdictStats&
 }
 
 void run_verdict_and_recheck(const Program& program, const Instantiator& inst,
-                             const Partition& result, uint64_t* borrow_work = nullptr) {
+                             Partition& result, uint64_t* borrow_work = nullptr) {
     std::vector<uint8_t> need_recheck;
     std::optional<Digest> slot_key;
     std::optional<InstanceVerdictCache> next_cache;
@@ -1842,10 +1838,8 @@ void run_verdict_and_recheck(const Program& program, const Instantiator& inst,
         write_verdict_json_report(fs::path(*report), stats, next_cache ? &*next_cache : nullptr,
                                   labels);
     }
-    {
-        std::lock_guard<std::mutex> lock(g_verdict_stats_mu);
-        g_last_verdict_stats = stats;
-    }
+    result.instance_verdict_hits = stats.reused_count;
+    result.instance_verdict_misses = stats.new_count + stats.invalidated_count;
 }
 } // namespace
 
@@ -2995,14 +2989,8 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
 
         result.instances_placed = static_cast<size_t>(memo.instances_placed);
         result.reachability_pruned = memo.reachability_pruned;
-        {
-            InstanceVerdictStats memo_stats;
-            memo_stats.total_instances = result.instances.size();
-            memo_stats.reused_count = result.instances.size();
-            memo_stats.cache_loaded = true;
-            std::lock_guard<std::mutex> lock(g_verdict_stats_mu);
-            g_last_verdict_stats = memo_stats;
-        }
+        result.instance_verdict_hits = result.instances.size();
+        result.instance_verdict_misses = 0;
         const auto mt3 =
             trace_mat ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         if (trace_mat) {
@@ -3024,10 +3012,5 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
         with_merged_diagnostics(*program.units[0]->source, program.units, run_materialize);
     }
     return materialized;
-}
-
-InstanceVerdictStats last_instance_verdict_stats() {
-    std::lock_guard<std::mutex> lock(g_verdict_stats_mu);
-    return g_last_verdict_stats;
 }
 } // namespace crux

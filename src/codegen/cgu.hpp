@@ -140,6 +140,9 @@ struct Partition {
     bool instances_owned = false;
     // P2 b7: instance definitions placed across all CGUs (copies count once per CGU).
     size_t instances_placed = 0;
+    // These stay zero for plans that skip verdict evaluation entirely.
+    std::uint64_t instance_verdict_hits = 0;
+    std::uint64_t instance_verdict_misses = 0;
     // Non-generic functions of units declaring a generic fn: `hidden`, since an instance placed
     // in another CGU may call them (D116).
     std::unordered_set<const Function*> exported;

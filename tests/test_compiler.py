@@ -20368,6 +20368,48 @@ fn main(): i32 {
         self.assertEqual(build(11)[:2], (2, 4))
 
     @normal_backend_and_daemon
+    def test_resident_daemon_instance_counters_are_request_local(self):
+        source = self.module_fixture({"main.agni": ""})
+        output = source.parent / ("generic.exe" if os.name == "nt" else "generic")
+        timing = source.parent / "timing.json"
+        env = {
+            "AGNI_DAEMON_ID": f"verdict-{os.getpid()}-{time.monotonic_ns()}",
+            "AGNI_DAEMON": "1", "AGNI_DAEMON_SOCKET": "", "AGNI_DAEMON_IDLE_SECS": "120",
+            "AGNI_INTERNAL_BORROW_SMALL": "", "AGNI_INTERNAL_SPARSE_CROSSCHECK": "",
+        }
+
+        def status():
+            result = self.invoke("--daemon-status", "--format", "json", env=env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return json.loads(result.stdout)
+
+        def build(expr):
+            source.write_text(
+                "module app; fn id<T: Copy>(x: T): T { return x; } "
+                f"fn main(): i32 {{ return {expr}; }}",
+                encoding="utf-8",
+            )
+            result = self.invoke("build", source, "-o", output, "--cache-root", source.parent / "cache",
+                                 "--timings", timing, "--daemon", "-j", "1", env=env, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            counters = json.loads(timing.read_text(encoding="utf-8"))["counters"]
+            return (counters["instances"],
+                    counters["instance_verdict_hits"] + counters["instance_verdict_misses"])
+
+        try:
+            # The middle build skips verdict evaluation. It must start with zero counts.
+            first = build("id<i32>(42)")
+            before = status()
+            empty = build("42")
+            last = build("id<i32>(43)")
+            after = status()
+            self.assertEqual(after["pid"], before["pid"])
+            self.assertEqual(after["requests_served"], before["requests_served"] + 2)
+            self.assertEqual([first, empty, last], [(1, 1), (0, 0), (1, 1)])
+        finally:
+            self.invoke("--daemon-stop", env=env)
+
+    @normal_backend_and_daemon
     def test_resident_daemon_stale_retry_and_next_request(self):
         # A root with an embedded file disables the warm-program shortcut so this always
         # exercises module summaries. Only a root body changes between builds.
