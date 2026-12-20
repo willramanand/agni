@@ -20128,23 +20128,10 @@ using NonRootBodyChecksData = ProgramBodyChecks;
 } // namespace
 namespace {
 
-const GenericParam* find_template_param(const std::vector<GenericParam>& generics,
-                                        std::string_view name, size_t* index_out = nullptr) {
-    for (size_t i = 0; i < generics.size(); ++i) {
-        if (generics[i].name == name) {
-            if (index_out) {
-                *index_out = i;
-            }
-            return &generics[i];
-        }
-    }
-    return nullptr;
-}
-
 bool param_assumed_copy(const std::vector<GenericParam>& generics,
                         const std::vector<uint8_t>& needs, std::string_view name) {
     size_t idx = 0;
-    if (const auto* p = find_template_param(generics, name, &idx)) {
+    if (const auto* p = FindTemplateParam(generics, name, &idx)) {
         return p->copy_bound || p->plain_bound ||
                (idx < needs.size() && (needs[idx] & (marker_need_copy | marker_need_plain)) != 0);
     }
@@ -20161,7 +20148,7 @@ bool param_assumed_copy(const std::vector<GenericParam>& generics,
 bool param_assumed_plain(const std::vector<GenericParam>& generics,
                          const std::vector<uint8_t>& needs, std::string_view name) {
     size_t idx = 0;
-    if (const auto* p = find_template_param(generics, name, &idx)) {
+    if (const auto* p = FindTemplateParam(generics, name, &idx)) {
         return p->plain_bound || (idx < needs.size() && (needs[idx] & marker_need_plain) != 0);
     }
     for (const auto& p : generics) {
@@ -20533,7 +20520,7 @@ probe_type_layout(const Program& program, const Type& t, const std::vector<Gener
     switch (t.form) {
     case Type::Parameter: {
         size_t idx = 0;
-        if (!find_template_param(generics, t.name.str(), &idx) || idx >= param_layouts.size()) {
+        if (!FindTemplateParam(generics, t.name.str(), &idx) || idx >= param_layouts.size()) {
             return std::nullopt;
         }
         return param_layouts[idx];

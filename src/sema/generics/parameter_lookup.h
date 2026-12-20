@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "model/generic_param.h"
@@ -30,6 +31,22 @@ void EachNamedParameter(const std::vector<GenericParam>* scope,
       }
     }
   }
+}
+
+// Ordinary template parameters only. A named projection is not a positional
+// argument.
+inline const GenericParam* FindTemplateParam(
+    const std::vector<GenericParam>& generics, std::string_view name,
+    size_t* index_out = nullptr) {
+  for (size_t i = 0; i < generics.size(); ++i) {
+    if (generics[i].name == name) {
+      if (index_out) {
+        *index_out = i;
+      }
+      return &generics[i];
+    }
+  }
+  return nullptr;
 }
 
 }  // namespace crux
