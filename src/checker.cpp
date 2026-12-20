@@ -145,7 +145,7 @@
 #include "source/source_limits.h"
 #include "source/span.h"
 #include "stage_timer.hpp"
-#include "cache/summary.h"
+#include "model/body_summaries.h"
 #include "syntax/identifier.h"
 #include "syntax/parser.h"
 #include "syntax/path_spans.h"

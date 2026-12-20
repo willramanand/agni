@@ -9,7 +9,6 @@
 #include <system_error>
 #include <utility>
 
-#include "cache/summary.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
 #include "doc/check.h"
@@ -29,6 +28,7 @@
 #include "driver/warm_store.h"
 #include "ir/data_layout.h"
 #include "lint_policy.hpp"
+#include "model/body_summaries.h"
 #include "model/function.h"
 #include "model/module.h"
 #include "model/program.h"

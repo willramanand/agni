@@ -987,3 +987,5 @@ src/codegen/instances.hpp,src/partition/instance_memo.h,partition,src/partition/
 src/codegen/instances.cpp,src/partition/memo_capture.cc,partition,src/partition/memo_capture.cc,7,all,crux_codegen,capture placement by stable identity
 src/summary.hpp,src/model/body_summary.h,model,src/model/body_summary.h,6,all,,in-memory body summary records
 src/summary.hpp,src/cache/summary_limits.h,cache,src/cache/summary_limits.h,7,all,,bound untrusted summary input
+src/summary.cpp,src/model/body_summaries.cc,model,src/model/body_summaries.cc,6,all,crux_frontend,body eligibility and effects
+src/summary.hpp,src/model/body_summaries.h,model,src/model/body_summaries.h,6,all,,per-build semantic and borrow summary state

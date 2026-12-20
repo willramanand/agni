@@ -5,9 +5,9 @@
 #include <utility>
 #include <vector>
 
-#include "cache/summary.h"
 #include "checked_module.h"
 #include "model/body_effects.h"
+#include "model/body_summaries.h"
 #include "model/body_summary.h"
 #include "model/program.h"
 #include "model/summary_stale.h"

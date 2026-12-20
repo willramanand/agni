@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "cache/summary.h"
+#include "model/body_summaries.h"
 #include "model/body_summary.h"
 #include "partition/reachability.h"
 

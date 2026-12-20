@@ -4,8 +4,8 @@
 #include <memory>
 #include <vector>
 
-#include "cache/summary.h"
 #include "checked_module.h"
+#include "model/body_summaries.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/body/schedule.h"

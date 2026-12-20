@@ -4,6 +4,7 @@
 #include <memory>
 
 #include "model/arena.h"
+#include "model/body_summaries.h"
 #include "model/program.h"
 #include "model/summary_stale.h"
 #include "model/unit.h"

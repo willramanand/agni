@@ -247,7 +247,7 @@ struct Function {
   Span lazy_body = {};
   bool body_portable = false;
   // P2 a4b: a module summary this build took skips checking this body
-  // (cache/summary.h); it is never checked or borrow-checked, so lowering must not
+  // (model/body_summaries.h); it is never checked or borrow-checked, so lowering must not
   // copy it into another CGU.
   bool summary_skipped = false;
   std::vector<TargetPredicate> target_conditions = {};

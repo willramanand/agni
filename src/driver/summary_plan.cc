@@ -21,6 +21,7 @@
 #include "driver/partition_strategy.h"
 #include "driver/snapshot_plan.h"
 #include "hash.hpp"
+#include "model/body_summaries.h"
 #include "noop.hpp"
 #include "platform/environment.h"
 #include "platform/files.h"

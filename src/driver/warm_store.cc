@@ -7,11 +7,11 @@
 #include <utility>
 #include <vector>
 
-#include "cache/summary.h"
 #include "daemon/warm_program.h"
 #include "diagnostics/diagnostic.h"
 #include "driver/dependencies.h"
 #include "driver/warm_recheck.h"
+#include "model/body_summaries.h"
 #include "model/function.h"
 #include "model/module.h"
 #include "model/program.h"

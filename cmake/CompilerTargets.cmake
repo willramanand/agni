@@ -158,7 +158,7 @@ target_sources(crux_frontend PRIVATE src/sema/passes/language_items.cc)
 target_sources(crux_frontend PRIVATE src/sema/passes/declare.cc)
 target_sources(crux_frontend PRIVATE src/sema/passes/marker_declarations.cc)
 target_sources(crux_frontend PRIVATE src/sema/passes/conformance_declarations.cc)
-target_sources(crux_frontend PRIVATE src/model/body_effects.cc src/model/statement_queries.cc)
+target_sources(crux_frontend PRIVATE src/model/body_effects.cc src/model/body_summaries.cc src/model/statement_queries.cc)
 target_sources(crux_frontend PRIVATE src/sema/effects/record.cc)
 target_sources(crux_frontend PRIVATE src/sema/effects/replay.cc src/sema/effects/decode.cc)
 target_sources(crux_frontend PRIVATE src/sema/body/schedule.cc

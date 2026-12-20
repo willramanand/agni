@@ -16,8 +16,8 @@
 
 #include "base/digest.h"
 #include "cache/instance_verdict.h"
-#include "cache/summary.h"
 #include "hash.hpp"
+#include "model/body_summaries.h"
 #include "model/program.h"
 #include "partition/instance_queries.h"
 #include "partition/instance_recheck.h"

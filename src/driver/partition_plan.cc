@@ -13,10 +13,10 @@
 
 #include "base/digest.h"
 #include "cache/partition_memo.h"
-#include "cache/summary.h"
 #include "driver/instance_verdict.h"
 #include "driver/partition_strategy.h"
 #include "hash.hpp"
+#include "model/body_summaries.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "partition/codegen_units.h"

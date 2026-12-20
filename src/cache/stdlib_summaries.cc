@@ -17,6 +17,7 @@
 #include "hash.hpp"
 #include "model/ast.h"
 #include "model/body_effects.h"
+#include "model/body_summaries.h"
 #include "model/body_summary.h"
 #include "model/function.h"
 #include "model/program.h"

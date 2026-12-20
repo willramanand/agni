@@ -23,6 +23,7 @@
 #include "driver/pinning_report.h"
 #include "driver/snapshot_plan.h"
 #include "hash.hpp"
+#include "model/body_summaries.h"
 #include "model/function.h"
 #include "model/interface.h"
 #include "model/module.h"

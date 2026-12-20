@@ -5,26 +5,14 @@
 #include <string>
 #include <string_view>
 
-#include "cache/summary.h"
 #include "model/body_effects.h"
+#include "model/body_summaries.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "protocol/json_string.h"
 
 namespace crux {
-
-void SummaryObservation::Record(const Function& function, BodyEffects effects) {
-  if (first == SummaryEffect::kCount) {
-    first = effects.first;
-    first_function = function.name;
-  }
-  auto& stored = functions[function.link_name];
-  if (stored.kinds.none()) {
-    stored.first = effects.first;
-  }
-  stored.kinds |= effects.kinds;
-}
 
 namespace {
 constexpr std::array kEffectNames{

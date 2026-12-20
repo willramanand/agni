@@ -79,6 +79,7 @@
 #include "model/body_summary.h"
 #include "cache/stdlib_format.h"
 #include "transform/async_transform.h"
+#include "model/body_summaries.h"
 
 #include <algorithm>
 #include <atomic>
