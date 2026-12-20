@@ -6,9 +6,9 @@
 
 #include "backend/llvm/llvm_api.h"
 #include "backend/llvm/llvm_sink.h"
+#include "lowering/api/lower.h"
 #include "lowering/api/options.h"
 #include "lowering/builder.hpp"
-#include "lowering/sink.hpp"
 #include "model/program.h"
 
 namespace crux {
@@ -21,7 +21,7 @@ LLVMModuleRef LowerToLlvm(const Program& program, const Partition& partition,
   LlvmSink sink(GetLlvmApi(), context, "crux", *program.target, keep_names);
   sink.EnableDebug(options.debug);
   const auto emitted =
-      lowering::lower(program, partition, cgu, options, types, sink);
+      lowering::Lower(program, partition, cgu, options, types, sink);
   if (counts) {
     *counts = emitted;
   }

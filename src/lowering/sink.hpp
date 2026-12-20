@@ -12,12 +12,6 @@
 #include <sstream>
 #include <unordered_map>
 
-namespace crux {
-struct Program;
-struct LoweringOptions;
-struct Partition;
-} // namespace crux
-
 namespace crux::lowering {
 // H1.2a: an Agni type as debug info describes it, built by lowering (debug_types.cpp) so a sink
 // needs no checker types. `key` is the type's identity (a sink caches its node by it).
@@ -349,9 +343,4 @@ class TextSink final : public Sink {
     uint64_t temporary = 0;
 };
 
-// Lowers CGU `cgu` of `partition` (partition/partition.h) into `sink` (crux::llvm_ir passes a
-// TextSink, LowerToLlvm an LlvmSink); `types` (fresh per CGU) owns every IR type the sink
-// sees. Returns what was emitted (IrCounts).
-IrCounts lower(const Program& program, const Partition& partition, size_t cgu,
-               const LoweringOptions& options, IrTypes& types, Sink& sink);
 } // namespace crux::lowering

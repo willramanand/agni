@@ -1055,3 +1055,4 @@ src/modules.cpp,src/modules/load_observer.h,modules,src/modules/load_observer.h,
 src/stage_timer.hpp,src/support/stage_timer.h,support,src/support/stage_timer.h,5,all,,explicit timing sink
 src/cache/snapshot/snapshot_store.h,src/source/export_route.h,source,src/source/export_route.h,5,all,,bypassed module source observations
 src/target.cpp,src/target/object_format.h,target,src/target/object_format.h,7,all,,object format and COMDAT policy
+src/lowering/sink.hpp,src/lowering/api/lower.h,lowering,src/lowering/api/lower.h,7,all,,checked IR lowering entrypoint

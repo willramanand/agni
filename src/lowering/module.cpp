@@ -1,4 +1,5 @@
 #include "lowering/api/emit.h"
+#include "lowering/api/lower.h"
 #include "lowering/api/options.h"
 #include "lowering/backend.hpp"
 #include "model/ast.h"
@@ -1061,7 +1062,7 @@ void Backend::run() {
         close_function();
     }
 }
-IrCounts lower(const Program& program, const Partition& partition, size_t cgu,
+IrCounts Lower(const Program& program, const Partition& partition, size_t cgu,
                const LoweringOptions& options, IrTypes& types, Sink& sink) {
     Backend backend(program, partition, cgu, options, types, sink);
     backend.run();
@@ -1112,7 +1113,7 @@ std::string llvm_ir(const Program& program, const Partition& partition, size_t c
                     const LoweringOptions& options) {
     lowering::IrTypes types;
     lowering::TextSink sink(types, program.target->llvm_datalayout, program.target->llvm_triple);
-    lowering::lower(program, partition, cgu, options, types, sink);
+    lowering::Lower(program, partition, cgu, options, types, sink);
     return sink.finish();
 }
 } // namespace crux

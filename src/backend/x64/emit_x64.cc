@@ -10,9 +10,9 @@
 #include "backend/x64/sink.h"
 #include "backend/x64/unsupported.h"
 #include "lowering/api/error_traces.h"
+#include "lowering/api/lower.h"
 #include "lowering/api/options.h"
 #include "lowering/builder.hpp"
-#include "lowering/sink.hpp"
 #include "model/program.h"
 #include "partition/partition.h"
 #include "target.hpp"
@@ -55,7 +55,7 @@ FastX64Result EmitCguFastX64(const Program& program, const Partition& partition,
     lowering::IrTypes types;
     x64::FastX64Sink sink(types, is_windows, debug_lines);
     const auto t0 = std::chrono::steady_clock::now();
-    out.counts = lowering::lower(program, partition, cgu, options, types, sink);
+    out.counts = lowering::Lower(program, partition, cgu, options, types, sink);
     const auto t1 = std::chrono::steady_clock::now();
     out.object = sink.EmitObjectBytes();
     const auto t2 = std::chrono::steady_clock::now();
