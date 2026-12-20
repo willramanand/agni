@@ -214,6 +214,7 @@ src/lsp/features_navigation.cpp,src/lsp/NavigationGenerics.hpp,lsp,src/lsp/Navig
 src/lsp/features_navigation.cpp,src/lsp/NavigationGenerics.cpp,lsp,src/lsp/NavigationGenerics.cpp,6,all,crux_tool,generic parameter instance projection and method hover navigation
 src/lsp/features_navigation.cpp,src/lsp/NavigationOwnership.hpp,lsp,src/lsp/NavigationOwnership.hpp,6,all,,ownership and capability hover notes
 src/lsp/features_navigation.cpp,src/lsp/NavigationOwnership.cpp,lsp,src/lsp/NavigationOwnership.cpp,6,all,crux_tool,ownership and capability hover notes
+src/lsp/features_navigation.cpp,src/lsp/NavigationSites.cpp,lsp,src/lsp/NavigationSites.cpp,6,all,crux_tool,new literal and layout site hover navigation
 src/lsp/features_rename.cpp,src/lsp/features_rename.cc,lsp,src/lsp/features_rename.cc,3,all,crux_tool,relocated
 src/lsp/features_signature.cpp,src/lsp/features_signature.cc,lsp,src/lsp/features_signature.cc,3,all,crux_tool,relocated
 src/lsp/features_structure.cpp,src/lsp/features_structure.cc,lsp,src/lsp/features_structure.cc,3,all,crux_tool,relocated
