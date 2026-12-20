@@ -1,5 +1,7 @@
-#include "lowering/api/options.h"
 #include "lowering/backend.hpp"
+#include "ir/builder.h"
+#include "ir/sink.h"
+#include "partition/partition.h"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/program.h"
@@ -7,7 +9,8 @@
 
 #include <algorithm>
 #include <cctype>
-#include <functional>
+#include <cstddef>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,8 +30,7 @@ Function fn_pointer_shape(const Type& pointer, std::string_view link_name) {
     shape.link_name = std::string(link_name);
     return shape;
 }
-std::string mangle_fn_thunk(const Callee& target, std::string_view prefix, const IrTypes& types,
-                            const std::function<std::string(const Attributes&)>& attr_text) {
+std::string mangle_fn_thunk(const Callee& target, std::string_view prefix, const IrTypes& types) {
     std::string name(prefix);
     name += target.result.text();
     const auto mangle = [&](const IrType& type) {
@@ -39,7 +41,7 @@ std::string mangle_fn_thunk(const Callee& target, std::string_view prefix, const
     };
     const auto attributes = [&](const Attributes& a) {
         if (!a.empty()) {
-            name += '$' + attr_text(a);
+            name += '$' + attributes_text(a);
         }
     };
     mangle(target.sret ? target.sret : types.void_type());
@@ -68,12 +70,40 @@ Callee make_env_thunk_callee(const Callee& target, const std::string& name, cons
     thunk.foreign = false;
     return thunk;
 }
+// The environment is a separate leading argument. A closure signature
+// already includes it, so its user arguments keep their original indices.
+[[nodiscard]]
+auto ThunkParameters(const Callee& signature, size_t first) -> std::vector<Parameter>
+{
+    std::vector<Parameter> parameters{{{}, "%env"}};
+    for (size_t i = first; i < signature.params.size(); ++i)
+    {
+        parameters.push_back({{}, "%a" + std::to_string(i)});
+    }
+    return parameters;
+}
+
+void AppendArguments(FunctionBuilder& fn, IrTypes& types, const Callee& signature, size_t first, std::vector<Arg>& arguments)
+{
+    for (size_t i = first; i < signature.params.size(); ++i)
+    {
+        const auto k_Name = "%a" + std::to_string(i);
+        if (signature.pointees[i])
+        {
+            arguments.emplace_back(fn.parameter(k_Name, signature.pointees[i]), types);
+        }
+        else
+        {
+            arguments.emplace_back(fn.argument(k_Name));
+        }
+    }
+}
 } // namespace
 
 std::string Backend::fn_pointer_thunk(const Type& pointer) {
     auto target = signature(fn_pointer_shape(pointer, "fnptr"));
     const std::string name = mangle_fn_thunk(
-        target, "crux_fnthunk$", types, [&](const Attributes& a) { return attributes_text(a); });
+        target, "crux_fnthunk$", types);
     if (fn_thunks.insert(name).second) {
         module.declare(make_env_thunk_callee(target, name, types));
         fn_thunk_queue.emplace_back(name, target);
@@ -81,10 +111,7 @@ std::string Backend::fn_pointer_thunk(const Type& pointer) {
     return name;
 }
 void Backend::emit_fn_pointer_thunk(const std::string& name, const Callee& target) {
-    std::vector<Parameter> parameters{{{}, "%env"}};
-    for (size_t i = 0; i < target.params.size(); ++i) {
-        parameters.push_back({{}, "%a" + std::to_string(i)});
-    }
+    const auto parameters = ThunkParameters(target, 0);
     fn.define(cgu.whole_program ? "internal" : "linkonce_odr hidden", module.callee(name),
               parameters, {});
     if (debug()) {
@@ -92,14 +119,7 @@ void Backend::emit_fn_pointer_thunk(const std::string& name, const Callee& targe
     }
     const auto pointer = fn.load(fn.parameter("%env", types.ptr()));
     std::vector<Arg> arguments;
-    for (size_t i = 0; i < target.params.size(); ++i) {
-        const auto arg_name = "%a" + std::to_string(i);
-        if (target.pointees[i]) {
-            arguments.emplace_back(fn.parameter(arg_name, target.pointees[i]), types);
-        } else {
-            arguments.emplace_back(fn.argument(arg_name));
-        }
-    }
+    AppendArguments(fn, types, target, 0, arguments);
     if (target.sret) {
         const auto dest = fn.parameter("%ret", target.sret);
         fn.call_indirect(target, pointer, arguments, &dest);
@@ -115,8 +135,7 @@ std::string Backend::once_thunk(const Type& env, const std::string& closure) {
     if (closure == "$refonce_own0" || closure == "$refonce_own1") {
         const Callee target = signature(fn_pointer_shape(env, "refonce_own"));
         const std::string name = mangle_fn_thunk(
-            target, closure == "$refonce_own1" ? "crux_refonce_own1$" : "crux_refonce_own0$", types,
-            [&](const Attributes& a) { return attributes_text(a); });
+            target, closure == "$refonce_own1" ? "crux_refonce_own1$" : "crux_refonce_own0$", types);
         if (once_thunks.insert(name).second) {
             module.declare(make_env_thunk_callee(target, name, types));
             once_thunk_queue.push_back({name, closure, env});
@@ -128,8 +147,7 @@ std::string Backend::once_thunk(const Type& env, const std::string& closure) {
             closure.empty() ? signature(fn_pointer_shape(env, "fnptr")) : module.callee(closure);
         const std::string name =
             closure.empty()
-                ? mangle_fn_thunk(target, "crux_fnptrowner$", types,
-                                  [&](const Attributes& a) { return attributes_text(a); })
+                ? mangle_fn_thunk(target, "crux_fnptrowner$", types)
                 : ("crux_fnstatic$" + closure);
         if (once_thunks.insert(name).second) {
             module.declare(make_env_thunk_callee(target, name, types));
@@ -176,10 +194,7 @@ void Backend::emit_once_thunk(const OnceThunk& thunk) {
         const bool once_owned = thunk.closure == "$refonce_own1";
         const Callee target = signature(fn_pointer_shape(thunk.env, "refonce_own"));
         const Callee indirect = make_env_thunk_callee(target, thunk.name, types);
-        std::vector<Parameter> parameters{{{}, "%env"}};
-        for (size_t i = 0; i < target.params.size(); ++i) {
-            parameters.push_back({{}, "%a" + std::to_string(i)});
-        }
+        const auto parameters = ThunkParameters(target, 0);
         fn.define(cgu.whole_program ? "internal" : "linkonce_odr hidden", indirect, parameters, {});
         if (debug()) {
             sink.debug_artificial(thunk.name);
@@ -199,14 +214,7 @@ void Backend::emit_once_thunk(const OnceThunk& thunk) {
         const Value box_vtable = fn.extract(box_fat, 1);
         const Value slot0 = vtable_slot(box_vtable, 4, 0);
         std::vector<Arg> arguments{Arg(box_data)};
-        for (size_t i = 0; i < target.params.size(); ++i) {
-            const auto arg_name = "%a" + std::to_string(i);
-            if (target.pointees[i]) {
-                arguments.emplace_back(fn.parameter(arg_name, target.pointees[i]), types);
-            } else {
-                arguments.emplace_back(fn.argument(arg_name));
-            }
-        }
+        AppendArguments(fn, types, target, 0, arguments);
         std::optional<Value> result;
         if (target.sret) {
             const auto dest = fn.parameter("%ret", target.sret);
@@ -228,23 +236,13 @@ void Backend::emit_once_thunk(const OnceThunk& thunk) {
                                   ? signature(fn_pointer_shape(thunk.env, "fnptr"))
                                   : module.callee(thunk.closure);
         const Callee& own = module.callee(thunk.name);
-        std::vector<Parameter> parameters{{{}, "%env"}};
-        for (size_t i = 0; i < target.params.size(); ++i) {
-            parameters.push_back({{}, "%a" + std::to_string(i)});
-        }
+        const auto parameters = ThunkParameters(target, 0);
         fn.define(cgu.whole_program ? "internal" : "linkonce_odr hidden", own, parameters, {});
         if (debug()) {
             sink.debug_artificial(thunk.name);
         }
         std::vector<Arg> arguments;
-        for (size_t i = 0; i < target.params.size(); ++i) {
-            const auto arg_name = "%a" + std::to_string(i);
-            if (target.pointees[i]) {
-                arguments.emplace_back(fn.parameter(arg_name, target.pointees[i]), types);
-            } else {
-                arguments.emplace_back(fn.argument(arg_name));
-            }
-        }
+        AppendArguments(fn, types, target, 0, arguments);
         const auto finish = [&](const std::optional<Value>& result) {
             if (result) {
                 fn.ret(*result);
@@ -275,10 +273,7 @@ void Backend::emit_once_thunk(const OnceThunk& thunk) {
     const std::string& real_closure = ref_once ? thunk.closure.substr(9) : thunk.closure;
     const Callee target = module.callee(real_closure);
     const Callee& own = module.callee(thunk.name);
-    std::vector<Parameter> parameters{{{}, "%env"}};
-    for (size_t i = 1; i < own.params.size(); ++i) {
-        parameters.push_back({{}, "%a" + std::to_string(i)});
-    }
+    const auto parameters = ThunkParameters(own, 1);
     fn.define(cgu.whole_program ? "internal" : "linkonce_odr hidden", own, parameters, {});
     if (debug()) {
         sink.debug_artificial(thunk.name);
@@ -313,14 +308,7 @@ void Backend::emit_once_thunk(const OnceThunk& thunk) {
     } else {
         arguments.emplace_back(fn.load(env));
     }
-    for (size_t i = 1; i < own.params.size(); ++i) {
-        const auto arg_name = "%a" + std::to_string(i);
-        if (own.pointees[i]) {
-            arguments.emplace_back(fn.parameter(arg_name, own.pointees[i]), types);
-        } else {
-            arguments.emplace_back(fn.argument(arg_name));
-        }
-    }
+    AppendArguments(fn, types, own, 1, arguments);
     std::optional<Value> result;
     if (target.sret) {
         const auto dest = fn.parameter("%ret", target.sret);
