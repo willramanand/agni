@@ -638,3 +638,5 @@ src/checker.cpp,src/ir/checked_shape.h,ir,src/ir/checked_shape.h,6,all,,compute 
 src/checker.cpp,src/ir/checked_shape.cc,ir,src/ir/checked_shape.cc,6,all,crux_frontend,compute the IR shape of a checked type
 src/checker.cpp,src/sema/types/c_representation.h,sema,src/sema/types/c_representation.h,6,all,,classify record fields and distinct C value types
 src/checker.cpp,src/sema/types/c_representation.cc,sema,src/sema/types/c_representation.cc,6,all,crux_frontend,classify record fields and distinct C value types
+src/checker.cpp,src/sema/passes/c_signatures.h,sema,src/sema/passes/c_signatures.h,6,all,,check C calling conventions storage and signatures
+src/checker.cpp,src/sema/passes/c_signatures.cc,sema,src/sema/passes/c_signatures.cc,6,all,crux_frontend,check C calling conventions storage and signatures
