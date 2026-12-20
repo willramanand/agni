@@ -1089,3 +1089,5 @@ src/checker.cpp,src/sema/passes/CapabilityPromises.hpp,sema,src/sema/passes/Capa
 src/checker.cpp,src/sema/passes/CapabilityPromises.cpp,sema,src/sema/passes/CapabilityPromises.cpp,6,all,crux_frontend,verify promised capabilities and report missing public promises in declaration order
 src/source_plan.cpp,src/modules/SourcePlan.cpp,modules,src/modules/SourcePlan.cpp,5,all,crux_frontend,read package source plans
 src/crux.hpp,src/modules/SourcePlan.hpp,modules,src/modules/SourcePlan.hpp,3,all,,extract modules contracts
+src/checker.cpp,src/ir/ArrayPassing.cpp,ir,src/ir/ArrayPassing.cpp,7,all,crux_frontend,aggregate ABI passing classification
+src/checker.cpp,src/ir/ArrayPassing.hpp,ir,src/ir/ArrayPassing.hpp,7,all,,aggregate ABI passing classification

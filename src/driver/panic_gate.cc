@@ -13,6 +13,7 @@
 
 #include "diagnostics/diagnostic.h"
 #include "driver/partition_plan.h"
+#include "ir/ArrayPassing.hpp"
 #include "lowering/api/emit.h"
 #include "lowering/api/options.h"
 #include "model/function.h"
@@ -216,6 +217,7 @@ void CheckPanicReachability(Program& program, Source& report,
   // release library ships with. The dev binary keeps them.
   lowering.unsafe_checks = false;
   const auto cgus = PlanPartition(program, options.release);
+  SettleLoweringMemos(program);
   PanicGraph graph;
   for (size_t i = 0; i < cgus.cgus.size(); ++i) {
     graph.AddModule(llvm_ir(program, cgus, i, lowering));

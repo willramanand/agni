@@ -39,15 +39,6 @@ struct RecordLayout {
 };
 RecordLayout record_layout(const Program& program, const Structure& structure);
 
-// Whether `type` holds a sized array by value; valid once traits are final.
-bool contains_array(const Program& program, const Type& type);
-
-// Fills the memos lowering reads through `const Program&` (contains_array's
-// per-nominal-type map) for every structure and enumeration, so lowering CGUs
-// on worker threads only reads the Program (P1c 13). Call after check(), before
-// lowering starts.
-void settle_lowering_memos(const Program& program);
-
 }  // namespace crux
 
 #endif  // AGNI_SRC_IR_DATA_LAYOUT_H_

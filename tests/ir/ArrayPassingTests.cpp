@@ -1,5 +1,5 @@
 #include "base/string_hash.h"
-#include "ir/data_layout.h"
+#include "ir/ArrayPassing.hpp"
 #include "model/annotation.h"
 #include "model/declarations.h"
 #include "model/program.h"
@@ -56,23 +56,25 @@ bool CheckPassing()
     program.structures->emplace("Overlay", &overlay);
     program.enumerations->emplace("Choice", &choice);
     bool ok = true;
-    crux::settle_lowering_memos(program);
-    ok &= Check(crux::contains_array(program, tag) && program.nominal_contains_array->empty(),
+    crux::SettleLoweringMemos(program);
+    ok &= Check(crux::ContainsArray(program, tag) && program.nominal_contains_array->empty(),
                 "unfinalized traits entered the shared memo");
 
     program.traits_final = true;
-    crux::settle_lowering_memos(program);
+    ok &= Check(crux::ContainsArray(program, tag) && program.nominal_contains_array->empty(),
+                "a worker query published a new passing fact");
+    crux::SettleLoweringMemos(program);
     const auto k_Snapshot = *program.nominal_contains_array;
     ok &= Check(k_Snapshot.size() == 6 && k_Snapshot.at("Row") && !k_Snapshot.at("Link") && k_Snapshot.at("Packed") &&
                     k_Snapshot.at("Bits") && k_Snapshot.at("Overlay") && k_Snapshot.at("Choice"),
                 "aggregate passing classification changed");
-    ok &= Check(crux::contains_array(program, tag) && crux::contains_array(program, Type::compose(Type::Optional, tag)),
+    ok &= Check(crux::ContainsArray(program, tag) && crux::ContainsArray(program, Type::compose(Type::Optional, tag)),
                 "nested by-value array was missed");
-    ok &= Check(!crux::contains_array(program, Type::compose(Type::Owner, tag)) &&
-                    !crux::contains_array(program, Type::compose(Type::SharedReference, k_Words)),
+    ok &= Check(!crux::ContainsArray(program, Type::compose(Type::Owner, tag)) &&
+                    !crux::ContainsArray(program, Type::compose(Type::SharedReference, k_Words)),
                 "indirection counted as a value array");
-    ok &= Check(!crux::contains_array(program, Type("Unknown")), "unknown type classified as holding an array");
-    crux::settle_lowering_memos(program);
+    ok &= Check(!crux::ContainsArray(program, Type("Unknown")), "unknown type classified as holding an array");
+    crux::SettleLoweringMemos(program);
     ok &= Check(*program.nominal_contains_array == k_Snapshot, "subsequent queries changed settled passing facts");
     return ok;
 }

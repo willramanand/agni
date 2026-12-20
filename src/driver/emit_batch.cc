@@ -21,7 +21,6 @@
 #include "backend/x64/emit_x64.h"
 #include "base/concurrency/worker_limits.h"
 #include "base/concurrency/worker_pool.h"
-#include "ffi/c_header.h"
 #include "cache/cgu_keys.h"
 #include "cache/products.h"
 #include "driver/cgu_artifacts.h"
@@ -32,7 +31,8 @@
 #include "driver/ir_fault_plan.h"
 #include "driver/llvm_session.h"
 #include "driver/output_plan.h"
-#include "ir/data_layout.h"
+#include "ffi/c_header.h"
+#include "ir/ArrayPassing.hpp"
 #include "lowering/api/emit.h"
 #include "lowering/api/options.h"
 #include "model/function.h"
@@ -168,7 +168,7 @@ void EmissionBatch::Run(FileSession& session,
   if (!artifacts.misses.empty()) {
     StageScope setup("lowering_setup");
     crash_guard.emplace(std::move(envelope));
-    settle_lowering_memos(program);
+    SettleLoweringMemos(program);
   }
   // Test-only: AGNI_INTERNAL_IR_FAULT_CGU=k moves the llvm-fatal / llvm-crash /
   // llvm-abort fault into CGU k (an index past the last injects nothing).

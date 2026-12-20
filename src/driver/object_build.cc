@@ -20,7 +20,7 @@
 #include "driver/file_session.h"
 #include "driver/llvm_session.h"
 #include "driver/partition_plan.h"
-#include "ir/data_layout.h"
+#include "ir/ArrayPassing.hpp"
 #include "lowering/api/error_traces.h"
 #include "lowering/api/options.h"
 #include "model/body_summaries.h"
@@ -67,7 +67,7 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
                                          false,
                                          {}};
   fs::create_directories(file_request.output);
-  settle_lowering_memos(program);
+  SettleLoweringMemos(program);
   const bool allow_fast_obj = file_plan.backend_key == "fast";
   // Same backend choice as the linking build, which sends every CGU through
   // LLVM under the sink check: the emitted objects stay byte-identical to the

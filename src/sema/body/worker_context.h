@@ -68,7 +68,6 @@ struct BodyCheckContext {
       local_result_position_memo;
   std::unordered_map<uint64_t, TypeFacts> local_type_facts;
   WorkerLayouts layout_cache;
-  StringUnorderedMap<bool> local_nominal_contains_array;
 
   std::vector<const Structure*> touched_non_root_structs;
   std::vector<const Enumeration*> touched_non_root_enums;
