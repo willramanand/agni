@@ -735,8 +735,8 @@ int FixRequest::RunFix(bool dry_run, const std::set<std::string>& code_filters,
         !diagnostics->Items().empty() &&
         std::all_of(diagnostics->Items().begin(), diagnostics->Items().end(),
                     [](const auto& d) {
-                      const auto* severity = d.string_at("severity");
-                      const auto* code = d.string_at("code");
+                      const auto* severity = d.StringAt("severity");
+                      const auto* code = d.StringAt("code");
                       return severity && code &&
                              (*severity != "error" ||
                               !crux::lint_rule_name(*code).empty());
