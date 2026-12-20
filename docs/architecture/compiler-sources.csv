@@ -1047,3 +1047,5 @@ src/modules.cpp,src/modules/discovery.h,modules,src/modules/discovery.h,5,all,,s
 src/daemon/module_cache.h,src/source/module_lookup.h,source,src/source/module_lookup.h,5,all,,per-file reuse observation
 src/borrowing.cpp,src/analysis/borrow_policy.h,analysis,src/analysis/borrow_policy.h,6,all,,borrow policy capture
 src/borrowing.cpp,src/analysis/borrow_policy.cc,analysis,src/analysis/borrow_policy.cc,6,all,agni_borrow_options,borrow policy capture
+src/checker.cpp,src/sema/lookup_diagnostics.h,sema,src/sema/lookup_diagnostics.h,6,all,,report unresolved names and identify safe reviewed import edits
+src/checker.cpp,src/sema/lookup_diagnostics.cc,sema,src/sema/lookup_diagnostics.cc,6,all,crux_frontend,report unresolved names and identify safe reviewed import edits

@@ -1,0 +1,174 @@
+#include "sema/lookup_diagnostics.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "diagnostic_rules.hpp"
+#include "diagnostics/diagnostic.h"
+#include "import_insertion.hpp"
+#include "language/lang_items.h"
+#include "model/ast.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "sema/body/worker_context.h"
+#include "sema/context.h"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "syntax/path_spans.h"
+
+namespace crux {
+
+namespace {
+// AX (D-C250): a type name other languages use -> a note naming the Agni
+// spelling, or null.
+const char* ForeignTypeNote(std::string_view name) {
+  if (name == "Vec") {
+    return "Agni's growable list is `std::collection::ArrayList<T>` "
+           "(`ArrayList<T>.new()`)";
+  }
+  if (name == "str" || name == "String") {
+    return "text views are `StringView`; owned text is `std::string::String` "
+           "(import it)";
+  }
+  if (name == "Box") {
+    return "an owning heap pointer is `own T`, made with `new T { .. }`";
+  }
+  if (name == "Option") {
+    return "an optional is `T?`: `null`, `v ?? fallback`, `if let x = v { .. "
+           "}`";
+  }
+  return nullptr;
+}
+// Suggest the public facade, so callers need not depend on its internal
+// modules.
+std::string_view ImportFacade(std::string_view name, bool type) {
+  if (type && (name == "ArrayList" || name == "Map" || name == "Set" ||
+               name == "OrderedMap" || name == "OrderedSet" ||
+               name == "InlineList" || name == "SmallList")) {
+    return "std::collection";
+  }
+  if (type && StringImportName(name)) {
+    return "std::string";
+  }
+  // Layout queries work without imports. Only suggest a facade for a direct
+  // zeroed<T>() call; a builtin cannot be taken as a function value.
+  return !type && name == "zeroed" ? "std::memory" : "";
+}
+std::optional<ReviewedFix> FacadeImport(Program& program, const Unit& unit,
+                                        const std::string& name,
+                                        std::string_view facade, Span span) {
+  const auto& source = *unit.source;
+  if (!program.check_index || !can_import_name(unit, name)) {
+    return std::nullopt;
+  }
+  std::string path(facade);
+  path += "::" + name;
+  size_t last = 0;
+  for (const auto& item : unit.module.imports) {
+    if (item.alias == name ||
+        (item.path.starts_with("std.") && item.path.ends_with("." + name))) {
+      return std::nullopt;
+    }
+    last = std::max(last, item.span.end);
+  }
+  const auto where = import_position(source.text, last);
+  if (where.top || where.at > span.start) {
+    return std::nullopt;
+  }
+  return ReviewedFix{
+      "Import " + path,
+      source.path,
+      program.check_index->EditHash(source),
+      {{{where.at, where.at}, where.line("import " + path + ';')}}};
+}
+
+}  // namespace
+// The editor searches for workspace candidates by this name, independently
+// of whether the compiler knows a standard library facade for it.
+Diagnostic MissingName(const Source& source, diagnostic_rules::Rule rule,
+                       const std::string& name, Span span, std::string message,
+                       std::string operation) {
+  auto diagnostic = diagnostic_rules::error(
+      source, rule, span, std::move(message), std::move(operation),
+      "Check the spelling and scope of this name. Import a public declaration "
+      "before using it.");
+  auto& facts = *diagnostic.facts;
+  facts.place = name;
+  if (const auto path = ModuleDeclarationPath(source.text); !path.empty()) {
+    facts.origin.push_back(
+        {"scope", source.locate({path.front().start, path.back().end}),
+         "this module sets the scope for imports"});
+  }
+  return diagnostic;
+}
+// Type annotations may carry only the enclosing parameter's span. The first
+// argument anchors the written name, even for nested or qualified types.
+Span GenericNameSpan(const Source& source, const std::string& path,
+                     const TypeArguments& args, Span fallback) {
+  if (args.empty() || args.front().resolved) {
+    return fallback;
+  }
+  const auto before = args.front().span.start;
+  const auto name = path.substr(path.rfind('.') + 1);
+  auto at = IdentifierBefore(source.text, before, '<');
+  if (!at.end || source.text.compare(at.start, at.end - at.start, name) != 0) {
+    // Comments between the name and the argument can interrupt the backwards
+    // scan.
+    at = IdentifierSpan(source.text, {fallback.start, before}, name);
+  }
+  return at.end ? at : fallback;
+}
+std::string GenericPath(const Expr& e) {
+  return e.type_args_on_type ? e.text.substr(0, e.text.rfind('.')) : e.text;
+}
+Span GenericNameSpan(const Source& source, const Expr& e) {
+  return GenericNameSpan(source, GenericPath(e), *e.type_args, e.span);
+}
+// After lookup fails, spelling can suggest an import but cannot establish a
+// lang item.
+bool StringImportName(std::string_view name) {
+  return name == "String" ||
+         name == lang_item_spec(LangItem::StringView).name();
+}
+[[noreturn]] void FailLookup(Program& program, Unit& unit,
+                             const std::string& name, Span span,
+                             MissingLookup lookup, const std::string& written) {
+  auto& source = ActiveUnitSource(unit);
+  const bool type = lookup == MissingLookup::kType;
+  const auto facade = lookup == MissingLookup::kFunction
+                          ? std::string_view{}
+                          : ImportFacade(name, type);
+  std::string message = type ? "unknown type '" : "unknown function '";
+  message += name + "'";
+  if (!facade.empty()) {
+    message +=
+        ": import it with `import " + std::string(facade) + "::" + name + ";`";
+    if (name == lang_item_spec(LangItem::StringView).name()) {
+      message += " (string literals need no import)";
+    }
+  }
+  auto diagnostic =
+      MissingName(source,
+                  type ? diagnostic_rules::unknown_type
+                       : diagnostic_rules::unknown_function,
+                  written.empty() ? name : written, span, std::move(message),
+                  type ? "resolve-type" : "resolve-function");
+  if (type && facade.empty()) {
+    if (const char* note = ForeignTypeNote(name)) {
+      diagnostic.related.push_back({source.locate(span), note});
+    }
+  }
+  if (!facade.empty() && (written.empty() || written == name)) {
+    if (auto fix = FacadeImport(program, unit, name, facade, span)) {
+      diagnostic.facts->reviews.push_back(std::move(*fix));
+    }
+  }
+  source.fail(std::move(diagnostic));
+}
+
+}  // namespace crux

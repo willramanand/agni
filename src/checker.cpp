@@ -23,7 +23,6 @@
 #include "diagnostics/item_paths.h"
 #include "diagnostics/recovery.h"
 #include "diagnostics/stop.h"
-#include "import_insertion.hpp"
 #include "ir/checked_shape.h"
 #include "ir/data_layout.h"
 #include "ir/type_storage.h"
@@ -122,6 +121,7 @@
 #include "sema/instance_types.h"
 #include "sema/linear.h"
 #include "sema/member_lookup.h"
+#include "sema/lookup_diagnostics.h"
 #include "sema/visibility.h"
 #include "sema/name_lookup.h"
 #include "sema/passes/c_signatures.h"
@@ -800,21 +800,6 @@ Wide eval_length_binary(Wide a, Wide b, std::string_view op, const FailFn& inval
     }
     return a / b;
 }
-// The editor searches for workspace candidates by this name, independently
-// of whether the compiler knows a standard library facade for it.
-Diagnostic missing_name(const Source& source, diagnostic_rules::Rule rule, const std::string& name,
-                        Span span, std::string message, std::string operation) {
-    auto diagnostic = diagnostic_rules::error(
-        source, rule, span, std::move(message), std::move(operation),
-        "Check the spelling and scope of this name. Import a public declaration before using it.");
-    auto& facts = *diagnostic.facts;
-    facts.place = name;
-    if (const auto path = ModuleDeclarationPath(source.text); !path.empty()) {
-        facts.origin.push_back({"scope", source.locate({path.front().start, path.back().end}),
-                                "this module sets the scope for imports"});
-    }
-    return diagnostic;
-}
 std::optional<Wide> find_checked_int_constant(Program& program, Unit& unit, const std::string& name,
                                               Span span, const LocalNames* locals,
                                               const char* context, bool require_found) {
@@ -896,7 +881,7 @@ std::optional<Wide> find_checked_int_constant(Program& program, Unit& unit, cons
         return *constant.expr->constant;
     }
     if (require_found) {
-        source.fail(missing_name(source, diagnostic_rules::unknown_constant, name, span,
+        source.fail(MissingName(source, diagnostic_rules::unknown_constant, name, span,
                                  "unknown constant '" + name + "' in " + context,
                                  "resolve-constant"));
     }
@@ -1634,120 +1619,8 @@ Type const_type_argument(Program& program, Unit& unit, const GenericParam& param
     const Wide value = negative ? -folded.value : folded.value;
     return const_arg_range_check(source, param, owner, value, written.span);
 }
-// AX (D-C250): a type name other languages use -> a note naming the Agni spelling, or null.
-const char* foreign_type_note(std::string_view name) {
-    if (name == "Vec") {
-        return "Agni's growable list is `std::collection::ArrayList<T>` (`ArrayList<T>.new()`)";
-    }
-    if (name == "str" || name == "String") {
-        return "text views are `StringView`; owned text is `std::string::String` (import it)";
-    }
-    if (name == "Box") {
-        return "an owning heap pointer is `own T`, made with `new T { .. }`";
-    }
-    if (name == "Option") {
-        return "an optional is `T?`: `null`, `v ?? fallback`, `if let x = v { .. }`";
-    }
-    return nullptr;
-}
-// Type annotations may carry only the enclosing parameter's span. The first
-// argument anchors the written name, even for nested or qualified types.
-Span generic_name_span(const Source& source, const std::string& path, const TypeArguments& args,
-                       Span fallback) {
-    if (args.empty() || args.front().resolved) {
-        return fallback;
-    }
-    const auto before = args.front().span.start;
-    const auto name = path.substr(path.rfind('.') + 1);
-    auto at = IdentifierBefore(source.text, before, '<');
-    if (!at.end || source.text.compare(at.start, at.end - at.start, name) != 0) {
-        // Comments between the name and the argument can interrupt the backwards scan.
-        at = IdentifierSpan(source.text, {fallback.start, before}, name);
-    }
-    return at.end ? at : fallback;
-}
-std::string generic_path(const Expr& e) {
-    return e.type_args_on_type ? e.text.substr(0, e.text.rfind('.')) : e.text;
-}
-Span generic_name_span(const Source& source, const Expr& e) {
-    return generic_name_span(source, generic_path(e), *e.type_args, e.span);
-}
 bool memory_layout_query(std::string_view name) {
     return name == "size_of" || name == "align_of" || name == "offset_of";
-}
-// After lookup fails, spelling can suggest an import but cannot establish a lang item.
-bool string_import_name(std::string_view name) {
-    return name == "String" || name == lang_item_spec(LangItem::StringView).name();
-}
-// Suggest the public facade, so callers need not depend on its internal modules.
-std::string_view import_facade(std::string_view name, bool type) {
-    if (type && (name == "ArrayList" || name == "Map" || name == "Set" || name == "OrderedMap" ||
-                 name == "OrderedSet" || name == "InlineList" || name == "SmallList")) {
-        return "std::collection";
-    }
-    if (type && string_import_name(name)) {
-        return "std::string";
-    }
-    // Layout queries work without imports. Only suggest a facade for a direct
-    // zeroed<T>() call; a builtin cannot be taken as a function value.
-    return !type && name == "zeroed" ? "std::memory" : "";
-}
-std::optional<ReviewedFix> facade_import(Program& program, const Unit& unit,
-                                         const std::string& name, std::string_view facade,
-                                         Span span) {
-    const auto& source = *unit.source;
-    if (!program.check_index || !can_import_name(unit, name)) {
-        return std::nullopt;
-    }
-    std::string path(facade);
-    path += "::" + name;
-    size_t last = 0;
-    for (const auto& item : unit.module.imports) {
-        if (item.alias == name ||
-            (item.path.starts_with("std.") && item.path.ends_with("." + name))) {
-            return std::nullopt;
-        }
-        last = std::max(last, item.span.end);
-    }
-    const auto where = import_position(source.text, last);
-    if (where.top || where.at > span.start) {
-        return std::nullopt;
-    }
-    return ReviewedFix{"Import " + path,
-                       source.path,
-                       program.check_index->EditHash(source),
-                       {{{where.at, where.at}, where.line("import " + path + ';')}}};
-}
-enum class MissingLookup { Type, NullaryGenericCall, Function };
-[[noreturn]] void fail_lookup(Program& program, Unit& unit, const std::string& name, Span span,
-                              MissingLookup lookup, const std::string& written = {}) {
-    auto& source = ActiveUnitSource(unit);
-    const bool type = lookup == MissingLookup::Type;
-    const auto facade =
-        lookup == MissingLookup::Function ? std::string_view{} : import_facade(name, type);
-    std::string message = type ? "unknown type '" : "unknown function '";
-    message += name + "'";
-    if (!facade.empty()) {
-        message += ": import it with `import " + std::string(facade) + "::" + name + ";`";
-        if (name == lang_item_spec(LangItem::StringView).name()) {
-            message += " (string literals need no import)";
-        }
-    }
-    auto diagnostic = missing_name(
-        source, type ? diagnostic_rules::unknown_type : diagnostic_rules::unknown_function,
-        written.empty() ? name : written, span, std::move(message),
-        type ? "resolve-type" : "resolve-function");
-    if (type && facade.empty()) {
-        if (const char* note = foreign_type_note(name)) {
-            diagnostic.related.push_back({source.locate(span), note});
-        }
-    }
-    if (!facade.empty() && (written.empty() || written == name)) {
-        if (auto fix = facade_import(program, unit, name, facade, span)) {
-            diagnostic.facts->reviews.push_back(std::move(*fix));
-        }
-    }
-    source.fail(std::move(diagnostic));
 }
 Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                       const LocalNames* locals) {
@@ -1761,7 +1634,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
         // Resolve the bare name first so unknown names, private types and
         // unsupported interface values keep their ordinary diagnostics.
         auto& src = ActiveUnitSource(unit);
-        const auto at = generic_name_span(src, type.name.str(), written, span);
+        const auto at = GenericNameSpan(src, type.name.str(), written, span);
         ResolveType(program, unit, Type{type.name}, at, locals);
         src.fail("E0102", "type '" + type.name + "' is not generic; drop the type arguments", at);
     }
@@ -1796,7 +1669,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                                                        alias->span.end, info)) {
                 auto& src = ActiveUnitSource(unit);
                 EmitDeprecationWarning(program, unit, src,
-                                         generic_name_span(src, type.name.str(), written, span),
+                                         GenericNameSpan(src, type.name.str(), written, span),
                                          alias->name, info, alias);
             }
         }
@@ -1804,14 +1677,14 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
         if (const auto info = FindDeprecation(structure->annotations)) {
             auto& src = ActiveUnitSource(unit);
             EmitDeprecationWarning(program, unit, src,
-                                     generic_name_span(src, type.name.str(), written, span),
+                                     GenericNameSpan(src, type.name.str(), written, span),
                                      structure->name, *info, structure);
         }
     } else if (enumeration) {
         if (const auto info = FindDeprecation(enumeration->annotations)) {
             auto& src = ActiveUnitSource(unit);
             EmitDeprecationWarning(program, unit, src,
-                                     generic_name_span(src, type.name.str(), written, span),
+                                     GenericNameSpan(src, type.name.str(), written, span),
                                      enumeration->name, *info, enumeration);
         }
     }
@@ -1831,7 +1704,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
         src.fail("E0102",
                  "type '" + type.name + "' takes " + std::to_string(generics.size()) +
                      " type argument(s), got " + std::to_string(written.size()),
-                 generic_name_span(src, type.name.str(), written, span));
+                 GenericNameSpan(src, type.name.str(), written, span));
     }
     std::vector<Type> args;
     for (size_t i = 0; i < written.size(); ++i) {
@@ -2441,10 +2314,10 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         return enumeration->second->type;
     }
     if (found == program.structures->end()) {
-        if (string_import_name(member)) {
+        if (StringImportName(member)) {
             // Legacy text names the member even for a qualified type. Adding
             // an unqualified import cannot repair a qualified use.
-            fail_lookup(program, unit, member, span, MissingLookup::Type, type.name.str());
+            FailLookup(program, unit, member, span, MissingLookup::kType, type.name.str());
         }
         if (auto* probe = OpenProbe(program, unit, type.name.str())) {
             probe->kind = CompletionProbe::Type;
@@ -2465,7 +2338,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                     span);
             }
         }
-        fail_lookup(program, unit, type.name.str(), span, MissingLookup::Type);
+        FailLookup(program, unit, type.name.str(), span, MissingLookup::kType);
     }
     if (target != &unit.module && !found->second->public_symbol) {
         auto& src = ActiveUnitSource(unit);
@@ -6344,8 +6217,8 @@ class Checker : private FunctionContext {
         };
         if (e->type_args && !template_path(*e) && e->kind != Expr::MethodCall && !fn_value() &&
             !raw_view_call(*e) && !call()) {
-            const auto path = generic_path(*e);
-            const auto at = generic_name_span(s, path, *e->type_args, e->span);
+            const auto path = GenericPath(*e);
+            const auto at = GenericNameSpan(s, path, *e->type_args, e->span);
             if (scopes.HasLocalRoot(path)) {
                 s.fail("E0102", "binding '" + path + "' is not generic; drop the type arguments",
                        at);
@@ -6369,8 +6242,8 @@ class Checker : private FunctionContext {
             }
             const bool nullary =
                 e->kind == Expr::Call && e->args.empty() && e->type_args->size() == 1;
-            fail_lookup(program, unit, path, at,
-                        nullary ? MissingLookup::NullaryGenericCall : MissingLookup::Function);
+            FailLookup(program, unit, path, at,
+                        nullary ? MissingLookup::kNullaryGenericCall : MissingLookup::kFunction);
         }
         if (e->kind != Expr::Name && e->kind != Expr::Call && e->kind != Expr::Initializer) {
             return;
@@ -8058,7 +7931,7 @@ class Checker : private FunctionContext {
                        "'" + e->text + "' takes " + std::to_string(want) + " type argument" +
                            (want == 1 ? "" : "s") + (e->type_args_on_type ? " on its type" : "") +
                            ", got " + std::to_string(written.size()),
-                       generic_name_span(s, *e));
+                       GenericNameSpan(s, *e));
             }
             size_t wi = 0;
             for (size_t slot = first; wi < written.size() && slot < f.generics.size(); ++slot) {
@@ -10046,7 +9919,7 @@ class Checker : private FunctionContext {
                 return {g.type, -1, false, {}, {}, g.link_name};
             }
             ProbeName(program, unit, scopes, symbols_, name);
-            s.fail(missing_name(s, diagnostic_rules::unknown_constant, name, span,
+            s.fail(MissingName(s, diagnostic_rules::unknown_constant, name, span,
                                 "unknown constant '" + name + "'", "resolve-constant"));
         }
         for (auto i = scopes.ReverseBegin(); i != scopes.ReverseEnd(); ++i) {
@@ -10085,7 +9958,7 @@ class Checker : private FunctionContext {
             }
         }
         ProbeName(program, unit, scopes, symbols_, name);
-        s.fail(missing_name(s, diagnostic_rules::unknown_binding, name, span,
+        s.fail(MissingName(s, diagnostic_rules::unknown_binding, name, span,
                             "unknown binding '" + name + "'", "resolve-binding"));
     }
     // R4d d2: a name (or the root of `a.b`) inside a closure literal that names an enclosing
@@ -17034,7 +16907,7 @@ class Checker : private FunctionContext {
                 // R4d d2: a named function as a value is its `fn(..)` pointer.
                 if (e->type_args && !e->type_args_on_type && named->generics.empty()) {
                     s.fail("E0102", "'" + e->text + "' is not generic; drop the type arguments",
-                           generic_name_span(s, *e));
+                           GenericNameSpan(s, *e));
                 }
                 // RF2.d.7 (Veyl): a non-capturing literal naming the enclosing fn's type params
                 // (`fn(p: &mut Pass<B>) {..}`) is that fn's own instance, `$closure<N><B..>`,
@@ -17332,7 +17205,7 @@ class Checker : private FunctionContext {
                 // callee name only, so unknown functions keep E0100.
                 if (e->kind == Expr::Call && !scopes.HasLocalRoot(e->text) &&
                     !find_function(e->text, e->span)) {
-                    fail_lookup(program, unit, e->text, e->span, MissingLookup::Function);
+                    FailLookup(program, unit, e->text, e->span, MissingLookup::kFunction);
                 }
                 s.fail("E0901",
                        "constant requires a scalar constant expression; function evaluation is "
@@ -17667,7 +17540,7 @@ class Checker : private FunctionContext {
                 } else {
                     ProbeName(program, unit, scopes, symbols_, e->text);
                 }
-                fail_lookup(program, unit, e->text, e->span, MissingLookup::Function);
+                FailLookup(program, unit, e->text, e->span, MissingLookup::kFunction);
             }
             const bool is_meta_std = program.builtin_family(*function) == BuiltinFamily::Meta;
             const bool meta_field_builtin = is_meta_std && function->name.starts_with("Field.");
@@ -17842,7 +17715,7 @@ class Checker : private FunctionContext {
             Type result_type = f.result;
             if (e->type_args && f.generics.empty()) {
                 s.fail("E0102", "'" + e->text + "' is not generic; drop the type arguments",
-                       generic_name_span(s, *e));
+                       GenericNameSpan(s, *e));
             }
             if (!f.generics.empty()) {
                 // D115: the body checked once at its definition; the call binds each type
