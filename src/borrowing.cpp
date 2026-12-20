@@ -1,4 +1,5 @@
 #include "borrow/check.h"
+#include "borrow/options.h"
 #include "borrow/receiver_views.h"
 #include "borrow_cfg.hpp"
 #include "borrow_facts.hpp"
@@ -26,7 +27,6 @@
 #include "model/store_plan.h"
 #include "model/type.h"
 #include "model/unit.h"
-#include "platform/environment.h"
 #include "progress.hpp"
 #include "protocol/json_string.h"
 #include "sema/check_program.h"
@@ -692,7 +692,7 @@ class RefSet {
     // Checked off the meter under CROSSCHECK (an uncached walk per call).
     void verify() const {
         static const bool on =
-            EnvironmentValue("AGNI_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1";
+            ReadCrosscheck();
         const RefRegions* table = ref_regions();
         if (on && region_ && table && !table->holds_loans(region_)) {
             throw std::logic_error("internal error: a non-null loan region holds no loans");
@@ -775,27 +775,6 @@ class RefSet {
     }
 };
 
-// sp6g2b: lists holder `key` (a local symbol, RefRegions::kDeferred / kHeld) under `refs`'
-// region in the region -> holders index the C side reads (sparse engine only: no table else).
-// `site` names the call site for the test fault below.
-enum class NoteSite { none, join_deferred, join_local, reinstate, retain, store, defer, field };
-// Test hook (sp6g3): AGNI_INTERNAL_BORROW_SPARSE_FAULT=note_<site> drops every index note from
-// that one call site, so CROSSCHECK's `check_holder_index` (E9000 'a live holder is missing')
-// is shown firing per site (test_sparse_holder_index_fault).
-NoteSite skipped_note_site() {
-    static const NoteSite site = [] {
-        const auto value = EnvironmentValue("AGNI_INTERNAL_BORROW_SPARSE_FAULT").value_or("");
-        return value == "note_join_deferred" ? NoteSite::join_deferred
-               : value == "note_join_local"  ? NoteSite::join_local
-               : value == "note_reinstate"   ? NoteSite::reinstate
-               : value == "note_retain"      ? NoteSite::retain
-               : value == "note_store"       ? NoteSite::store
-               : value == "note_defer"       ? NoteSite::defer
-               : value == "note_field"       ? NoteSite::field
-                                             : NoteSite::none;
-    }();
-    return site;
-}
 void note_holder(const RefSet& refs, int key, NoteSite site) {
     if (site == skipped_note_site()) {
         return;
@@ -2153,111 +2132,6 @@ struct Access {
     // of their permits), the direct parents of a loan taken here (the C side's child edges).
     IdSet parents = {};
 };
-
-// Engine switch (history.md#borrow-sparse sp6b, D160). The sp6 region-dense engine decides by
-// default since the flip (sp6j); AGNI_INTERNAL_BORROW_DENSE=1 forces the dense path, the test-only
-// oracle (D176) `tests/borrow_diff.py --oracle` and the fuzz differential compare against.
-enum class Engine : uint8_t { dense, sparse };
-// D424 (sp6j): the fuzz differential picks the engine per input on its thread.
-std::optional<Engine>& engine_override() {
-    thread_local std::optional<Engine> engine;
-    return engine;
-}
-Engine borrow_engine() {
-    if (const auto forced = engine_override()) {
-        return *forced;
-    }
-    static const Engine engine = [] {
-        return EnvironmentValue("AGNI_INTERNAL_BORROW_DENSE").value_or("") == "1" ? Engine::dense
-                                                                                  : Engine::sparse;
-    }();
-    return engine;
-}
-// Test hook (sp6b): AGNI_INTERNAL_BORROW_SPARSE_FAULT=1 makes the sparse engine raise E9000 on
-// every body whose analyse() returned without an error, so a harness test can show
-// `borrow_diff --oracle` sees a difference. A body analyse() rejected (any error, E0002 included)
-// keeps its own first error. The fault is raised before the cross-function E0210 destructor pass,
-// which still runs on the faulted bodies. Reject only: it can never turn a rejected program into
-// an accepted one. Ignored by the dense engine. `=replay` (D183) raises the same fault but lets
-// check_body replay it dense like a real reject, so a test reaches the "dense accepts a sparse
-// reject" branch (the fault stays the body's diagnostic). `=replay_stop` (sp6d3) is `=replay` whose
-// dense replay throws a bare Stop that adds nothing, so a test shows the sparse diagnostics
-// survive. `=addressed` (D188) raises no E9000: the sparse engine runs with A = {}, so every
-// local-rooted loan misses the A guard and the body reruns dense (its result is the body's).
-// `=close` (sp6g2b) raises no E9000: the sparse store check lets a reference escape to a
-// shallower scope (no E0204 at the store), so the scope close meets a live outliving loan and
-// raises E0204 itself, CROSSCHECK comparing close H == C on a non-null loan (user code reaches
-// no such close: the store check always fires first). Reject only (the store still escapes).
-// `=edges` (sp6g3b) records no child-loan edge, so CROSSCHECK's I7 permits hook (`borrow`)
-// raises E9000 at the first reference taken through another one.
-// static_m (sp6h): static-defs rows without M (no slot class / call reach), so the hook's
-// E9000 on an indirect write can be shown.
-// permit_fold (sp7g): a permits_of fold miss adds a bogus permit id, so CROSSCHECK's fold ==
-// per-reference scan compare is shown firing (E9000); without CROSSCHECK the forced E9000 above.
-// oracle (HX1.2, D1002): oracle_verify treats the first live local it compares as differing from
-// the dense oracle (a seeded mismatch), so a test shows the D410 compare raises E9000; no forced
-// E9000 otherwise (CROSSCHECK only: without it no oracle pass runs).
-// lost (F4 review): every borrowed call result drops its loans before availability is judged, so
-// a test shows the lost-loan guard (E9000) firing, for a whole result and for a pruned variant;
-// no forced E9000 otherwise. Both engines.
-enum class Fault {
-    off,
-    on,
-    replay,
-    replay_stop,
-    addressed,
-    close,
-    edges,
-    static_m,
-    permit_fold,
-    oracle,
-    lost
-};
-Fault sparse_fault() {
-    static const Fault fault = [] {
-        const auto value = EnvironmentValue("AGNI_INTERNAL_BORROW_SPARSE_FAULT").value_or("");
-        return value == "1"             ? Fault::on
-               : value == "replay"      ? Fault::replay
-               : value == "replay_stop" ? Fault::replay_stop
-               : value == "addressed"   ? Fault::addressed
-               : value == "close"       ? Fault::close
-               : value == "edges"       ? Fault::edges
-               : value == "static_m"    ? Fault::static_m
-               : value == "permit_fold" ? Fault::permit_fold
-               : value == "oracle"      ? Fault::oracle
-               : value == "lost"        ? Fault::lost
-                                        : Fault::off;
-    }();
-    return fault;
-}
-// The env value that selected `fault` (the forced E9000 message names it).
-const char* fault_name(Fault fault) {
-    switch (fault) {
-    case Fault::off:
-        return "off";
-    case Fault::on:
-        return "1";
-    case Fault::replay:
-        return "replay";
-    case Fault::replay_stop:
-        return "replay_stop";
-    case Fault::addressed:
-        return "addressed";
-    case Fault::close:
-        return "close";
-    case Fault::edges:
-        return "edges";
-    case Fault::static_m:
-        return "static_m";
-    case Fault::permit_fold:
-        return "permit_fold";
-    case Fault::oracle:
-        return "oracle";
-    case Fault::lost:
-        return "lost";
-    }
-    return "?";
-}
 
 struct PermitEntry {
     uint64_t generation;
@@ -9866,7 +9740,7 @@ class BorrowChecker {
     // Test hook (history.md#r4-foundations a3): AGNI_INTERNAL_LIVENESS_WORK=1 prints the liveness
     // work per function on stderr, so a test can show it stays linear in the body.
     static bool liveness_work_report() {
-        static const bool on = EnvironmentValue("AGNI_INTERNAL_LIVENESS_WORK").value_or("") == "1";
+        static const bool on = ReadLivenessReport();
         return on;
     }
     // Test hook (a5): AGNI_INTERNAL_CLOSE_CHECK=1 makes close() verify its no-loan shortcut
@@ -9877,16 +9751,16 @@ class BorrowChecker {
     // permits, region invariants), all off the meter (mismatch -> E9000). Test / A-B hook (sp6i,
     // D422): AGNI_INTERNAL_BORROW_SHARE=0 turns shared head phis off.
     static bool share_disabled() {
-        static const bool off = EnvironmentValue("AGNI_INTERNAL_BORROW_SHARE").value_or("") == "0";
+        static const bool off = ReadShareDisabled();
         return off;
     }
     static bool sparse_crosscheck() {
         static const bool on =
-            EnvironmentValue("AGNI_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1";
+            ReadCrosscheck();
         return on;
     }
     static bool close_check() {
-        static const bool on = EnvironmentValue("AGNI_INTERNAL_CLOSE_CHECK").value_or("") == "1";
+        static const bool on = ReadCloseCheck();
         return on;
     }
     // Loop forest + intervals + death lists (history.md#borrow-sparse sp3, D155), charged as it
@@ -10069,38 +9943,6 @@ struct Replay {
     uint64_t miss_partial = 0;   // the sparse run's units before the miss (log `partial`)
     bool small = false;          // D452: a small body checked by the dense engine
 };
-// D452 (R4a+ perf carry, D177 fallback): a body of at most this many source bytes is checked by
-// the dense engine (the D176 oracle), which skips the sparse engine's fixed per-body cost (phase
-// 2 re-run, region tables) that dominates small bodies. Dense work on a small body is bounded
-// by its size and the same per-body budget; a dense E0002 reruns the body sparse with a fresh
-// budget (D403-like, total <= 2 budgets). AGNI_INTERNAL_BORROW_SMALL=<bytes> sets the cutoff
-// (0 = off: every body sparse, what the sparse-engine tests pin). Off while a sparse test hook
-// runs (CROSSCHECK, SPARSE_FAULT) or an engine is forced (DENSE=1, the fuzz override).
-uint64_t small_body_bytes() {
-    static const uint64_t bytes = [] {
-        const auto value = EnvironmentValue("AGNI_INTERNAL_BORROW_SMALL");
-        if (!value || value->empty()) {
-            return uint64_t{2048};
-        }
-        uint64_t parsed = 0;
-        for (const char c : *value) {
-            if (c < '0' || c > '9' || parsed > UINT64_MAX / 10 - 1) {
-                return uint64_t{2048};
-            }
-            parsed = parsed * 10 + static_cast<uint64_t>(c - '0');
-        }
-        return parsed;
-    }();
-    return bytes;
-}
-bool small_dense(const Function& function) {
-    static const bool hooks =
-        EnvironmentValue("AGNI_INTERNAL_SPARSE_CROSSCHECK").value_or("") == "1" ||
-        sparse_fault() != Fault::off;
-    const uint64_t small_limit = small_body_bytes();
-    return !hooks && !engine_override() && borrow_engine() == Engine::sparse && small_limit > 0 &&
-           function.span.end - function.span.start <= small_limit;
-}
 uint64_t elapsed_micros(std::chrono::steady_clock::time_point start) {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
                                      std::chrono::steady_clock::now() - start)
@@ -10233,7 +10075,7 @@ class BorrowLog {
   public:
     static BorrowLog* instance() {
         static BorrowLog* log = []() -> BorrowLog* {
-            const auto directory = EnvironmentValue("AGNI_INTERNAL_BORROW_LOG");
+            const auto directory = ReadBorrowLogDirectory();
             if (!directory || directory->empty()) {
                 return nullptr;
             }
@@ -10453,7 +10295,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     // spellings). Any escape (error limit Stop, internal error) rolls the units back and the
     // serial loop reruns them, so the outcome is always the serial one.
     static const bool liveness_report =
-        EnvironmentValue("AGNI_INTERNAL_LIVENESS_WORK").value_or("") == "1";
+        ReadLivenessReport();
     const progress::Scope stage(progress::Stage::borrow, order.size());
     const size_t workers = frontend_workers(order.size());
     const bool parallel = workers > 1 && !log && !borrow_facts_sink() && !engine_override() &&

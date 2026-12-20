@@ -491,3 +491,5 @@ src/project_main.cpp,src/cli/doc_command.cc,cli,src/cli/doc_command.cc,5,all,,ex
 src/project_main.cpp,src/cli/doc_command.h,cli,src/cli/doc_command.h,5,all,,extract doc command
 src/project_main.cpp,src/cli/project_plan.cc,cli,src/cli/project_plan.cc,5,all,,extract project plan
 src/project_main.cpp,src/cli/project_plan.h,cli,src/cli/project_plan.h,5,all,,extract project plan
+src/borrowing.cpp,src/borrow/options.h,borrow,src/borrow/options.h,6,all,,split by responsibility
+src/borrowing.cpp,src/borrow/options.cc,borrow,src/borrow/options.cc,6,all,crux_frontend,split by responsibility
