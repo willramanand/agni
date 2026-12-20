@@ -21,7 +21,8 @@ PILOTS = ("src/base", "tests/base", "src/platform", "tests/platform", "src/drive
           "src/backend/llvm", "tests/backend/llvm", "src/backend/x64", "tests/backend/x64",
           "src/link", "tests/link", "src/partition", "tests/partition",
           "src/daemon", "tests/daemon", "src/cache", "tests/cache",
-          "src/doc", "src/protocol", "tests/protocol")
+          "src/doc", "src/protocol", "tests/protocol",
+          "src/lsp")
 PROFILE = ROOT / "scripts/cpp-style.yaml"
 VERSIONS = {"23.1.1", "23.1.6", "23.1.7", "23.1.8"}
 CHECKS = {
