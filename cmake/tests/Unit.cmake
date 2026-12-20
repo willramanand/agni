@@ -434,6 +434,12 @@ target_compile_options(agni-match-intervals-tests PRIVATE -Wall -Wextra -Wconver
 add_test(NAME match-intervals COMMAND agni-match-intervals-tests)
 set_tests_properties(match-intervals PROPERTIES LABELS fast)
 
+add_executable(agni-destructure-tests tests/sema/destructure_test.cc)
+target_link_libraries(agni-destructure-tests PRIVATE crux_frontend)
+target_compile_options(agni-destructure-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME destructure COMMAND agni-destructure-tests)
+set_tests_properties(destructure PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
