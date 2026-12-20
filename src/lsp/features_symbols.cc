@@ -6,7 +6,6 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/stop.h"
 #include "lsp/documents.h"
 #include "lsp/positions.h"
 #include "lsp/server.h"
@@ -15,7 +14,6 @@
 #include "model/type.h"
 #include "protocol/Json.hpp"
 #include "source/span.h"
-#include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "syntax/path_spans.h"
 
@@ -42,11 +40,7 @@ Json Server::Symbol(const std::string& name, int kind,
 Json Server::DocumentSymbols(Document& document) const {
   Source source{DisplayPath(document.path), document.text, {}};
   Module module;
-  try {
-    source.validate();
-    auto tokens = Lex(source);
-    module = Parse(source, tokens);
-  } catch (const Stop&) {
+  if (!TryValidateLexParse(source, nullptr, {}, module)) {
     // No syntax tree for this text: keep the outline of the last text that
     // parsed, so it does not flicker away mid-edit (D227; its ranges may trail
     // the edit).

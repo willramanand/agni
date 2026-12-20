@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "analysis/resolution.h"
+#include "diagnostics/stop.h"
 #include "lsp/documents.h"
 #include "lsp/server.h"
 #include "lsp/systems.h"
@@ -300,7 +301,7 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
           break;
         }
       }
-    } catch (...) {
+    } catch (const Stop&) {
       return std::nullopt;
     }
   }
@@ -413,7 +414,7 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
                (raw ? " (UTF-8, static, raw)." : " (UTF-8, static).");
       }
     }
-  } catch (...) {
+  } catch (const Stop&) {
     return std::nullopt;
   }
   return std::make_pair(at->span, "```agni\n" + code + "\n```\n\n" + note);

@@ -6,14 +6,13 @@
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
-#include <exception>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "analysis/resolution_index.h"
-#include "ir/data_layout.h"
+#include "ir/type_storage.h"
 #include "lsp/documents.h"
 #include "lsp/systems.h"
 #include "model/storage_layout.h"
@@ -102,10 +101,21 @@ std::string StructureLayout(const Program& program, const Structure& structure,
                     std::to_string(total.align) + " (" + target + ")";
   uint64_t end = 0;
   for (const auto& field : structure.fields) {
-    StorageLayout part;
-    try {
-      part = storage_layout(program, field.type);
-    } catch (const std::exception&) {
+    bool missing = false;
+    const StorageLayout part = layout::LayoutWith(
+        field.type, [&](const Type& named) -> StorageLayout {
+          if (!program.nominal_layouts) {
+            missing = true;
+            return {};
+          }
+          const auto found = program.nominal_layouts->find(named.name);
+          if (found == program.nominal_layouts->end()) {
+            missing = true;
+            return {};
+          }
+          return found->second;
+        });
+    if (missing) {
       return out;  // a field whose type has no layout (unchecked): totals only
     }
     const auto align = std::max<uint64_t>(part.align, 1);

@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "diagnostics/stop.h"
 #include "language/builtin_roles.h"
 #include "language/lang_items.h"
 #include "lsp/documents.h"
@@ -333,7 +334,7 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
             part->span, "```agni\n" + std::string(doc->code) + "\n```\n\n" +
                             std::string(doc->doc) + manual(doc->chapter));
       }
-    } catch (...) {
+    } catch (const Stop&) {
       return std::nullopt;
     }
   }

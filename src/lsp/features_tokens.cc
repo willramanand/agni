@@ -16,6 +16,7 @@
 
 #include "analysis/resolution.h"
 #include "analysis/resolution_index.h"
+#include "diagnostics/stop.h"
 #include "lsp/documents.h"
 #include "lsp/positions.h"
 #include "lsp/protocol.h"
@@ -291,7 +292,7 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
       std::vector<InterpolationHole> holes;
       try {
         holes = InterpolationHoles(*scratch, literal.start);
-      } catch (...) {
+      } catch (const Stop&) {
         scratch->diagnostics.clear();
         string_lines(literal.start, literal.end);
         continue;
@@ -302,7 +303,7 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
         std::vector<crux::Token> inner;
         try {
           inner = LexInterpolationHole(*scratch, hole.open + 1, hole.split);
-        } catch (...) {
+        } catch (const Stop&) {
           scratch->diagnostics.clear();
         }
         for (const auto& part : inner) {
