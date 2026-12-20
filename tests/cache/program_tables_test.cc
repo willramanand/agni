@@ -18,7 +18,7 @@ void CheckWireBytes() {
   using crux::snapshot_internal::ProgramTablesBlob;
 
   // Nonempty first and last categories expose changes in order or framing.
-  constexpr char bytes[] =
+  constexpr char kBytes[] =
       "\x01\x80\x01\x07"  // const-for, alias positions, type-name bytes
       "\x01\x01"
       "S"
@@ -37,7 +37,7 @@ void CheckWireBytes() {
       "a"
       "\x00\x01"
       "b";  // static assert
-  const std::string_view wire(bytes, sizeof(bytes) - 1);
+  const std::string_view wire(kBytes, sizeof(kBytes) - 1);
   ProgramTablesBlob tables;
   tables.has_const_for = true;
   tables.alias_result_positions = 128;

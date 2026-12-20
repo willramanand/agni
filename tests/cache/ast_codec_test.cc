@@ -33,7 +33,7 @@
 
 namespace {
 
-std::string build_signed_record(std::string_view payload) {
+std::string BuildSignedRecord(std::string_view payload) {
   std::string prefix;
   prefix.reserve(crux::kAstCodecPrefixBytes);
   prefix.append(crux::kAstCodecMagic, sizeof(crux::kAstCodecMagic));
@@ -55,7 +55,7 @@ std::string build_signed_record(std::string_view payload) {
   return out;
 }
 
-void push_varu(std::string& out, uint64_t v) {
+void PushVaru(std::string& out, uint64_t v) {
   while (v >= 0x80u) {
     out.push_back(static_cast<char>((v & 0x7Fu) | 0x80u));
     v >>= 7u;
@@ -63,7 +63,7 @@ void push_varu(std::string& out, uint64_t v) {
   out.push_back(static_cast<char>(v));
 }
 
-bool test_roundtrip_corpus() {
+bool TestRoundtripCorpus() {
   const std::string src_text = R"CX(
 module ast_corpus;
 
@@ -161,7 +161,7 @@ test "corpus_smoke" {
       return false;
     }
     std::string mismatch;
-    if (!crux::parsed_modules_equivalent(parsed, decoded, &mismatch)) {
+    if (!crux::ParsedModulesEquivalent(parsed, decoded, &mismatch)) {
       std::cerr << "FAIL: decoded module != parsed: " << mismatch << "\n";
       return false;
     }
@@ -232,7 +232,7 @@ pub async fn main(): i32 {
       std::cerr << "FAIL: decode_module_ast failed on l10_10 fixture\n";
       return false;
     }
-    if (!crux::parsed_modules_equivalent(l10_parsed, l10_dec, &mismatch)) {
+    if (!crux::ParsedModulesEquivalent(l10_parsed, l10_dec, &mismatch)) {
       std::cerr << "FAIL: decoded l10_10 module != parsed: " << mismatch
                 << "\n";
       return false;
@@ -247,7 +247,7 @@ pub async fn main(): i32 {
   }
 }
 
-bool test_reject_malformed_and_bounds() {
+bool TestRejectMalformedAndBounds() {
   crux::Source source{"tiny.agni",
                       "module tiny;\npub fn f(x: i32): i32 { return x + 1; }\n",
                       {}};
@@ -307,7 +307,7 @@ bool test_reject_malformed_and_bounds() {
     }
     std::string signed_trailing = valid.substr(crux::kAstCodecHeaderBytes);
     signed_trailing.push_back('\x42');
-    if (crux::DecodeModuleAst(build_signed_record(signed_trailing),
+    if (crux::DecodeModuleAst(BuildSignedRecord(signed_trailing),
                               source.text.size(), out)) {
       std::cerr << "FAIL: trailing signed payload bytes accepted\n";
       return false;
@@ -316,8 +316,8 @@ bool test_reject_malformed_and_bounds() {
   // 6. Valid checksum + oversized string table count
   {
     std::string p;
-    push_varu(p, crux::kAstCodecMaxStrings + 1);
-    if (crux::DecodeModuleAst(build_signed_record(p), SIZE_MAX, out)) {
+    PushVaru(p, crux::kAstCodecMaxStrings + 1);
+    if (crux::DecodeModuleAst(BuildSignedRecord(p), SIZE_MAX, out)) {
       std::cerr << "FAIL: oversized string table count accepted\n";
       return false;
     }
@@ -325,10 +325,10 @@ bool test_reject_malformed_and_bounds() {
   // 7. Valid checksum + string length > remaining bytes / > cap
   {
     std::string p;
-    push_varu(p, 1);
-    push_varu(p, 999999);
+    PushVaru(p, 1);
+    PushVaru(p, 999999);
     p.append("abc");
-    if (crux::DecodeModuleAst(build_signed_record(p), SIZE_MAX, out)) {
+    if (crux::DecodeModuleAst(BuildSignedRecord(p), SIZE_MAX, out)) {
       std::cerr << "FAIL: oversized string length accepted\n";
       return false;
     }
@@ -336,19 +336,19 @@ bool test_reject_malformed_and_bounds() {
   // 8. Valid checksum + truncated / huge vector count in functions
   {
     std::string p;
-    push_varu(p, 1);
-    push_varu(p, 1);
+    PushVaru(p, 1);
+    PushVaru(p, 1);
     p.push_back('m');
     // module name=0, std_root={0,0}, doc={0,0}, inactive=0, functions
     // count=500000
-    push_varu(p, 0);
-    push_varu(p, 0);
-    push_varu(p, 0);
-    push_varu(p, 0);
-    push_varu(p, 0);
+    PushVaru(p, 0);
+    PushVaru(p, 0);
+    PushVaru(p, 0);
+    PushVaru(p, 0);
+    PushVaru(p, 0);
     p.push_back(0);
-    push_varu(p, crux::kAstCodecMaxVecItems + 10);
-    if (crux::DecodeModuleAst(build_signed_record(p), SIZE_MAX, out)) {
+    PushVaru(p, crux::kAstCodecMaxVecItems + 10);
+    if (crux::DecodeModuleAst(BuildSignedRecord(p), SIZE_MAX, out)) {
       std::cerr << "FAIL: oversized vector count accepted\n";
       return false;
     }
@@ -384,14 +384,14 @@ bool test_reject_malformed_and_bounds() {
   {
     std::string p;
     // String table: 1 empty string
-    push_varu(p, 1);
-    push_varu(p, 0);
+    PushVaru(p, 1);
+    PushVaru(p, 0);
     // Module name=0, std_root={0,0}, doc={0,0}, inactive=0
-    push_varu(p, 0);
-    push_varu(p, 0);
-    push_varu(p, 0);
-    push_varu(p, 0);
-    push_varu(p, 0);
+    PushVaru(p, 0);
+    PushVaru(p, 0);
+    PushVaru(p, 0);
+    PushVaru(p, 0);
+    PushVaru(p, 0);
     p.push_back(0);
     // 13 empty vecs up to target_conditions:
     // functions, constants, aliases, imports, structures, enumerations,
@@ -399,19 +399,19 @@ bool test_reject_malformed_and_bounds() {
     // associated_definitions, explicit_owner_args, static_asserts,
     // condition_inputs (15 counts)
     for (int i = 0; i < 15; ++i) {
-      push_varu(p, 0);
+      PushVaru(p, 0);
     }
     // target_conditions count = 1, nested Not chain of depth (max_depth + 5)
-    push_varu(p, 1);
+    PushVaru(p, 1);
     for (size_t d = 0; d < crux::kAstCodecMaxDepth + 5; ++d) {
       p.push_back(static_cast<char>(crux::TargetPredicate::Not));
-      push_varu(p, 0);
-      push_varu(p, 0);
-      push_varu(p, 0);
-      push_varu(p, 0);
-      push_varu(p, 1);  // 1 child
+      PushVaru(p, 0);
+      PushVaru(p, 0);
+      PushVaru(p, 0);
+      PushVaru(p, 0);
+      PushVaru(p, 1);  // 1 child
     }
-    if (crux::DecodeModuleAst(build_signed_record(p), SIZE_MAX, out)) {
+    if (crux::DecodeModuleAst(BuildSignedRecord(p), SIZE_MAX, out)) {
       std::cerr << "FAIL: deep recursion bomb accepted by decoder\n";
       return false;
     }
@@ -419,7 +419,7 @@ bool test_reject_malformed_and_bounds() {
   return true;
 }
 
-bool test_daemon_ast_cache_lifecycle() {
+bool TestDaemonAstCacheLifecycle() {
   namespace fs = std::filesystem;
   std::error_code ec;
   const fs::path temp_dir = fs::temp_directory_path(ec);
@@ -487,7 +487,7 @@ bool test_daemon_ast_cache_lifecycle() {
     return false;
   }
   std::string mismatch;
-  if (!crux::parsed_modules_equivalent(m1, m1_dec, &mismatch)) {
+  if (!crux::ParsedModulesEquivalent(m1, m1_dec, &mismatch)) {
     std::cerr << "FAIL: cached decoded AST mismatch: " << mismatch << "\n";
     fs::remove_all(work, ec);
     return false;
@@ -536,13 +536,13 @@ bool test_daemon_ast_cache_lifecycle() {
 
 int main() {
   try {
-    if (!test_roundtrip_corpus()) {
+    if (!TestRoundtripCorpus()) {
       return 1;
     }
-    if (!test_reject_malformed_and_bounds()) {
+    if (!TestRejectMalformedAndBounds()) {
       return 1;
     }
-    if (!test_daemon_ast_cache_lifecycle()) {
+    if (!TestDaemonAstCacheLifecycle()) {
       return 1;
     }
     std::cout << "AST_CODEC_SELFTEST: OK\n";
