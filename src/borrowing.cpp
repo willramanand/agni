@@ -75,12 +75,7 @@
 #include <unistd.h>
 #endif
 
-namespace crux {
-using borrow_internal::ReceiverViewLookup;
-using borrow_internal::TaskEffect;
-using borrow_internal::infer_receiver_views;
-using borrow_internal::resolve_call_receiver_view;
-namespace {
+namespace crux::borrow_internal {
 std::atomic<uint64_t> borrow_runs{0};
 // Activates this thread's TypeFlags memo for the body checks of a check_borrows run.
 class TypeFlagsScope {
@@ -1267,16 +1262,16 @@ uint64_t facts(const Deferred& action) {
 }
 // The dense flow state behind the rule code's view (borrow_view.hpp, sp4 D156).
 struct StateTraits {
-    using Locals = crux::Locals;
-    using Local = crux::Local;
+    using Locals = borrow_internal::Locals;
+    using Local = borrow_internal::Local;
     using Ids = IdSet;
-    using Held = crux::Held;
-    using Deferred = crux::Deferred;
+    using Held = borrow_internal::Held;
+    using Deferred = borrow_internal::Deferred;
     static void charge(uint64_t units) {
-        crux::charge(units);
+        borrow_internal::charge(units);
     }
     static uint64_t facts(const Deferred& action) {
-        return crux::facts(action);
+        return borrow_internal::facts(action);
     }
     static void join_deferred(std::vector<Deferred>& a, const std::vector<Deferred>& b) {
         // Sites are unique within one state: match them through an index, linear in the list.
@@ -10228,9 +10223,6 @@ void check_body(Source& source, Function& function, Program& program, Replay& re
     source.diagnostics.insert(source.diagnostics.end(), sparse.begin(), sparse.end());
     throw Stop{};
 }
-} // namespace
-
-namespace {
 // Test hook (history.md#borrow-sparse sp1): AGNI_INTERNAL_BORROW_LOG=<dir> appends one JSON line
 // per checked body to <dir>/<pid>.jsonl, so tests/borrow_diff.py can compare two compilers body by
 // body: BLAKE3 of the source text, function name + start byte, verdict, number of errors, the
@@ -10641,7 +10633,17 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
         }
     }
 }
-} // namespace
+} // namespace crux::borrow_internal
+
+namespace crux {
+using borrow_internal::Engine;
+using borrow_internal::ReceiverViewLookup;
+using borrow_internal::Replay;
+using borrow_internal::borrow_runs;
+using borrow_internal::borrow_work;
+using borrow_internal::check_body;
+using borrow_internal::check_borrow_functions;
+using borrow_internal::engine_override;
 
 void set_borrow_engine_for_testing(std::optional<bool> dense) {
     engine_override() =
