@@ -7,7 +7,7 @@
 #include <system_error>
 #include <utility>
 
-#include "backend/ir_failure.h"
+#include "backend/IrFailure.hpp"
 #include "cache/key_file.h"
 #include "cache/stdlib_cache.h"
 #include "cache/stdlib_summaries.h"

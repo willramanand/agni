@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "ffi/bind_c/Options.hpp"
-#include "ffi/bind_c/manifest.h"
+#include "ffi/bind_c/Manifest.hpp"
 
 namespace Agni::bind_c {
 

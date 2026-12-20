@@ -7,7 +7,7 @@
 
 #include "base/Digest.hpp"
 #include "model/Program.hpp"
-#include "partition/reachability.h"
+#include "partition/Reachability.hpp"
 
 namespace Agni::cache_internal {
 

@@ -19,7 +19,7 @@
 #include "model/Function.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "partition/partition.h"
+#include "partition/Partition.hpp"
 #include "platform/Environment.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"

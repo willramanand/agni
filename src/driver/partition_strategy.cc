@@ -2,7 +2,7 @@
 
 #include <optional>
 
-#include "partition/codegen_units.h"
+#include "partition/CodegenUnits.hpp"
 #include "platform/Environment.hpp"
 
 namespace Agni {

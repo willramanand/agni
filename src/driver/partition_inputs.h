@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "partition/reachability.h"
+#include "partition/Reachability.hpp"
 
 namespace Agni {
 struct FileRequest;

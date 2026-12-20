@@ -1,4 +1,4 @@
-#include "ir/builder.h"
+#include "ir/Builder.hpp"
 
 #include <algorithm>
 #include <array>
@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "ir/sink.h"
+#include "ir/Sink.hpp"
 
 namespace Agni::Lowering {
 namespace {

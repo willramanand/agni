@@ -11,7 +11,7 @@
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "diagnostics/Diagnostic.hpp"
-#include "ir/record_layout.h"
+#include "ir/RecordLayout.hpp"
 #include "model/BorrowTraits.hpp"
 #include "model/Declarations.hpp"
 #include "model/Display.hpp"

@@ -8,7 +8,7 @@
 #include <string_view>
 
 #include "base/Digest.hpp"
-#include "partition/instance_verdict.h"
+#include "partition/InstanceVerdict.hpp"
 
 namespace Agni {
 

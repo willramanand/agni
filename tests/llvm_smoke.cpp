@@ -3,10 +3,10 @@
 // EmitObject (8c): `i32 main() { ret 42 }` built through the API at O0 + O2 -> native object ->
 // configured link -> runs, exit 42. Tool mode `--emit IN.ll OUT.o O0|O2` emits a textual module
 // for the parity check against `clang -c` (plan "8c").
-#include "backend/llvm/emit.h"
-#include "link/link_options.h"
-#include "link/link_plan.h"
-#include "backend/llvm/llvm_api.h"
+#include "backend/llvm/Emit.hpp"
+#include "link/LinkOptions.hpp"
+#include "link/LinkPlan.hpp"
+#include "backend/llvm/LlvmApi.hpp"
 #include "config.hpp"
 #include "native_tools.hpp"
 #include "platform/Environment.hpp"

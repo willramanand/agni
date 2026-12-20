@@ -66,8 +66,8 @@ class LayersTest(unittest.TestCase):
                 layers.layer_rules(dict(rules, debt=obsolete))
 
     def test_partition_schedules_only_the_async_pass(self):
-        caller = "src/partition/async_instance.cc"
-        other = "src/partition/clone_statement.cc"
+        caller = "src/partition/AsyncInstance.cpp"
+        other = "src/partition/CloneStatement.cpp"
         api = "src/transform/AsyncTransform.hpp"
         private = "src/transform/frames.h"
         owners = {caller: "partition", other: "partition", api: "transform", private: "transform"}
@@ -79,8 +79,8 @@ class LayersTest(unittest.TestCase):
                 layers.enforce(owners, edges, rules)
 
     def test_partition_rechecks_only_through_the_borrow_entry_point(self):
-        caller = "src/partition/instance_recheck.cc"
-        other = "src/partition/clone_statement.cc"
+        caller = "src/partition/InstanceRecheck.cpp"
+        other = "src/partition/CloneStatement.cpp"
         api = "src/borrow/Check.hpp"
         private = "src/borrow/Results.hpp"
         owners = {caller: "partition", other: "partition", api: "borrow", private: "borrow"}

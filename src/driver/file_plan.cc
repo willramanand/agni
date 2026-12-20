@@ -7,11 +7,11 @@
 #include <string>
 #include <utility>
 
-#include "backend/llvm/targets.h"
+#include "backend/llvm/Targets.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/file_request.h"
-#include "lowering/api/options.h"
+#include "lowering/api/Options.hpp"
 #include "modules/SourcePlan.hpp"
 #include "noop.hpp"
 #include "platform/Files.hpp"

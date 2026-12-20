@@ -10,11 +10,11 @@
 #include <utility>
 #include <vector>
 
-#include "ir/builder.h"
-#include "ir/checked_shape.h"
-#include "ir/data_layout.h"
-#include "ir/record_layout.h"
-#include "ir/type_shape.h"
+#include "ir/Builder.hpp"
+#include "ir/CheckedShape.hpp"
+#include "ir/DataLayout.hpp"
+#include "ir/RecordLayout.hpp"
+#include "ir/TypeShape.hpp"
 #include "language/Capabilities.hpp"
 #include "model/Declarations.hpp"
 #include "model/Display.hpp"

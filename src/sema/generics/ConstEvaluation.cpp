@@ -7,8 +7,8 @@
 #include <vector>
 
 #include "const_eval.hpp"
-#include "ir/builder.h"
-#include "ir/checked_shape.h"
+#include "ir/Builder.hpp"
+#include "ir/CheckedShape.hpp"
 #include "model/Ast.hpp"
 #include "model/Function.hpp"
 #include "model/Program.hpp"

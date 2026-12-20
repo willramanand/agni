@@ -8,8 +8,8 @@
 
 #include "base/DepthLimits.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "ir/record_layout.h"
-#include "ir/type_storage.h"
+#include "ir/RecordLayout.hpp"
+#include "ir/TypeStorage.hpp"
 #include "model/Declarations.hpp"
 #include "model/Program.hpp"
 #include "model/StorageLayout.hpp"

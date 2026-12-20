@@ -15,9 +15,9 @@
 #include "driver/link_runtime.h"
 #include "driver/link_staging.h"
 #include "driver/shared_dependencies.h"
-#include "link/std_bundle.h"
+#include "link/StdBundle.hpp"
 #include "noop.hpp"
-#include "partition/partition.h"
+#include "partition/Partition.hpp"
 #include "stage_timer.hpp"
 #include "target.hpp"
 

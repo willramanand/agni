@@ -4,7 +4,7 @@
 #include <map>
 #include <string>
 
-#include "ir/data_layout.h"
+#include "ir/DataLayout.hpp"
 #include "model/Declarations.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"

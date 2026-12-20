@@ -12,7 +12,7 @@
 #include "cli/terminal_menu.h"
 #include "diagnostic_index.hpp"
 #include "driver/file_invocation.h"
-#include "ffi/bind_c/bind_c.h"
+#include "ffi/bind_c/BindC.hpp"
 #include "format/Formatter.hpp"
 #include "integrations/veyl/model_export.h"
 #include "lsp/language_server.h"

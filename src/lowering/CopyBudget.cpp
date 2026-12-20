@@ -2,8 +2,8 @@
 #include <cstddef>
 #include <optional>
 #include "model/Function.hpp"
-#include "partition/cross_unit.h"
-#include "partition/partition.h"
+#include "partition/CrossUnit.hpp"
+#include "partition/Partition.hpp"
 
 namespace Agni::Lowering
 {

@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_DRIVER_PARTITION_STRATEGY_H_
 #define AGNI_SRC_DRIVER_PARTITION_STRATEGY_H_
 
-#include "partition/codegen_units.h"
+#include "partition/CodegenUnits.hpp"
 
 namespace Agni {
 

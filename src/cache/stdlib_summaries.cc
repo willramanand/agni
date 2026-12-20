@@ -22,9 +22,9 @@
 #include "model/Function.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "partition/cross_unit.h"
-#include "partition/partition.h"
-#include "partition/reachability.h"
+#include "partition/CrossUnit.hpp"
+#include "partition/Partition.hpp"
+#include "partition/Reachability.hpp"
 #include "source/Span.hpp"
 
 namespace Agni {

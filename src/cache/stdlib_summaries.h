@@ -8,7 +8,7 @@
 #include "cache/summary.h"
 #include "model/BodySummaries.hpp"
 #include "model/BodySummary.hpp"
-#include "partition/reachability.h"
+#include "partition/Reachability.hpp"
 
 namespace Agni {
 

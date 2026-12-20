@@ -6,7 +6,7 @@
 #include <system_error>
 #include <utility>
 
-#include "backend/ir_failure.h"
+#include "backend/IrFailure.hpp"
 #include "base/Digest.hpp"
 #include "cache/key_file.h"
 #include "cache/stat_index.h"

@@ -27,7 +27,7 @@
 #include "driver/partition_strategy.h"
 #include "driver/pinning_report.h"
 #include "driver/snapshot_plan.h"
-#include "ffi/c_header.h"
+#include "ffi/CHeader.hpp"
 #include "model/BodySummaries.hpp"
 #include "model/Function.hpp"
 #include "model/Interface.hpp"

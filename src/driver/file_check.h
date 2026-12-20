@@ -2,7 +2,7 @@
 #define AGNI_SRC_DRIVER_FILE_CHECK_H_
 #include <expected>
 
-#include "ffi/c_header.h"
+#include "ffi/CHeader.hpp"
 #include "model/SummaryStale.hpp"
 namespace Agni {
 struct FileSession;

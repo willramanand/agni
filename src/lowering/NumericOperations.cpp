@@ -1,4 +1,4 @@
-#include "lowering/backend.hpp"
+#include "lowering/Backend.hpp"
 #include "model/Ast.hpp"
 #include "model/Type.hpp"
 #include "model/WideConstant.hpp"

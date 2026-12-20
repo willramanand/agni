@@ -11,9 +11,9 @@
 #include <vector>
 
 #include "ffi/bind_c/Options.hpp"
-#include "ffi/bind_c/libclang.h"
-#include "ffi/bind_c/manifest.h"
-#include "ffi/bind_c/overlay.h"
+#include "ffi/bind_c/Libclang.hpp"
+#include "ffi/bind_c/Manifest.hpp"
+#include "ffi/bind_c/Overlay.hpp"
 #include "target.hpp"
 
 namespace Agni::bind_c {

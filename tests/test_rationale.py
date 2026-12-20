@@ -168,7 +168,7 @@ class RationaleTest(unittest.TestCase):
 
     def test_pinned_compiler_sources(self):
         for repo, name in (("crux", "main.cpp"), ("crux", "bind_c/bind_c.hpp"),
-                           ("agni", "ffi/bind_c/bind_c.h"),
+                           ("agni", "ffi/bind_c/BindC.hpp"),
                            ("agni", "target/target.cc"), ("agni", "base/source.h")):
             with self.subTest(name=name):
                 row = ROW.replace("/crux/", f"/{repo}/").replace("docs/architecture/async.md", f"src/{name}")

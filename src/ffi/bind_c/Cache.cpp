@@ -10,9 +10,9 @@
 #include <system_error>
 
 #include "base/Hash.hpp"
-#include "ffi/bind_c/clang_fallback.h"
-#include "ffi/bind_c/libclang.h"
-#include "ffi/c_interop_config.h"
+#include "ffi/bind_c/ClangFallback.hpp"
+#include "ffi/bind_c/Libclang.hpp"
+#include "ffi/CInteropConfig.hpp"
 #include "native_tools.hpp"
 #include "platform/Files.hpp"
 

@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "base/Digest.hpp"
-#include "partition/memo.h"
+#include "partition/Memo.hpp"
 
 namespace Agni {
 

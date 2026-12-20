@@ -1,6 +1,6 @@
 #include "ir/ArrayPassing.hpp"
 #include "base/StringHash.hpp"
-#include "ir/record_layout.h"
+#include "ir/RecordLayout.hpp"
 #include "model/Declarations.hpp"
 #include "model/Program.hpp"
 #include "model/Traits.hpp"

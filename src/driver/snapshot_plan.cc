@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "analysis/PassReport.hpp"
-#include "backend/ir_failure.h"
+#include "backend/IrFailure.hpp"
 #include "base/Digest.hpp"
 #include "base/FileMetadata.hpp"
 #include "base/Hash.hpp"
@@ -41,7 +41,7 @@
 #include "model/SurfaceHash.hpp"
 #include "model/Unit.hpp"
 #include "noop.hpp"
-#include "partition/codegen_units.h"
+#include "partition/CodegenUnits.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "progress.hpp"

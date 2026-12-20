@@ -26,8 +26,8 @@
 #include "model/Program.hpp"
 #include "model/SurfaceHash.hpp"
 #include "model/Unit.hpp"
-#include "partition/cross_unit.h"
-#include "partition/partition.h"
+#include "partition/CrossUnit.hpp"
+#include "partition/Partition.hpp"
 #include "work_counts.hpp"
 
 namespace Agni {

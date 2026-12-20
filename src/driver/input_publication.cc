@@ -22,7 +22,7 @@
 #include "driver/dependencies.h"
 #include "driver/file_request.h"
 #include "driver/warm_recheck.h"
-#include "link/vendor_notices.h"
+#include "link/VendorNotices.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
 #include "noop.hpp"

@@ -10,7 +10,7 @@
 #include <utility>
 
 #include "daemon/daemon_cache.h"
-#include "link/coff_inspection.h"
+#include "link/CoffInspection.hpp"
 #include "platform/Files.hpp"
 
 namespace Agni {

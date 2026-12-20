@@ -1,4 +1,4 @@
-#include "backend/ir_failure.h"
+#include "backend/IrFailure.hpp"
 
 #include "platform/Files.hpp"
 

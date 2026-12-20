@@ -349,10 +349,10 @@ def check_leaf_archive(graph, owners, target, units, probe, test_source, consume
 
 def check_ir_builder(graph, owners):
     check_leaf_archive(graph, owners, "agni_ir",
-                       {"src/ir/builder.cc", "src/ir/BuilderTypes.cpp",
+                       {"src/ir/Builder.cpp", "src/ir/BuilderTypes.cpp",
                         "src/ir/BuilderModule.cpp", "src/ir/BuilderMemory.cpp",
-                        "src/ir/text_sink.cc", "src/ir/operand_text.cc",
-                        "src/ir/record_layout.cc"}, "crux-ir-builder-tests", "tests/ir/builder_test.cc")
+                        "src/ir/TextSink.cpp", "src/ir/OperandText.cpp",
+                        "src/ir/RecordLayout.cpp"}, "crux-ir-builder-tests", "tests/ir/BuilderTests.cpp")
 
 
 def check_abi(graph, owners):
@@ -416,7 +416,7 @@ def check_lowering(graph, owners, rows):
 def check_partition_policy(graph, owners):
     target = "agni_partition_policy"
     probe = "agni-cross-unit-tests"
-    unit = "src/partition/cross_unit.cc"
+    unit = "src/partition/CrossUnit.cpp"
     archive = graph.get(target)
     require(archive and archive["type"] == "STATIC_LIBRARY", "missing partition policy archive")
     compare(set(archive["sources"]), {unit}, "partition policy sources")
@@ -424,7 +424,7 @@ def check_partition_policy(graph, owners):
     compare(closure(graph, target), {target, "agni_base"}, "partition policy dependencies")
     require(target in graph["crux_frontend"]["dependencies"], "frontend missing partition policy")
     compare(closure(graph, probe), {probe, target, "agni_base"}, "partition policy test dependencies")
-    compare(set(graph[probe]["sources"]), {"tests/partition/cross_unit_test.cc"},
+    compare(set(graph[probe]["sources"]), {"tests/partition/CrossUnitTests.cpp"},
             "partition policy test sources")
     archives = compiler_archives(graph, probe)
     compare(archives, {target, "agni_base"}, "partition policy test linked libraries")
@@ -435,7 +435,7 @@ def check_partition(graph, owners):
     archive = graph.get(target)
     require(archive and archive["type"] == "STATIC_LIBRARY", "missing partition archive")
     units = {path for path in owners if path.startswith("src/partition/")}
-    units.discard("src/partition/cross_unit.cc")  # independent policy library
+    units.discard("src/partition/CrossUnit.cpp")  # independent policy library
     require(units, "empty partition implementation inventory")
     compare(set(archive["sources"]), units, "partition sources")
     for path in sorted(units):
@@ -446,10 +446,10 @@ def check_partition(graph, owners):
             "frontend reaches partition, driver or backend")
     compare(closure(graph, target), frontend | {target}, "partition dependencies")
     probes = {
-        "agni-memo-template-tests": "memo_template_test.cc",
-        "agni-instance-origin-tests": "instance_origins_test.cc",
-        "agni-panic-graph-tests": "panic_graph_test.cc",
-        "agni-verdict-dependency-tests": "verdict_test.cc",
+        "agni-memo-template-tests": "MemoTemplateTests.cpp",
+        "agni-instance-origin-tests": "InstanceOriginsTests.cpp",
+        "agni-panic-graph-tests": "PanicGraphTests.cpp",
+        "agni-verdict-dependency-tests": "VerdictTests.cpp",
     }
     for probe, source in probes.items():
         compare(closure(graph, probe), frontend | {target, probe}, f"{probe} dependencies")

@@ -1,0 +1,92 @@
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+
+#include "model/ReturnMove.hpp"
+#include "model/StorageLayout.hpp"
+#include "model/Type.hpp"
+
+namespace Agni {
+
+namespace Layout {
+// Struct layout arithmetic, saturating just above the storage limit (no
+// overflow).
+inline constexpr uint64_t kSaturatedSize = k_StorageLimit + 1;
+// Returns the field's offset (--emit-layout reports it from this one rule).
+inline uint64_t AppendField(StorageLayout& record, StorageLayout field) {
+  // Alignment is at least 1 for every layout; the floor keeps the division
+  // total.
+  const auto align = std::max<uint64_t>(field.m_Align, 1);
+  auto offset = (record.m_Size + align - 1) / align * align;
+  record.m_Size = std::min(kSaturatedSize, offset + field.m_Size);
+  record.m_Align = std::max(record.m_Align, align);
+  return offset;
+}
+inline StorageLayout FinishRecord(StorageLayout record) {
+  record.m_Size = (record.m_Size + record.m_Align - 1) / record.m_Align * record.m_Align;
+  return record;
+}
+// Storage of a type from the storage of its parts (`part` lays out an element /
+// error); `nominal` lays out a named struct or enum.
+template <typename Part, typename Nominal>
+StorageLayout LayoutStep(const Type& type, const Part& part,
+                         const Nominal& nominal) {
+  if (type.m_Form == Type::Form::Result) {
+    StorageLayout out{4, 4};
+    AppendField(out, part(*type.m_Element));
+    AppendField(out, part(*type.m_Error));
+    return FinishRecord(out);
+  }
+  if (type.Slice() || type.InterfaceReference() ||
+      IsOwnedInterfaceType(type)) {
+    return {16, 8};  // R4d d1: an interface reference or owned interface =
+                     // {data, vtable}
+  }
+  if (type.Reference() || type.m_Form == Type::Form::Owner || type.Pointer() ||
+      type.FnPointer() || type.NullNiche()) {
+    return {8, 8};  // H4.2c (D889): `T*?` = one pointer word, None = null
+  }
+  if (type.m_Form == Type::Form::Array) {
+    if (type.m_Length == Type::k_Unsized) {
+      return {};
+    }
+    auto element = part(*type.m_Element);
+    auto size = element.m_Size != 0 && type.m_Length > kSaturatedSize / element.m_Size
+                    ? kSaturatedSize
+                    : element.m_Size * type.m_Length;
+    return {size, element.m_Align};
+  }
+  if (type.m_Form == Type::Form::Optional) {
+    StorageLayout out{1, 1};
+    AppendField(out, part(*type.m_Element));
+    return FinishRecord(out);
+  }
+  if (type.m_Name == "void" || type.m_Name.Empty() ||
+      type.m_Form == Type::Form::Parameter || type.m_Form == Type::Form::Interface) {
+    // A type parameter's storage is its instance's (D115: never lowered); an
+    // interface leaf exists only behind `&I` (R4d d1).
+    return {};
+  }
+  if (auto bits = static_cast<uint64_t>(type.Bits())) {
+    auto bytes = (bits + 7) / 8;
+    return {bytes, bytes};
+  }
+  if (type.Simd()) {
+    // H7.3 (D-H7.2, D903): `<N x T>` = N * size(T) rounded up to a power of
+    // two, aligned to that size (x86-64 / riscv64 C ABI; aarch64's 16-byte cap
+    // waits for H7.0b).
+    return SimdLayout(type);
+  }
+  return nominal(type);
+}
+template <typename Nominal>
+StorageLayout LayoutWith(const Type& type, const Nominal& nominal) {
+  return LayoutStep(
+      type, [&](const Type& child) { return LayoutWith(child, nominal); },
+      nominal);
+}
+
+}  // namespace Layout
+
+}  // namespace Agni

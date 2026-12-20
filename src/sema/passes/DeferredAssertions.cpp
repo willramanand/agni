@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "const_eval.hpp"
-#include "ir/builder.h"
+#include "ir/Builder.hpp"
 #include "model/Arena.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"

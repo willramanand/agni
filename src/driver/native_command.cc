@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-#include "ffi/c_header.h"
+#include "ffi/CHeader.hpp"
 #include "daemon.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
@@ -21,11 +21,11 @@
 #include "driver/link_runtime.h"
 #include "driver/link_staging.h"
 #include "driver/shared_dependencies.h"
-#include "link/dev_deps.h"
-#include "link/link_options.h"
-#include "link/link_plan.h"
-#include "link/thin_lto.h"
-#include "lowering/api/options.h"
+#include "link/DevDeps.hpp"
+#include "link/LinkOptions.hpp"
+#include "link/LinkPlan.hpp"
+#include "link/ThinLto.hpp"
+#include "lowering/api/Options.hpp"
 #include "model/Function.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"

@@ -17,7 +17,7 @@
 #include "model/BodySummaries.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "partition/reachability.h"
+#include "partition/Reachability.hpp"
 #include "source/InputProbe.hpp"
 #include "source/SourceFile.hpp"
 

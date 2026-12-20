@@ -1,13 +1,13 @@
-#include "lowering/api/lower.h"
+#include "lowering/api/Lower.hpp"
 #include <cstddef>
 #include <string>
 #include <utility>
-#include "ir/builder.h"
-#include "ir/sink.h"
-#include "lowering/api/options.h"
-#include "lowering/backend.hpp"
+#include "ir/Builder.hpp"
+#include "ir/Sink.hpp"
+#include "lowering/api/Options.hpp"
+#include "lowering/Backend.hpp"
 #include "model/Program.hpp"
-#include "partition/partition.h"
+#include "partition/Partition.hpp"
 #include "target.hpp"
 
 namespace Agni::Lowering

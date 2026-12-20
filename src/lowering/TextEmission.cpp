@@ -1,11 +1,11 @@
-#include "lowering/api/emit.h"
+#include "lowering/api/Emit.hpp"
 #include <cstddef>
 #include <string>
 #include <utility>
-#include "ir/builder.h"
-#include "ir/text_sink.h"
-#include "lowering/api/lower.h"
-#include "lowering/api/options.h"
+#include "ir/Builder.hpp"
+#include "ir/TextSink.hpp"
+#include "lowering/api/Lower.hpp"
+#include "lowering/api/Options.hpp"
 #include "model/Program.hpp"
 #include "target.hpp"
 

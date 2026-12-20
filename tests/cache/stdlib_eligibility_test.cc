@@ -6,7 +6,7 @@
 
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "partition/partition.h"
+#include "partition/Partition.hpp"
 
 namespace {
 bool EligibleUnits() {

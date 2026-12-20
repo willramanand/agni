@@ -9,7 +9,7 @@
 #include "base/Digest.hpp"
 #include "cache/stat_index.h"
 #include "model/BodySummary.hpp"
-#include "partition/reachability.h"
+#include "partition/Reachability.hpp"
 
 namespace Agni {
 

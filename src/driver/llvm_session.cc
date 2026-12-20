@@ -2,7 +2,7 @@
 
 #include <mutex>
 
-#include "backend/llvm/emit.h"
+#include "backend/llvm/Emit.hpp"
 #include "daemon.hpp"
 #include "daemon/daemon_cache.h"
 

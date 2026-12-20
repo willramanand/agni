@@ -1,4 +1,4 @@
-#include "lowering/backend.hpp"
+#include "lowering/Backend.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
@@ -8,13 +8,13 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include "ir/builder.h"
-#include "ir/sink.h"
+#include "ir/Builder.hpp"
+#include "ir/Sink.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"
-#include "partition/partition.h"
+#include "partition/Partition.hpp"
 
 namespace Agni::Lowering
 {

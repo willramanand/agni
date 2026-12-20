@@ -10,7 +10,7 @@
 #include <system_error>
 #include <vector>
 
-#include "backend/ir_failure.h"
+#include "backend/IrFailure.hpp"
 #include "base/Digest.hpp"
 #include "cache/object_store.h"
 #include "cache/products.h"
@@ -23,9 +23,9 @@
 #include "driver/link_runtime.h"
 #include "driver/link_staging.h"
 #include "driver/shared_dependencies.h"
-#include "link/dev_deps.h"
-#include "link/link_options.h"
-#include "link/vendor_notices.h"
+#include "link/DevDeps.hpp"
+#include "link/LinkOptions.hpp"
+#include "link/VendorNotices.hpp"
 #include "noop.hpp"
 #include "platform/FileStat.hpp"
 #include "platform/Files.hpp"

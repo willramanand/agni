@@ -12,7 +12,7 @@
 #include "cache/input_manifest.h"
 #include "driver/file_export.h"
 #include "driver/file_request.h"
-#include "link/vendor_notices.h"
+#include "link/VendorNotices.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
 #include "noop.hpp"

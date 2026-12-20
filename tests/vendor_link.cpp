@@ -1,7 +1,7 @@
 // Vendored C link inputs + notices (history.md#vendored-c step 6 slice 1, D-C32):
 // VendorLinkInputs / WriteThirdPartyNotices over a fake installed vendor root.
 // Usage: crux-vendor-link-tests <work_dir>
-#include "link/vendor_notices.h"
+#include "link/VendorNotices.hpp"
 #include "platform/VendorCatalog.hpp"
 
 #include <cstdio>

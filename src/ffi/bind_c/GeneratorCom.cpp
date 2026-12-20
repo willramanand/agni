@@ -1,5 +1,5 @@
 #include "ffi/bind_c/Generator.hpp"
-#include "ffi/bind_c/bind_c.h"
+#include "ffi/bind_c/BindC.hpp"
 
 #include <algorithm>
 #include <array>

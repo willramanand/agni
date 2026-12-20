@@ -144,16 +144,16 @@ set_target_properties(agni_snapshot_format PROPERTIES CXX_STANDARD 23 CXX_STANDA
 target_compile_options(agni_snapshot_format PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 
 # The shared spelling and builder layer has no driver or backend dependency.
-add_library(agni_ir STATIC src/ir/operand_text.cc src/ir/record_layout.cc
-  src/ir/builder.cc src/ir/BuilderTypes.cpp src/ir/BuilderModule.cpp
-  src/ir/BuilderMemory.cpp src/ir/text_sink.cc)
+add_library(agni_ir STATIC src/ir/OperandText.cpp src/ir/RecordLayout.cpp
+  src/ir/Builder.cpp src/ir/BuilderTypes.cpp src/ir/BuilderModule.cpp
+  src/ir/BuilderMemory.cpp src/ir/TextSink.cpp)
 target_include_directories(agni_ir PUBLIC src)
 target_compile_features(agni_ir PRIVATE cxx_std_23)
 set_target_properties(agni_ir PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_ir PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 
 # Lowering and cache keys share the same visibility and copy decisions.
-add_library(agni_partition_policy STATIC src/partition/cross_unit.cc)
+add_library(agni_partition_policy STATIC src/partition/CrossUnit.cpp)
 target_include_directories(agni_partition_policy PUBLIC src)
 target_link_libraries(agni_partition_policy PUBLIC agni_base)
 target_compile_features(agni_partition_policy PRIVATE cxx_std_23)
@@ -166,7 +166,7 @@ target_include_directories(agni_protocol PUBLIC src)
 target_link_libraries(agni_protocol PUBLIC agni_json_escape)
 agni_host_core(agni_protocol)
 
-add_library(crux_frontend STATIC src/source/SourceFile.cpp src/syntax/Literals.cpp src/support/Fingerprint.cpp src/source/ShippedStd.cpp src/diagnostics/Report.cpp src/diagnostics/Recovery.cpp src/modules/PackageSpelling.cpp src/source/PackageSpelling.cpp src/model/Type.cpp src/model/WideConstant.cpp src/diagnostic_render.cpp src/progress.cpp src/cache/summary.cc src/cache/summary_report.cc src/daemon.cpp src/daemon/ClientSession.cpp src/daemon/CompileWorker.cpp src/daemon/ServerLoop.cpp src/daemon/ServerSpawn.cpp src/daemon/Transport.cpp src/daemon/WireProtocol.cpp src/daemon/daemon_cache.cc src/daemon/warm_program.cc src/modules/SourcePlan.cpp src/ir_failure.cpp src/syntax/Parser.cpp src/syntax/ParserCursor.cpp src/syntax/AnnotationParser.cpp src/syntax/Declarations.cpp src/syntax/TypeDeclarations.cpp src/syntax/CallableDeclarations.cpp src/syntax/Types.cpp src/syntax/Expressions.cpp src/syntax/MatchPatterns.cpp src/syntax/PrimaryExpressions.cpp src/syntax/Statements.cpp src/syntax/Lexer.cpp src/syntax/Entry.cpp src/syntax/Annotations.cpp src/ir/type_shape.cc src/sema/GpuLayout.cpp src/ffi/c_header.cc src/checker.cpp src/const_eval.cpp src/sema/const_eval/Machine.cpp src/sema/const_eval/MetaEval.cpp src/sema/const_eval/SubsetCheck.cpp src/lint.cpp src/lint_policy.cpp src/borrow/Run.cpp src/analysis/BorrowPass.cpp src/borrow/Pinning.cpp src/borrow/PinningContracts.cpp src/borrow/PinningFlow.cpp src/async_transform.cpp src/sema/async/AsyncQueries.cpp src/sema/async/AsyncLifting.cpp src/sema/async/AsyncFrame.cpp src/natvis.cpp src/format/Formatter.cpp src/format/FormatterConfig.cpp src/target.cpp src/syntax/Selection.cpp src/arch_intrinsics.cpp src/resolution.cpp src/borrow/Cfg.cpp src/borrow/CfgBackward.cpp src/borrow/CfgForward.cpp src/borrow/PlaceIndex.cpp src/borrow/Ssa.cpp src/analysis_session.cpp src/diagnostic_index.cpp)
+add_library(crux_frontend STATIC src/source/SourceFile.cpp src/syntax/Literals.cpp src/support/Fingerprint.cpp src/source/ShippedStd.cpp src/diagnostics/Report.cpp src/diagnostics/Recovery.cpp src/modules/PackageSpelling.cpp src/source/PackageSpelling.cpp src/model/Type.cpp src/model/WideConstant.cpp src/diagnostic_render.cpp src/progress.cpp src/cache/summary.cc src/cache/summary_report.cc src/daemon.cpp src/daemon/ClientSession.cpp src/daemon/CompileWorker.cpp src/daemon/ServerLoop.cpp src/daemon/ServerSpawn.cpp src/daemon/Transport.cpp src/daemon/WireProtocol.cpp src/daemon/daemon_cache.cc src/daemon/warm_program.cc src/modules/SourcePlan.cpp src/ir_failure.cpp src/syntax/Parser.cpp src/syntax/ParserCursor.cpp src/syntax/AnnotationParser.cpp src/syntax/Declarations.cpp src/syntax/TypeDeclarations.cpp src/syntax/CallableDeclarations.cpp src/syntax/Types.cpp src/syntax/Expressions.cpp src/syntax/MatchPatterns.cpp src/syntax/PrimaryExpressions.cpp src/syntax/Statements.cpp src/syntax/Lexer.cpp src/syntax/Entry.cpp src/syntax/Annotations.cpp src/ir/TypeShape.cpp src/sema/GpuLayout.cpp src/ffi/CHeader.cpp src/checker.cpp src/const_eval.cpp src/sema/const_eval/Machine.cpp src/sema/const_eval/MetaEval.cpp src/sema/const_eval/SubsetCheck.cpp src/lint.cpp src/lint_policy.cpp src/borrow/Run.cpp src/analysis/BorrowPass.cpp src/borrow/Pinning.cpp src/borrow/PinningContracts.cpp src/borrow/PinningFlow.cpp src/async_transform.cpp src/sema/async/AsyncQueries.cpp src/sema/async/AsyncLifting.cpp src/sema/async/AsyncFrame.cpp src/natvis.cpp src/format/Formatter.cpp src/format/FormatterConfig.cpp src/target.cpp src/syntax/Selection.cpp src/arch_intrinsics.cpp src/resolution.cpp src/borrow/Cfg.cpp src/borrow/CfgBackward.cpp src/borrow/CfgForward.cpp src/borrow/PlaceIndex.cpp src/borrow/Ssa.cpp src/analysis_session.cpp src/diagnostic_index.cpp)
 target_sources(crux_frontend PRIVATE src/syntax/PathSpans.cpp)
 target_sources(crux_frontend PRIVATE src/driver/module_snapshots.cc)
 target_sources(crux_frontend PRIVATE
@@ -235,13 +235,13 @@ target_sources(crux_frontend PRIVATE src/sema/body/IntegerFolding.cpp)
 target_sources(crux_frontend PRIVATE src/sema/body/IntrinsicMethods.cpp)
 target_sources(crux_frontend PRIVATE src/sema/passes/DeclarationRecovery.cpp)
 target_sources(crux_frontend PRIVATE src/sema/passes/ErrorWraps.cpp)
-target_sources(crux_frontend PRIVATE src/ir/data_layout.cc src/ir/ArrayPassing.cpp)
+target_sources(crux_frontend PRIVATE src/ir/DataLayout.cpp src/ir/ArrayPassing.cpp)
 target_sources(crux_frontend PRIVATE src/sema/types/NominalLayout.cpp src/sema/types/FrameLayout.cpp)
 target_sources(crux_frontend PRIVATE src/sema/passes/Layouts.cpp)
 target_sources(crux_frontend PRIVATE src/sema/passes/AnnotationDeclarations.cpp)
 target_sources(crux_frontend PRIVATE src/sema/MemberLookup.cpp)
 target_sources(crux_frontend PRIVATE src/sema/types/Aliases.cpp)
-target_sources(crux_frontend PRIVATE src/ir/checked_shape.cc src/ir/reflection.cc)
+target_sources(crux_frontend PRIVATE src/ir/CheckedShape.cpp src/ir/Reflection.cpp)
 target_sources(crux_frontend PRIVATE src/sema/types/CRepresentation.cpp)
 target_sources(crux_frontend PRIVATE src/sema/passes/CSignatures.cpp)
 target_sources(crux_frontend PRIVATE src/sema/passes/LanguageItems.cpp)
@@ -442,21 +442,21 @@ target_compile_options(crux_noop PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra
 # Lower checked functions into a typed sink. Both native backends and the
 # textual IR path share this producer. The editor only needs the frontend.
 add_library(agni_lowering STATIC
-  src/lowering/function_state.cpp
-  src/lowering/types.cpp
-  src/lowering/abi.cpp
-  src/lowering/c_abi.cpp
-  src/lowering/expressions.cpp
+  src/lowering/FunctionState.cpp
+  src/lowering/Types.cpp
+  src/lowering/Abi.cpp
+  src/lowering/CAbi.cpp
+  src/lowering/Expressions.cpp
   src/lowering/Matching.cpp
   src/lowering/NumericOperations.cpp
   src/lowering/PointerAtomics.cpp
   src/lowering/AggregateCreation.cpp
   src/lowering/References.cpp
-  src/lowering/simd.cpp
-  src/lowering/math_fast.cpp
-  src/lowering/arch.cpp
-  src/lowering/statements.cpp
-  src/lowering/async.cpp
+  src/lowering/Simd.cpp
+  src/lowering/MathFast.cpp
+  src/lowering/Arch.cpp
+  src/lowering/Statements.cpp
+  src/lowering/Async.cpp
   src/lowering/TextEmission.cpp
   src/lowering/SourcePaths.cpp
   src/lowering/CallResolution.cpp
@@ -465,8 +465,8 @@ add_library(agni_lowering STATIC
   src/lowering/ModuleEmission.cpp
   src/lowering/DropHelpers.cpp
   src/lowering/CallThunks.cpp
-  src/lowering/debug_types.cpp
-  src/lowering/api/error_traces.cc)
+  src/lowering/DebugTypes.cpp
+  src/lowering/api/ErrorTraces.cpp)
 target_link_libraries(agni_lowering PUBLIC crux_frontend)
 target_compile_features(agni_lowering PRIVATE cxx_std_23)
 set_target_properties(agni_lowering PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
@@ -475,26 +475,26 @@ target_compile_options(agni_lowering PRIVATE -fno-exceptions -fno-rtti -Wall -We
 # The x64 encoder consumes typed lowering directly. It does not inherit the
 # LLVM include directory, linker, or dynamically loaded backend.
 add_library(agni_fast_x64 STATIC
-  src/backend/x64/abi.cc
-  src/backend/x64/arithmetic.cc
-  src/backend/x64/calls.cc
-  src/backend/x64/casts.cc
-  src/backend/x64/codeview.cc
-  src/backend/x64/coff.cc
-  src/backend/x64/comparisons.cc
-  src/backend/x64/control_flow.cc
-  src/backend/x64/dwarf.cc
-  src/backend/x64/elf.cc
-  src/backend/x64/emit_x64.cc
-  src/backend/x64/frame.cc
-  src/backend/x64/function.cc
-  src/backend/x64/globals.cc
-  src/backend/x64/instructions.cc
-  src/backend/x64/intrinsics.cc
-  src/backend/x64/memory.cc
-  src/backend/x64/sink.cc
-  src/backend/x64/value_types.cc
-  src/backend/x64/values.cc)
+  src/backend/x64/Abi.cpp
+  src/backend/x64/Arithmetic.cpp
+  src/backend/x64/Calls.cpp
+  src/backend/x64/Casts.cpp
+  src/backend/x64/Codeview.cpp
+  src/backend/x64/Coff.cpp
+  src/backend/x64/Comparisons.cpp
+  src/backend/x64/ControlFlow.cpp
+  src/backend/x64/Dwarf.cpp
+  src/backend/x64/Elf.cpp
+  src/backend/x64/EmitX64.cpp
+  src/backend/x64/Frame.cpp
+  src/backend/x64/Function.cpp
+  src/backend/x64/Globals.cpp
+  src/backend/x64/Instructions.cpp
+  src/backend/x64/Intrinsics.cpp
+  src/backend/x64/Memory.cpp
+  src/backend/x64/Sink.cpp
+  src/backend/x64/ValueTypes.cpp
+  src/backend/x64/Values.cpp)
 target_link_libraries(agni_fast_x64 PUBLIC crux_frontend agni_lowering)
 target_compile_features(agni_fast_x64 PUBLIC cxx_std_23)
 set_target_properties(agni_fast_x64 PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
@@ -503,21 +503,21 @@ target_compile_options(agni_fast_x64 PRIVATE -fno-exceptions -fno-rtti -Wall -We
 # Native commands, COFF inspection and verified archive reuse. Both compiler
 # entry points and the independent native link tests consume the same archive.
 add_library(agni_link STATIC
-  src/link/archive.cc
-  src/link/cache_files.cc
-  src/link/coff_inspection.cc
-  src/link/dev_deps.cc
-  src/link/dev_index.cc
-  src/link/dev_partition.cc
-  src/link/dev_retention.cc
-  src/link/link_options.cc
-  src/link/link_plan.cc
-  src/link/metadata.cc
-  src/link/response_file.cc
-  src/link/std_bundle.cc
-  src/link/thin_lto.cc
-  src/link/vendor_notices.cc
-  src/link/windows_ctor.cc)
+  src/link/Archive.cpp
+  src/link/CacheFiles.cpp
+  src/link/CoffInspection.cpp
+  src/link/DevDeps.cpp
+  src/link/DevIndex.cpp
+  src/link/DevPartition.cpp
+  src/link/DevRetention.cpp
+  src/link/LinkOptions.cpp
+  src/link/LinkPlan.cpp
+  src/link/Metadata.cpp
+  src/link/ResponseFile.cpp
+  src/link/StdBundle.cpp
+  src/link/ThinLto.cpp
+  src/link/VendorNotices.cpp
+  src/link/WindowsCtor.cpp)
 target_link_libraries(agni_link PUBLIC crux_frontend)
 target_compile_features(agni_link PUBLIC cxx_std_23)
 set_target_properties(agni_link PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
@@ -526,27 +526,27 @@ target_compile_options(agni_link PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra
 # LLVM is loaded at run time. The C headers stay private to the backend,
 # its consumers in the compiler driver and the focused backend tests.
 add_library(agni_llvm STATIC
-  src/backend/llvm/emit.cc
-  src/backend/llvm/llvm_api.cc
-  src/backend/llvm/llvm_sink.cc
-  src/backend/llvm/lower.cc
-  src/backend/llvm/module_sections.cc
-  src/backend/llvm/optimization.cc
-  src/backend/llvm/sink_attributes.cc
-  src/backend/llvm/sink_calls.cc
-  src/backend/llvm/sink_check.cc
-  src/backend/llvm/sink_debug.cc
-  src/backend/llvm/sink_diff.cc
-  src/backend/llvm/sink_entry.cc
-  src/backend/llvm/sink_function.cc
-  src/backend/llvm/sink_memory.cc
-  src/backend/llvm/sink_resources.cc
-  src/backend/llvm/sink_support.cc
-  src/backend/llvm/sink_types.cc
-  src/backend/llvm/sink_values.cc
-  src/backend/llvm/target_pool.cc
-  src/backend/llvm/targets.cc
-  src/backend/llvm/warmup.cc)
+  src/backend/llvm/Emit.cpp
+  src/backend/llvm/LlvmApi.cpp
+  src/backend/llvm/LlvmSink.cpp
+  src/backend/llvm/Lower.cpp
+  src/backend/llvm/ModuleSections.cpp
+  src/backend/llvm/Optimization.cpp
+  src/backend/llvm/SinkAttributes.cpp
+  src/backend/llvm/SinkCalls.cpp
+  src/backend/llvm/SinkCheck.cpp
+  src/backend/llvm/SinkDebug.cpp
+  src/backend/llvm/SinkDiff.cpp
+  src/backend/llvm/SinkEntry.cpp
+  src/backend/llvm/SinkFunction.cpp
+  src/backend/llvm/SinkMemory.cpp
+  src/backend/llvm/SinkResources.cpp
+  src/backend/llvm/SinkSupport.cpp
+  src/backend/llvm/SinkTypes.cpp
+  src/backend/llvm/SinkValues.cpp
+  src/backend/llvm/TargetPool.cpp
+  src/backend/llvm/Targets.cpp
+  src/backend/llvm/Warmup.cpp)
 target_link_libraries(agni_llvm PUBLIC crux_frontend agni_lowering)
 target_include_directories(agni_llvm SYSTEM PRIVATE third_party/llvm/include)
 target_compile_features(agni_llvm PUBLIC cxx_std_23)
@@ -556,40 +556,40 @@ target_compile_options(agni_llvm PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra
 # Specialization and placement share the checked model, without linking
 # driver orchestration, storage adapters or backend implementations.
 add_library(agni_partition STATIC
-  src/partition/async_instance.cc
-  src/partition/clone_expression.cc
-  src/partition/clone_match.cc
-  src/partition/clone_statement.cc
-  src/partition/closure_dispatch.cc
-  src/partition/codegen_units.cc
-  src/partition/concrete_expansion.cc
-  src/partition/create_instance.cc
-  src/partition/expanding_generics.cc
-  src/partition/finish_expression.cc
-  src/partition/instance_origins.cc
-  src/partition/instance_plan.cc
-  src/partition/instance_queries.cc
-  src/partition/instance_recheck.cc
-  src/partition/instance_shards.cc
-  src/partition/instance_verdict.cc
-  src/partition/instantiator.cc
-  src/partition/memo_capture.cc
-  src/partition/memo_clone.cc
-  src/partition/memo_replay.cc
-  src/partition/memo_template.cc
-  src/partition/memo_workers.cc
-  src/partition/meta_fields.cc
-  src/partition/meta_methods.cc
-  src/partition/meta_resolution.cc
-  src/partition/method_resolution.cc
-  src/partition/panic_graph.cc
-  src/partition/reach_edges.cc
-  src/partition/reachability.cc
-  src/partition/substitution.cc
-  src/partition/verdict_contract.cc
-  src/partition/verdict_dependencies.cc
-  src/partition/verdict_inputs.cc
-  src/partition/verdict_layout.cc)
+  src/partition/AsyncInstance.cpp
+  src/partition/CloneExpression.cpp
+  src/partition/CloneMatch.cpp
+  src/partition/CloneStatement.cpp
+  src/partition/ClosureDispatch.cpp
+  src/partition/CodegenUnits.cpp
+  src/partition/ConcreteExpansion.cpp
+  src/partition/CreateInstance.cpp
+  src/partition/ExpandingGenerics.cpp
+  src/partition/FinishExpression.cpp
+  src/partition/InstanceOrigins.cpp
+  src/partition/InstancePlan.cpp
+  src/partition/InstanceQueries.cpp
+  src/partition/InstanceRecheck.cpp
+  src/partition/InstanceShards.cpp
+  src/partition/InstanceVerdict.cpp
+  src/partition/Instantiator.cpp
+  src/partition/MemoCapture.cpp
+  src/partition/MemoClone.cpp
+  src/partition/MemoReplay.cpp
+  src/partition/MemoTemplate.cpp
+  src/partition/MemoWorkers.cpp
+  src/partition/MetaFields.cpp
+  src/partition/MetaMethods.cpp
+  src/partition/MetaResolution.cpp
+  src/partition/MethodResolution.cpp
+  src/partition/PanicGraph.cpp
+  src/partition/ReachEdges.cpp
+  src/partition/Reachability.cpp
+  src/partition/Substitution.cpp
+  src/partition/VerdictContract.cpp
+  src/partition/VerdictDependencies.cpp
+  src/partition/VerdictInputs.cpp
+  src/partition/VerdictLayout.cpp)
 target_include_directories(agni_partition PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(agni_partition PUBLIC crux_frontend)
 target_compile_features(agni_partition PRIVATE cxx_std_23)

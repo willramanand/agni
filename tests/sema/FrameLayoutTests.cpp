@@ -1,5 +1,5 @@
 #include "base/StringHash.hpp"
-#include "ir/data_layout.h"
+#include "ir/DataLayout.hpp"
 #include "model/Declarations.hpp"
 #include "model/Program.hpp"
 #include "model/StorageLayout.hpp"

@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "analysis/ResolutionIndex.hpp"
-#include "ir/type_storage.h"
+#include "ir/TypeStorage.hpp"
 #include "lsp/documents.h"
 #include "lsp/systems.h"
 #include "model/StorageLayout.hpp"

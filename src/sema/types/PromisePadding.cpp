@@ -9,9 +9,9 @@
 #include <utility>
 #include <vector>
 
-#include "ir/data_layout.h"
-#include "ir/record_layout.h"
-#include "ir/type_storage.h"
+#include "ir/DataLayout.hpp"
+#include "ir/RecordLayout.hpp"
+#include "ir/TypeStorage.hpp"
 #include "model/Declarations.hpp"
 #include "model/GenericParam.hpp"
 #include "model/Program.hpp"

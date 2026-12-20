@@ -142,7 +142,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         def fixture():
             graph = graph_fixture()
             owners = {}
-            rows = [dict(current="src/backend/llvm/optimization.cc", owner="backend/llvm")]
+            rows = [dict(current="src/backend/llvm/Optimization.cpp", owner="backend/llvm")]
             for name, files in {
                 "agni_veyl_export": ["model_export.cc"], "agni_veyl_cache": ["cache.cc", "manifest.cc"],
                 "agni_veyl_navigation": ["navigation.cc"], "agni_veyl_symbols": ["symbol_index.cc"],
@@ -177,7 +177,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         for target, field, value in (
                 ("crux_frontend", "dependencies", "agni_veyl_export"),
                 ("crux-cancel-tests", "dependencies", "crux_codegen"),
-                ("crux_frontend", "sources", "src/backend/llvm/optimization.cc"),
+                ("crux_frontend", "sources", "src/backend/llvm/Optimization.cpp"),
                 ("crux-cancel-tests", "libraries", "-l:libagni_veyl_export.a"),
                 ("crux-cancel-tests", "libraries", "C:/build/LLVM.lib"),
                 ("agni_veyl_navigation", "dependencies", "agni_veyl_project"),
@@ -210,7 +210,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             gate.check_veyl(graph, owners, rows)
 
     def test_fast_x64_boundary(self):
-        unit = "src/backend/x64/elf.cc"
+        unit = "src/backend/x64/Elf.cpp"
         archive = "agni_fast_x64"
         fixtures = "agni_x64_fixtures"
         probe = "agni-fast-x64-tests"
@@ -347,11 +347,11 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
     def test_ir_builder_boundary(self):
         archive = "agni_ir"
         probe = "crux-ir-builder-tests"
-        units = ["src/ir/builder.cc", "src/ir/BuilderTypes.cpp",
+        units = ["src/ir/Builder.cpp", "src/ir/BuilderTypes.cpp",
                  "src/ir/BuilderModule.cpp", "src/ir/BuilderMemory.cpp",
-                 "src/ir/text_sink.cc", "src/ir/operand_text.cc",
-                 "src/ir/record_layout.cc"]
-        self.verify_leaf(gate.check_ir_builder, archive, probe, units, "tests/ir/builder_test.cc")
+                 "src/ir/TextSink.cpp", "src/ir/OperandText.cpp",
+                 "src/ir/RecordLayout.cpp"]
+        self.verify_leaf(gate.check_ir_builder, archive, probe, units, "tests/ir/BuilderTests.cpp")
 
     def test_calling_convention_boundary(self):
         self.verify_leaf(gate.check_abi, "agni_abi", "agni-calling-convention-tests",
@@ -460,7 +460,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             (archive, "dependencies", "agni_base", f"{archive} dependencies"),
             (archive, "sources", "src/lowering/module.cpp", f"{archive} sources"),
             (probe, "dependencies", "crux_frontend", f"{archive} test dependencies"),
-            (probe, "sources", "src/ir/text_sink.cc", f"{archive} test sources"),
+            (probe, "sources", "src/ir/TextSink.cpp", f"{archive} test sources"),
             (probe, "libraries", "crux_frontend.lib", f"{archive} linked libraries"),
             (probe, "libraries", "/usr/lib/libLLVMCore.a", f"{archive} linked libraries"),
         ):
@@ -514,7 +514,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             (archive, "dependencies", "crux_frontend"),
             (archive, "sources", "src/lowering/CallThunks.cpp"),
             (probe, "dependencies", "crux_frontend"),
-            (probe, "sources", "src/ir/text_sink.cc"),
+            (probe, "sources", "src/ir/TextSink.cpp"),
             (probe, "libraries", "crux_frontend.lib"),
             (probe, "libraries", "/usr/lib/libLLVMCore.a"),
         ):
@@ -547,12 +547,12 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 graph[name]["libraries"].append(r"C:\build\agni_lowering.lib")
             graph[probe].update(sources=["tests/lowering/LoweringTests.cpp"],
                                 libraries=['"path with spaces/libagni_lowering.a"', "-lcrux_frontend"])
-            return graph, {unit: [archive]}, [dict(owner="backend/x64", current="src/backend/x64/elf.cc")]
+            return graph, {unit: [archive]}, [dict(owner="backend/x64", current="src/backend/x64/Elf.cpp")]
 
         gate.check_lowering(*fixture())
         for name, field, value in (
                 ("crux_frontend", "dependencies", archive),
-                ("crux_frontend", "sources", "src/backend/x64/elf.cc"),
+                ("crux_frontend", "sources", "src/backend/x64/Elf.cpp"),
                 (archive, "sources", "tests/extra.cc"),
                 (archive, "dependencies", "agni_llvm"),
                 (probe, "dependencies", "agni_fast_x64"),
@@ -578,7 +578,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
     def test_partition_policy_boundary(self):
         archive = "agni_partition_policy"
         probe = "agni-cross-unit-tests"
-        unit = "src/partition/cross_unit.cc"
+        unit = "src/partition/CrossUnit.cpp"
         owners = {unit: [archive]}
 
         def fixture():
@@ -586,7 +586,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 archive: dict(type="STATIC_LIBRARY", sources=[unit], dependencies=["agni_base"]),
                 "agni_base": dict(dependencies=[]),
                 "crux_frontend": dict(dependencies=[archive]),
-                probe: dict(sources=["tests/partition/cross_unit_test.cc"], dependencies=[archive],
+                probe: dict(sources=["tests/partition/CrossUnitTests.cpp"], dependencies=[archive],
                             libraries=['"path with spaces/libagni_partition_policy.a"', "agni_base.lib"]),
             }
 
@@ -613,8 +613,8 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
 
     def test_partition_boundary(self):
         archive = "agni_partition"
-        unit = "src/partition/instance_plan.cc"
-        policy = "src/partition/cross_unit.cc"
+        unit = "src/partition/InstancePlan.cpp"
+        policy = "src/partition/CrossUnit.cpp"
         owners = {unit: [archive], policy: ["agni_partition_policy"]}
         probe = "agni-memo-template-tests"
 
@@ -626,10 +626,10 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 "crux_codegen": dict(dependencies=[archive]),
                 "agni_link": dict(dependencies=[]),
             }
-            for name, stem in (("memo-template", "memo_template"), ("instance-origin", "instance_origins"),
-                               ("panic-graph", "panic_graph"), ("verdict-dependency", "verdict")):
+            for name, stem in (("memo-template", "MemoTemplate"), ("instance-origin", "InstanceOrigins"),
+                               ("panic-graph", "PanicGraph"), ("verdict-dependency", "Verdict")):
                 graph[f"agni-{name}-tests"] = dict(
-                    sources=[f"tests/partition/{stem}_test.cc"], dependencies=[archive],
+                    sources=[f"tests/partition/{stem}Tests.cpp"], dependencies=[archive],
                     libraries=['"path with spaces/libagni_partition.a"'])
             graph[probe]["libraries"] = [r"Release\agni_partition.lib"]
             return graph
@@ -659,7 +659,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             gate.check_partition(fixture(), {policy: ["agni_partition_policy"]})
 
     def test_native_link_boundary(self):
-        unit = "src/link/archive.cc"
+        unit = "src/link/Archive.cpp"
         archive = "agni_link"
         probe = "agni-link-tests"
         vendor = "crux-vendor-link-tests"
@@ -708,7 +708,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             gate.check_native_link(graph, owners, rows)
 
     def test_llvm_boundary(self):
-        unit = "src/backend/llvm/emit.cc"
+        unit = "src/backend/llvm/Emit.cpp"
         target = "agni_llvm"
         include = r"C:\src\third_party\llvm\include"
         probe = "agni-llvm-emission-tests"

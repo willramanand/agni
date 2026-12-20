@@ -35,7 +35,7 @@
 #include "model/Module.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "partition/reachability.h"
+#include "partition/Reachability.hpp"
 #include "platform/Environment.hpp"
 #include "platform/FileStat.hpp"
 #include "platform/Files.hpp"

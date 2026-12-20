@@ -3,7 +3,7 @@
 #include <string_view>
 
 #include "CheckedModule.hpp"
-#include "ir/data_layout.h"
+#include "ir/DataLayout.hpp"
 #include "model/Unit.hpp"
 #include "sema/types/NominalLayout.hpp"
 #include "source/SourceFile.hpp"

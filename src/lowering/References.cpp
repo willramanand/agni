@@ -1,5 +1,5 @@
-#include "lowering/api/error_traces.h"
-#include "lowering/backend.hpp"
+#include "lowering/api/ErrorTraces.hpp"
+#include "lowering/Backend.hpp"
 #include "model/Ast.hpp"
 #include "model/LinkName.hpp"
 #include "model/Type.hpp"

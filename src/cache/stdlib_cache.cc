@@ -29,7 +29,7 @@
 #include "daemon/metadata_cache.h"
 #include "model/BodySummary.hpp"
 #include "model/Program.hpp"
-#include "partition/reachability.h"
+#include "partition/Reachability.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 

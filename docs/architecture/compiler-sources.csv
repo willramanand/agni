@@ -11,7 +11,7 @@ src/async_transform.cpp,src/sema/async/AsyncInternal.hpp,transform,src/sema/asyn
 src/async_transform.cpp,src/sema/async/AsyncQueries.cpp,transform,src/sema/async/AsyncQueries.cpp,6,all,crux_frontend,async await call symbol not_across_await and self-containment queries
 src/async_transform.cpp,src/sema/async/AsyncLifting.cpp,transform,src/sema/async/AsyncLifting.cpp,6,all,crux_frontend,async await lifting and control-flow statement normalization
 src/async_transform.cpp,src/sema/async/AsyncFrame.cpp,transform,src/sema/async/AsyncFrame.cpp,6,all,crux_frontend,async frame slot collection guard checks cancellation and frame layout
-src/bind_c/bind_c.cpp,src/ffi/bind_c/bind_c.cc,ffi/bind_c,src/ffi/bind_c/bind_c.cc,3,all,agni,relocated
+src/bind_c/bind_c.cpp,src/ffi/bind_c/BindC.cpp,ffi/bind_c,src/ffi/bind_c/BindC.cpp,3,all,agni,relocated
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Options.hpp,ffi/bind_c,src/ffi/bind_c/Options.hpp,3,all,,bind-c CLI options and path/identifier helpers
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Options.cpp,ffi/bind_c,src/ffi/bind_c/Options.cpp,3,all,agni,bind-c CLI options and path/identifier helpers
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/Watchdog.hpp,ffi/bind_c,src/ffi/bind_c/Watchdog.hpp,3,all,,bind-c libclang parse watchdog timer
@@ -24,17 +24,17 @@ src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/GeneratorMacros.cpp,ffi/bind_c,src/ffi/b
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/GeneratorTypes.cpp,ffi/bind_c,src/ffi/bind_c/GeneratorTypes.cpp,3,all,agni,bind-c C-to-Agni type mapping and function pointers
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/GeneratorDecls.cpp,ffi/bind_c,src/ffi/bind_c/GeneratorDecls.cpp,3,all,agni,bind-c enum function record and typedef emitters
 src/ffi/bind_c/bind_c.cc,src/ffi/bind_c/GeneratorCom.cpp,ffi/bind_c,src/ffi/bind_c/GeneratorCom.cpp,3,all,agni,bind-c COM interface vtable wrapper and GUID support
-src/bind_c/bind_c.hpp,src/ffi/bind_c/bind_c.h,ffi/bind_c,src/ffi/bind_c/bind_c.h,3,all,,relocated
-src/bind_c/c_import_cache.hpp,src/ffi/bind_c/c_import_cache.h,ffi/bind_c,src/ffi/bind_c/c_import_cache.h,3,all,,relocated
-src/bind_c/c_interop_config.hpp,src/ffi/c_interop_config.h,ffi,src/ffi/c_interop_config.h,3,all,,relocated
-src/bind_c/clang_fallback.hpp,src/ffi/bind_c/clang_fallback.h,ffi/bind_c,src/ffi/bind_c/clang_fallback.h,3,all,,relocated
-src/bind_c/libclang.cpp,src/ffi/bind_c/libclang.cc,ffi/bind_c,src/ffi/bind_c/libclang.cc,3,all,agni,relocated
+src/bind_c/bind_c.hpp,src/ffi/bind_c/BindC.hpp,ffi/bind_c,src/ffi/bind_c/BindC.hpp,3,all,,relocated
+src/bind_c/c_import_cache.hpp,src/ffi/bind_c/CImportCache.hpp,ffi/bind_c,src/ffi/bind_c/CImportCache.hpp,3,all,,relocated
+src/bind_c/c_interop_config.hpp,src/ffi/CInteropConfig.hpp,ffi,src/ffi/CInteropConfig.hpp,3,all,,relocated
+src/bind_c/clang_fallback.hpp,src/ffi/bind_c/ClangFallback.hpp,ffi/bind_c,src/ffi/bind_c/ClangFallback.hpp,3,all,,relocated
+src/bind_c/libclang.cpp,src/ffi/bind_c/Libclang.cpp,ffi/bind_c,src/ffi/bind_c/Libclang.cpp,3,all,agni,relocated
 src/bind_c/libclang.def,src/ffi/bind_c/libclang.inc,ffi/bind_c,src/ffi/bind_c/libclang.inc,3,all,,relocated
-src/bind_c/libclang.hpp,src/ffi/bind_c/libclang.h,ffi/bind_c,src/ffi/bind_c/libclang.h,3,all,,relocated
-src/bind_c/manifest.cpp,src/ffi/bind_c/manifest.cc,ffi/bind_c,src/ffi/bind_c/manifest.cc,3,all,agni,relocated
-src/bind_c/manifest.hpp,src/ffi/bind_c/manifest.h,ffi/bind_c,src/ffi/bind_c/manifest.h,3,all,,relocated
-src/bind_c/overlay.cpp,src/ffi/bind_c/overlay.cc,ffi/bind_c,src/ffi/bind_c/overlay.cc,3,all,agni,relocated
-src/bind_c/overlay.hpp,src/ffi/bind_c/overlay.h,ffi/bind_c,src/ffi/bind_c/overlay.h,3,all,,relocated
+src/bind_c/libclang.hpp,src/ffi/bind_c/Libclang.hpp,ffi/bind_c,src/ffi/bind_c/Libclang.hpp,3,all,,relocated
+src/bind_c/manifest.cpp,src/ffi/bind_c/Manifest.cpp,ffi/bind_c,src/ffi/bind_c/Manifest.cpp,3,all,agni,relocated
+src/bind_c/manifest.hpp,src/ffi/bind_c/Manifest.hpp,ffi/bind_c,src/ffi/bind_c/Manifest.hpp,3,all,,relocated
+src/bind_c/overlay.cpp,src/ffi/bind_c/Overlay.cpp,ffi/bind_c,src/ffi/bind_c/Overlay.cpp,3,all,agni,relocated
+src/bind_c/overlay.hpp,src/ffi/bind_c/Overlay.hpp,ffi/bind_c,src/ffi/bind_c/Overlay.hpp,3,all,,relocated
 src/body_result.hpp,src/sema/body/TaskPlan.hpp,sema,src/sema/body/TaskPlan.hpp,6,all,,Per function task plan
 src/body_result.hpp,src/sema/body/TaskPlan.cpp,sema,src/sema/body/TaskPlan.cpp,6,all,crux_frontend,Per function task plan
 src/body_result.hpp,src/sema/body/Result.hpp,sema,src/sema/body/Result.hpp,6,all,,Per function result
@@ -43,8 +43,8 @@ src/body_result.hpp,src/sema/body/Merge.cpp,sema,src/sema/body/Merge.cpp,6,all,c
 src/body_result.hpp,src/sema/body/Dispatch.hpp,sema,src/sema/body/Dispatch.hpp,6,all,,Per function dispatch
 src/bootstrap.cpp,src/cli/bootstrap_main.cc,cli,src/cli/bootstrap_main.cc,5,all,agni_bootstrap,relocated
 src/builtin_roles.hpp,src/language/BuiltinRoles.hpp,language,src/language/BuiltinRoles.hpp,3,all,,relocate or retain
-src/c_header.cpp,src/ffi/c_header.cc,ffi,src/ffi/c_header.cc,3,all,crux_frontend,relocated
-src/c_header.hpp,src/ffi/c_header.h,ffi,src/ffi/c_header.h,3,all,,relocated
+src/c_header.cpp,src/ffi/CHeader.cpp,ffi,src/ffi/CHeader.cpp,3,all,crux_frontend,relocated
+src/c_header.hpp,src/ffi/CHeader.hpp,ffi,src/ffi/CHeader.hpp,3,all,,relocated
 src/c_source.cpp,src/c_source.cpp,package,src/package/c_source.cc,5,all,crux_tool,relocate or retain
 src/c_source.hpp,src/c_source.hpp,package,src/package/c_source.h,5,all,,relocate or retain
 src/capabilities.def,src/language/capabilities.inc,language,src/language/capabilities.inc,3,all,,change input and consumers together
@@ -82,45 +82,45 @@ src/checker.cpp,src/sema/DeclarationIndex.hpp,sema,src/sema/DeclarationIndex.hpp
 src/checker.cpp,src/sema/DeclarationIndex.cpp,sema,src/sema/DeclarationIndex.cpp,6,all,crux_frontend,separate declaration lookup from check lifetime
 src/cli_help.cpp,src/cli/cli_help.cc,cli,src/cli/cli_help.cc,5,all,agni_compiler,relocated
 src/cli_help.hpp,src/cli/cli_help.h,cli,src/cli/cli_help.h,5,all,,relocated
-src/codegen/instances.cpp,src/partition/expanding_generics.h,partition,src/partition/expanding_generics.h,7,all,,generic specialization
-src/codegen/instances.cpp,src/partition/instance_queries.h,partition,src/partition/instance_queries.h,7,all,,generic specialization
-src/codegen/instances.cpp,src/partition/instance_walk.h,partition,src/partition/instance_walk.h,7,all,,generic specialization
-src/codegen/instances.cpp,src/partition/instantiator.h,partition,src/partition/instantiator.h,7,all,,generic specialization
+src/codegen/instances.cpp,src/partition/ExpandingGenerics.hpp,partition,src/partition/ExpandingGenerics.hpp,7,all,,generic specialization
+src/codegen/instances.cpp,src/partition/InstanceQueries.hpp,partition,src/partition/InstanceQueries.hpp,7,all,,generic specialization
+src/codegen/instances.cpp,src/partition/InstanceWalk.hpp,partition,src/partition/InstanceWalk.hpp,7,all,,generic specialization
+src/codegen/instances.cpp,src/partition/Instantiator.hpp,partition,src/partition/Instantiator.hpp,7,all,,generic specialization
 src/build_cache.hpp,src/cache/products.h,cache/products,src/cache/products.h,7,all,,bounded product verification
 src/codegen/link.hpp,src/platform/VendorCatalog.hpp,platform,src/platform/VendorCatalog.hpp,7,all,,vendor catalog discovery
 src/codegen/link.cpp,src/platform/VendorCatalog.cpp,platform,src/platform/VendorCatalog.cpp,7,all,agni_platform,vendor catalog discovery
-src/codegen/link.cpp,src/link/archive.cc,link,src/link/archive.cc,7,all,agni_link,native linking
-src/codegen/link.cpp,src/link/cache_files.cc,link,src/link/cache_files.cc,7,all,agni_link,native linking
-src/codegen/link.hpp,src/link/cache_files.h,link,src/link/cache_files.h,7,all,,native linking
-src/codegen/link.hpp,src/link/coff_bytes.h,link,src/link/coff_bytes.h,7,all,,native linking
-src/codegen/link.cpp,src/link/coff_inspection.cc,link,src/link/coff_inspection.cc,7,all,agni_link,native linking
-src/codegen/link.hpp,src/link/coff_inspection.h,link,src/link/coff_inspection.h,7,all,,native linking
-src/codegen/link.cpp,src/link/dev_deps.cc,link,src/link/dev_deps.cc,7,all,agni_link,native linking
-src/codegen/link.hpp,src/link/dev_deps.h,link,src/link/dev_deps.h,7,all,,native linking
-src/codegen/link.cpp,src/link/dev_index.cc,link,src/link/dev_index.cc,7,all,agni_link,native linking
-src/codegen/link.hpp,src/link/dev_index.h,link,src/link/dev_index.h,7,all,,native linking
-src/codegen/link.cpp,src/link/dev_partition.cc,link,src/link/dev_partition.cc,7,all,agni_link,native linking
-src/codegen/link.hpp,src/link/dev_partition.h,link,src/link/dev_partition.h,7,all,,native linking
-src/codegen/link.cpp,src/link/dev_retention.cc,link,src/link/dev_retention.cc,7,all,agni_link,native linking
-src/codegen/link.hpp,src/link/dev_retention.h,link,src/link/dev_retention.h,7,all,,native linking
-src/codegen/link.hpp,src/link/flag_match.h,link,src/link/flag_match.h,7,all,,native linking
-src/codegen/link.cpp,src/link/link_options.cc,link,src/link/link_options.cc,7,all,agni_link,native linking
-src/codegen/link.hpp,src/link/link_options.h,link,src/link/link_options.h,7,all,,native linking
-src/codegen/link.cpp,src/link/link_plan.cc,link,src/link/link_plan.cc,7,all,agni_link,native linking
-src/codegen/link.hpp,src/link/link_plan.h,link,src/link/link_plan.h,7,all,,native linking
-src/codegen/link.cpp,src/link/metadata.cc,link,src/link/metadata.cc,7,all,agni_link,native linking
-src/codegen/link.hpp,src/link/parse_decimal.h,link,src/link/parse_decimal.h,7,all,,native linking
-src/codegen/link.cpp,src/link/response_file.cc,link,src/link/response_file.cc,7,all,agni_link,native linking
-src/codegen/link.hpp,src/link/response_file.h,link,src/link/response_file.h,7,all,,native linking
-src/codegen/link.hpp,src/link/sort_unique.h,link,src/link/sort_unique.h,7,all,,native linking
-src/codegen/link.cpp,src/link/std_bundle.cc,link,src/link/std_bundle.cc,7,all,agni_link,native linking
-src/codegen/link.hpp,src/link/std_bundle.h,link,src/link/std_bundle.h,7,all,,native linking
-src/codegen/link.cpp,src/link/vendor_notices.cc,link,src/link/vendor_notices.cc,7,all,agni_link,native linking
-src/codegen/link.hpp,src/link/vendor_notices.h,link,src/link/vendor_notices.h,7,all,,native linking
-src/codegen/link.cpp,src/link/windows_ctor.cc,link,src/link/windows_ctor.cc,7,all,agni_link,native linking
-src/codegen/link.hpp,src/link/windows_ctor.h,link,src/link/windows_ctor.h,7,all,,native linking
+src/codegen/link.cpp,src/link/Archive.cpp,link,src/link/Archive.cpp,7,all,agni_link,native linking
+src/codegen/link.cpp,src/link/CacheFiles.cpp,link,src/link/CacheFiles.cpp,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/CacheFiles.hpp,link,src/link/CacheFiles.hpp,7,all,,native linking
+src/codegen/link.hpp,src/link/CoffBytes.hpp,link,src/link/CoffBytes.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/CoffInspection.cpp,link,src/link/CoffInspection.cpp,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/CoffInspection.hpp,link,src/link/CoffInspection.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/DevDeps.cpp,link,src/link/DevDeps.cpp,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/DevDeps.hpp,link,src/link/DevDeps.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/DevIndex.cpp,link,src/link/DevIndex.cpp,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/DevIndex.hpp,link,src/link/DevIndex.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/DevPartition.cpp,link,src/link/DevPartition.cpp,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/DevPartition.hpp,link,src/link/DevPartition.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/DevRetention.cpp,link,src/link/DevRetention.cpp,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/DevRetention.hpp,link,src/link/DevRetention.hpp,7,all,,native linking
+src/codegen/link.hpp,src/link/FlagMatch.hpp,link,src/link/FlagMatch.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/LinkOptions.cpp,link,src/link/LinkOptions.cpp,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/LinkOptions.hpp,link,src/link/LinkOptions.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/LinkPlan.cpp,link,src/link/LinkPlan.cpp,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/LinkPlan.hpp,link,src/link/LinkPlan.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/Metadata.cpp,link,src/link/Metadata.cpp,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/ParseDecimal.hpp,link,src/link/ParseDecimal.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/ResponseFile.cpp,link,src/link/ResponseFile.cpp,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/ResponseFile.hpp,link,src/link/ResponseFile.hpp,7,all,,native linking
+src/codegen/link.hpp,src/link/SortUnique.hpp,link,src/link/SortUnique.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/StdBundle.cpp,link,src/link/StdBundle.cpp,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/StdBundle.hpp,link,src/link/StdBundle.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/VendorNotices.cpp,link,src/link/VendorNotices.cpp,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/VendorNotices.hpp,link,src/link/VendorNotices.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/WindowsCtor.cpp,link,src/link/WindowsCtor.cpp,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/WindowsCtor.hpp,link,src/link/WindowsCtor.hpp,7,all,,native linking
 src/codegen/llvm_api.def,src/backend/llvm/llvm_api.inc,backend/llvm,src/backend/llvm/llvm_api.inc,7,all,,change input and consumers together
-src/codegen/llvm_api.hpp,src/backend/llvm/llvm_api.h,backend/llvm,src/backend/llvm/llvm_api.h,7,all,,relocate or retain
+src/codegen/llvm_api.hpp,src/backend/llvm/LlvmApi.hpp,backend/llvm,src/backend/llvm/LlvmApi.hpp,7,all,,relocate or retain
 src/codegen/pool.cpp,src/base/concurrency/Jobserver.cpp,base/concurrency,src/base/concurrency/Jobserver.cpp,3,all,agni_concurrency,shared scheduling
 src/codegen/pool.hpp,src/base/concurrency/Jobserver.hpp,base/concurrency,src/base/concurrency/Jobserver.hpp,3,all,,shared scheduling
 src/codegen/pool.cpp,src/base/concurrency/WorkerLimits.cpp,base/concurrency,src/base/concurrency/WorkerLimits.cpp,3,all,agni_concurrency,shared scheduling
@@ -208,7 +208,7 @@ src/interner.cpp,src/base/Interner.cpp,base,src/base/Interner.cpp,2,all,crux-typ
 src/interner.hpp,src/base/Interner.hpp,base,src/base/Interner.hpp,2,all,,relocate or retain
 src/ir_failure.cpp,src/ir_failure.cpp,backend,src/backend/ir_failure.cc,7,all,crux_frontend,relocate or retain
 src/lang_items.hpp,src/language/LangItems.hpp,language,src/language/LangItems.hpp,3,all,,relocate or retain
-src/layout.hpp,src/ir/record_layout.h,ir,src/ir/record_layout.h,3,all,,relocate or retain
+src/layout.hpp,src/ir/RecordLayout.hpp,ir,src/ir/RecordLayout.hpp,3,all,,relocate or retain
 src/lint.cpp,src/lint.cpp,lint,src/lint/lint.cc,6,all,crux_frontend,split by responsibility
 src/lint.cpp,src/lint/SourceIndex.hpp,lint,src/lint/SourceIndex.hpp,6,all,,source comment and word indexing plus lint directive and span helpers
 src/lint.cpp,src/lint/SourceIndex.cpp,lint,src/lint/SourceIndex.cpp,6,all,crux_frontend,source comment and word indexing plus lint directive and span helpers
@@ -234,8 +234,8 @@ src/lint_policy.cpp,src/lint_policy.cpp,lint,src/lint/lint_policy.cc,6,all,crux_
 src/lint_policy.hpp,src/lint_policy.hpp,lint,src/lint/lint_policy.h,6,all,,relocate or retain
 src/lint_quality.def,src/lint_quality.def,lint,src/lint/lint_quality.def,6,all,,relocate or retain
 src/lint_quality.inc,src/lint_quality.inc,lint,src/lint/lint_quality.inc,6,all,,relocate or retain
-src/lowering/backend.hpp,src/lowering/backend.hpp,lowering,src/lowering/backend.h,7,all,,relocate or retain
-src/lowering/layout.hpp,src/ir/type_shape.h,ir,src/ir/type_shape.h,3,all,,relocate or retain
+src/lowering/backend.hpp,src/lowering/Backend.hpp,lowering,src/lowering/backend.h,7,all,,relocate or retain
+src/lowering/layout.hpp,src/ir/TypeShape.hpp,ir,src/ir/TypeShape.hpp,3,all,,relocate or retain
 src/lsp.hpp,src/lsp/language_server.h,lsp,src/lsp/language_server.h,3,all,,relocated
 src/lsp/bounds.hpp,src/lsp/bounds.h,lsp,src/lsp/bounds.h,3,all,,relocated
 src/lsp/diagnostics.cpp,src/lsp/diagnostics.cc,lsp,src/lsp/diagnostics.cc,3,all,crux_tool,relocated
@@ -463,7 +463,7 @@ src/crux.hpp,src/model/BodyChecks.hpp,model,src/model/BodyChecks.hpp,3,all,,extr
 src/crux.hpp,src/model/Program.hpp,model,src/model/Program.hpp,3,all,,extract model contracts
 src/crux.hpp,src/modules/SourceProvider.hpp,modules,src/modules/SourceProvider.hpp,3,all,,extract modules contracts
 src/crux.hpp,src/sema/NameLookup.hpp,sema,src/sema/NameLookup.hpp,3,all,,extract sema contracts
-src/crux.hpp,src/ir/data_layout.h,ir,src/ir/data_layout.h,3,all,,extract ir contracts
+src/crux.hpp,src/ir/DataLayout.hpp,ir,src/ir/DataLayout.hpp,3,all,,extract ir contracts
 src/crux.hpp,src/sema/Substitution.hpp,sema,src/sema/Substitution.hpp,3,all,,extract sema contracts
 src/crux.hpp,src/syntax/Parser.hpp,syntax,src/syntax/Parser.hpp,3,all,,extract syntax contracts
 src/crux.hpp,src/syntax/Identifier.hpp,syntax,src/syntax/Identifier.hpp,3,all,,extract syntax contracts
@@ -477,9 +477,9 @@ src/crux.hpp,src/borrow/Check.hpp,borrow,src/borrow/Check.hpp,3,all,,extract bor
 src/crux.hpp,src/transform/AsyncTransform.hpp,transform,src/transform/AsyncTransform.hpp,3,all,,extract transform contracts
 src/crux.hpp,src/sema/InstanceTypes.hpp,sema,src/sema/InstanceTypes.hpp,3,all,,extract sema contracts
 src/crux.hpp,src/sema/AssociatedTypes.hpp,sema,src/sema/AssociatedTypes.hpp,3,all,,extract sema contracts
-src/crux.hpp,src/lowering/api/options.h,lowering,src/lowering/api/options.h,3,all,,extract lowering contracts
-src/crux.hpp,src/lowering/api/emit.h,lowering,src/lowering/api/emit.h,3,all,,extract lowering contracts
-src/crux.hpp,src/backend/ir_failure.h,backend,src/backend/ir_failure.h,3,all,,extract backend contracts
+src/crux.hpp,src/lowering/api/Options.hpp,lowering,src/lowering/api/Options.hpp,3,all,,extract lowering contracts
+src/crux.hpp,src/lowering/api/Emit.hpp,lowering,src/lowering/api/Emit.hpp,3,all,,extract lowering contracts
+src/crux.hpp,src/backend/IrFailure.hpp,backend,src/backend/IrFailure.hpp,3,all,,extract backend contracts
 src/crux.hpp,src/sema/ReceiverView.hpp,sema,src/sema/ReceiverView.hpp,3,all,,extract sema contracts
 src/crux.hpp,src/model/Projection.hpp,model,src/model/Projection.hpp,3,all,,extract model contracts
 src/crux.hpp,src/model/Interface.hpp,model,src/model/Interface.hpp,3,all,,extract model contracts
@@ -504,7 +504,7 @@ src/project_main.cpp,src/cli/symbolize_command.cc,cli,src/cli/symbolize_command.
 src/project_main.cpp,src/cli/symbolize_command.h,cli,src/cli/symbolize_command.h,5,all,,extract symbolize command
 src/project_main.cpp,src/cli/project_options.cc,cli,src/cli/project_options.cc,5,all,,extract project options
 src/project_main.cpp,src/cli/project_options.h,cli,src/cli/project_options.h,5,all,,extract project options
-src/lowering/types.cpp,src/ir/type_shape.cc,ir,src/ir/type_shape.cc,3,all,crux_frontend,share type shape queries
+src/lowering/types.cpp,src/ir/TypeShape.cpp,ir,src/ir/TypeShape.cpp,3,all,crux_frontend,share type shape queries
 src/layout.cpp,src/sema/GpuLayout.cpp,sema,src/sema/GpuLayout.cpp,3,all,crux_frontend,validate GPU layout constraints
 src/layout.hpp,src/sema/GpuLayout.hpp,sema,src/sema/GpuLayout.hpp,3,all,,validate GPU layout constraints
 src/source.cpp,src/support/count/ParseCount.cpp,support,src/support/count/ParseCount.cpp,3,all,agni_count,shared bounded decimal parser
@@ -636,7 +636,7 @@ src/borrowing.cpp,src/borrow/LoanSet.hpp,borrow,src/borrow/LoanSet.hpp,6,all,,sp
 src/borrowing.cpp,src/borrow/LoanSet.cpp,borrow,src/borrow/LoanSet.cpp,6,all,crux_frontend,split by responsibility
 src/borrowing.cpp,src/borrow/FlowState.hpp,borrow,src/borrow/FlowState.hpp,6,all,,split by responsibility
 src/borrowing.cpp,src/borrow/FlowState.cpp,borrow,src/borrow/FlowState.cpp,6,all,crux_frontend,split by responsibility
-src/main.cpp,src/backend/llvm/ownership.h,backend/llvm,src/backend/llvm/ownership.h,7,all,,own LLVM result lifetime
+src/main.cpp,src/backend/llvm/Ownership.hpp,backend/llvm,src/backend/llvm/Ownership.hpp,7,all,,own LLVM result lifetime
 src/checker.cpp,src/sema/body/ClosureScan.cpp,sema,src/sema/body/ClosureScan.cpp,6,all,crux_frontend,scan nested capture uses and shadowing
 src/checker.cpp,src/sema/body/ClosureScan.hpp,sema,src/sema/body/ClosureScan.hpp,6,all,,scan nested capture uses and shadowing
 src/checker.cpp,src/sema/body/ClosureRewrite.cpp,sema,src/sema/body/ClosureRewrite.cpp,6,all,crux_frontend,rewrite captured uses and result projections
@@ -704,46 +704,46 @@ src/checker.cpp,src/sema/passes/DeclarationRecovery.hpp,sema,src/sema/passes/Dec
 src/checker.cpp,src/sema/passes/DeclarationRecovery.cpp,sema,src/sema/passes/DeclarationRecovery.cpp,6,all,crux_frontend,propagate failed declarations across passes
 src/checker.cpp,src/sema/passes/ErrorWraps.cpp,sema,src/sema/passes/ErrorWraps.cpp,6,all,crux_frontend,validate nominal error wrappers
 src/checker.cpp,src/sema/passes/ErrorWraps.hpp,sema,src/sema/passes/ErrorWraps.hpp,6,all,,validate nominal error wrappers
-src/codegen/fast_x64.hpp,src/backend/x64/emit_x64.h,backend/x64,src/backend/x64/emit_x64.h,7,all,,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/assembler.h,backend/x64,src/backend/x64/assembler.h,7,all,,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/bytes.h,backend/x64,src/backend/x64/bytes.h,7,all,,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/object.h,backend/x64,src/backend/x64/object.h,7,all,,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/registers.h,backend/x64,src/backend/x64/registers.h,7,all,,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/abi.h,backend/x64,src/backend/x64/abi.h,7,all,,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/function_ir.h,backend/x64,src/backend/x64/function_ir.h,7,all,,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/value_types.h,backend/x64,src/backend/x64/value_types.h,7,all,,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/sink.h,backend/x64,src/backend/x64/sink.h,7,all,,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/function.h,backend/x64,src/backend/x64/function.h,7,all,,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/function_encoder.h,backend/x64,src/backend/x64/function_encoder.h,7,all,,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/intrinsics.h,backend/x64,src/backend/x64/intrinsics.h,7,all,,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/abi.cc,backend/x64,src/backend/x64/abi.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/arithmetic.cc,backend/x64,src/backend/x64/arithmetic.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/calls.cc,backend/x64,src/backend/x64/calls.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/casts.cc,backend/x64,src/backend/x64/casts.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/codeview.cc,backend/x64,src/backend/x64/codeview.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/coff.cc,backend/x64,src/backend/x64/coff.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/comparisons.cc,backend/x64,src/backend/x64/comparisons.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/control_flow.cc,backend/x64,src/backend/x64/control_flow.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/dwarf.cc,backend/x64,src/backend/x64/dwarf.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/elf.cc,backend/x64,src/backend/x64/elf.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/emit_x64.cc,backend/x64,src/backend/x64/emit_x64.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/frame.cc,backend/x64,src/backend/x64/frame.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/function.cc,backend/x64,src/backend/x64/function.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/globals.cc,backend/x64,src/backend/x64/globals.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/instructions.cc,backend/x64,src/backend/x64/instructions.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/intrinsics.cc,backend/x64,src/backend/x64/intrinsics.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/memory.cc,backend/x64,src/backend/x64/memory.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/sink.cc,backend/x64,src/backend/x64/sink.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/value_types.cc,backend/x64,src/backend/x64/value_types.cc,7,all,agni_fast_x64,split by responsibility
-src/codegen/fast_x64.cpp,src/backend/x64/values.cc,backend/x64,src/backend/x64/values.cc,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.hpp,src/backend/x64/EmitX64.hpp,backend/x64,src/backend/x64/EmitX64.hpp,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Assembler.hpp,backend/x64,src/backend/x64/Assembler.hpp,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Bytes.hpp,backend/x64,src/backend/x64/Bytes.hpp,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Object.hpp,backend/x64,src/backend/x64/Object.hpp,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Registers.hpp,backend/x64,src/backend/x64/Registers.hpp,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Abi.hpp,backend/x64,src/backend/x64/Abi.hpp,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/FunctionIr.hpp,backend/x64,src/backend/x64/FunctionIr.hpp,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/ValueTypes.hpp,backend/x64,src/backend/x64/ValueTypes.hpp,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Sink.hpp,backend/x64,src/backend/x64/Sink.hpp,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Function.hpp,backend/x64,src/backend/x64/Function.hpp,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/FunctionEncoder.hpp,backend/x64,src/backend/x64/FunctionEncoder.hpp,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Intrinsics.hpp,backend/x64,src/backend/x64/Intrinsics.hpp,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Abi.cpp,backend/x64,src/backend/x64/Abi.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Arithmetic.cpp,backend/x64,src/backend/x64/Arithmetic.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Calls.cpp,backend/x64,src/backend/x64/Calls.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Casts.cpp,backend/x64,src/backend/x64/Casts.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Codeview.cpp,backend/x64,src/backend/x64/Codeview.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Coff.cpp,backend/x64,src/backend/x64/Coff.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Comparisons.cpp,backend/x64,src/backend/x64/Comparisons.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/ControlFlow.cpp,backend/x64,src/backend/x64/ControlFlow.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Dwarf.cpp,backend/x64,src/backend/x64/Dwarf.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Elf.cpp,backend/x64,src/backend/x64/Elf.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/EmitX64.cpp,backend/x64,src/backend/x64/EmitX64.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Frame.cpp,backend/x64,src/backend/x64/Frame.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Function.cpp,backend/x64,src/backend/x64/Function.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Globals.cpp,backend/x64,src/backend/x64/Globals.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Instructions.cpp,backend/x64,src/backend/x64/Instructions.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Intrinsics.cpp,backend/x64,src/backend/x64/Intrinsics.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Memory.cpp,backend/x64,src/backend/x64/Memory.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Sink.cpp,backend/x64,src/backend/x64/Sink.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/ValueTypes.cpp,backend/x64,src/backend/x64/ValueTypes.cpp,7,all,agni_fast_x64,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/Values.cpp,backend/x64,src/backend/x64/Values.cpp,7,all,agni_fast_x64,split by responsibility
 src/main.cpp,src/driver/coff_cache.cc,driver,src/driver/coff_cache.cc,5,all,,memoize successful COFF inspections across daemon requests
 src/main.cpp,src/driver/coff_cache.h,driver,src/driver/coff_cache.h,5,all,,memoize successful COFF inspections across daemon requests
 src/main.cpp,src/driver/summary_plan.cc,driver,src/driver/summary_plan.cc,5,all,,predict and publish checked function bodies
 src/main.cpp,src/driver/summary_plan.h,driver,src/driver/summary_plan.h,5,all,,predict and publish checked function bodies
 src/main.cpp,src/driver/module_load.cc,driver,src/driver/module_load.cc,5,all,,load and replay modules with stable program ownership
 src/main.cpp,src/driver/module_load.h,driver,src/driver/module_load.h,5,all,,load and replay modules with stable program ownership
-src/checker.cpp,src/ir/type_storage.h,ir,src/ir/type_storage.h,6,all,,share bounded type storage arithmetic
-src/checker.cpp,src/ir/data_layout.cc,ir,src/ir/data_layout.cc,6,all,crux_frontend,query checked storage and record offsets
+src/checker.cpp,src/ir/TypeStorage.hpp,ir,src/ir/TypeStorage.hpp,6,all,,share bounded type storage arithmetic
+src/checker.cpp,src/ir/DataLayout.cpp,ir,src/ir/DataLayout.cpp,6,all,crux_frontend,query checked storage and record offsets
 src/checker.cpp,src/sema/types/NominalLayout.cpp,sema,src/sema/types/NominalLayout.cpp,6,all,crux_frontend,measure nominal storage with explicit worker-local caches
 src/checker.cpp,src/sema/types/NominalLayout.hpp,sema,src/sema/types/NominalLayout.hpp,6,all,,measure nominal storage with explicit worker-local caches
 src/checker.cpp,src/sema/passes/Layouts.hpp,sema,src/sema/passes/Layouts.hpp,6,all,,validate checked layouts in phase order
@@ -763,8 +763,8 @@ src/checker.cpp,src/sema/MemberLookup.hpp,sema,src/sema/MemberLookup.hpp,6,all,,
 src/checker.cpp,src/sema/MemberLookup.cpp,sema,src/sema/MemberLookup.cpp,6,all,crux_frontend,resolve qualified names and re-exported symbols
 src/checker.cpp,src/sema/types/Aliases.hpp,sema,src/sema/types/Aliases.hpp,6,all,,look up visible aliases and recover written C type spelling
 src/checker.cpp,src/sema/types/Aliases.cpp,sema,src/sema/types/Aliases.cpp,6,all,crux_frontend,look up visible aliases and recover written C type spelling
-src/checker.cpp,src/ir/checked_shape.h,ir,src/ir/checked_shape.h,6,all,,compute the IR shape of a checked type
-src/checker.cpp,src/ir/checked_shape.cc,ir,src/ir/checked_shape.cc,6,all,crux_frontend,compute the IR shape of a checked type
+src/checker.cpp,src/ir/CheckedShape.hpp,ir,src/ir/CheckedShape.hpp,6,all,,compute the IR shape of a checked type
+src/checker.cpp,src/ir/CheckedShape.cpp,ir,src/ir/CheckedShape.cpp,6,all,crux_frontend,compute the IR shape of a checked type
 src/checker.cpp,src/sema/types/CRepresentation.hpp,sema,src/sema/types/CRepresentation.hpp,6,all,,classify record fields and distinct C value types
 src/checker.cpp,src/sema/types/CRepresentation.cpp,sema,src/sema/types/CRepresentation.cpp,6,all,crux_frontend,classify record fields and distinct C value types
 src/checker.cpp,src/sema/passes/CSignatures.hpp,sema,src/sema/passes/CSignatures.hpp,6,all,,check C calling conventions storage and signatures
@@ -852,42 +852,42 @@ src/stack.cpp,src/stack.cpp,base/concurrency,src/base/concurrency/stack.cc,3,all
 src/source.cpp,src/source/SourceLimits.cpp,source,src/source/SourceLimits.cpp,3,all,agni_stack,extract source contracts
 src/summary.hpp,src/model/BodyEffects.hpp,model,src/model/BodyEffects.hpp,6,all,,share effect records with checker and cache
 src/summary.cpp,src/model/BodyEffects.cpp,model,src/model/BodyEffects.cpp,6,all,crux_frontend,validate bounded effect records
-src/codegen/emit.cpp,src/backend/llvm/emit.cc,backend/llvm,src/backend/llvm/emit.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/emit.hpp,src/backend/llvm/emit.h,backend/llvm,src/backend/llvm/emit.h,7,all,,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/llvm_sink.cc,backend/llvm,src/backend/llvm/llvm_sink.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/llvm_sink.hpp,src/backend/llvm/llvm_sink.h,backend/llvm,src/backend/llvm/llvm_sink.h,7,all,,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/lower.cc,backend/llvm,src/backend/llvm/lower.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/llvm_sink.hpp,src/backend/llvm/lower.h,backend/llvm,src/backend/llvm/lower.h,7,all,,private LLVM backend
-src/codegen/emit.cpp,src/backend/llvm/module_sections.cc,backend/llvm,src/backend/llvm/module_sections.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/emit.hpp,src/backend/llvm/module_sections.h,backend/llvm,src/backend/llvm/module_sections.h,7,all,,private LLVM backend
-src/codegen/emit.cpp,src/backend/llvm/optimization.cc,backend/llvm,src/backend/llvm/optimization.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/emit.hpp,src/backend/llvm/optimization.h,backend/llvm,src/backend/llvm/optimization.h,7,all,,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_attributes.cc,backend/llvm,src/backend/llvm/sink_attributes.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_calls.cc,backend/llvm,src/backend/llvm/sink_calls.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/sink_check.cpp,src/backend/llvm/sink_check.cc,backend/llvm,src/backend/llvm/sink_check.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/sink_check.hpp,src/backend/llvm/sink_check.h,backend/llvm,src/backend/llvm/sink_check.h,7,all,,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_debug.cc,backend/llvm,src/backend/llvm/sink_debug.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/sink_check.cpp,src/backend/llvm/sink_diff.cc,backend/llvm,src/backend/llvm/sink_diff.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/sink_check.hpp,src/backend/llvm/sink_diff.h,backend/llvm,src/backend/llvm/sink_diff.h,7,all,,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_entry.cc,backend/llvm,src/backend/llvm/sink_entry.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_function.cc,backend/llvm,src/backend/llvm/sink_function.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_memory.cc,backend/llvm,src/backend/llvm/sink_memory.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_resources.cc,backend/llvm,src/backend/llvm/sink_resources.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/llvm_sink.hpp,src/backend/llvm/sink_resources.h,backend/llvm,src/backend/llvm/sink_resources.h,7,all,,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_support.cc,backend/llvm,src/backend/llvm/sink_support.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/llvm_sink.hpp,src/backend/llvm/sink_support.h,backend/llvm,src/backend/llvm/sink_support.h,7,all,,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_types.cc,backend/llvm,src/backend/llvm/sink_types.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/llvm_sink.cpp,src/backend/llvm/sink_values.cc,backend/llvm,src/backend/llvm/sink_values.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/emit.cpp,src/backend/llvm/target_pool.cc,backend/llvm,src/backend/llvm/target_pool.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/emit.hpp,src/backend/llvm/target_pool.h,backend/llvm,src/backend/llvm/target_pool.h,7,all,,private LLVM backend
-src/codegen/emit.cpp,src/backend/llvm/targets.cc,backend/llvm,src/backend/llvm/targets.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/emit.hpp,src/backend/llvm/targets.h,backend/llvm,src/backend/llvm/targets.h,7,all,,private LLVM backend
-src/codegen/emit.cpp,src/backend/llvm/warmup.cc,backend/llvm,src/backend/llvm/warmup.cc,7,all,agni_llvm,private LLVM backend
-src/codegen/lto.cpp,src/link/thin_lto.cc,link,src/link/thin_lto.cc,7,all,agni_link,ThinLTO linker options
-src/codegen/lto.hpp,src/link/thin_lto.h,link,src/link/thin_lto.h,7,all,,ThinLTO linker options
+src/codegen/emit.cpp,src/backend/llvm/Emit.cpp,backend/llvm,src/backend/llvm/Emit.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/emit.hpp,src/backend/llvm/Emit.hpp,backend/llvm,src/backend/llvm/Emit.hpp,7,all,,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/LlvmSink.cpp,backend/llvm,src/backend/llvm/LlvmSink.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.hpp,src/backend/llvm/LlvmSink.hpp,backend/llvm,src/backend/llvm/LlvmSink.hpp,7,all,,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/Lower.cpp,backend/llvm,src/backend/llvm/Lower.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.hpp,src/backend/llvm/Lower.hpp,backend/llvm,src/backend/llvm/Lower.hpp,7,all,,private LLVM backend
+src/codegen/emit.cpp,src/backend/llvm/ModuleSections.cpp,backend/llvm,src/backend/llvm/ModuleSections.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/emit.hpp,src/backend/llvm/ModuleSections.hpp,backend/llvm,src/backend/llvm/ModuleSections.hpp,7,all,,private LLVM backend
+src/codegen/emit.cpp,src/backend/llvm/Optimization.cpp,backend/llvm,src/backend/llvm/Optimization.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/emit.hpp,src/backend/llvm/Optimization.hpp,backend/llvm,src/backend/llvm/Optimization.hpp,7,all,,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/SinkAttributes.cpp,backend/llvm,src/backend/llvm/SinkAttributes.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/SinkCalls.cpp,backend/llvm,src/backend/llvm/SinkCalls.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/sink_check.cpp,src/backend/llvm/SinkCheck.cpp,backend/llvm,src/backend/llvm/SinkCheck.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/sink_check.hpp,src/backend/llvm/SinkCheck.hpp,backend/llvm,src/backend/llvm/SinkCheck.hpp,7,all,,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/SinkDebug.cpp,backend/llvm,src/backend/llvm/SinkDebug.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/sink_check.cpp,src/backend/llvm/SinkDiff.cpp,backend/llvm,src/backend/llvm/SinkDiff.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/sink_check.hpp,src/backend/llvm/SinkDiff.hpp,backend/llvm,src/backend/llvm/SinkDiff.hpp,7,all,,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/SinkEntry.cpp,backend/llvm,src/backend/llvm/SinkEntry.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/SinkFunction.cpp,backend/llvm,src/backend/llvm/SinkFunction.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/SinkMemory.cpp,backend/llvm,src/backend/llvm/SinkMemory.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/SinkResources.cpp,backend/llvm,src/backend/llvm/SinkResources.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.hpp,src/backend/llvm/SinkResources.hpp,backend/llvm,src/backend/llvm/SinkResources.hpp,7,all,,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/SinkSupport.cpp,backend/llvm,src/backend/llvm/SinkSupport.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.hpp,src/backend/llvm/SinkSupport.hpp,backend/llvm,src/backend/llvm/SinkSupport.hpp,7,all,,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/SinkTypes.cpp,backend/llvm,src/backend/llvm/SinkTypes.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/llvm_sink.cpp,src/backend/llvm/SinkValues.cpp,backend/llvm,src/backend/llvm/SinkValues.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/emit.cpp,src/backend/llvm/TargetPool.cpp,backend/llvm,src/backend/llvm/TargetPool.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/emit.hpp,src/backend/llvm/TargetPool.hpp,backend/llvm,src/backend/llvm/TargetPool.hpp,7,all,,private LLVM backend
+src/codegen/emit.cpp,src/backend/llvm/Targets.cpp,backend/llvm,src/backend/llvm/Targets.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/emit.hpp,src/backend/llvm/Targets.hpp,backend/llvm,src/backend/llvm/Targets.hpp,7,all,,private LLVM backend
+src/codegen/emit.cpp,src/backend/llvm/Warmup.cpp,backend/llvm,src/backend/llvm/Warmup.cpp,7,all,agni_llvm,private LLVM backend
+src/codegen/lto.cpp,src/link/ThinLto.cpp,link,src/link/ThinLto.cpp,7,all,agni_link,ThinLTO linker options
+src/codegen/lto.hpp,src/link/ThinLto.hpp,link,src/link/ThinLto.hpp,7,all,,ThinLTO linker options
 src/codegen/emit.cpp,src/driver/llvm_session.cc,driver,src/driver/llvm_session.cc,7,all,agni_compiler,per-request LLVM reuse policy
 src/codegen/emit.hpp,src/driver/llvm_session.h,driver,src/driver/llvm_session.h,7,all,,per-request LLVM reuse policy
-src/codegen/llvm_api.cpp,src/backend/llvm/llvm_api.cc,backend/llvm,src/backend/llvm/llvm_api.cc,7,all,agni_llvm,relocate or retain
+src/codegen/llvm_api.cpp,src/backend/llvm/LlvmApi.cpp,backend/llvm,src/backend/llvm/LlvmApi.cpp,7,all,agni_llvm,relocate or retain
 src/noop.hpp,src/platform/O1Pipeline.hpp,platform,src/platform/O1Pipeline.hpp,7,all,,O1 override contract shared with cache identity
 src/noop.cpp,src/platform/O1Pipeline.cpp,platform,src/platform/O1Pipeline.cpp,7,all,agni_platform,O1 override validation shared with cache identity
 src/main.cpp,src/driver/input_publication.cc,driver,src/driver/input_publication.cc,5,all,,No-op input manifest and shared source digests
@@ -1002,8 +1002,8 @@ src/stdlib_cache.cpp,src/cache/stdlib_cache.cc,cache,src/cache/stdlib_cache.cc,7
 src/stdlib_cache.hpp,src/cache/stdlib_cache.h,cache,src/cache/stdlib_cache.h,7,all,,split by responsibility
 src/codegen/reachability.cpp,src/cache/summary_reach.cc,cache,src/cache/summary_reach.cc,7,all,crux_codegen,read and write reachability records
 src/codegen/reachability.hpp,src/cache/summary_reach.h,cache,src/cache/summary_reach.h,7,all,,read and write reachability records
-src/codegen/reachability.hpp,src/partition/reach_walk.h,partition,src/partition/reach_walk.h,7,all,,compute reachable functions and generic instances
-src/codegen/reachability.hpp,src/partition/reachability.h,partition,src/partition/reachability.h,7,all,,compute reachable functions and generic instances
+src/codegen/reachability.hpp,src/partition/ReachWalk.hpp,partition,src/partition/ReachWalk.hpp,7,all,,compute reachable functions and generic instances
+src/codegen/reachability.hpp,src/partition/Reachability.hpp,partition,src/partition/Reachability.hpp,7,all,,compute reachable functions and generic instances
 src/project.hpp,src/package/error.h,package,src/package/error.h,5,all,,Package error declarations
 src/project.hpp,src/package/c_inputs.h,package,src/package/c_inputs.h,5,all,,Package c inputs declarations
 src/project.hpp,src/package/panic_policy.h,package,src/package/panic_policy.h,5,all,,Package panic policy declarations
@@ -1019,7 +1019,7 @@ src/project.hpp,src/package/features.h,package,src/package/features.h,5,all,,Pac
 src/project.hpp,src/support/GeneratedSourceTree.hpp,support,src/support/GeneratedSourceTree.hpp,5,all,,Application policy and editor resolution
 src/lsp/documents.cpp,src/lsp/internal/project_context.cc,lsp/internal,src/lsp/internal/project_context.cc,3,all,crux_tool,Application policy and editor resolution
 src/lsp/documents.hpp,src/lsp/internal/project_context.h,lsp/internal,src/lsp/internal/project_context.h,3,all,,Application policy and editor resolution
-src/codegen/instances.cpp,src/partition/instance_recheck.h,partition,src/partition/instance_recheck.h,7,all,,recheck specialized bodies
+src/codegen/instances.cpp,src/partition/InstanceRecheck.hpp,partition,src/partition/InstanceRecheck.hpp,7,all,,recheck specialized bodies
 src/crux.hpp,src/source/BodySkips.hpp,source,src/source/BodySkips.hpp,3,all,,share source span selection
 src/checker.cpp,src/sema/types/VoidResult.hpp,sema,src/sema/types/VoidResult.hpp,6,all,,retain nested generic result diagnostics and deprecation context
 src/checker.cpp,src/sema/types/VoidResult.cpp,sema,src/sema/types/VoidResult.cpp,6,all,crux_frontend,retain nested generic result diagnostics and deprecation context
@@ -1030,15 +1030,15 @@ src/checker.cpp,src/sema/generics/SettleInstances.hpp,sema,src/sema/generics/Set
 src/checker.cpp,src/sema/generics/SettleInstances.cpp,sema,src/sema/generics/SettleInstances.cpp,6,all,crux_frontend,settle concrete instance groups and poison failed layouts
 src/checker.cpp,src/sema/generics/Instantiate.cpp,sema,src/sema/generics/Instantiate.cpp,6,all,crux_frontend,instantiate concrete nominal and tuple types
 src/crux.hpp,src/source/PackagePlan.hpp,source,src/source/PackagePlan.hpp,3,all,,Resolved package identities independent of module loading
-src/build_cache.hpp,src/partition/verdict_dependencies.h,partition,src/partition/verdict_dependencies.h,7,all,,combine instance verdict dependencies
-src/codegen/instances.cpp,src/partition/verdict_fields.h,partition,src/partition/verdict_fields.h,7,all,,combine instance verdict dependencies
+src/build_cache.hpp,src/partition/VerdictDependencies.hpp,partition,src/partition/VerdictDependencies.hpp,7,all,,combine instance verdict dependencies
+src/codegen/instances.cpp,src/partition/VerdictFields.hpp,partition,src/partition/VerdictFields.hpp,7,all,,combine instance verdict dependencies
 src/build_cache.hpp,src/base/FileMetadata.hpp,base,src/base/FileMetadata.hpp,3,all,,Observed file identity independent of filesystem access
 src/crux.hpp,src/source/SourceOrigin.hpp,source,src/source/SourceOrigin.hpp,3,all,,Editor and cache observations for one source revision
-src/codegen/instances.cpp,src/partition/verdict_contract.h,partition,src/partition/verdict_contract.h,7,all,,compute instance verdict inputs
-src/codegen/instances.cpp,src/partition/verdict_inputs.h,partition,src/partition/verdict_inputs.h,7,all,,compute instance verdict inputs
+src/codegen/instances.cpp,src/partition/VerdictContract.hpp,partition,src/partition/VerdictContract.hpp,7,all,,compute instance verdict inputs
+src/codegen/instances.cpp,src/partition/VerdictInputs.hpp,partition,src/partition/VerdictInputs.hpp,7,all,,compute instance verdict inputs
 src/parser.cpp,src/diagnostics/ScanReport.hpp,diagnostics,src/diagnostics/ScanReport.hpp,6,all,,Host diagnostic selection for parser scan counts
 src/parser.cpp,src/diagnostics/ScanReport.cpp,diagnostics,src/diagnostics/ScanReport.cpp,6,all,agni_diagnostic_options,Host diagnostic selection for parser scan counts
-src/build_cache.hpp,src/partition/instance_verdict.h,partition,src/partition/instance_verdict.h,7,all,,select reusable instance verdicts
+src/build_cache.hpp,src/partition/InstanceVerdict.hpp,partition,src/partition/InstanceVerdict.hpp,7,all,,select reusable instance verdicts
 src/checker.cpp,src/sema/generics/ParameterLookup.hpp,sema,src/sema/generics/ParameterLookup.hpp,6,all,,resolve type parameters by name and projection scope
 src/checker.cpp,src/sema/generics/ParameterLookup.cpp,sema,src/sema/generics/ParameterLookup.cpp,6,all,crux_frontend,resolve type parameters by name and projection scope
 src/checker.cpp,src/sema/generics/PlainBounds.hpp,sema,src/sema/generics/PlainBounds.hpp,6,all,,check Plain and zero validity against concrete layouts
@@ -1049,8 +1049,8 @@ src/checker.cpp,src/sema/generics/BoundDiagnostics.hpp,sema,src/sema/generics/Bo
 src/checker.cpp,src/sema/generics/BoundDiagnostics.cpp,sema,src/sema/generics/BoundDiagnostics.cpp,6,all,crux_frontend,explain failed generic obligations with the defining declaration
 src/codegen/panic_gate.cpp,src/driver/panic_gate.cc,driver,src/driver/panic_gate.cc,7,all,agni_compiler,lower panic gate IR and report export diagnostics
 src/codegen/panic_gate.hpp,src/driver/panic_gate.h,driver,src/driver/panic_gate.h,7,all,,specify panic gate inputs
-src/codegen/panic_gate.cpp,src/partition/panic_graph.h,partition,src/partition/panic_graph.h,7,all,,scan call paths in lowered text
-src/codegen/cgu.cpp,src/partition/codegen_units.h,partition,src/partition/codegen_units.h,7,all,,pack functions into codegen units
+src/codegen/panic_gate.cpp,src/partition/PanicGraph.hpp,partition,src/partition/PanicGraph.hpp,7,all,,scan call paths in lowered text
+src/codegen/cgu.cpp,src/partition/CodegenUnits.hpp,partition,src/partition/CodegenUnits.hpp,7,all,,pack functions into codegen units
 src/codegen/instances.cpp,src/driver/instance_verdict.cc,driver,src/driver/instance_verdict.cc,7,all,crux_codegen,read verdict records and publish successful checks
 src/codegen/instances.cpp,src/driver/instance_verdict.h,driver,src/driver/instance_verdict.h,7,all,,read verdict records and publish successful checks
 src/codegen/cgu.cpp,src/driver/partition_plan.cc,driver,src/driver/partition_plan.cc,7,all,crux_codegen,coordinate reachability placement and memo replay
@@ -1070,14 +1070,14 @@ src/checker.cpp,src/sema/body/ClosureContext.cpp,sema,src/sema/body/ClosureConte
 src/checker.cpp,src/sema/body/ClosureBorrows.hpp,sema,src/sema/body/ClosureBorrows.hpp,6,all,,validate inferred closure loan origins and exclusive access
 src/checker.cpp,src/sema/body/ClosureBorrows.cpp,sema,src/sema/body/ClosureBorrows.cpp,6,all,crux_frontend,validate inferred closure loan origins and exclusive access
 src/build_cache.cpp,src/model/TypeDecoding.cpp,model,src/model/TypeDecoding.cpp,7,all,crux_frontend,resolve persisted type identities
-src/build_cache.hpp,src/partition/memo.h,partition,src/partition/memo.h,7,all,,replayable placement records
-src/codegen/instances.cpp,src/partition/instance_counters.h,partition,src/partition/instance_counters.h,7,all,,request counters for placement and replay
+src/build_cache.hpp,src/partition/Memo.hpp,partition,src/partition/Memo.hpp,7,all,,replayable placement records
+src/codegen/instances.cpp,src/partition/InstanceCounters.hpp,partition,src/partition/InstanceCounters.hpp,7,all,,request counters for placement and replay
 src/checker.cpp,src/sema/body/Exhaustiveness.hpp,sema,src/sema/body/Exhaustiveness.hpp,6,all,,decide pattern matrix coverage and render missing witnesses
 src/checker.cpp,src/sema/body/Exhaustiveness.cpp,sema,src/sema/body/Exhaustiveness.cpp,6,all,crux_frontend,decide pattern matrix coverage and render missing witnesses
 src/checker.cpp,src/diagnostics/SemanticOptions.cpp,diagnostics,src/diagnostics/SemanticOptions.cpp,6,all,agni_diagnostic_options,Per-check semantic diagnostic settings
 src/checker.cpp,src/diagnostics/SemanticOptions.hpp,diagnostics,src/diagnostics/SemanticOptions.hpp,6,all,,Per-check semantic diagnostic settings
-src/lowering/module.cpp,src/partition/cross_unit.cc,partition,src/partition/cross_unit.cc,7,all,agni_partition_policy,copy and visibility decisions for lowering and cache keys
-src/lowering/module.cpp,src/partition/cross_unit.h,partition,src/partition/cross_unit.h,7,all,,copy and visibility decisions for lowering and cache keys
+src/lowering/module.cpp,src/partition/CrossUnit.cpp,partition,src/partition/CrossUnit.cpp,7,all,agni_partition_policy,copy and visibility decisions for lowering and cache keys
+src/lowering/module.cpp,src/partition/CrossUnit.hpp,partition,src/partition/CrossUnit.hpp,7,all,,copy and visibility decisions for lowering and cache keys
 src/checker.cpp,src/sema/body/BindingScopes.hpp,sema,src/sema/body/BindingScopes.hpp,6,all,,own pooled local bindings and preserve the module scope
 src/checker.cpp,src/sema/body/ClosureScope.hpp,sema,src/sema/body/ClosureScope.hpp,6,all,,save and restore only function-local state while checking closures
 src/checker.cpp,src/sema/body/ClosureScope.cpp,sema,src/sema/body/ClosureScope.cpp,6,all,crux_frontend,save and restore only function-local state while checking closures
@@ -1086,13 +1086,13 @@ src/checker.cpp,src/sema/body/PatternValues.hpp,sema,src/sema/body/PatternValues
 src/checker.cpp,src/sema/body/PatternValues.cpp,sema,src/sema/body/PatternValues.cpp,6,all,crux_frontend,validate variant conditions and checked pattern constants
 src/checker.cpp,src/sema/body/MatchIntervals.hpp,sema,src/sema/body/MatchIntervals.hpp,6,all,,retain source-ordered overlap diagnostics while checking scalar coverage
 src/checker.cpp,src/sema/body/MatchIntervals.cpp,sema,src/sema/body/MatchIntervals.cpp,6,all,crux_frontend,retain source-ordered overlap diagnostics while checking scalar coverage
-src/codegen/cgu.hpp,src/partition/partition.h,partition,src/partition/partition.h,7,all,,partition state and codegen unit contracts
+src/codegen/cgu.hpp,src/partition/Partition.hpp,partition,src/partition/Partition.hpp,7,all,,partition state and codegen unit contracts
 src/codegen/cgu.cpp,src/driver/partition_strategy.h,driver,src/driver/partition_strategy.h,7,all,,driver-selected optimization and placement strategy
 src/codegen/cgu.cpp,src/driver/partition_strategy.cc,driver,src/driver/partition_strategy.cc,7,all,crux_codegen,read optimization and placement controls
-src/codegen/instances.cpp,src/partition/instance_origins.h,partition,src/partition/instance_origins.h,7,all,,standard-library sharing eligibility
-src/codegen/instances.cpp,src/partition/instance_shards.h,partition,src/partition/instance_shards.h,7,all,,assign instance shards and providers
-src/codegen/instances.hpp,src/partition/instance_plan.h,partition,src/partition/instance_plan.h,7,all,,instance placement and reachability plan
-src/codegen/instances.hpp,src/partition/instance_memo.h,partition,src/partition/instance_memo.h,7,all,,capture and materialize placement records
+src/codegen/instances.cpp,src/partition/InstanceOrigins.hpp,partition,src/partition/InstanceOrigins.hpp,7,all,,standard-library sharing eligibility
+src/codegen/instances.cpp,src/partition/InstanceShards.hpp,partition,src/partition/InstanceShards.hpp,7,all,,assign instance shards and providers
+src/codegen/instances.hpp,src/partition/InstancePlan.hpp,partition,src/partition/InstancePlan.hpp,7,all,,instance placement and reachability plan
+src/codegen/instances.hpp,src/partition/InstanceMemo.hpp,partition,src/partition/InstanceMemo.hpp,7,all,,capture and materialize placement records
 src/summary.hpp,src/model/BodySummary.hpp,model,src/model/BodySummary.hpp,6,all,,in-memory body summary records
 src/summary.hpp,src/cache/summary_limits.h,cache,src/cache/summary_limits.h,7,all,,bound untrusted summary input
 src/summary.cpp,src/model/BodySummaries.cpp,model,src/model/BodySummaries.cpp,6,all,crux_frontend,body eligibility and effects
@@ -1108,42 +1108,42 @@ src/checker.cpp,src/sema/body/Destructure.hpp,sema,src/sema/body/Destructure.hpp
 src/checker.cpp,src/sema/body/Destructure.cpp,sema,src/sema/body/Destructure.cpp,6,all,crux_frontend,validate destructuring patterns before their generated bindings
 src/checker.cpp,src/sema/body/Symbols.hpp,sema,src/sema/body/Symbols.hpp,6,all,,"own local and module symbol IDs, binding lookup and editor links"
 src/checker.cpp,src/sema/body/Symbols.cpp,sema,src/sema/body/Symbols.cpp,6,all,crux_frontend,"own local and module symbol IDs, binding lookup and editor links"
-src/codegen/instances.cpp,src/partition/memo_template.h,partition,src/partition/memo_template.h,7,all,,analyze templates for placement replay
-src/codegen/instances.cpp,src/partition/memo_workers.h,partition,src/partition/memo_workers.h,7,all,,join replay workers and retry deferred jobs in order
-src/codegen/instances.cpp,src/partition/async_instance.cc,partition,src/partition/async_instance.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/clone_expression.cc,partition,src/partition/clone_expression.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/clone_match.cc,partition,src/partition/clone_match.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/clone_statement.cc,partition,src/partition/clone_statement.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/closure_dispatch.cc,partition,src/partition/closure_dispatch.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/concrete_expansion.cc,partition,src/partition/concrete_expansion.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/create_instance.cc,partition,src/partition/create_instance.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/expanding_generics.cc,partition,src/partition/expanding_generics.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/finish_expression.cc,partition,src/partition/finish_expression.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/instance_queries.cc,partition,src/partition/instance_queries.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/instantiator.cc,partition,src/partition/instantiator.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/memo_clone.cc,partition,src/partition/memo_clone.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/meta_fields.cc,partition,src/partition/meta_fields.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/meta_methods.cc,partition,src/partition/meta_methods.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/meta_resolution.cc,partition,src/partition/meta_resolution.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/method_resolution.cc,partition,src/partition/method_resolution.cc,7,all,agni_partition,generic specialization
-src/codegen/instances.cpp,src/partition/substitution.cc,partition,src/partition/substitution.cc,7,all,agni_partition,generic specialization
-src/codegen/reachability.cpp,src/partition/reach_edges.cc,partition,src/partition/reach_edges.cc,7,all,agni_partition,compute reachable functions and generic instances
-src/codegen/reachability.cpp,src/partition/reachability.cc,partition,src/partition/reachability.cc,7,all,agni_partition,compute reachable functions and generic instances
-src/codegen/instances.cpp,src/partition/instance_recheck.cc,partition,src/partition/instance_recheck.cc,7,all,agni_partition,recheck specialized bodies
-src/codegen/instances.cpp,src/partition/verdict_dependencies.cc,partition,src/partition/verdict_dependencies.cc,7,all,agni_partition,combine instance verdict dependencies
-src/codegen/instances.cpp,src/partition/verdict_contract.cc,partition,src/partition/verdict_contract.cc,7,all,agni_partition,compute instance verdict inputs
-src/codegen/instances.cpp,src/partition/verdict_layout.cc,partition,src/partition/verdict_layout.cc,7,all,agni_partition,compute instance verdict inputs
-src/codegen/instances.cpp,src/partition/verdict_inputs.cc,partition,src/partition/verdict_inputs.cc,7,all,agni_partition,compute instance verdict inputs
-src/codegen/instances.cpp,src/partition/instance_verdict.cc,partition,src/partition/instance_verdict.cc,7,all,agni_partition,select reusable instance verdicts
-src/codegen/panic_gate.cpp,src/partition/panic_graph.cc,partition,src/partition/panic_graph.cc,7,all,agni_partition,trace shortest call paths to panic sinks
-src/codegen/cgu.cpp,src/partition/codegen_units.cc,partition,src/partition/codegen_units.cc,7,all,agni_partition,pack functions into codegen units
-src/codegen/instances.cpp,src/partition/instance_origins.cc,partition,src/partition/instance_origins.cc,7,all,agni_partition,standard-library sharing eligibility
-src/codegen/instances.cpp,src/partition/instance_shards.cc,partition,src/partition/instance_shards.cc,7,all,agni_partition,assign instance shards and providers
-src/codegen/instances.cpp,src/partition/memo_capture.cc,partition,src/partition/memo_capture.cc,7,all,agni_partition,capture placement by stable identity
-src/codegen/instances.cpp,src/partition/instance_plan.cc,partition,src/partition/instance_plan.cc,7,all,agni_partition,place reachable and unpruned instances
-src/codegen/instances.cpp,src/partition/memo_template.cc,partition,src/partition/memo_template.cc,7,all,agni_partition,analyze templates for placement replay
-src/codegen/instances.cpp,src/partition/memo_workers.cc,partition,src/partition/memo_workers.cc,7,all,agni_partition,join replay workers and retry deferred jobs in order
-src/codegen/instances.cpp,src/partition/memo_replay.cc,partition,src/partition/memo_replay.cc,7,all,agni_partition,materialize placement replay
+src/codegen/instances.cpp,src/partition/MemoTemplate.hpp,partition,src/partition/MemoTemplate.hpp,7,all,,analyze templates for placement replay
+src/codegen/instances.cpp,src/partition/MemoWorkers.hpp,partition,src/partition/MemoWorkers.hpp,7,all,,join replay workers and retry deferred jobs in order
+src/codegen/instances.cpp,src/partition/AsyncInstance.cpp,partition,src/partition/AsyncInstance.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/CloneExpression.cpp,partition,src/partition/CloneExpression.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/CloneMatch.cpp,partition,src/partition/CloneMatch.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/CloneStatement.cpp,partition,src/partition/CloneStatement.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/ClosureDispatch.cpp,partition,src/partition/ClosureDispatch.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/ConcreteExpansion.cpp,partition,src/partition/ConcreteExpansion.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/CreateInstance.cpp,partition,src/partition/CreateInstance.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/ExpandingGenerics.cpp,partition,src/partition/ExpandingGenerics.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/FinishExpression.cpp,partition,src/partition/FinishExpression.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/InstanceQueries.cpp,partition,src/partition/InstanceQueries.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/Instantiator.cpp,partition,src/partition/Instantiator.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/MemoClone.cpp,partition,src/partition/MemoClone.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/MetaFields.cpp,partition,src/partition/MetaFields.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/MetaMethods.cpp,partition,src/partition/MetaMethods.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/MetaResolution.cpp,partition,src/partition/MetaResolution.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/MethodResolution.cpp,partition,src/partition/MethodResolution.cpp,7,all,agni_partition,generic specialization
+src/codegen/instances.cpp,src/partition/Substitution.cpp,partition,src/partition/Substitution.cpp,7,all,agni_partition,generic specialization
+src/codegen/reachability.cpp,src/partition/ReachEdges.cpp,partition,src/partition/ReachEdges.cpp,7,all,agni_partition,compute reachable functions and generic instances
+src/codegen/reachability.cpp,src/partition/Reachability.cpp,partition,src/partition/Reachability.cpp,7,all,agni_partition,compute reachable functions and generic instances
+src/codegen/instances.cpp,src/partition/InstanceRecheck.cpp,partition,src/partition/InstanceRecheck.cpp,7,all,agni_partition,recheck specialized bodies
+src/codegen/instances.cpp,src/partition/VerdictDependencies.cpp,partition,src/partition/VerdictDependencies.cpp,7,all,agni_partition,combine instance verdict dependencies
+src/codegen/instances.cpp,src/partition/VerdictContract.cpp,partition,src/partition/VerdictContract.cpp,7,all,agni_partition,compute instance verdict inputs
+src/codegen/instances.cpp,src/partition/VerdictLayout.cpp,partition,src/partition/VerdictLayout.cpp,7,all,agni_partition,compute instance verdict inputs
+src/codegen/instances.cpp,src/partition/VerdictInputs.cpp,partition,src/partition/VerdictInputs.cpp,7,all,agni_partition,compute instance verdict inputs
+src/codegen/instances.cpp,src/partition/InstanceVerdict.cpp,partition,src/partition/InstanceVerdict.cpp,7,all,agni_partition,select reusable instance verdicts
+src/codegen/panic_gate.cpp,src/partition/PanicGraph.cpp,partition,src/partition/PanicGraph.cpp,7,all,agni_partition,trace shortest call paths to panic sinks
+src/codegen/cgu.cpp,src/partition/CodegenUnits.cpp,partition,src/partition/CodegenUnits.cpp,7,all,agni_partition,pack functions into codegen units
+src/codegen/instances.cpp,src/partition/InstanceOrigins.cpp,partition,src/partition/InstanceOrigins.cpp,7,all,agni_partition,standard-library sharing eligibility
+src/codegen/instances.cpp,src/partition/InstanceShards.cpp,partition,src/partition/InstanceShards.cpp,7,all,agni_partition,assign instance shards and providers
+src/codegen/instances.cpp,src/partition/MemoCapture.cpp,partition,src/partition/MemoCapture.cpp,7,all,agni_partition,capture placement by stable identity
+src/codegen/instances.cpp,src/partition/InstancePlan.cpp,partition,src/partition/InstancePlan.cpp,7,all,agni_partition,place reachable and unpruned instances
+src/codegen/instances.cpp,src/partition/MemoTemplate.cpp,partition,src/partition/MemoTemplate.cpp,7,all,agni_partition,analyze templates for placement replay
+src/codegen/instances.cpp,src/partition/MemoWorkers.cpp,partition,src/partition/MemoWorkers.cpp,7,all,agni_partition,join replay workers and retry deferred jobs in order
+src/codegen/instances.cpp,src/partition/MemoReplay.cpp,partition,src/partition/MemoReplay.cpp,7,all,agni_partition,materialize placement replay
 src/hash.cpp,src/platform/CacheLocation.cpp,platform,src/platform/CacheLocation.cpp,3,all,agni_platform,resolve user cache key location
 src/hash.hpp,src/platform/CacheLocation.hpp,platform,src/platform/CacheLocation.hpp,3,all,,trusted root and relative key path
 src/checker.cpp,src/sema/body/Completion.hpp,sema,src/sema/body/Completion.hpp,6,all,,record completion results at failed lookups without changing analysis
@@ -1156,7 +1156,7 @@ src/checker.cpp,src/sema/passes/Deprecation.hpp,sema,src/sema/passes/Deprecation
 src/checker.cpp,src/sema/passes/Deprecation.cpp,sema,src/sema/passes/Deprecation.cpp,6,all,crux_frontend,identify deprecated declarations and suppress or report W0937 at use sites
 src/hash.cpp,src/cache/key_file.cc,cache,src/cache/key_file.cc,7,all,agni_cache_key,persist local user cache key
 src/hash.hpp,src/cache/key_file.h,cache,src/cache/key_file.h,7,all,,cache key storage contract
-src/lowering/ir.hpp,src/lowering/api/error_traces.h,lowering,src/lowering/api/error_traces.h,7,all,,scope the emission trace setting to a batch
+src/lowering/ir.hpp,src/lowering/api/ErrorTraces.hpp,lowering,src/lowering/api/ErrorTraces.hpp,7,all,,scope the emission trace setting to a batch
 src/lsp/features_format.cpp,src/lsp/internal/formatter.cc,lsp/internal,src/lsp/internal/formatter.cc,6,all,crux_tool,extract formatter invocation and refusal handling
 src/hash.hpp,src/base/Hash.hpp,base,src/base/Hash.hpp,3,all,,hashing interface
 src/hash.cpp,src/base/Hash.cpp,base,src/base/Hash.cpp,3,all,agni_cache_hash,streaming and one-shot hashing
@@ -1164,10 +1164,10 @@ src/checker.cpp,src/sema/generics/SelfTypes.hpp,sema,src/sema/generics/SelfTypes
 src/checker.cpp,src/sema/generics/SelfTypes.cpp,sema,src/sema/generics/SelfTypes.cpp,6,all,crux_frontend,resolve Self and determine borrows for async requirement projections
 src/checker.cpp,src/sema/generics/Bounds.hpp,sema,src/sema/generics/Bounds.hpp,6,all,,resolve declaration and local generic bounds with explicit source and closure policies
 src/checker.cpp,src/sema/generics/Bounds.cpp,sema,src/sema/generics/Bounds.cpp,6,all,crux_frontend,resolve declaration and local generic bounds with explicit source and closure policies
-src/layout.cpp,src/ir/record_layout.cc,ir,src/ir/record_layout.cc,3,all,agni_ir,shared record layout policy
+src/layout.cpp,src/ir/RecordLayout.cpp,ir,src/ir/RecordLayout.cpp,3,all,agni_ir,shared record layout policy
 src/checker.cpp,src/model/WideDecimal.hpp,model,src/model/WideDecimal.hpp,7,all,,decimal spelling of wide constants
-src/lowering/ir.cpp,src/ir/operand_text.cc,ir,src/ir/operand_text.cc,7,all,agni_ir,SSA slot names
-src/lowering/ir.hpp,src/ir/operand_text.h,ir,src/ir/operand_text.h,7,all,,SSA slot names
+src/lowering/ir.cpp,src/ir/OperandText.cpp,ir,src/ir/OperandText.cpp,7,all,agni_ir,SSA slot names
+src/lowering/ir.hpp,src/ir/OperandText.hpp,ir,src/ir/OperandText.hpp,7,all,,SSA slot names
 src/checker.cpp,src/model/TypeIdentity.cpp,model,src/model/TypeIdentity.cpp,7,all,crux_frontend,type and layout identities
 src/checker.cpp,src/model/TypeIdentity.hpp,model,src/model/TypeIdentity.hpp,7,all,,type and layout identities
 src/checker.cpp,src/sema/types/TypeLimits.hpp,sema,src/sema/types/TypeLimits.hpp,6,all,,account for type names across interning and root rechecks
@@ -1177,8 +1177,8 @@ src/checker.cpp,src/sema/types/ResolveAlias.cpp,sema,src/sema/types/ResolveAlias
 src/resolution.cpp,src/model/TypeDisplay.cpp,model,src/model/TypeDisplay.cpp,7,all,crux_frontend,source and diagnostic type names
 src/modules.cpp,src/analysis/ModuleAdmission.hpp,analysis,src/analysis/ModuleAdmission.hpp,5,all,,shipped module admission
 src/modules.cpp,src/analysis/ModuleAdmission.cpp,analysis,src/analysis/ModuleAdmission.cpp,5,all,crux_frontend,shipped module admission
-src/checker.cpp,src/ir/reflection.cc,ir,src/ir/reflection.cc,7,all,crux_frontend,runtime reflection descriptors
-src/checker.cpp,src/ir/reflection.h,ir,src/ir/reflection.h,7,all,,runtime reflection descriptors
+src/checker.cpp,src/ir/Reflection.cpp,ir,src/ir/Reflection.cpp,7,all,crux_frontend,runtime reflection descriptors
+src/checker.cpp,src/ir/Reflection.hpp,ir,src/ir/Reflection.hpp,7,all,,runtime reflection descriptors
 src/checker.cpp,src/sema/Visibility.hpp,sema,src/sema/Visibility.hpp,6,all,,check standard and package visibility in the requesting source
 src/checker.cpp,src/sema/Visibility.cpp,sema,src/sema/Visibility.cpp,6,all,crux_frontend,check standard and package visibility in the requesting source
 src/checker.cpp,src/sema/types/LanguageTypes.hpp,sema,src/sema/types/LanguageTypes.hpp,6,all,,resolve shipped language declarations and enforce their literal roles
@@ -1198,15 +1198,15 @@ src/modules.cpp,src/modules/LoadObserver.hpp,modules,src/modules/LoadObserver.hp
 src/stage_timer.hpp,src/support/StageTimer.hpp,support,src/support/StageTimer.hpp,5,all,,explicit timing sink
 src/cache/snapshot/snapshot_store.h,src/source/ExportRoute.hpp,source,src/source/ExportRoute.hpp,5,all,,bypassed module source observations
 src/target.cpp,src/target/ObjectFormat.hpp,target,src/target/ObjectFormat.hpp,7,all,,object format and COMDAT policy
-src/lowering/sink.hpp,src/lowering/api/lower.h,lowering,src/lowering/api/lower.h,7,all,,checked IR lowering entrypoint
-src/lowering/sink.hpp,src/ir/text_sink.h,ir,src/ir/text_sink.h,7,all,,text rendering sink
-src/lowering/builder.hpp,src/ir/builder.h,ir,src/ir/builder.h,3,all,,relocate or retain
-src/lowering/sink.hpp,src/ir/sink.h,ir,src/ir/sink.h,3,all,,relocate or retain
-src/lowering/builder.cpp,src/ir/builder.cc,ir,src/ir/builder.cc,3,all,agni_ir,typed IR construction
+src/lowering/sink.hpp,src/lowering/api/Lower.hpp,lowering,src/lowering/api/Lower.hpp,7,all,,checked IR lowering entrypoint
+src/lowering/sink.hpp,src/ir/TextSink.hpp,ir,src/ir/TextSink.hpp,7,all,,text rendering sink
+src/lowering/builder.hpp,src/ir/Builder.hpp,ir,src/ir/Builder.hpp,3,all,,relocate or retain
+src/lowering/sink.hpp,src/ir/Sink.hpp,ir,src/ir/Sink.hpp,3,all,,relocate or retain
+src/lowering/builder.cpp,src/ir/Builder.cpp,ir,src/ir/Builder.cpp,3,all,agni_ir,typed IR construction
 src/ir/builder.cc,src/ir/BuilderTypes.cpp,ir,src/ir/BuilderTypes.cpp,3,all,agni_ir,IR type interning layout naming and operator spellings
 src/ir/builder.cc,src/ir/BuilderModule.cpp,ir,src/ir/BuilderModule.cpp,3,all,agni_ir,global initializer checking and ModuleBuilder declarations
 src/ir/builder.cc,src/ir/BuilderMemory.cpp,ir,src/ir/BuilderMemory.cpp,3,all,agni_ir,FunctionBuilder memory addressing and atomic operations
-src/lowering/text_sink.cpp,src/ir/text_sink.cc,ir,src/ir/text_sink.cc,3,all,agni_ir,typed IR construction
+src/lowering/text_sink.cpp,src/ir/TextSink.cpp,ir,src/ir/TextSink.cpp,3,all,agni_ir,typed IR construction
 src/checker.cpp,src/sema/generics/Bindings.hpp,sema,src/sema/generics/Bindings.hpp,6,all,,map partial and fully bound type parameters through signatures and instances
 src/checker.cpp,src/sema/generics/Bindings.cpp,sema,src/sema/generics/Bindings.cpp,6,all,crux_frontend,map partial and fully bound type parameters through signatures and instances
 src/checker.cpp,src/sema/generics/ConstEvaluation.hpp,sema,src/sema/generics/ConstEvaluation.hpp,6,all,,bind generic const evaluation to substitution and checked IR layout
@@ -1264,26 +1264,26 @@ src/checker.cpp,src/sema/conformance/Requirements.cpp,sema,src/sema/conformance/
 src/checker.cpp,src/sema/conformance/InterfaceResolution.hpp,sema,src/sema/conformance/InterfaceResolution.hpp,6,all,,resolve interface references and enforce conformance safety and ownership across modules
 src/checker.cpp,src/sema/conformance/InterfaceResolution.cpp,sema,src/sema/conformance/InterfaceResolution.cpp,6,all,crux_frontend,resolve interface references and enforce conformance safety and ownership across modules
 src/progress.hpp,src/analysis/PassReport.hpp,analysis,src/analysis/PassReport.hpp,5,all,,request-scoped pass progress and work sinks
-src/lowering/abi.cpp,src/lowering/abi.cpp,lowering,src/lowering/abi.cc,7,all,agni_lowering,relocate or retain
-src/lowering/arch.cpp,src/lowering/arch.cpp,lowering,src/lowering/arch.cc,7,all,agni_lowering,relocate or retain
+src/lowering/abi.cpp,src/lowering/Abi.cpp,lowering,src/lowering/abi.cc,7,all,agni_lowering,relocate or retain
+src/lowering/arch.cpp,src/lowering/Arch.cpp,lowering,src/lowering/arch.cc,7,all,agni_lowering,relocate or retain
 src/lowering/module.cpp,src/lowering/ModuleEmission.cpp,lowering,src/lowering/ModuleEmission.cpp,7,all,agni_lowering,per-CGU backend lifetime and runtime declaration setup
 src/lowering/module.cpp,src/lowering/DropHelpers.cpp,lowering,src/lowering/DropHelpers.cpp,7,all,agni_lowering,drop glue for nested owners aggregates and linear obligations
 src/lowering/module.cpp,src/lowering/CallThunks.cpp,lowering,src/lowering/CallThunks.cpp,7,all,agni_lowering,callable adaptation and argument forwarding for function and closure thunks
-src/lowering/async.cpp,src/lowering/async.cpp,lowering,src/lowering/async.cc,7,all,agni_lowering,relocate or retain
-src/lowering/c_abi.cpp,src/lowering/c_abi.cpp,lowering,src/lowering/c_abi.cc,7,all,agni_lowering,relocate or retain
-src/lowering/debug_types.cpp,src/lowering/debug_types.cpp,lowering,src/lowering/debug_types.cc,7,all,agni_lowering,relocate or retain
-src/lowering/expressions.cpp,src/lowering/expressions.cpp,lowering,src/lowering/expressions.cc,7,all,agni_lowering,split by responsibility
+src/lowering/async.cpp,src/lowering/Async.cpp,lowering,src/lowering/async.cc,7,all,agni_lowering,relocate or retain
+src/lowering/c_abi.cpp,src/lowering/CAbi.cpp,lowering,src/lowering/c_abi.cc,7,all,agni_lowering,relocate or retain
+src/lowering/debug_types.cpp,src/lowering/DebugTypes.cpp,lowering,src/lowering/debug_types.cc,7,all,agni_lowering,relocate or retain
+src/lowering/expressions.cpp,src/lowering/Expressions.cpp,lowering,src/lowering/expressions.cc,7,all,agni_lowering,split by responsibility
 src/lowering/expressions.cpp,src/lowering/Matching.cpp,lowering,src/lowering/Matching.cpp,7,all,agni_lowering,match expression and pattern arm lowering
 src/lowering/expressions.cpp,src/lowering/NumericOperations.cpp,lowering,src/lowering/NumericOperations.cpp,7,all,agni_lowering,scalar casts arithmetic byte operations and integer and float methods
 src/lowering/expressions.cpp,src/lowering/PointerAtomics.cpp,lowering,src/lowering/PointerAtomics.cpp,7,all,agni_lowering,atomic operations and pointer intrinsic method lowering
 src/lowering/expressions.cpp,src/lowering/AggregateCreation.cpp,lowering,src/lowering/AggregateCreation.cpp,7,all,agni_lowering,memory layout classification constant initializers and aggregate construction
 src/lowering/expressions.cpp,src/lowering/References.cpp,lowering,src/lowering/References.cpp,7,all,agni_lowering,slice views interface references optionals coalescing try propagation and error traces
-src/lowering/math_fast.cpp,src/lowering/math_fast.cpp,lowering,src/lowering/math_fast.cc,7,all,agni_lowering,relocate or retain
-src/lowering/simd.cpp,src/lowering/simd.cpp,lowering,src/lowering/simd.cc,7,all,agni_lowering,relocate or retain
-src/lowering/statements.cpp,src/lowering/statements.cpp,lowering,src/lowering/statements.cc,7,all,agni_lowering,relocate or retain
-src/lowering/types.cpp,src/lowering/types.cpp,lowering,src/lowering/types.cc,7,all,agni_lowering,relocate or retain
-src/lowering/module.cpp,src/lowering/api/error_traces.cc,lowering,src/lowering/api/error_traces.cc,7,all,agni_lowering,share the emission trace setting with codegen workers
-src/lowering/ir.cpp,src/lowering/function_state.cpp,lowering,src/lowering/function_state.cc,7,all,agni_lowering,function checks and scratch slot lifetimes
+src/lowering/math_fast.cpp,src/lowering/MathFast.cpp,lowering,src/lowering/math_fast.cc,7,all,agni_lowering,relocate or retain
+src/lowering/simd.cpp,src/lowering/Simd.cpp,lowering,src/lowering/simd.cc,7,all,agni_lowering,relocate or retain
+src/lowering/statements.cpp,src/lowering/Statements.cpp,lowering,src/lowering/statements.cc,7,all,agni_lowering,relocate or retain
+src/lowering/types.cpp,src/lowering/Types.cpp,lowering,src/lowering/types.cc,7,all,agni_lowering,relocate or retain
+src/lowering/module.cpp,src/lowering/api/ErrorTraces.cpp,lowering,src/lowering/api/ErrorTraces.cpp,7,all,agni_lowering,share the emission trace setting with codegen workers
+src/lowering/ir.cpp,src/lowering/FunctionState.cpp,lowering,src/lowering/function_state.cc,7,all,agni_lowering,function checks and scratch slot lifetimes
 src/target.cpp,src/abi/CallingConvention.cpp,abi,src/abi/CallingConvention.cpp,3,all,agni_abi,calling convention spelling
 src/checker.cpp,src/sema/generics/StorePlan.hpp,sema,src/sema/generics/StorePlan.hpp,6,all,,compute destination and source loan slots for declared and bound call signatures
 src/checker.cpp,src/sema/generics/StorePlan.cpp,sema,src/sema/generics/StorePlan.cpp,6,all,crux_frontend,compute destination and source loan slots for declared and bound call signatures

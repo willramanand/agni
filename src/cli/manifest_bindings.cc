@@ -15,8 +15,8 @@
 #include <vector>
 
 #include "base/Hash.hpp"
-#include "ffi/bind_c/bind_c.h"
-#include "ffi/bind_c/manifest.h"
+#include "ffi/bind_c/BindC.hpp"
+#include "ffi/bind_c/Manifest.hpp"
 #include "package/c_imports.h"
 #include "package/c_inputs.h"
 #include "package/error.h"

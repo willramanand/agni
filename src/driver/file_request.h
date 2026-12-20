@@ -11,7 +11,7 @@
 #include "diagnostics/Diagnostic.hpp"
 #include "driver/file_export.h"
 #include "driver/panic_gate.h"
-#include "lowering/api/options.h"
+#include "lowering/api/Options.hpp"
 
 namespace Agni {
 struct Source;

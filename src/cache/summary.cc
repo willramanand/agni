@@ -33,8 +33,8 @@
 #include "model/SummaryStale.hpp"
 #include "model/SurfaceHash.hpp"
 #include "model/Unit.hpp"
-#include "partition/cross_unit.h"
-#include "partition/partition.h"
+#include "partition/CrossUnit.hpp"
+#include "partition/Partition.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

@@ -2,7 +2,7 @@
 
 #include <string>
 
-#include "ir/record_layout.h"
+#include "ir/RecordLayout.hpp"
 #include "model/Declarations.hpp"
 #include "model/Display.hpp"
 #include "model/Module.hpp"

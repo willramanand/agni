@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <string>
 
-#include "backend/ir_failure.h"
+#include "backend/IrFailure.hpp"
 
 namespace Agni {
 struct Program;

@@ -2,7 +2,7 @@
 // (src/target.cpp), and an LLVM IR body asking LLVM for the alloc size and ABI alignment of a
 // corpus of IR types, with IrTypes' own answers as `; expect` lines. Lowering bakes these sizes
 // into literal memcpy lengths (fast-builds step 6 (e)), so they must match every datalayout.
-#include "ir/builder.h"
+#include "ir/Builder.hpp"
 #include "target.hpp"
 
 #include <cstdio>

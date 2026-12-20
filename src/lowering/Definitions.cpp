@@ -1,15 +1,15 @@
-#include "lowering/backend.hpp"
+#include "lowering/Backend.hpp"
 #include <cstddef>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
-#include "ir/builder.h"
-#include "ir/sink.h"
-#include "lowering/api/options.h"
+#include "ir/Builder.hpp"
+#include "ir/Sink.hpp"
+#include "lowering/api/Options.hpp"
 #include "model/Function.hpp"
 #include "model/Program.hpp"
-#include "partition/partition.h"
+#include "partition/Partition.hpp"
 #include <cstdint>
 #include <unordered_map>
 #include <unordered_set>
@@ -17,7 +17,7 @@
 #include "lowering/SourcePaths.hpp"
 #include "model/Ast.hpp"
 #include "model/Unit.hpp"
-#include "partition/cross_unit.h"
+#include "partition/CrossUnit.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni::Lowering

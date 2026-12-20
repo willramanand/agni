@@ -26,7 +26,7 @@
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
 #include "noop.hpp"
-#include "partition/partition.h"
+#include "partition/Partition.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "support/json_escape/JsonEscape.hpp"

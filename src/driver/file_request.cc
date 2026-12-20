@@ -14,7 +14,7 @@
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/file_export.h"
-#include "lowering/api/options.h"
+#include "lowering/api/Options.hpp"
 #include "noop.hpp"
 #include "platform/ProcessTuning.hpp"
 #include "progress.hpp"

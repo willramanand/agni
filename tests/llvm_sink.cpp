@@ -1,11 +1,11 @@
 // LlvmSink (fast-builds P1b 10a-2): every op group goes through the typed builder twice, once
 // into a TextSink and once into an LlvmSink; the built module must verify and say what the text
 // says (SinkMismatch, D22). Unit tests pin the D22 normalisation itself.
-#include "backend/llvm/llvm_sink.h"
+#include "backend/llvm/LlvmSink.hpp"
 
-#include "backend/llvm/sink_check.h"
-#include "ir/text_sink.h"
-#include "ir/builder.h"
+#include "backend/llvm/SinkCheck.hpp"
+#include "ir/TextSink.hpp"
+#include "ir/Builder.hpp"
 #include "target.hpp"
 
 #include <cstdio>

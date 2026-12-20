@@ -9,8 +9,8 @@
 #include <cstdlib>
 #include <sstream>
 
-#include "ffi/bind_c/bind_c.h"
-#include "ffi/bind_c/clang_fallback.h"
+#include "ffi/bind_c/BindC.hpp"
+#include "ffi/bind_c/ClangFallback.hpp"
 
 namespace Agni::bind_c {
 

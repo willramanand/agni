@@ -20,7 +20,7 @@
 #include "cache/record_fields.h"
 #include "model/BodyEffects.hpp"
 #include "model/Program.hpp"
-#include "partition/instance_verdict.h"
+#include "partition/InstanceVerdict.hpp"
 #include "platform/CacheLocation.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"

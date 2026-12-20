@@ -43,7 +43,7 @@
 #include "cache/products.h"
 #include "cache/snapshot/snapshot_store.h"
 #include "model/BodySummary.hpp"
-#include "partition/reachability.h"
+#include "partition/Reachability.hpp"
 
 namespace Agni {
 struct Program;

@@ -11,7 +11,7 @@
 #include "diagnostics/Recovery.hpp"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
-#include "link/link_options.h"
+#include "link/LinkOptions.hpp"
 #include "noop.hpp"
 #include "platform/Environment.hpp"
 #include "source/SourceFile.hpp"

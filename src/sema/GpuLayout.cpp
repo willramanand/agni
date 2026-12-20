@@ -8,8 +8,8 @@
 #include <vector>
 
 #include "diagnostics/Recovery.hpp"
-#include "ir/data_layout.h"
-#include "ir/record_layout.h"
+#include "ir/DataLayout.hpp"
+#include "ir/RecordLayout.hpp"
 #include "language/LangItems.hpp"
 #include "model/Annotation.hpp"
 #include "model/Declarations.hpp"

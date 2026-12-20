@@ -4,11 +4,11 @@
 #include <utility>
 #include <vector>
 #include "base/StringHash.hpp"
-#include "ir/builder.h"
-#include "ir/text_sink.h"
-#include "lowering/api/emit.h"
-#include "lowering/api/lower.h"
-#include "lowering/api/options.h"
+#include "ir/Builder.hpp"
+#include "ir/TextSink.hpp"
+#include "lowering/api/Emit.hpp"
+#include "lowering/api/Lower.hpp"
+#include "lowering/api/Options.hpp"
 #include "model/Arena.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
@@ -17,7 +17,7 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "partition/partition.h"
+#include "partition/Partition.hpp"
 #include "source/SourceFile.hpp"
 #include "target.hpp"
 

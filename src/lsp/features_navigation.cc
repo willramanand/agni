@@ -11,7 +11,7 @@
 #include "analysis/Resolution.hpp"
 #include "analysis/ResolutionIndex.hpp"
 #include "doc/model.h"
-#include "ffi/bind_c/bind_c.h"
+#include "ffi/bind_c/BindC.hpp"
 #include "lsp/NavigationConformance.hpp"
 #include "lsp/NavigationGenerics.hpp"
 #include "lsp/NavigationOwnership.hpp"

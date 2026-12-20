@@ -1,17 +1,17 @@
-#include "lowering/backend.hpp"
+#include "lowering/Backend.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
-#include "ir/builder.h"
+#include "ir/Builder.hpp"
 #include "model/Ast.hpp"
 #include "model/Function.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "partition/cross_unit.h"
-#include "partition/partition.h"
+#include "partition/CrossUnit.hpp"
+#include "partition/Partition.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni::Lowering

@@ -1,5 +1,5 @@
-#include "ir/reflection.h"
-#include "lowering/backend.hpp"
+#include "ir/Reflection.hpp"
+#include "lowering/Backend.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/Type.hpp"

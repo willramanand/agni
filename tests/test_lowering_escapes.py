@@ -57,8 +57,8 @@ class LoweringEscapesTests(unittest.TestCase):
         self.write("../ir/nested/builder.cc", "fn.line(text);")
         self.write("../ir/text_sink.cpp", "code << text;")
         self.write("../ir/builder.cc", "fn.line(text);")
-        self.write("ir/builder.cc", "fn.line(text);")
-        self.write("ir/text_sink.cc", "code << text;")
+        self.write("ir/Builder.cpp", "fn.line(text);")
+        self.write("ir/TextSink.cpp", "code << text;")
         self.check("nested/probe.cpp: escapes", "ir/foo.cc: escapes", "ir/abi.cpp: escapes",
                    "ir/nested/builder.cc: escapes", "ir/builder.cc: escapes", "ir/text_sink.cc: escapes")
         self.assertIn("ir/foo.cc: assume 1", self.check(report=True))

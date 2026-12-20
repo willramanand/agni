@@ -38,8 +38,8 @@
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
 #include "noop.hpp"
-#include "partition/partition.h"
-#include "partition/reachability.h"
+#include "partition/Partition.hpp"
+#include "partition/Reachability.hpp"
 #include "progress.hpp"
 #include "source/SourceFile.hpp"
 

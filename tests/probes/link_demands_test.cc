@@ -13,7 +13,7 @@
 #include "model/Function.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "partition/partition.h"
+#include "partition/Partition.hpp"
 #include "source/SourceFile.hpp"
 
 namespace {

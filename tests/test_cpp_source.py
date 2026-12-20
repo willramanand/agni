@@ -131,10 +131,10 @@ class SourceTests(unittest.TestCase):
 
     def test_both_hook_consumers_and_vendor_demand(self):
         self.write("modules.cpp", VENDOR)
-        self.write("lowering/abi.cpp", hooks("hooks."))
+        self.write("lowering/Abi.cpp", hooks("hooks."))
         self.write("build_cache.cpp", hooks(""))
         check_runtime_hooks(self.root)
-        (self.root / "lowering/abi.cpp").unlink()
+        (self.root / "lowering/Abi.cpp").unlink()
         (self.root / "build_cache.cpp").unlink()
         self.write("emit/startup.cc", hooks("hooks."))
         self.write("cache/startup.cc", hooks(""))

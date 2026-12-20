@@ -25,7 +25,7 @@
 #include "model/Type.hpp"
 #include "model/TypeEncoding.hpp"
 #include "model/Unit.hpp"
-#include "partition/reachability.h"
+#include "partition/Reachability.hpp"
 #include "platform/Environment.hpp"
 #include "platform/FileStat.hpp"
 #include "typed_walk.hpp"

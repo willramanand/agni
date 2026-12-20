@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_DRIVER_LLVM_SESSION_H_
 #define AGNI_SRC_DRIVER_LLVM_SESSION_H_
 
-#include "backend/llvm/emit.h"
+#include "backend/llvm/Emit.hpp"
 
 namespace Agni {
 

@@ -20,8 +20,8 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/TypeEncoding.hpp"
-#include "partition/instance_verdict.h"
-#include "partition/memo.h"
+#include "partition/InstanceVerdict.hpp"
+#include "partition/Memo.hpp"
 
 namespace {
 template <class Read>

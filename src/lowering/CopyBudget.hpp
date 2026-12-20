@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstddef>
-#include "partition/partition.h"
+#include "partition/Partition.hpp"
 
 namespace Agni::Lowering
 {

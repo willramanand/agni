@@ -6,10 +6,10 @@
 #include <string>
 #include <utility>
 
-#include "backend/ir_failure.h"
-#include "backend/llvm/llvm_api.h"
-#include "backend/llvm/ownership.h"
-#include "lowering/api/emit.h"
+#include "backend/IrFailure.hpp"
+#include "backend/llvm/LlvmApi.hpp"
+#include "backend/llvm/Ownership.hpp"
+#include "lowering/api/Emit.hpp"
 #include "platform/Environment.hpp"
 
 namespace Agni {

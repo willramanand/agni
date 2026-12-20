@@ -1,5 +1,5 @@
 // Unit tests for the rejected-IR report (src/ir_failure.cpp): excerpt, bounded dump, fault kinds.
-#include "backend/ir_failure.h"
+#include "backend/IrFailure.hpp"
 
 #include "platform/Crash.hpp"
 

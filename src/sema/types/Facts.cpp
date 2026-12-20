@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <utility>
 
-#include "ir/type_storage.h"
+#include "ir/TypeStorage.hpp"
 #include "language/Capabilities.hpp"
 #include "model/Declarations.hpp"
 #include "model/Program.hpp"

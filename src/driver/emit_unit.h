@@ -9,8 +9,8 @@
 #include <string>
 
 #include "base/Digest.hpp"
-#include "ir/builder.h"
-#include "lowering/api/lower.h"
+#include "ir/Builder.hpp"
+#include "lowering/api/Lower.hpp"
 
 namespace Agni {
 struct FileRequest;

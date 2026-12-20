@@ -6,7 +6,7 @@
 #include <string>
 #include <system_error>
 
-#include "backend/ir_failure.h"
+#include "backend/IrFailure.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/dependencies.h"

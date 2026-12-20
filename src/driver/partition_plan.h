@@ -5,8 +5,8 @@
 #include <expected>
 #include <string>
 
-#include "partition/partition.h"
-#include "partition/reachability.h"
+#include "partition/Partition.hpp"
+#include "partition/Reachability.hpp"
 
 namespace Agni {
 

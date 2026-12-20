@@ -20,7 +20,7 @@
 #include "model/Function.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "partition/reachability.h"
+#include "partition/Reachability.hpp"
 #include "platform/Files.hpp"
 
 namespace Agni {
