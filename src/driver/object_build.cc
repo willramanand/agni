@@ -21,6 +21,7 @@
 #include "driver/file_request.h"
 #include "driver/file_session.h"
 #include "driver/llvm_session.h"
+#include "driver/partition_plan.h"
 #include "ir/data_layout.h"
 #include "lowering/api/options.h"
 #include "lowering/ir.hpp"
@@ -49,7 +50,7 @@ int EmitObjects(FileSession& session, const FilePlan& file_plan,
   // one LLVM context per CGU.
   session.active = "code_generation";
   const lowering::ErrorTraceScope error_trace_scope(file_request.error_traces);
-  const auto cgus = partition(program, file_request.opt_level);
+  const auto cgus = PlanPartition(program, file_request.opt_level);
   const LoweringOptions lowering_options{file_request.trace_resources,
                                          false,
                                          false,

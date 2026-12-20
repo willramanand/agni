@@ -941,3 +941,7 @@ src/codegen/panic_gate.cpp,src/partition/panic_graph.cc,partition,src/partition/
 src/codegen/panic_gate.cpp,src/partition/panic_graph.h,partition,src/partition/panic_graph.h,7,all,,scan call paths in lowered text
 src/codegen/cgu.cpp,src/partition/codegen_units.cc,partition,src/partition/codegen_units.cc,7,all,crux_codegen,pack functions into codegen units
 src/codegen/cgu.cpp,src/partition/codegen_units.h,partition,src/partition/codegen_units.h,7,all,,pack functions into codegen units
+src/codegen/instances.cpp,src/driver/instance_verdict.cc,driver,src/driver/instance_verdict.cc,7,all,crux_codegen,read verdict records and publish successful checks
+src/codegen/instances.cpp,src/driver/instance_verdict.h,driver,src/driver/instance_verdict.h,7,all,,read verdict records and publish successful checks
+src/codegen/cgu.cpp,src/driver/partition_plan.cc,driver,src/driver/partition_plan.cc,7,all,crux_codegen,coordinate reachability placement and memo replay
+src/codegen/cgu.cpp,src/driver/partition_plan.h,driver,src/driver/partition_plan.h,7,all,,coordinate reachability placement and memo replay

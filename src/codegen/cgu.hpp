@@ -1,7 +1,7 @@
 // Codegen units (fast-builds P1c step 12a, D33): the slices of a program lowered, verified and
 // emitted as one LLVM module and one object each. A CGU is one module (unit) of the program, at O0
 // and (P2 a3, D-P2.30) at O2; AGNI_INTERNAL_O2_CGUS=whole keeps the old whole-program O2 CGU.
-// Lowering (src/lowering) reads these records; partition() lives with the driver's codegen.
+// Lowering (src/lowering) reads these records; the driver owns partition planning.
 #pragma once
 
 #include "model/arena.h"
@@ -21,8 +21,6 @@ struct Program;
 struct Function;
 struct Constant;
 struct GlobalDeclaration;
-struct ReachabilityOptions;
-struct SummaryReachMap;
 
 // Phase 3A: deterministic per-CGU clone budget & callee-size thresholds for O2 `cross_unit_inline`.
 // Prevents quadratic IR copy fanout across large multi-module `-O2` builds while preserving small
@@ -172,15 +170,6 @@ struct Partition {
     // by every CGU's lowering Backend instead of rebuilding per CGU).
     std::unordered_set<std::string_view> memory_names;
 };
-// D33 / D-P2.30: O0, O1, and O2 (default `O2Cgus::module`) -> one CGU per live unit, in
-// program.order (or per bucket of a unit over 64 KB, D36); order = (program.order position,
-// bucket). Dead units (with 0 reachable non-generic functions and 0 reachable statics, except unit
-// 0) emit 0 CGUs when reachability pruning is active; live summary-eligible units retain all their
-// non-generic functions/statics stably so module summaries and CGU keys stay caller-independent.
-Partition partition(Program& program, int opt_level);
-Partition partition(Program& program, int opt_level, const ReachabilityOptions& reach_opts,
-                    const SummaryReachMap* summary_reach = nullptr,
-                    uint64_t* borrow_work = nullptr);
 // Whether `f`'s own unit CGU (of `buckets` buckets) defines it `hidden` (other CGUs may call it)
 // rather than `internal`.
 bool cgu_visible(const Partition& partition, const Function& f, size_t buckets);

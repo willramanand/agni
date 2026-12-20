@@ -25,6 +25,7 @@
 #include "driver/file_request.h"
 #include "driver/noop_probe.h"
 #include "driver/output_plan.h"
+#include "driver/partition_plan.h"
 #include "driver/snapshot_plan.h"
 #include "driver/summary_plan.h"
 #include "driver/warm_recheck.h"
@@ -213,10 +214,10 @@ Partition PartitionInputs::Prepare(
   LoadReachability(*this, file_request, program, snapshots, summary_plan);
   // D33: one object per CGU, and under --emit-llvm one `ir/<i>.ll` each (D35).
   auto cgus = timings.measure("partition", [&] {
-    return partition(program, file_request.opt_level,
-                     ReachOptions(file_request, file_plan, program),
-                     summary_reach ? &*summary_reach : nullptr,
-                     &timings.counters.borrow_work);
+    return PlanPartition(program, file_request.opt_level,
+                         ReachOptions(file_request, file_plan, program),
+                         summary_reach ? &*summary_reach : nullptr,
+                         &timings.counters.borrow_work);
   });
   timings.counters.instances = cgus.instances.size();         // R4c c4 (D117)
   timings.counters.instances_placed = cgus.instances_placed;  // P2 b7

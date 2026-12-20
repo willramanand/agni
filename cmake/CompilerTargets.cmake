@@ -252,6 +252,8 @@ target_compile_options(agni_llvm PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
 add_library(crux_codegen STATIC src/codegen/cgu.cpp src/codegen/instances.cpp src/cache/stdlib_cache.cc src/cache/stdlib_files.cc src/cache/stdlib_objects.cc src/cache/stdlib_eligibility.cc src/cache/stdlib_summaries.cc)
 target_sources(crux_codegen PRIVATE
+  src/driver/instance_verdict.cc
+  src/driver/partition_plan.cc
   src/cache/summary_reach.cc
   src/partition/async_instance.cc
   src/partition/clone_expression.cc

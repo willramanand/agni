@@ -4,16 +4,22 @@
 #include "codegen/cgu.hpp"
 #include "partition/reachability.h"
 
+#include <cstdint>
 #include <memory>
 
 namespace crux {
 struct PartitionMemo;
+class Instantiator;
+
+// Called once per placement, while the instance graph and the diagnostic scope
+// are still live. The driver owns persistence and reporting.
+using InstanceCheck = void(Program&, const Instantiator&, Partition&, uint64_t*);
 
 // Clones + substitutes every instance the CGUs' functions reach, appends each to every CGU that
 // uses it (after the CGU's own functions), records the CGU's providing units and marks the
 // non-generic functions of units declaring generics as exported (D116). Diagnostics: E0002 when
 // instantiation nests past the type nesting limit (polymorphic recursion, D117).
-void place_instances(Program& program, Partition& result);
+void place_instances(Program& program, Partition& result, InstanceCheck& check);
 
 struct ReachableInstances;
 struct ReachablePlan {
@@ -34,7 +40,7 @@ ReachablePlan plan_reachable_instances(Program& program, Partition& result,
 // Phase 2: after CGUs are partitioned from `plan.reach`, computes per-CGU instance roots,
 // providers, layout_types, and instance shards (or whole-program / copy placement).
 void finalize_reachable_instances(Program& program, Partition& result, ReachablePlan& plan,
-                                  const ReachabilityReplay& replay,
+                                  const ReachabilityReplay& replay, InstanceCheck& check,
                                   uint64_t* borrow_work = nullptr);
 
 // L4.2b: partition/placement memo support.

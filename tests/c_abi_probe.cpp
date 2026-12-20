@@ -5,6 +5,7 @@
 // compares them with `clang --target=<triple> -S -emit-llvm` of the same C prototypes.
 #include "borrow/check.h"
 #include "codegen/cgu.hpp"
+#include "driver/partition_plan.h"
 #include "lowering/api/emit.h"
 #include "model/program.h"
 #include "modules/load.h"
@@ -65,7 +66,7 @@ static int probe(int argc, char** argv) {
                 crux::check(program, true);
                 uint64_t work = 0;
                 crux::check_borrows(program, work);
-                const auto cgus = crux::partition(program, false);
+                const auto cgus = crux::PlanPartition(program, false);
                 std::printf("target %s %s\n", target.name, target.llvm_triple);
                 for (size_t i = 0; i < cgus.cgus.size(); ++i) {
                     if (full) {
