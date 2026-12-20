@@ -62,7 +62,7 @@ target_include_directories(agni_base PUBLIC src)
 target_link_libraries(agni_base PUBLIC Threads::Threads)
 target_compile_features(agni_base PRIVATE cxx_std_23)
 set_target_properties(agni_base PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_base PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(agni_base PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 
 # The host platform layer has no compiler model or backend dependencies.
 add_library(agni_platform STATIC src/platform/file_stat.cc
@@ -90,7 +90,7 @@ target_include_directories(agni_stack PUBLIC src)
 target_link_libraries(agni_stack PRIVATE agni_platform Threads::Threads)
 target_compile_features(agni_stack PRIVATE cxx_std_23)
 set_target_properties(agni_stack PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_stack PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(agni_stack PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 
 # Shared scheduling and process-wide job limits are independent of the compiler.
 add_library(agni_concurrency STATIC
@@ -100,7 +100,7 @@ target_include_directories(agni_concurrency PUBLIC src)
 target_link_libraries(agni_concurrency PRIVATE agni_count agni_stack agni_base agni_platform Threads::Threads)
 target_compile_features(agni_concurrency PRIVATE cxx_std_23)
 set_target_properties(agni_concurrency PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_concurrency PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(agni_concurrency PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 
 add_library(agni_ast_arena STATIC src/model/arena.cc)
 target_include_directories(agni_ast_arena PUBLIC src)
@@ -194,7 +194,7 @@ target_include_directories(agni_borrow_options PUBLIC src)
 target_link_libraries(agni_borrow_options PUBLIC agni_borrow_options_core PRIVATE agni_platform)
 target_compile_features(agni_borrow_options PRIVATE cxx_std_23)
 set_target_properties(agni_borrow_options PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_borrow_options PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(agni_borrow_options PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 target_link_libraries(crux_frontend PUBLIC agni_borrow_options)
 target_sources(crux_frontend PRIVATE src/borrow/places.cc)
 target_sources(crux_frontend PRIVATE src/borrow/loan_set.cc)
@@ -357,7 +357,7 @@ target_include_directories(crux_frontend PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}
 target_include_directories(crux_frontend SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_features(crux_frontend PRIVATE cxx_std_23)
 set_target_properties(crux_frontend PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(crux_frontend PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(crux_frontend PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 # The no-op build check (P1c 15, D70): shared by file and project builds, no LLVM (the worker pool lives in
 # crux_frontend since P2 b3: the loader prefetches on it).
 add_library(crux_noop STATIC src/noop.cpp src/compiler_identity.cpp)
@@ -520,7 +520,7 @@ target_include_directories(agni_partition PUBLIC src "${CMAKE_CURRENT_BINARY_DIR
 target_link_libraries(agni_partition PUBLIC crux_frontend)
 target_compile_features(agni_partition PRIVATE cxx_std_23)
 set_target_properties(agni_partition PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_partition PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(agni_partition PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 
 # The driver coordinates persisted verdicts, replay and standard artifacts.
 add_library(crux_codegen STATIC
@@ -537,7 +537,7 @@ target_include_directories(crux_codegen PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/
 target_link_libraries(crux_codegen PUBLIC agni_partition crux_frontend crux_noop ${CMAKE_DL_LIBS} PRIVATE agni_cache_key)
 target_compile_features(crux_codegen PRIVATE cxx_std_23)
 set_target_properties(crux_codegen PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(crux_codegen PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(crux_codegen PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 add_library(agni_markdown STATIC src/doc/markdown/Markdown.cpp)
 target_include_directories(agni_markdown PUBLIC src)
 agni_host_core(agni_markdown)
@@ -566,7 +566,7 @@ target_include_directories(agni_compiler SYSTEM PRIVATE third_party/llvm/include
 target_link_libraries(agni_compiler PUBLIC agni_count agni_doc crux_frontend crux_codegen agni_lowering agni_llvm agni_fast_x64 agni_link crux_runtime PRIVATE agni_cache_key)
 target_compile_features(agni_compiler PRIVATE cxx_std_23)
 set_target_properties(agni_compiler PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_compiler PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(agni_compiler PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 # Both entry points support SDK-free model export. The frontend and
 # generic compiler objects have no dependency on the concrete provider.
 add_library(agni_veyl_export STATIC src/integrations/veyl/model_export.cc)
@@ -579,3 +579,4 @@ add_executable(agni_bootstrap src/cli/bootstrap_main.cc)
 target_link_libraries(agni_bootstrap PRIVATE agni_compiler agni_veyl_export)
 target_compile_features(agni_bootstrap PRIVATE cxx_std_23)
 set_target_properties(agni_bootstrap PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(agni_bootstrap PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)

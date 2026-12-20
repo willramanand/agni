@@ -108,7 +108,7 @@ add_library(agni_lsp STATIC
 target_link_libraries(agni_lsp PUBLIC agni_doc agni_package PRIVATE agni_veyl_navigation)
 target_compile_features(agni_lsp PRIVATE cxx_std_23)
 set_target_properties(agni_lsp PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_lsp PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(agni_lsp PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 
 target_link_libraries(crux_tool PUBLIC agni_lsp agni_package)
 add_dependencies(crux_tool agni_formatter_objects)
@@ -120,7 +120,7 @@ endif()
 target_include_directories(crux_tool SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_features(crux_tool PRIVATE cxx_std_23)
 set_target_properties(crux_tool PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(crux_tool PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(crux_tool PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 add_library(agni_veyl_symbols STATIC src/integrations/veyl/symbol_index.cc)
 target_link_libraries(agni_veyl_symbols PUBLIC crux_frontend)
 target_compile_features(agni_veyl_symbols PRIVATE cxx_std_23)
@@ -161,7 +161,7 @@ target_link_libraries(agni PRIVATE agni_count agni_cache_key crux_tool agni_comp
 target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_features(agni PRIVATE cxx_std_23)
 set_target_properties(agni PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+target_compile_options(agni PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 
 if(WIN32)
   # Every executable that runs frontend code reserves main_thread_stack_size (src/stack.hpp,
