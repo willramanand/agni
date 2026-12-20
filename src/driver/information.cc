@@ -1,5 +1,6 @@
 #include "driver/information.h"
 
+#include <cstddef>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -25,7 +26,7 @@ std::string TargetCapabilities() {
       ordered.push_back(&target);
     }
   }
-  for (size_t i = 0; i < ordered.size(); ++i) {
+  for (std::size_t i = 0; i < ordered.size(); ++i) {
     auto description = target_description_json(*ordered[i]);
     description.pop_back();
     if (i) {
