@@ -1,0 +1,301 @@
+#include "sema/passes/deprecation.h"
+
+#include <cctype>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "diagnostic_rules.hpp"
+#include "diagnostics/diagnostic.h"
+#include "model/annotation.h"
+#include "model/declarations.h"
+#include "model/program.h"
+#include "model/unit.h"
+#include "sema/body/references.h"
+#include "sema/passes/deprecation_scope.h"
+#include "source/source_file.h"
+#include "source/span.h"
+#include "syntax/annotations.h"
+
+namespace crux {
+
+std::optional<annotations::DeprecationInfo> FindDeprecation(
+    const std::vector<BuiltinAnnotation>& annotations) {
+  for (const auto& a : annotations) {
+    if (a.space == "lint" && a.name == "deprecated") {
+      annotations::DeprecationInfo info;
+      if (!a.more_texts.empty()) {
+        info.since = a.more_texts.front();
+      }
+      if (a.text) {
+        info.note = *a.text;
+      }
+      return info;
+    }
+  }
+  return std::nullopt;
+}
+
+namespace {
+bool CommentAllowsW0937(std::string_view raw) {
+  std::string lower;
+  lower.reserve(raw.size());
+  for (char raw_ch : raw) {
+    lower.push_back(
+        static_cast<char>(std::tolower(static_cast<unsigned char>(raw_ch))));
+  }
+  auto contains_word = [&](std::string_view needle) {
+    auto is_word = [](char c) {
+      const auto u = static_cast<unsigned char>(c);
+      return std::isalnum(u) != 0 || c == '_';
+    };
+    size_t p = 0;
+    while ((p = lower.find(needle, p)) != std::string_view::npos) {
+      const bool left_ok = p == 0 || !is_word(lower[p - 1]);
+      const bool right_ok = p + needle.size() >= lower.size() ||
+                            !is_word(lower[p + needle.size()]);
+      if (left_ok && right_ok) {
+        return true;
+      }
+      ++p;
+    }
+    return false;
+  };
+  if (contains_word("nolint") ||
+      lower.find("lint:ignore") != std::string::npos) {
+    return true;
+  }
+  for (std::string_view prefix : {"agni:allow", "crux:allow", "allow"}) {
+    size_t pos = 0;
+    while ((pos = lower.find(prefix, pos)) != std::string::npos) {
+      const size_t after = pos + prefix.size();
+      if (prefix != "allow" && (after >= lower.size() || lower[after] != '(')) {
+        return true;
+      }
+      if (after < lower.size() && lower[after] == '(') {
+        const size_t close = lower.find(')', after + 1);
+        const std::string_view inside =
+            close == std::string::npos
+                ? std::string_view(lower).substr(after + 1)
+                : std::string_view(lower).substr(after + 1,
+                                                 close - (after + 1));
+        if (inside.find("w0937") != std::string::npos ||
+            inside.find("deprecated.use") != std::string::npos ||
+            inside.find("all") != std::string::npos) {
+          return true;
+        }
+      }
+      pos = after;
+    }
+  }
+  return false;
+}
+
+bool IsW0937Suppressed(const Source& source, Span span) {
+  const std::string_view text = source.text;
+  if (span.start >= span.end || span.end > text.size()) {
+    return false;
+  }
+  auto line_start_of = [&](size_t at) {
+    while (at > 0 && text[at - 1] != '\n') {
+      --at;
+    }
+    return at;
+  };
+  auto line_end_of = [&](size_t at) {
+    while (at < text.size() && text[at] != '\n') {
+      ++at;
+    }
+    return at;
+  };
+  auto check_range_comments = [&](size_t from, size_t to,
+                                  bool require_pure_comment) {
+    size_t i = from;
+    while (i < to) {
+      if (text[i] == '"' || text[i] == '\'') {
+        if (require_pure_comment) {
+          return false;
+        }
+        const char q = text[i++];
+        while (i < to && text[i] != q) {
+          if (text[i] == '\\' && i + 1 < to) {
+            i += 2;
+          } else {
+            ++i;
+          }
+        }
+        if (i < to) {
+          ++i;
+        }
+        continue;
+      }
+      if (text[i] == '/' && i + 1 < to && text[i + 1] == '/') {
+        const size_t start = i;
+        i += 2;
+        while (i < to && text[i] != '\n') {
+          ++i;
+        }
+        if (CommentAllowsW0937(text.substr(start, i - start))) {
+          return true;
+        }
+        continue;
+      }
+      if (text[i] == '/' && i + 1 < to && text[i + 1] == '*') {
+        const size_t start = i;
+        i += 2;
+        while (i + 1 < to && !(text[i] == '*' && text[i + 1] == '/')) {
+          ++i;
+        }
+        i = (i + 1 < to) ? i + 2 : to;
+        if (CommentAllowsW0937(text.substr(start, i - start))) {
+          return true;
+        }
+        continue;
+      }
+      if (require_pure_comment && text[i] != ' ' && text[i] != '\t' &&
+          text[i] != '\r') {
+        return false;
+      }
+      ++i;
+    }
+    return false;
+  };
+
+  const size_t ls = line_start_of(span.start);
+  const size_t end_le = line_end_of(span.end);
+  if (check_range_comments(ls, end_le, false)) {
+    return true;
+  }
+
+  size_t cursor = ls;
+  while (cursor > 0) {
+    const size_t prev_end = cursor - 1;
+    const size_t prev_start = line_start_of(prev_end);
+    const std::string_view line =
+        text.substr(prev_start, prev_end - prev_start);
+    bool blank = true;
+    size_t non_ws = 0;
+    for (size_t k = 0; k < line.size(); ++k) {
+      if (line[k] != ' ' && line[k] != '\t' && line[k] != '\r') {
+        blank = false;
+        non_ws = k;
+        break;
+      }
+    }
+    if (blank) {
+      break;
+    }
+    if (line[non_ws] == '@') {
+      cursor = prev_start;
+      continue;
+    }
+    if (check_range_comments(prev_start, prev_end, true)) {
+      return true;
+    }
+    if (!(non_ws + 1 < line.size() && line[non_ws] == '/' &&
+          (line[non_ws + 1] == '/' || line[non_ws + 1] == '*'))) {
+      break;
+    }
+    cursor = prev_start;
+  }
+  return false;
+}
+
+}  // namespace
+
+void EmitDeprecationWarning(const Program& program, const Unit& unit,
+                            Source& src, Span span, std::string_view item_name,
+                            const annotations::DeprecationInfo& info,
+                            const void* decl_ptr) {
+  if (DeprecatedSuppressGuard::Suppressed() || program.navigating ||
+      unit.shipped_std || unit.snapshot_hydrated) {
+    return;
+  }
+  if (decl_ptr && decl_ptr == DeprecatedOwnerGuard::Owner()) {
+    return;
+  }
+  if (span.start >= span.end || span.end > src.text.size()) {
+    return;
+  }
+  if (IsW0937Suppressed(src, span)) {
+    return;
+  }
+  std::string msg = annotations::FormatDeprecationMessage(item_name, info);
+  for (const auto& w : src.warnings) {
+    if (w.code == diagnostic_rules::deprecated_use.code &&
+        w.span.start == span.start && w.span.end == span.end &&
+        w.message == msg) {
+      return;
+    }
+  }
+  Diagnostic d;
+  d.code = diagnostic_rules::deprecated_use.code;
+  d.message = std::move(msg);
+  d.span = span;
+  d.location = src.locate(span);
+  auto& facts = d.facts.emplace();
+  facts.kind = diagnostic_rules::deprecated_use.kind;
+  facts.rule = diagnostic_rules::deprecated_use.name;
+  facts.operation = "use-deprecated";
+  facts.place = std::string(item_name);
+  if (!info.note.empty()) {
+    facts.notes.push_back(info.note);
+  }
+  src.warnings.push_back(std::move(d));
+}
+void WarnVariantDeprecated(const Program& program, const Unit& unit, Source& s,
+                           const Enumeration& enumeration, size_t variant_idx,
+                           Span span) {
+  const Enumeration& base =
+      enumeration.instance_of ? *enumeration.instance_of : enumeration;
+  if (variant_idx >= base.variants.size()) {
+    return;
+  }
+  const auto* owner = FindUnitByModule(program, base.module_name);
+  if (!owner || !owner->source) {
+    return;
+  }
+  const auto& v = base.variants[variant_idx];
+  annotations::DeprecationInfo info;
+  if (annotations::ParseLeadingDeprecation(owner->source->text, v.span.start,
+                                           v.span.end, info)) {
+    EmitDeprecationWarning(program, unit, s, span, base.name + "." + v.name,
+                           info, &v);
+  }
+}
+void WarnConstantDeprecated(const Program& program, const Unit& unit, Source& s,
+                            const Unit* owner, const Constant& c, Span span) {
+  if (!owner || !owner->source) {
+    return;
+  }
+  annotations::DeprecationInfo info;
+  if (annotations::ParseLeadingDeprecation(owner->source->text, c.span.start,
+                                           c.span.end, info)) {
+    EmitDeprecationWarning(program, unit, s, span, c.name, info, &c);
+  }
+}
+void WarnGlobalDeprecated(const Program& program, const Unit& unit, Source& s,
+                          const GlobalDeclaration& g, Span span) {
+  if (const auto info = FindDeprecation(g.annotations)) {
+    EmitDeprecationWarning(program, unit, s, span, g.name, *info, &g);
+  }
+}
+void WarnFieldDeprecated(const Program& program, const Unit& unit, Source& s,
+                         const Structure& structure, size_t field_idx,
+                         Span span) {
+  const Structure& base =
+      structure.instance_of ? *structure.instance_of : structure;
+  if (field_idx >= base.fields.size()) {
+    return;
+  }
+  const auto& fld = base.fields[field_idx];
+  if (const auto info = FindDeprecation(fld.annotations)) {
+    EmitDeprecationWarning(program, unit, s, span, base.name + "." + fld.name,
+                           *info, &fld);
+  }
+}
+
+}  // namespace crux

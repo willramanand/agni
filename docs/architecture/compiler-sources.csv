@@ -1013,3 +1013,5 @@ src/checker.cpp,src/sema/body/declaration_owner.h,sema,src/sema/body/declaration
 src/checker.cpp,src/sema/body/declaration_owner.cc,sema,src/sema/body/declaration_owner.cc,6,all,crux_frontend,resolve exact declaration owners for editing and diagnostics
 src/checker.cpp,src/sema/body/editor_links.h,sema,src/sema/body/editor_links.h,6,all,,link use sites and implicit dereferences to checked declarations
 src/checker.cpp,src/sema/body/editor_links.cc,sema,src/sema/body/editor_links.cc,6,all,crux_frontend,link use sites and implicit dereferences to checked declarations
+src/checker.cpp,src/sema/passes/deprecation.h,sema,src/sema/passes/deprecation.h,6,all,,identify deprecated declarations and suppress or report W0937 at use sites
+src/checker.cpp,src/sema/passes/deprecation.cc,sema,src/sema/passes/deprecation.cc,6,all,crux_frontend,identify deprecated declarations and suppress or report W0937 at use sites
