@@ -217,8 +217,7 @@ std::map<std::string, CImport> CImports(const toml::node& node,
                         where +
                             " define entries are NAME or NAME=VALUE: an "
                             "ASCII C identifier, printable ASCII, at most " +
-                            std::to_string(kMaxCImportDefineBytes) +
-                            " bytes");
+                            std::to_string(kMaxCImportDefineBytes) + " bytes");
           }
           import.defines.push_back(define);
         }

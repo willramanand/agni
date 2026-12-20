@@ -122,8 +122,7 @@ std::vector<CImportLock> CImportRows(const toml::table& data) {
     if (!CImportIdentifier(entry.name)) {
       bad("name must be a c-import table name");
     }
-    if (entry.target.empty() ||
-        entry.target.size() > kMaxCImportTargetBytes ||
+    if (entry.target.empty() || entry.target.size() > kMaxCImportTargetBytes ||
         !std::all_of(entry.target.begin(), entry.target.end(), [](char c) {
           return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' ||
                  c == '_';

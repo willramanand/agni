@@ -158,8 +158,7 @@ std::map<std::string, CSource> CSourcesFromToml(const toml::node& node) {
           if (val.size() > kMaxCSourceDefineBytes || !printable) {
             FailPackage("PKG0001",
                         where + " define value must be printable ASCII (<= " +
-                            std::to_string(kMaxCSourceDefineBytes) +
-                            " bytes)");
+                            std::to_string(kMaxCSourceDefineBytes) + " bytes)");
           }
           cs.defines.emplace(std::string(dk.str()), val);
         }

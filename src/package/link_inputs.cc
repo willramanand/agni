@@ -494,10 +494,9 @@ void RecordLinkLibraryLock(const fs::path& root, const Graph& graph,
                      std::tie(b.target, b.package, b.name);
             });
   if (rows.size() > kMaxLinkLibraryLockEntries) {
-    internal::FailPackage("PKG0001",
-                          "more than " +
-                              std::to_string(kMaxLinkLibraryLockEntries) +
-                              " project libraries to lock");
+    internal::FailPackage(
+        "PKG0001", "more than " + std::to_string(kMaxLinkLibraryLockEntries) +
+                       " project libraries to lock");
   }
   toml::array list;
   for (const auto& row : rows) {
