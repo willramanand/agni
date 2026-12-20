@@ -54,7 +54,7 @@ void excerpt() {
 
 void dump(const fs::path& root) {
     using crux::failed_ir_path;
-    using crux::save_failed_ir;
+    using crux::try_save_failed_ir;
     fs::remove_all(root);
     const auto slot = root / "slot", staging = slot / "staging";
     fs::create_directories(staging);
@@ -65,20 +65,26 @@ void dump(const fs::path& root) {
     // Moved whole.
     const auto staged = staging / "module.ll";
     write(staged, "define void @f() {\n  ret void\n}\n");
-    save_failed_ir(staged, target);
+    const auto first = try_save_failed_ir(staged, target);
+    require(first.has_value(),
+            first.has_value() ? "" : "small module save failed: " + first.error());
     require(read(target) == "define void @f() {\n  ret void\n}\n", "small module saved whole");
     require(!fs::exists(staged), "small module moved, not copied");
 
     // No size cap (the old one truncated past 32 MiB): a 33 MiB module is kept whole.
     const std::string big(size_t{33} << 20, 'x');
     write(staged, big);
-    save_failed_ir(staged, target);
+    const auto large = try_save_failed_ir(staged, target);
+    require(large.has_value(),
+            large.has_value() ? "" : "large module save failed: " + large.error());
     require(read(target) == big, "large module saved whole");
     require(!fs::exists(staged), "large module moved, not copied");
 
     // A later dump replaces the earlier one: one dump per slot.
     write(staged, "second\n");
-    save_failed_ir(staged, target);
+    const auto second = try_save_failed_ir(staged, target);
+    require(second.has_value(),
+            second.has_value() ? "" : "second dump save failed: " + second.error());
     require(read(target) == "second\n", "second dump replaces the first");
     size_t files = 0;
     for (const auto& entry : fs::directory_iterator(slot)) {

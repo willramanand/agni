@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -13,6 +14,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -568,8 +570,11 @@ class Renderer {
           ++end;
         }
         if (end > digits && end < html.size() && html[end] == 'Z') {
-          size_t i = std::stoul(html.substr(digits, end - digits));
-          if (i < anchors.size()) {
+          size_t i = 0;
+          const char* begin = html.data() + digits;
+          const char* stop = html.data() + end;
+          const auto [ptr, ec] = std::from_chars(begin, stop, i);
+          if (ec == std::errc{} && ptr == stop && i < anchors.size()) {
             if (in_tag && out.ends_with('#')) {
               out.pop_back();
             }

@@ -3,10 +3,10 @@
 #include "platform/files.h"
 
 #include <algorithm>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <optional>
-#include <stdexcept>
 #include <string>
 
 namespace crux {
@@ -111,9 +111,8 @@ std::string ir_error_excerpt(const std::string& diagnostics, const std::string& 
 std::filesystem::path failed_ir_path(const std::filesystem::path& slot) {
     return slot / "failed-module.ll";
 }
-void save_failed_ir(const std::filesystem::path& staged, const std::filesystem::path& dump) {
-    if (const auto res = TryPublishFile(staged, dump); !res) {
-        throw std::runtime_error(res.error());
-    }
+std::expected<void, std::string> try_save_failed_ir(
+    const std::filesystem::path& staged, const std::filesystem::path& dump) {
+    return TryPublishFile(staged, dump);
 }
 } // namespace crux

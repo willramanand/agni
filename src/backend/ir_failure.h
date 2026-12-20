@@ -2,6 +2,7 @@
 #define AGNI_SRC_BACKEND_IR_FAILURE_H_
 
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -51,8 +52,8 @@ std::string ir_error_excerpt(const std::string& diagnostics,
 // of the staged module (no copy, so its size costs nothing), replacing the
 // slot's previous dump.
 std::filesystem::path failed_ir_path(const std::filesystem::path& slot);
-void save_failed_ir(const std::filesystem::path& staged,
-                    const std::filesystem::path& dump);
+[[nodiscard]] std::expected<void, std::string> try_save_failed_ir(
+    const std::filesystem::path& staged, const std::filesystem::path& dump);
 
 }  // namespace crux
 

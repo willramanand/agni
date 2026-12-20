@@ -2,11 +2,14 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -61,6 +64,12 @@ std::string EntityKey(const std::string& first) {
   }
   return first;
 }
+bool ParseUint64(std::string_view text, uint64_t& value) {
+  const char* begin = text.data();
+  const char* end = begin + text.size();
+  const auto [ptr, ec] = std::from_chars(begin, end, value);
+  return ec == std::errc{} && ptr == end;
+}
 // Byte size of a GEP element type spelled `name`, 0 when the fold does not know
 // it: `iN` (N a multiple of 8, a power-of-two byte count: alloc size = store
 // size), `half` / `float` / `double`. Other types (`ptr`, structs, arrays) stay
@@ -81,7 +90,10 @@ uint64_t NullGepElementSize(const std::string& name) {
       })) {
     return 0;
   }
-  const auto bits = std::stoull(name.substr(1));
+  uint64_t bits = 0;
+  if (!ParseUint64(std::string_view(name).substr(1), bits)) {
+    return 0;
+  }
   const auto bytes = bits / 8;
   return bits % 8 == 0 && bytes <= 16 && (bytes & (bytes - 1)) == 0 ? bytes : 0;
 }
@@ -117,14 +129,16 @@ void FoldNullByteGep(std::string& line) {
     }
     // An offset past i64 is left alone (no wrap arithmetic here).
     const auto first = digits + (negative ? 1 : 0);
-    const auto magnitude = line.substr(first, end - first);
+    const auto magnitude = std::string_view(line).substr(first, end - first);
+    uint64_t count = 0;
     if (size == 0 || magnitude.empty() || magnitude.size() > 18 ||
         end >= line.size() || line[end] != ')' ||
-        std::stoull(magnitude) > static_cast<uint64_t>(INT64_MAX) / size) {
+        !ParseUint64(magnitude, count) ||
+        count > static_cast<uint64_t>(INT64_MAX) / size) {
       at = open;
       continue;
     }
-    const auto offset = static_cast<int64_t>(std::stoull(magnitude) * size);
+    const auto offset = static_cast<int64_t>(count * size);
     const auto folded = "inttoptr (i64 " +
                         std::to_string(negative ? -offset : offset) +
                         " to ptr)";
